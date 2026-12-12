@@ -1619,6 +1619,7 @@ function newsRevisionSnapshot(array $news): array
         'title' => $title,
         'slug' => newsSlug((string)($news['slug'] ?? '')),
         'content' => (string)($news['content'] ?? ''),
+        'publish_at' => trim((string)($news['publish_at'] ?? '')),
         'unpublish_at' => trim((string)($news['unpublish_at'] ?? '')),
         'admin_note' => trim((string)($news['admin_note'] ?? '')),
         'meta_title' => trim((string)($news['meta_title'] ?? '')),

@@ -2,10 +2,13 @@
 require_once __DIR__ . '/layout.php';
 require_once __DIR__ . '/content_reference_picker.php';
 requireLogin(BASE_URL . '/admin/login.php');
+requireModuleEnabled('news');
 
 $pdo = db_connect();
 $id = inputInt('get', 'id');
 $item = null;
+$formValues = adminEditorFormFlashTake('news', $id);
+$formUnavailable = false;
 
 if ($id !== null) {
     if (canManageOwnNewsOnly()) {
@@ -17,8 +20,11 @@ if ($id !== null) {
     }
     $item = $stmt->fetch() ?: null;
     if (!$item) {
-        header('Location: news.php');
-        exit;
+        if ($formValues === []) {
+            header('Location: news.php');
+            exit;
+        }
+        $formUnavailable = true;
     }
 }
 
@@ -28,7 +34,8 @@ if ($item) {
     $contentLockWarning = acquireContentLock('news', $id);
 }
 
-$err = trim((string)($_GET['err'] ?? ''));
+$storedStatus = $item['status'] ?? 'draft';
+$err = $formUnavailable ? 'missing' : trim((string)($_GET['err'] ?? ''));
 $newsPublishAtErrorMessage = 'Plánované publikování musí být platné datum a čas. Vyberte hodnotu v poli datum a čas nebo pole nechte prázdné pro okamžité zveřejnění.';
 $newsUnpublishAtErrorMessage = 'Plánované zrušení publikace musí být platné datum a čas. Vyberte hodnotu v poli datum a čas nebo pole nechte prázdné.';
 $formError = match ($err) {
@@ -36,6 +43,8 @@ $formError = match ($err) {
     'slug' => 'Slug novinky není použitelný nebo už existuje. U pole Slug (URL novinky) je konkrétní nápověda.',
     'unpublish_at' => $newsUnpublishAtErrorMessage,
     'publish_at' => $newsPublishAtErrorMessage,
+    'save' => 'Novinku se nepodařilo uložit. Zadané hodnoty zůstaly ve formuláři; zkuste uložení znovu.',
+    'missing' => 'Novinka už není dostupná nebo k ní nemáte oprávnění. Zadané texty můžete zachránit, ale tuto novinku nelze uložit.',
     default => '',
 };
 $fieldErrorMap = [
@@ -76,8 +85,7 @@ if ($item && !empty($item['author_id'])) {
     $authorName = currentUserDisplayName();
 }
 
-$formValues = adminEditorFormFlashTake('news', $id);
-$item = array_replace($item ?? [], $formValues);
+$item = array_replace($item ?? ['id' => $id], $formValues);
 adminHeader($id !== null ? 'Upravit novinku' : 'Přidat novinku');
 ?>
 
@@ -90,7 +98,7 @@ adminHeader($id !== null ? 'Upravit novinku' : 'Přidat novinku');
   </div>
 <?php endif; ?>
 
-<?php if ($id !== null): ?>
+<?php if ($id !== null && !$formUnavailable): ?>
   <p><a href="revisions.php?type=news&amp;id=<?= (int)$item['id'] ?>">Historie revizí</a></p>
 <?php endif; ?>
 
@@ -168,7 +176,7 @@ adminHeader($id !== null ? 'Upravit novinku' : 'Přidat novinku');
     <label for="article_status">Stav</label>
     <select id="article_status" name="article_status" aria-describedby="news-status-help">
       <option value="draft"<?= ($item['status'] ?? '') === 'draft' ? ' selected' : '' ?>>Koncept</option>
-      <?php if (currentUserHasCapability('news_approve')): ?>
+      <?php if (currentUserHasCapability('news_approve') || $storedStatus === 'published'): ?>
         <option value="published"<?= ($item['status'] ?? 'published') === 'published' ? ' selected' : '' ?>>Publikováno</option>
       <?php endif; ?>
       <option value="pending"<?= ($item['status'] ?? '') === 'pending' ? ' selected' : '' ?>>Čeká na schválení</option>
@@ -236,14 +244,14 @@ adminHeader($id !== null ? 'Upravit novinku' : 'Přidat novinku');
   </fieldset>
 
   <div class="button-row admin-fieldset-spaced">
-    <button type="submit"><?= $id !== null ? 'Uložit změny' : 'Přidat novinku' ?></button>
+    <button type="submit"<?= $formUnavailable ? ' disabled aria-describedby="form-error"' : '' ?>><?= $id !== null ? 'Uložit změny' : 'Přidat novinku' ?></button>
     <a href="news.php">Zrušit</a>
-    <?php if ($id !== null && ($item['status'] ?? 'published') === 'published'): ?>
+    <?php if ($id !== null && !$formUnavailable && ($item['status'] ?? 'published') === 'published'): ?>
       <a href="<?= h(newsPublicPath($item)) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
     <?php endif; ?>
-    <?php if ($id !== null && !empty($item['preview_token'])): ?>
+    <?php if ($id !== null && !$formUnavailable && !empty($item['preview_token'])): ?>
       <a href="<?= h(newsPreviewPath($item)) ?>" target="_blank" rel="noopener noreferrer">Náhled<?= newWindowLinkSrOnlySuffix() ?></a>
-    <?php elseif ($id !== null): ?>
+    <?php elseif ($id !== null && !$formUnavailable): ?>
       <small class="field-help field-help--flush">(Uložte pro aktivaci odkazu „Náhled")</small>
     <?php endif; ?>
   </div>
@@ -275,7 +283,7 @@ adminHeader($id !== null ? 'Upravit novinku' : 'Přidat novinku');
 })();
 </script>
 
-<?php if ($id !== null): ?>
+<?php if ($id !== null && !$formUnavailable): ?>
 <?php adminRenderContentLockRefreshScript('news', $id); ?>
 <?php endif; ?>
 

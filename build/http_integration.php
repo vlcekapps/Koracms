@@ -24,6 +24,7 @@ require_once __DIR__ . '/rc_editor_integrity_http.php';
 require_once __DIR__ . '/rc_place_integrity_http.php';
 require_once __DIR__ . '/rc_content_picker_http.php';
 require_once __DIR__ . '/rc_food_card_integrity_http.php';
+require_once __DIR__ . '/rc_news_integrity_http.php';
 require_once __DIR__ . '/rc_board_integrity_http.php';
 require_once __DIR__ . '/shop_http.php';
 
@@ -755,6 +756,7 @@ try {
     httpIntegrationPrintResult('rc2_place_integrity_http', rcPlaceIntegrityHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_content_picker_http', rcContentPickerHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_food_card_integrity_http', rcFoodCardIntegrityHttpChecks($pdo, $baseUrl, $adminSession), $failures);
+    httpIntegrationPrintResult('rc2_news_integrity_http', rcNewsIntegrityHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_board_newsletter_integrity_http', rcBoardIntegrityHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('digital_shop_http', shopHttpChecks($pdo, $baseUrl, $adminSession), $failures);
 

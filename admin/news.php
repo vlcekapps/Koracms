@@ -4,9 +4,17 @@ requireLogin(BASE_URL . '/admin/login.php');
 requireModuleEnabled('news');
 
 $pdo = db_connect();
+$deleteError = trim((string)($_GET['delete_error'] ?? ''));
+$deleteErrorId = inputInt('get', 'delete_error_id');
+$deleteErrorMessage = match ($deleteError) {
+    'confirm_required' => 'Novinka nebyla smazána. Potvrďte přesun vybrané novinky do Koše.',
+    'invalid' => 'Novinka už není dostupná nebo k ní nemáte oprávnění. Nebyla provedena nová změna.',
+    'save' => 'Novinku se nepodařilo přesunout do Koše. Zkontrolujte její stav a případně akci zopakujte.',
+    default => '',
+};
 $q = trim((string)($_GET['q'] ?? ''));
 $statusFilter = trim((string)($_GET['status'] ?? 'all'));
-$allowedStatusFilters = ['all', 'pending', 'published'];
+$allowedStatusFilters = ['all', 'draft', 'pending', 'published'];
 if (!in_array($statusFilter, $allowedStatusFilters, true)) {
     $statusFilter = 'all';
 }
@@ -26,10 +34,9 @@ if ($q !== '') {
     $params[] = '%' . $q . '%';
 }
 
-if ($statusFilter === 'pending') {
-    $whereParts[] = "COALESCE(n.status, 'published') = 'pending'";
-} elseif ($statusFilter === 'published') {
-    $whereParts[] = "COALESCE(n.status, 'published') = 'published'";
+if ($statusFilter !== 'all') {
+    $whereParts[] = "COALESCE(n.status, 'published') = ?";
+    $params[] = $statusFilter;
 }
 
 $whereSql = 'WHERE ' . implode(' AND ', $whereParts);
@@ -73,9 +80,13 @@ if ($pagerBaseUrl === '?') {
 
 adminHeader('Novinky');
 ?>
+<?php if ($deleteErrorMessage !== ''): ?><p id="news-delete-error" class="error" role="alert" aria-atomic="true"><?= h($deleteErrorMessage) ?></p><?php endif; ?>
+<?php if (($_GET['msg'] ?? '') === 'deleted'): ?><p class="success" role="status">Novinka byla přesunuta do Koše.</p><?php endif; ?>
 <p><a href="news_form.php" class="btn">+ Přidat novinku</a></p>
 
-<form method="get" class="button-row button-row--baseline admin-stack-sm">
+<form method="get" class="admin-stack-sm">
+  <fieldset class="admin-filter-fieldset button-row button-row--baseline">
+    <legend class="sr-only">Filtrování novinek</legend>
   <div>
     <label for="q" class="visually-hidden">Hledat v novinkách</label>
     <input type="search" id="q" name="q" placeholder="Hledat v novinkách…" value="<?= h($q) ?>" class="admin-search-input">
@@ -84,6 +95,7 @@ adminHeader('Novinky');
     <label for="status">Stav</label>
     <select id="status" name="status">
       <option value="all"<?= $statusFilter === 'all' ? ' selected' : '' ?>>Vše</option>
+      <option value="draft"<?= $statusFilter === 'draft' ? ' selected' : '' ?>>Koncepty</option>
       <option value="published"<?= $statusFilter === 'published' ? ' selected' : '' ?>>Publikované</option>
       <option value="pending"<?= $statusFilter === 'pending' ? ' selected' : '' ?>>Čekající</option>
     </select>
@@ -92,6 +104,7 @@ adminHeader('Novinky');
   <?php if ($q !== '' || $statusFilter !== 'all'): ?>
     <a href="news.php" class="btn">Zrušit filtr</a>
   <?php endif; ?>
+  </fieldset>
 </form>
 
 <?php if (empty($items)): ?>
@@ -135,6 +148,8 @@ adminHeader('Novinky');
         <td>
           <?php if ($item['status'] === 'pending'): ?>
             <strong class="status-badge status-badge--pending">Čeká na schválení</strong>
+          <?php elseif ($item['status'] === 'draft'): ?>
+            Koncept
           <?php else: ?>
             Publikováno
           <?php endif; ?>
@@ -159,9 +174,16 @@ adminHeader('Novinky');
             <button type="submit" class="btn" data-confirm="Vytvořit kopii novinky?">Duplikovat</button>
           </form>
           <form action="news_delete.php" method="post">
+            <fieldset>
+              <legend class="sr-only">Přesun novinky do Koše: <?= h((string)$item['title']) ?></legend>
             <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
             <input type="hidden" name="id" value="<?= (int)$item['id'] ?>">
-            <button type="submit" class="btn btn-danger" data-confirm="Smazat novinku?">Smazat</button>
+            <?php $confirmField = 'confirm_news_delete_' . (int)$item['id'];
+        $confirmErrors = $deleteError === 'confirm_required' && $deleteErrorId === (int)$item['id'] ? [$confirmField] : []; ?>
+            <label for="<?= h($confirmField) ?>"><input type="checkbox" id="<?= h($confirmField) ?>" name="<?= h($confirmField) ?>" value="1"<?= adminFieldAttributes($confirmField, $confirmErrors) ?>> Potvrzuji přesun novinky „<?= h((string)$item['title']) ?>“ do Koše</label>
+            <?php adminRenderFieldError($confirmField, $confirmErrors, [], 'Nejprve potvrďte přesun této novinky do Koše.'); ?>
+            <button type="submit" class="btn btn-danger">Přesunout do Koše</button>
+            </fieldset>
           </form>
         </td>
       </tr>

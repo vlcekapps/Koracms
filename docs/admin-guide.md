@@ -1392,9 +1392,12 @@ Pokud `meta title` nebo `meta description` nevyplníte, veřejný detail použij
 ### Co je nové v admin workflow
 
 - Přehled `Novinky` nově umí fulltext, stavový filtr a stránkování.
+- Koncepty mají vlastní filtr a v tabulce se neoznačují jako publikované. Autor bez schvalovacího oprávnění může zachovat publikovaný stav své již zveřejněné novinky; nový nebo dosud neveřejný obsah dál vyžaduje schválení.
 - Filtrovaný seznam si drží stabilní návrat i po bulk akci nebo schválení položky.
 - Revize nově zachycují nejen text, ale i `unpublish_at`, interní poznámku a SEO pole.
+- Revize zahrnují také `publish_at`. Obsah, náhledový token, revize a případný redirect se zapisují společně; při selhání některého zápisu se změny vrátí a editor zachová zadané hodnoty jen pro tuto novinku. Chyba je vysvětlena textovým hlášením. Pokud novinka mezitím zmizí, skončí v Koši nebo k ní ztratíte oprávnění, můžete zachránit zadané texty, ale uložení je nedostupné.
 - Při změně slugu se stará adresa uloží jako redirect na nový canonical tvar.
+- Jednotlivý přesun do Koše vyžaduje zaškrtnout potvrzení u konkrétní novinky. Potvrzení se neobnovuje z konceptu; chybějící potvrzení má vlastní propojenou chybu. Opakovaná nebo neoprávněná akce se neoznačí jako nové úspěšné smazání.
 
 ### Veřejný výpis a detail
 

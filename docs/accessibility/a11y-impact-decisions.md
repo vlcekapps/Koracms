@@ -14,6 +14,14 @@ Záznam je povinný u nového nebo podstatně změněného formuláře, dialogu,
 
 ## Rozhodnutí
 
+### 2026-12-12: RC audit Novinek, spolehlivé uložení a potvrzený Koš
+
+- Datum a rozsah: `admin/news_save.php`, `admin/news_form.php`, přehled a samostatný přesun Novinek do Koše, snapshot revizí. Registr: `docs/rc2-module-audit-2026-09.md`, RC2-67 až RC2-71. Schéma, veřejné URL ani `VERSION` se nemění.
+- Dotčená kritéria: `1.3.1`, `3.3.1`, `3.3.3`, `3.3.4`, `3.3.7`, `4.1.2`, `4.1.3`.
+- Rozhodnutí: provozní chyba zachovává běžné texty, metadata a publikační data pro konkrétní editor, nikoli CSRF nebo souhlasy. Nedostupná novinka poskytne texty k záchraně, alert a nedostupné tlačítko s existujícím popisem; neodhalí cizí uložený obsah. Smazání má vlastní fieldset/legend, label s názvem novinky, čerstvý checkbox `confirm_news_delete_ID` a field-level chybu. Filtr má pojmenovaný fieldset ve stávajícím vizuálním stylu. Koncept je pojmenován textem a lze jej filtrovat; publikovaný stav autora se při běžné editaci tiše neztratí. Stav hlavní WCAG matice se nezvyšuje na Supports.
+- Automatizovaný důkaz: `build/rc_news_integrity_http.php` volá skutečné handlery, vyvolává cílené chyby MySQL zápisu, revizí a redirectu a porovnává řádky včetně tokenu i historie. DOM ověřuje jedinečné cíle ARIA, zachování dat, chyby a čerstvé potvrzení. Scénáře pokrývají vlastní/cizí novinku pod autorem, zákaz obejití schválení, Koš, HTTP metody, CSRF a vypnutý modul. `build/unit_tests.php` ověřuje snapshot publikačních dat bez náhledového tokenu. Zapojení chrání `build/runtime_audit.php`; vše běží v `composer ci:module-ready`.
+- Ruční ověření nebo zbývající riziko: NVDA/Firefox, klávesnice, zoom/reflow a vlastní šablony zůstávají ručním krokem. DOM není certifikace. Sekvenční HTTP scénáře ani locking read nedokazují slučování souběžných editací; content lock a domluva autorů zůstávají důležité. Doručení moderátorského e-mailu se tímto blokem neprohlašuje za ověřené.
+
 ### 2026-10-19: Jednotný čas viditelnosti Vývěsky
 
 - Rozsah: kontrola přílohy `board/file.php`, administrační náhled/evidence zveřejnění, schválení/obnova/hromadné změny a odběratelská notifikace. RC2-66 v modulovém RC auditu.

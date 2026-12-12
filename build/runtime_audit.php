@@ -17070,7 +17070,9 @@ foreach ([
     'news overview' => [
         'source' => $newsOverviewSource,
         'fragments' => [
-            'button-row button-row--baseline admin-stack-sm',
+            '<form method="get" class="admin-stack-sm">',
+            '<fieldset class="admin-filter-fieldset button-row button-row--baseline">',
+            '<legend class="sr-only">Filtrování novinek</legend>',
             'class="admin-search-input"',
             'class="table-meta"',
         ],
@@ -24439,6 +24441,39 @@ if ($boardClockIssues === []) {
 } else {
     $failures++;
     foreach ($boardClockIssues as $issue) {
+        echo '- ' . $issue . "\n";
+    }
+}
+
+echo "=== rc2_news_write_integrity_contract ===\n";
+$newsIntegrityIssues = [];
+foreach ([
+    'admin/news_save.php' => ["requireHttpMethods(['POST'])", '$pdo->beginTransaction()', 'FOR UPDATE',
+        'WHERE id = ? AND deleted_at IS NULL', 'newsRevisionSnapshot($savedData), true)',
+        'newsPublicPath($savedData), 301, true)', '$pdo->commit()', '$pdo->rollBack()', "\$redirectToForm(\$isSlugConflict ? 'slug' : 'save')"],
+    'admin/news_form.php' => ["requireModuleEnabled('news')", "'save' =>", "'missing' =>", '$formUnavailable',
+        'disabled aria-describedby="form-error"', "\$storedStatus === 'published'"],
+    'admin/news_delete.php' => ["requireHttpMethods(['POST'])", 'verifyCsrf()', "\$_POST['confirm_news_delete_' . \$id]", "!== '1'", '$stmt->rowCount()'],
+    'admin/news.php' => ['confirm_news_delete_', "['all', 'draft', 'pending', 'published']", "\$item['status'] === 'draft'", 'adminRenderFieldError($confirmField'],
+    'build/rc_news_integrity_http.php' => ['Owned news revision failure', 'Owned news redirect failure',
+        'News save failure lost accessible draft', 'Missing/duplicate news ARIA target', 'Author bypassed news approval',
+        'News accepted absent/invalid deletion confirmation', 'News stale save modified trash'],
+    'build/http_integration.php' => ['rcNewsIntegrityHttpChecks('],
+    'build/unit_tests.php' => ['news revision retains scheduled publication', 'news revision excludes preview token'],
+    'docs/accessibility/a11y-impact-decisions.md' => ['2026-12-12', 'rc_news_integrity_http.php'],
+] as $file => $fragments) {
+    $source = (string)file_get_contents(__DIR__ . '/../' . $file);
+    foreach ($fragments as $fragment) {
+        if (!str_contains($source, $fragment)) {
+            $newsIntegrityIssues[] = $file . ' missing news protection: ' . $fragment;
+        }
+    }
+}
+if ($newsIntegrityIssues === []) {
+    echo "OK\n";
+} else {
+    $failures++;
+    foreach ($newsIntegrityIssues as $issue) {
         echo '- ' . $issue . "\n";
     }
 }

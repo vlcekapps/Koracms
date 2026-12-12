@@ -107,6 +107,10 @@ function requireLogin(mixed ...$args): void
 function requireModuleEnabled(mixed ...$args): void
 {
 }
+function requireHttpMethods(array $methods): void
+{
+    // HTTP method enforcement is exercised by the real endpoint integration.
+}
 function verifyCsrf(): void
 {
 }

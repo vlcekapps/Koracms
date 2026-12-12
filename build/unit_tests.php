@@ -2850,6 +2850,14 @@ assert_equals(null, podcastEpisodeNeighbors($podcastNeighborEpisodes, 10)['previ
 assert_equals(null, podcastEpisodeNeighbors($podcastNeighborEpisodes, 30)['next'], 'last podcast episode has no next');
 assert_equals(['previous' => null, 'next' => null], podcastEpisodeNeighbors($podcastNeighborEpisodes, 99), 'missing podcast episode has no neighbors');
 
+test_section('Novinky – historie plánovaného zveřejnění');
+$newsRevision = newsRevisionSnapshot(['title' => 'Novinka', 'slug' => 'novinka', 'content' => 'Text',
+    'publish_at' => '2026-12-12 12:00:00', 'unpublish_at' => '2026-12-13 12:00:00', 'preview_token' => 'private-token']);
+assert_equals('2026-12-12 12:00:00', $newsRevision['publish_at'], 'news revision retains scheduled publication');
+assert_equals('2026-12-13 12:00:00', $newsRevision['unpublish_at'], 'news revision retains scheduled withdrawal');
+assert_equals('', newsRevisionSnapshot([])['publish_at'], 'legacy news without schedule has empty revision value');
+assert_false(array_key_exists('preview_token', $newsRevision), 'news revision excludes preview token');
+
 // ═══════════════════════════════════════════════════════════════════════════
 // SOUHRN
 // ═══════════════════════════════════════════════════════════════════════════

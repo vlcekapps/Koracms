@@ -3,16 +3,18 @@
 require_once __DIR__ . '/layout.php';
 requireLogin(BASE_URL . '/admin/login.php');
 requireModuleEnabled('news');
+requireHttpMethods(['POST']);
 verifyCsrf();
 
 $pdo = db_connect();
 $id = inputInt('post', 'id');
-$title = trim((string)($_POST['title'] ?? ''));
-$submittedSlug = trim((string)($_POST['slug'] ?? ''));
-$content = trim((string)($_POST['content'] ?? ''));
-$adminNote = trim((string)($_POST['admin_note'] ?? ''));
-$metaTitle = mb_substr(trim((string)($_POST['meta_title'] ?? '')), 0, 160);
-$metaDescription = trim((string)($_POST['meta_description'] ?? ''));
+$textField = static fn (string $key): string => is_string($_POST[$key] ?? null) ? trim($_POST[$key]) : '';
+$title = $textField('title');
+$submittedSlug = $textField('slug');
+$content = $textField('content');
+$adminNote = $textField('admin_note');
+$metaTitle = mb_substr($textField('meta_title'), 0, 160);
+$metaDescription = $textField('meta_description');
 
 $redirectBase = BASE_URL . '/admin/news_form.php';
 $redirectToForm = static function (string $errorCode) use ($redirectBase, $id) {
@@ -24,7 +26,7 @@ $redirectToForm = static function (string $errorCode) use ($redirectBase, $id) {
     exit;
 };
 
-$publishAtInput = trim((string)($_POST['publish_at'] ?? ''));
+$publishAtInput = $textField('publish_at');
 $publishAtSql = null;
 if ($publishAtInput !== '') {
     $publishAtSql = validateDateTimeLocal($publishAtInput);
@@ -33,7 +35,7 @@ if ($publishAtInput !== '') {
     }
 }
 
-$unpublishAtInput = trim((string)($_POST['unpublish_at'] ?? ''));
+$unpublishAtInput = $textField('unpublish_at');
 $unpublishAtSql = null;
 if ($unpublishAtInput !== '') {
     $unpublishAtSql = validateDateTimeLocal($unpublishAtInput);
@@ -44,30 +46,6 @@ if ($unpublishAtInput !== '') {
 
 if ($title === '' || $content === '') {
     $redirectToForm('required');
-}
-
-$existingItem = null;
-if ($id !== null) {
-    if (canManageOwnNewsOnly()) {
-        $existingStmt = $pdo->prepare(
-            "SELECT id, author_id
-             FROM cms_news
-             WHERE id = ? AND author_id = ? AND deleted_at IS NULL"
-        );
-        $existingStmt->execute([$id, currentUserId()]);
-    } else {
-        $existingStmt = $pdo->prepare(
-            "SELECT id, author_id
-             FROM cms_news
-             WHERE id = ? AND deleted_at IS NULL"
-        );
-        $existingStmt->execute([$id]);
-    }
-    $existingItem = $existingStmt->fetch() ?: null;
-    if (!$existingItem) {
-        header('Location: ' . BASE_URL . '/admin/news.php');
-        exit;
-    }
 }
 
 $slug = newsSlug($submittedSlug !== '' ? $submittedSlug : $title);
@@ -81,126 +59,69 @@ if ($submittedSlug !== '' && $uniqueSlug !== $slug) {
 }
 $slug = $uniqueSlug;
 
-if ($existingItem) {
-    $oldStmt = $pdo->prepare("SELECT * FROM cms_news WHERE id = ?");
-    $oldStmt->execute([$id]);
-    $oldData = $oldStmt->fetch() ?: null;
-
-    if ($oldData && ($oldData['preview_token'] ?? '') === '') {
+$wasNew = $id === null;
+try {
+    $pdo->beginTransaction();
+    $oldData = null;
+    $ownerSql = canManageOwnNewsOnly() ? ' AND author_id = ?' : '';
+    $ownerParams = canManageOwnNewsOnly() ? [currentUserId()] : [];
+    if ($id !== null) {
+        $existingStmt = $pdo->prepare('SELECT * FROM cms_news WHERE id = ? AND deleted_at IS NULL' . $ownerSql . ' FOR UPDATE');
+        $existingStmt->execute([$id, ...$ownerParams]);
+        $oldData = $existingStmt->fetch() ?: null;
+        if ($oldData === null) {
+            $pdo->rollBack();
+            $redirectToForm('missing');
+        }
+    }
+    $status = $textField('article_status');
+    if (!in_array($status, ['draft', 'pending', 'published'], true)) {
+        $status = $oldData['status'] ?? 'draft';
+    }
+    if ($status === 'published' && !currentUserHasCapability('news_approve')) {
+        $status = ($oldData['status'] ?? '') === 'published' ? 'published' : 'pending';
+    }
+    $previewToken = (string)($oldData['preview_token'] ?? '');
+    if ($previewToken === '') {
         $previewToken = bin2hex(random_bytes(16));
-        $pdo->prepare("UPDATE cms_news SET preview_token = ? WHERE id = ?")->execute([$previewToken, $id]);
     }
-
-    if ($oldData) {
-        saveRevision(
-            $pdo,
-            'news',
-            $id,
-            newsRevisionSnapshot($oldData),
-            newsRevisionSnapshot([
-                'title' => $title,
-                'slug' => $slug,
-                'content' => $content,
-                'unpublish_at' => $unpublishAtSql,
-                'admin_note' => $adminNote,
-                'meta_title' => $metaTitle,
-                'meta_description' => $metaDescription,
-            ])
-        );
-    }
-
-    $oldPath = $oldData ? newsPublicPath($oldData) : '';
-
-    $requestedStatus = trim($_POST['article_status'] ?? '');
-    if (!in_array($requestedStatus, ['draft', 'pending', 'published'], true)) {
-        $requestedStatus = $oldData['status'] ?? 'published';
-    }
-    if ($requestedStatus === 'published' && !currentUserHasCapability('news_approve')) {
-        $requestedStatus = (($oldData['status'] ?? '') === 'published') ? 'published' : 'pending';
-    }
-    $status = $requestedStatus;
-
-    // Při první publikaci aktualizovat created_at na čas publikace
-    $publishingNow = $status === 'published' && ($oldData['status'] ?? '') !== 'published';
-    $createdAtClause = $publishingNow ? ', created_at = NOW()' : '';
-
-    if (canManageOwnNewsOnly()) {
-        $stmt = $pdo->prepare(
-            "UPDATE cms_news
-             SET title = ?, slug = ?, content = ?, publish_at = ?, unpublish_at = ?, status = ?, admin_note = ?, meta_title = ?, meta_description = ?,
-                 author_id = COALESCE(author_id, ?), updated_at = NOW(){$createdAtClause}
-             WHERE id = ? AND author_id = ?"
-        );
-        $stmt->execute([
-            $title,
-            $slug,
-            $content,
-            $publishAtSql,
-            $unpublishAtSql,
-            $status,
-            $adminNote,
-            $metaTitle,
-            $metaDescription,
-            currentUserId(),
-            $id,
-            currentUserId(),
-        ]);
+    $values = [$title, $slug, $content, $publishAtSql, $unpublishAtSql, $status, $adminNote, $metaTitle, $metaDescription, $previewToken, currentUserId()];
+    if ($oldData !== null) {
+        $createdAtClause = $status === 'published' && ($oldData['status'] ?? '') !== 'published' ? ', created_at = NOW()' : '';
+        $pdo->prepare(
+            "UPDATE cms_news SET title = ?, slug = ?, content = ?, publish_at = ?, unpublish_at = ?, status = ?,
+             admin_note = ?, meta_title = ?, meta_description = ?, preview_token = ?, author_id = COALESCE(author_id, ?),
+             updated_at = NOW(){$createdAtClause} WHERE id = ? AND deleted_at IS NULL{$ownerSql}"
+        )->execute([...$values, $id, ...$ownerParams]);
+        $savedStmt = $pdo->prepare('SELECT * FROM cms_news WHERE id = ?');
+        $savedStmt->execute([$id]);
+        $savedData = $savedStmt->fetch();
+        saveRevision($pdo, 'news', $id, newsRevisionSnapshot($oldData), newsRevisionSnapshot($savedData), true);
+        upsertPathRedirect($pdo, newsPublicPath($oldData), newsPublicPath($savedData), 301, true);
     } else {
-        $stmt = $pdo->prepare(
-            "UPDATE cms_news
-             SET title = ?, slug = ?, content = ?, publish_at = ?, unpublish_at = ?, status = ?, admin_note = ?, meta_title = ?, meta_description = ?,
-                 author_id = COALESCE(author_id, ?), updated_at = NOW(){$createdAtClause}
-             WHERE id = ?"
-        );
-        $stmt->execute([
-            $title,
-            $slug,
-            $content,
-            $publishAtSql,
-            $unpublishAtSql,
-            $status,
-            $adminNote,
-            $metaTitle,
-            $metaDescription,
-            currentUserId(),
-            $id,
-        ]);
+        $pdo->prepare(
+            'INSERT INTO cms_news (title, slug, content, publish_at, unpublish_at, status, admin_note,
+             meta_title, meta_description, preview_token, author_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)'
+        )->execute($values);
+        $id = (int)$pdo->lastInsertId();
     }
+    $pdo->commit();
+} catch (Throwable $exception) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    koraLog('warning', 'news save failed', ['id' => $id, 'exception' => $exception]);
+    $isSlugConflict = $exception instanceof PDOException && (int)($exception->errorInfo[1] ?? 0) === 1062;
+    $redirectToForm($isSlugConflict ? 'slug' : 'save');
+}
 
-    upsertPathRedirect($pdo, $oldPath, newsPublicPath(['id' => $id, 'slug' => $slug]));
-    logAction('news_edit', "id={$id} title={$title} slug={$slug}");
-} else {
-    $requestedStatus = trim($_POST['article_status'] ?? '');
-    if (!in_array($requestedStatus, ['draft', 'pending', 'published'], true)) {
-        $requestedStatus = 'draft';
-    }
-    if ($requestedStatus === 'published' && !currentUserHasCapability('news_approve')) {
-        $requestedStatus = 'pending';
-    }
-    $status = $requestedStatus;
-    $authorId = currentUserId();
-    $previewToken = bin2hex(random_bytes(16));
-    $pdo->prepare(
-        "INSERT INTO cms_news (
-            title, slug, content, publish_at, unpublish_at, admin_note, meta_title, meta_description, preview_token, status, author_id
-         ) VALUES (?,?,?,?,?,?,?,?,?,?,?)"
-    )->execute([
-        $title,
-        $slug,
-        $content,
-        $publishAtSql,
-        $unpublishAtSql,
-        $adminNote,
-        $metaTitle,
-        $metaDescription,
-        $previewToken,
-        $status,
-        $authorId,
-    ]);
-    $id = (int)$pdo->lastInsertId();
-    logAction('news_add', "id={$id} title={$title} slug={$slug} status={$status}");
-    if ($status === 'pending') {
+adminEditorFormFlashTake('news', $wasNew ? null : $id);
+logAction($wasNew ? 'news_add' : 'news_edit', "id={$id} title={$title} slug={$slug} status={$status}");
+if ($wasNew && $status === 'pending') {
+    try {
         notifyPendingContent('Novinka', $title, '/admin/news.php');
+    } catch (Throwable $exception) {
+        koraLog('warning', 'news pending notification failed', ['id' => $id, 'exception' => $exception]);
     }
 }
 

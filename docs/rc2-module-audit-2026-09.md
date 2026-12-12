@@ -1,5 +1,27 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Audit Novinek, 2026-12-12
+
+Výchozí revize `64c816c9`, čistá `main` synchronizovaná s `origin/main`. Cílený blok prochází ukládání, editor, stavový přehled a jednotlivý Koš Novinek; nejde o nové úplné řádkové ověření všech modulů. Nové tabulky nejsou potřebné: existující transakce, revize, redirecty a session flash stačí, takže `install.php`, `migrate.php`, schéma ani `VERSION` se nemění. Nevzniká release.
+
+| ID | Priorita | Nález | Oprava a regresní důkaz |
+|---|---|---|---|
+| RC2-67 | P2 | Náhledový token a revize se zapisovaly před aktualizací obsahu; chyba revize nebo redirectu mohla zůstat potlačená a ponechat částečný stav. | Zápis řádku, tokenu, striktní revize a redirectu v jedné transakci. HTTP spouští skutečný handler s cílenou MySQL chybou UPDATE, INSERT, revize a redirectu a porovnává řádky, tokeny i historii. |
+| RC2-68 | P2 | Oprávnění a nesmazaný stav se četly před zápisem, zatímco finální UPDATE už Koš nekontroloval; provozní chyba nevracela rozepsaný formulář. | Aktuální řádek a autor pod `FOR UPDATE`, opakovaný scope v UPDATE, rollback a ID-scoped obnova. Chybový návrat má alert; nedostupný editor umožní záchranu vlastních zadaných textů bez uložení. HTTP ověřuje autora, cizí obsah, Koš a DOM/ARIA, nikoli všechny InnoDB souběhy. |
+| RC2-69 | P2 | Přehled označoval koncept jako publikovaný a neměl filtr konceptů. Autor bez `news_approve` neměl v editoru volbu již existujícího publikovaného stavu, takže prohlížeč mohl zvolit koncept. | Pravdivý text a filtr; již publikovaný stav lze zachovat, ale nový obsah autora stále přejde jen do schvalování. Obojí se ověřuje skutečným HTTP/DOM pod omezeným účtem. |
+| RC2-70 | P2 | Jednotlivé mazání spoléhalo jen na JS dialog; nepotvrzený platný POST mazal a opakovaný nebo neoprávněný no-op se vydával za běžný úspěch. | Čerstvý přesný `confirm_news_delete_ID`, serverové ověření, rowCount, textové hlášení a field-level chyba s existujícím cílem. HTTP odmítá absentující/cizí/neplatný souhlas, cizí novinku, CSRF, GET a vypnutý modul. |
+| RC2-71 | P3 | Revize nezachycovaly změnu `publish_at`. | Snapshot doplněn o datum plánovaného zveřejnění, bez tokenů. Unit ověřuje nové i legacy hodnoty a HTTP skutečnou revizi. |
+
+### Ověření a omezení
+
+Cílená sada `build/rc_news_integrity_http.php` používá vlastní označené řádky, omezené chybové triggery a vlastní autorskou relaci; v `finally` je uklízí a vrací stav modulu. Neposílá skutečné e-maily a nemaže běžný obsah. Plánované publikační časy, sloupec Koše a oprávnění zůstávají autoritativní. Nejde o novou ochranu všech souběhů nebo distribuované exactly-once doručení notifikací.
+
+Finální samostatný `composer ci:module-ready` na PHP 8.3.37 skončil s kódem 0: lint, styl, statická analýza, schema/module/ACR a release audity, všech 1 633 unit testů, izolované RC regrese v obou PDO režimech, skutečné MySQL testy, runtime audit a celá HTTP integrace. Nové `rc2_news_write_integrity_contract` a `rc2_news_integrity_http` prošly. Jedinou provozní výjimkou je `smtp_connectivity = SKIP`, nikoli potvrzení doručování. Samostatně prošla také úplná HTTP integrace a cílený PHPStan level 6 nad čtyřmi upravenými administračními soubory. `git diff --check` je čistý.
+
+První úplný běh zachytil zastaralou statickou kontrolu původního zápisu CSS tříd filtru Novinek. Kontrola nyní vyžaduje původní rozložení v novém pojmenovaném fieldsetu, nikoli vypnutí pravidla. Druhý pokus se střetl se mnou současně spuštěnou HTTP sadou o společný testovací zámek; šlo o chybu organizace ověřování. Po dokončení a úklidu obou procesů se celá sada znovu spustila samostatně a prošla. Zámky, timeout selftestu ani produkční ochrany se neoslabovaly.
+
+ACR rozhodnutí je v `docs/accessibility/a11y-impact-decisions.md`. NVDA/Firefox, klávesnice, zoom/reflow, vlastní šablony a hostingové SMTP zůstávají ručními kroky. GitHub CI se ověřuje samostatně na výsledném pushnutém commitu, nikoli podle starší zelené revize.
+
 ## Audit Food lístků a navazujících časových kontrol, 2026-10-19
 
 Výchozí revize `d8f573bb`, čistá synchronizovaná `main`. Tento blok pokrývá ukládání samotného lístku, jeho přehled a jednotlivý přesun do Koše. Následná úplná sada odhalila také rozdílné časové zdroje v testovacích Fio datech a skutečné viditelnosti Vývěsky; průchod je rozšířen jen o tyto doložené chyby a navazující publikační call sites. Nejde o nový audit všech strukturálních editorů, poptávek nebo celého CMS. `install.php`, `migrate.php`, schéma ani `VERSION` se nemění: oprava používá existující transakce, revize, redirecty, hodiny a session flash; nevzniká release.

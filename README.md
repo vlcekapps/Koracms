@@ -28,6 +28,8 @@ Koš napříč moduly zamyká a ověřuje smazanou položku před úklidem souvi
 
 Uložení Food lístku zahrnuje změnu aktuální nabídky, revize a canonical redirect v jedné transakci. Po chybě zůstanou rozepsané hodnoty v konkrétním editoru; lístek v Koši nelze měnit a jeho texty lze při odmítnutém uložení zachránit. Samostatný přesun do Koše vyžaduje nové potvrzení, které se neobnovuje z konceptu. HTTP regrese a [Food ACR](docs/accessibility/modules/food.md) ověřují rollback a přístupnost chyb, nikoli ruční průchod čtečkou.
 
+Novinky ukládají obsah, náhledový token, revize i přesměrování společně, s opětovnou kontrolou autorství a Koše. Při chybě zůstávají zadané hodnoty v konkrétním editoru. Přehled rozlišuje koncepty, čekající a publikované zprávy; jednotlivý přesun do Koše vyžaduje nové potvrzení. [ACR rozhodnutí](docs/accessibility/a11y-impact-decisions.md) a HTTP regrese pokrývají přístupné chyby a hranice oprávnění, nikoli ruční certifikaci WCAG.
+
 Vývěska používá pro souborový přístup, evidenci a rozhodování o upozornění stejné databázové hodiny jako veřejný výpis. Odlišné pásmo PHP neodloží právě zveřejněnou přílohu přes půlnoc; neveřejné a plánované dokumenty zůstávají chráněné. Regrese porovnává PHP a SQL pravidla ve třech časových pásmech bez změny nastavení serveru.
 
 - [Proč Kora CMS?](#proč-kora-cms)
