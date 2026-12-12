@@ -180,6 +180,7 @@
         </div>
 
         <div class="field">
+          <input type="hidden" name="captcha_id" value="<?= h((string)($captchaId ?? '')) ?>">
           <label for="captcha">Ověření: kolik je <?= h($captchaExpr) ?>? <span aria-hidden="true">*</span></label>
           <input type="text" id="captcha" name="captcha" class="form-control form-control--compact" required
                  aria-required="true" inputmode="numeric" autocomplete="off">

@@ -77,7 +77,7 @@ $formErrorsHeadingId = 'form-errors-heading-' . $formFeedbackIdSuffix;
               $helpText = trim((string)($field['help_text'] ?? ''));
 
               if ($fieldType === 'hidden') {
-                  $name = h((string)$field['name']);
+                  $name = h(publicFormInputName((string)$field['name']));
                   $defaultValue = (string)($field['default_value'] ?? '');
                   ?>
                   <input type="hidden" name="<?= $name ?>" value="<?= h((string)$defaultValue) ?>">
@@ -108,7 +108,7 @@ $formErrorsHeadingId = 'form-errors-heading-' . $formFeedbackIdSuffix;
                   echo '<div class="form-fields-grid">';
               }
 
-              $name = h((string)$field['name']);
+              $name = h(publicFormInputName((string)$field['name']));
               $label = h((string)$field['label']);
               $required = (int)$field['is_required'];
               $defaultValue = (string)($field['default_value'] ?? '');
@@ -120,7 +120,7 @@ $formErrorsHeadingId = 'form-errors-heading-' . $formFeedbackIdSuffix;
               $value = is_array($rawValue) ? '' : h((string)$rawValue);
               $fieldId = 'field-' . $name;
               $placeholder = h((string)($field['placeholder'] ?? ''));
-              $fieldErrorMessages = array_values(array_filter((array)($fieldErrors[$field['name']] ?? []), static fn($message): bool => trim((string)$message) !== ''));
+              $fieldErrorMessages = array_values(array_filter((array)($fieldErrors[publicFormInputName((string)$field['name'])] ?? []), static fn($message): bool => trim((string)$message) !== ''));
               $hasFieldError = $fieldErrorMessages !== [];
               $fieldHelpId = $helpText !== '' ? $fieldId . '-help' : '';
               $fieldErrorId = $fieldId . '-error';
@@ -140,7 +140,7 @@ $formErrorsHeadingId = 'form-errors-heading-' . $formFeedbackIdSuffix;
               $fieldLayoutWidth = normalizeFormFieldLayoutWidth((string)($field['layout_width'] ?? 'full'));
               $fieldClass = 'field form-field form-field--' . $fieldLayoutWidth . ' js-conditional-field';
               $conditionalAttributes = $showIfField !== ''
-                ? ' data-show-if-field="' . h($showIfField) . '" data-show-if-operator="' . h($showIfOperator) . '" data-show-if-value="' . h($showIfValue) . '"'
+                ? ' data-show-if-field="' . h(publicFormInputName($showIfField)) . '" data-show-if-operator="' . h($showIfOperator) . '" data-show-if-value="' . h($showIfValue) . '"'
                 : '';
               $conditionalHidden = !$isConditionallyVisible ? ' hidden aria-hidden="true"' : '';
             ?>
@@ -303,6 +303,7 @@ $formErrorsHeadingId = 'form-errors-heading-' . $formFeedbackIdSuffix;
               $captchaDescribedBy = implode(' ', $captchaDescribedByIds);
             ?>
             <div class="field form-field form-field--full">
+              <input type="hidden" name="captcha_id" value="<?= h((string)($captchaId ?? '')) ?>">
               <label for="captcha">Ověření: kolik je <?= h($captchaExpr) ?>? <span aria-hidden="true">*</span></label>
               <input type="text" id="captcha" name="captcha" class="form-control form-control--compact" required
                      aria-required="true" inputmode="numeric" autocomplete="off" aria-describedby="<?= h($captchaDescribedBy) ?>"<?= $captchaHasError ? ' aria-invalid="true"' : '' ?>>

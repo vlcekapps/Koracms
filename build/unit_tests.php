@@ -91,11 +91,6 @@ function test_session_string(string $key): string
     return isset($_SESSION[$key]) && is_string($_SESSION[$key]) ? $_SESSION[$key] : '';
 }
 
-function test_session_has(string $key): bool
-{
-    return array_key_exists($key, $_SESSION);
-}
-
 function test_failure_count(): int
 {
     global $_TEST_FAIL;
@@ -122,20 +117,57 @@ assert_equals('a &amp; b', h('a & b'), 'ampersand escaped');
 test_section('publicCaptchaErrorMessage()');
 
 $publicCaptchaErrorMessage = publicCaptchaErrorMessage();
-assert_contains('Chybná odpověď na ověřovací otázku.', $publicCaptchaErrorMessage, 'captcha error identifies invalid answer');
-assert_contains('Zkuste výpočet znovu a zadejte jen číslo.', $publicCaptchaErrorMessage, 'captcha error suggests how to fix the answer');
+assert_contains('Ověření se nezdařilo.', $publicCaptchaErrorMessage, 'captcha error identifies failed verification');
+assert_contains('Spočítejte aktuální příklad a zadejte jen číslo.', $publicCaptchaErrorMessage, 'captcha error suggests how to fix the answer');
 
 test_section('captchaVerify() strict one-time answer');
+$captchaOriginalPost = $_POST;
+$captchaOriginalSession = $_SESSION;
+$captchaOriginalMethod = $_SERVER['REQUEST_METHOD'] ?? null;
+$_SERVER['REQUEST_METHOD'] = 'POST';
 foreach (['42' => true, ' 42 ' => true, '042' => true, '42spam' => false,
     '42.5' => false, '4.2e1' => false, '+42' => false, '-42' => false,
     '' => false, '999999999999999999999999999999' => false] as $answer => $valid) {
-    $_SESSION['captcha_answer'] = 42;
-    assert_equals($valid, captchaVerify((string)$answer), 'captcha answer ' . var_export($answer, true));
-    assert_false(test_session_has('captcha_answer'), 'captcha is consumed even after a rejected answer');
-    assert_false(captchaVerify('42'), 'captcha cannot be replayed');
+    [, $captchaId] = captchaGenerate('contact');
+    $_SESSION['captcha_challenges'][$captchaId]['answer'] = 42;
+    $_POST = ['captcha_id' => $captchaId, 'captcha' => (string)$answer];
+    assert_equals($valid, captchaVerify('contact'), 'captcha answer ' . var_export($answer, true));
+    $_POST['captcha'] = '42';
+    assert_false(captchaVerify('contact'), 'even rejected answers cannot be replayed');
 }
-unset($_SESSION['captcha_answer']);
-assert_false(captchaVerify('0'), 'missing captcha does not accept zero');
+$_POST = ['captcha' => '0'];
+assert_false(captchaVerify('contact'), 'missing captcha does not accept zero');
+[$exercise, $firstCaptcha] = captchaGenerate('comment:1');
+[, $secondCaptcha] = captchaGenerate('comment:2');
+[$left, $right] = explode(' × ', $exercise);
+$_POST = ['captcha_id' => [$firstCaptcha], 'captcha' => (string)((int)$left * (int)$right)];
+assert_false(captchaVerify('comment:1'), 'reject malformed challenge id');
+$_POST['captcha_id'] = $firstCaptcha;
+assert_false(captchaVerify('comment:2'), 'another article cannot consume the first challenge');
+assert_true(captchaVerify('comment:1'), 'original article still accepts its own answer');
+assert_false(captchaVerify('comment:1'), 'a correct answer works only once');
+$_POST = ['captcha_id' => $secondCaptcha, 'captcha' => ['unexpected']];
+assert_false(captchaVerify('comment:2'), 'array answer rejected');
+assert_false(isset($_SESSION['captcha_challenges'][$secondCaptcha]), 'malformed answer consumed its own challenge');
+[, $oldestCaptcha] = captchaGenerate('contact');
+for ($i = 0; $i < 31; $i++) {
+    captchaGenerate('newsletter');
+}
+assert_equals(['', ''], captchaGenerate('contact', false), 'hidden form needs no captcha');
+$_SERVER['REQUEST_METHOD'] = 'HEAD';
+assert_equals(['', ''], captchaGenerate('contact'), 'HEAD needs no captcha');
+assert_true(isset($_SESSION['captcha_challenges'][$oldestCaptcha]), 'hidden forms do not evict real challenges');
+$_SERVER['REQUEST_METHOD'] = 'GET';
+captchaGenerate('newsletter');
+assert_equals(32, count($_SESSION['captcha_challenges']), 'session size bounded');
+assert_false(isset($_SESSION['captcha_challenges'][$oldestCaptcha]), 'oldest challenge evicted first');
+$_POST = $captchaOriginalPost;
+$_SESSION = $captchaOriginalSession;
+if ($captchaOriginalMethod === null) {
+    unset($_SERVER['REQUEST_METHOD']);
+} else {
+    $_SERVER['REQUEST_METHOD'] = $captchaOriginalMethod;
+}
 
 // ─── 2. inputInt() ──────────────────────────────────────────────────────────
 
@@ -1539,6 +1571,14 @@ assert_equals('bday', formFieldAutocompletePurpose('date', 'birth_date', 'Datum 
 assert_equals('', formFieldAutocompletePurpose('text', 'web_address', 'Adresa webu'), 'web address text fields do not get postal address autocomplete');
 assert_equals('', formFieldAutocompletePurpose('text', 'username', 'Uživatelské jméno'), 'username-like text fields are not treated as personal name');
 assert_equals('', formFieldAutocompletePurpose('text', 'tema_pozadavku', 'Téma požadavku'), 'generic text fields do not get autocomplete');
+
+test_section('Form Builder protected names');
+assert_equals('full_name', publicFormInputName('full_name'), 'regular field names stay stable');
+foreach (['captcha', 'captcha_id', 'csrf_token', 'hp_website'] as $technicalName) {
+    $customName = publicFormInputName($technicalName);
+    assert_false($customName === $technicalName, 'technical input stays separate: ' . $technicalName);
+    assert_false(publicFormInputName($customName) === $customName, 'escaped name cannot alias another input');
+}
 
 test_section('Form Builder error suggestions');
 

@@ -11,6 +11,11 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- **Vývojové kontroly**: test souběžného přístupu už nečeká na zámek obsazený právě běžícím databázovým auditem.
+
+- **Ověření ve více kartách**: otevření dalšího veřejného formuláře už nepřepisuje příklad z první karty. Vlastní šablony s matematickou otázkou potřebují nové skryté pole `captcha_id`; viz [příručka správce](docs/admin-guide.md#ověřovací-otázky-ve-veřejných-formulářích).
+- **Kontakt a Formuláře**: souhrn chyb v Kontaktu odkazuje na příslušná pole. Neplatný formát ani příliš dlouhé hodnoty už nevedou k chybě PHP nebo databáze. Vlastní pole se jménem technického vstupu mají při odesílání samostatné názvy, původní klíče odpovědí se nemění.
+
 - Import starších JSON souborů správně zpracuje vynechanou kategorii, termíny publikace a další nepovinná pole v článcích, událostech, galerii, lístcích, epizodách, FAQ a vývěsce bez varování o chybějícím klíči.
 - CSV exporty z Formulářů, Anket, Statistik a auditního logu už na PHP 8.4 nezapisují upozornění při každém řádku. Uvozovky se přenášejí i vedle zpětného lomítka. Text, který by tabulkový procesor mohl číst jako vzorec, dostane při exportu ochranný apostrof.
 - Blog už u schválených komentářů nezobrazuje kontaktní e-mail ani odkaz na něj. V režimu pro známé autory nestačí zadat dříve schválenou adresu: musí patřit přihlášenému potvrzenému účtu. Hosté mohou dál psát, jejich komentáře čekají na schválení.

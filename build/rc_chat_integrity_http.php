@@ -65,7 +65,8 @@ function rcChatIntegrityHttpChecks(PDO $pdo, string $baseUrl, array $adminSessio
         $check($token !== '' && $answer !== '', 'Chat form lacks CSRF or a usable captcha');
         return postUrl(
             $baseUrl . $path,
-            ['csrf_token' => $token, 'captcha' => $answer, 'hp_website' => ''] + $fields,
+            ['csrf_token' => $token, 'captcha' => $answer, 'hp_website' => '',
+                'captcha_id' => extractHiddenInputValue($page['body'], 'captcha_id')] + $fields,
             responseMergeCookies($page['headers'], $session['cookie']),
             0
         );

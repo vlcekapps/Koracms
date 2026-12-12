@@ -20,6 +20,11 @@ $errors        = [];
 $fieldErrors   = [];
 $success       = false;
 $referenceCode = '';
+$postedText = static fn (string $key): string => is_string($_POST[$key] ?? null) ? trim($_POST[$key]) : '';
+$senderName = $isPostRequest ? $postedText('sender_name') : $contactDefaults['name'];
+$from = $isPostRequest ? $postedText('from') : $contactDefaults['email'];
+$subject = $postedText('subject');
+$message = $postedText('message');
 
 if ($isPostRequest) {
     rateLimit('contact', 3, 120);
@@ -29,34 +34,32 @@ if ($isPostRequest) {
     } else {
         verifyCsrf();
 
-        $senderName = trim((string)($_POST['sender_name'] ?? ''));
-        $from       = trim((string)($_POST['from'] ?? ''));
-        $subject    = trim((string)($_POST['subject'] ?? ''));
-        $message    = trim((string)($_POST['message'] ?? ''));
         $topicId    = inputInt('post', 'topic_id');
         $topic      = $topicId !== null ? contactTopicById($pdo, $topicId, true) : null;
 
-        if ($from === '' || !filter_var($from, FILTER_VALIDATE_EMAIL)) {
-            $errors[] = 'Zadejte platnou e-mailovou adresu odesílatele.';
+        if (!is_string($_POST['sender_name'] ?? '') || mb_strlen($senderName) > 255 || preg_match('/[\r\n]/', $senderName)) {
+            $fieldErrors['sender_name'] = 'Zadejte jméno na jednom řádku, nejvýše 255 znaků.';
+        }
+        if ($from === '' || strlen($from) > 255 || !filter_var($from, FILTER_VALIDATE_EMAIL)) {
             $fieldErrors['from'] = 'Zadejte platnou e-mailovou adresu odesílatele.';
         }
         if ($topicRequired && $topic === null) {
-            $errors[] = 'Vyberte téma dotazu.';
             $fieldErrors['topic_id'] = 'Vyberte téma dotazu.';
         }
         if ($subject === '') {
-            $errors[] = 'Předmět je povinný.';
             $fieldErrors['subject'] = 'Předmět je povinný.';
+        } elseif (mb_strlen($subject) > 255 || preg_match('/[\r\n]/', $subject)) {
+            $fieldErrors['subject'] = 'Zadejte předmět na jednom řádku, nejvýše 255 znaků.';
         }
         if ($message === '') {
-            $errors[] = 'Zpráva je povinná.';
             $fieldErrors['message'] = 'Zpráva je povinná.';
+        } elseif (strlen($message) > 65535) {
+            $fieldErrors['message'] = 'Zpráva je příliš dlouhá. Zkraťte ji nebo rozdělte do více zpráv.';
         }
-        if (!captchaVerify($_POST['captcha'] ?? '')) {
-            $captchaError = publicCaptchaErrorMessage();
-            $errors[] = $captchaError;
-            $fieldErrors['captcha'] = $captchaError;
+        if (!captchaVerify('contact')) {
+            $fieldErrors['captcha'] = publicCaptchaErrorMessage();
         }
+        $errors = $fieldErrors;
 
         if (empty($errors)) {
             $referenceCode = uniqueContactReferenceCode($pdo);
@@ -107,7 +110,7 @@ if ($isPostRequest) {
     }
 }
 
-$captchaExpr = captchaGenerate();
+[$captchaExpr, $captchaId] = captchaGenerate('contact', !$success);
 
 renderPublicPage([
     'title' => 'Kontakt – ' . $siteName,
@@ -123,13 +126,14 @@ renderPublicPage([
         'referenceCode' => $referenceCode,
         'topics' => $topics,
         'topicRequired' => $topicRequired,
+        'captchaId' => $captchaId,
         'captchaExpr' => $captchaExpr,
         'formData' => [
-            'sender_name' => $isPostRequest ? trim((string)($_POST['sender_name'] ?? '')) : $contactDefaults['name'],
-            'from' => $isPostRequest ? trim((string)($_POST['from'] ?? '')) : $contactDefaults['email'],
-            'topic_id' => trim((string)($_POST['topic_id'] ?? '')),
-            'subject' => trim($_POST['subject'] ?? ''),
-            'message' => trim($_POST['message'] ?? ''),
+            'sender_name' => $senderName,
+            'from' => $from,
+            'topic_id' => $postedText('topic_id'),
+            'subject' => $subject,
+            'message' => $message,
         ],
     ],
     'current_nav' => 'contact',

@@ -208,6 +208,10 @@ Repozitář se nastavuje v administraci v sekci **Obecná nastavení**.
 
 GA4 Measurement ID zadejte v administraci: **Obecná nastavení → Google Analytics a vlastní kód**. CMS automaticky vloží gtag.js do hlavičky webu.
 
+### Veřejné formuláře ve více kartách
+
+Každý zobrazený matematický příklad má vlastní jednorázové ověření. Návštěvník tak může během psaní zprávy otevřít další formulář, aniž by se změnila správná odpověď v prvním. Kontakt po chybě zachová text a nabídne odkazy na pole k opravě. Autory vlastních motivů prosíme o [kontrolu formulářů po aktualizaci](docs/admin-guide.md#ověřovací-otázky-ve-veřejných-formulářích), zejména pole `captcha_id`.
+
 ### Soukromí autorů a komentářů
 
 V Blogu je u komentáře veřejné zadané jméno a text, nikoli kontaktní e-mail. Automatické schválení známého autora vyžaduje přihlášení k potvrzenému účtu, shodu e-mailu a dříve schválený komentář. Ostatní režimy moderace se nemění. Veřejný podpis ani nově navrhovaná adresa autora nepřebírají přihlašovací e-mail. [Postup kontroly po aktualizaci](docs/admin-guide.md#soukromí-autorů-a-komentářů).

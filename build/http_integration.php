@@ -7002,6 +7002,7 @@ try {
         [
             'csrf_token' => $subscribeInvalidEmailCsrf,
             'email' => 'not-an-email',
+            'captcha_id' => extractHiddenInputValue($subscribeInvalidEmailPage['body'], 'captcha_id'),
             'captcha' => $subscribeInvalidEmailCaptcha,
         ],
         $subscribeInvalidEmailSession['cookie'],
@@ -7022,6 +7023,7 @@ try {
         [
             'csrf_token' => $subscribeInvalidCaptchaCsrf,
             'email' => $invalidCaptchaEmail,
+            'captcha_id' => extractHiddenInputValue($subscribeInvalidCaptchaPage['body'], 'captcha_id'),
             'captcha' => '0',
         ],
         $subscribeInvalidCaptchaSession['cookie'],
@@ -7052,6 +7054,7 @@ try {
         [
             'csrf_token' => $subscribeValidCsrf,
             'email' => $validSubscribeEmail,
+            'captcha_id' => extractHiddenInputValue($subscribeValidPage['body'], 'captcha_id'),
             'captcha' => $subscribeValidCaptcha,
         ],
         $subscribeValidSession['cookie'],
@@ -7835,6 +7838,7 @@ try {
             'topic_id' => (string)$contactTopicId,
             'subject' => $invalidContactSubject,
             'message' => 'Tato zpráva se nesmí uložit kvůli chybné captche.',
+            'captcha_id' => extractHiddenInputValue($contactPublicPage['body'], 'captcha_id'),
             'captcha' => '0',
         ],
         $contactPublicSession['cookie'],
@@ -7859,6 +7863,12 @@ try {
     $validContactPage = fetchUrl($contactPublicUrl, $contactPublicSession['cookie'], 0);
     $validContactCsrf = extractHiddenInputValue($validContactPage['body'], 'csrf_token');
     $validContactCaptcha = httpIntegrationExtractCaptchaAnswer($validContactPage['body']);
+    $secondContactPage = fetchUrl($contactPublicUrl, $contactPublicSession['cookie'], 0);
+    $firstChallenge = extractHiddenInputValue($validContactPage['body'], 'captcha_id');
+    $secondChallenge = extractHiddenInputValue($secondContactPage['body'], 'captcha_id');
+    if ($firstChallenge === '' || $secondChallenge === '' || $firstChallenge === $secondChallenge) {
+        $contactCenterIssues[] = 'dvě karty kontaktního formuláře nemají samostatné ověření';
+    }
     $validContactSubject = 'HTTP contact valid ' . bin2hex(random_bytes(4));
     $validContactEmail = 'http-contact-valid-' . bin2hex(random_bytes(4)) . '@example.test';
     $validContactSender = 'HTTP Odesílatel';
@@ -7871,6 +7881,7 @@ try {
             'topic_id' => (string)$contactTopicId,
             'subject' => $validContactSubject,
             'message' => 'Validní kontaktní zpráva pro HTTP integration.',
+            'captcha_id' => $firstChallenge,
             'captcha' => $validContactCaptcha,
         ],
         $contactPublicSession['cookie'],
@@ -7881,6 +7892,27 @@ try {
     }
     if (!str_contains($validContactResponse['body'], 'Referenční kód zprávy:')) {
         $contactCenterIssues[] = 'validní kontaktní formulář nezobrazil referenční kód';
+    }
+
+    $secondContactResponse = postUrl($contactPublicUrl, [
+        'csrf_token' => extractHiddenInputValue($secondContactPage['body'], 'csrf_token'),
+        'captcha_id' => $secondChallenge,
+        'captcha' => httpIntegrationExtractCaptchaAnswer($secondContactPage['body']),
+        'topic_id' => (string)$contactTopicId,
+        'from' => $invalidContactEmail,
+        'sender_name' => str_repeat('ž', 256),
+        'subject' => ['chybný formát'],
+        'message' => 'Rozepsaná zpráva z druhé karty.',
+    ], $contactPublicSession['cookie'], 0);
+    $secondBody = $secondContactResponse['body'];
+    if (httpIntegrationStatusCode($secondContactResponse) !== 200
+        || str_contains($secondBody, $publicCaptchaErrorSuggestion)
+        || !str_contains($secondBody, 'Rozepsaná zpráva z druhé karty.')
+        || !str_contains($secondBody, 'href="#subject"')
+        || !httpIntegrationFieldHasAriaInvalid($secondBody, 'subject')
+        || !httpIntegrationFieldHasAriaInvalid($secondBody, 'sender_name')
+        || !str_contains($secondBody, 'id="contact-subject-error"')) {
+        $contactCenterIssues[] = 'druhá karta nezachovala ověření, rozepsanou zprávu nebo odkazy na chybná pole';
     }
 
     $contactMessageStmt = $pdo->prepare(
@@ -8377,6 +8409,7 @@ try {
                     'name' => 'HTTP Odpovídající',
                     'email' => 'http-chat-reply-' . bin2hex(random_bytes(4)) . '@example.test',
                     'message' => $replyText,
+                    'captcha_id' => extractHiddenInputValue($chatMessageResponse['body'], 'captcha_id'),
                     'captcha' => $chatReplyCaptcha,
                     'hp_website' => '',
                 ],
@@ -8475,6 +8508,7 @@ try {
                 'name' => 'HTTP Soukromý Dotaz',
                 'email' => $supportEmail,
                 'message' => $supportMessage,
+                'captcha_id' => extractHiddenInputValue($supportChatPage['body'], 'captcha_id'),
                 'captcha' => $supportChatCaptcha,
                 'hp_website' => '',
             ],
@@ -10906,6 +10940,7 @@ try {
             'author_name' => '',
             'author_email' => 'neplatny-email',
             'comment' => '',
+            'captcha_id' => extractHiddenInputValue($blogCommentFormResponse['body'], 'captcha_id'),
             'captcha' => '999',
         ], $blogCommentSession['cookie'], 0);
         foreach ([
@@ -13024,6 +13059,7 @@ try {
             'guest_phone' => '+420777654321',
             'party_size' => '1',
             'notes' => '',
+            'captcha_id' => extractHiddenInputValue($guestBookingPage['body'], 'captcha_id'),
             'captcha' => '0',
         ],
         $guestBookingSession['cookie'],
@@ -13416,6 +13452,7 @@ try {
                 'csrf_token' => $invalidBoardSubscribeCsrf,
                 'email' => $invalidBoardSubscribeEmail,
                 'category_ids[]' => (string)$boardCategoryId,
+                'captcha_id' => extractHiddenInputValue($invalidBoardSubscribePage['body'], 'captcha_id'),
                 'captcha' => httpIntegrationExtractCaptchaAnswer($invalidBoardSubscribePage['body']) . 'spam',
             ],
             $invalidBoardSubscribeSession['cookie'],
@@ -13445,6 +13482,7 @@ try {
                 'csrf_token' => $validBoardSubscribeCsrf,
                 'email' => $validBoardSubscribeEmail,
                 'category_ids[]' => (string)$boardCategoryId,
+                'captcha_id' => extractHiddenInputValue($validBoardSubscribePage['body'], 'captcha_id'),
                 'captcha' => $validBoardSubscribeCaptcha,
             ],
             $validBoardSubscribeSession['cookie'],
@@ -13476,6 +13514,7 @@ try {
             $repeatBoardResponse = postUrl($baseUrl . BASE_URL . '/board/subscribe.php', [
                 'csrf_token' => extractHiddenInputValue($repeatBoardPage['body'], 'csrf_token'),
                 'email' => $validBoardSubscribeEmail,
+                'captcha_id' => extractHiddenInputValue($repeatBoardPage['body'], 'captcha_id'),
                 'captcha' => httpIntegrationExtractCaptchaAnswer($repeatBoardPage['body']),
             ], $validBoardSubscribeSession['cookie'], 0);
             $subscriberStmt->execute([$validBoardSubscribeEmail]);
@@ -13499,6 +13538,7 @@ try {
             $confirmedRepeatResponse = postUrl($baseUrl . BASE_URL . '/board/subscribe.php', [
                 'csrf_token' => extractHiddenInputValue($confirmedRepeatPage['body'], 'csrf_token'),
                 'email' => $validBoardSubscribeEmail,
+                'captcha_id' => extractHiddenInputValue($confirmedRepeatPage['body'], 'captcha_id'),
                 'captcha' => httpIntegrationExtractCaptchaAnswer($confirmedRepeatPage['body']),
             ], $validBoardSubscribeSession['cookie'], 0);
             $confirmedStmt->execute([$boardSubscriberId]);
@@ -13535,6 +13575,7 @@ try {
             'csrf_token' => extractHiddenInputValue($boardFailurePage['body'], 'csrf_token'),
             'email' => $boardFailureEmail,
             'category_ids[]' => (string)$boardCategoryId,
+            'captcha_id' => extractHiddenInputValue($boardFailurePage['body'], 'captcha_id'),
             'captcha' => httpIntegrationExtractCaptchaAnswer($boardFailurePage['body']),
         ], $boardFailureSession['cookie'], 0);
         $boardFailureCount = $pdo->prepare('SELECT COUNT(*) FROM cms_board_subscribers WHERE email = ?');
@@ -16528,6 +16569,7 @@ try {
                 'requested_at' => $foodRequestedAtInput,
                 'customer_address' => 'HTTP ulice 1, Testov 100 00',
                 'customer_note' => '',
+                'captcha_id' => extractHiddenInputValue($invalidFoodOrderPage['body'], 'captcha_id'),
                 'captcha' => '0',
             ],
             $invalidFoodOrderSession['cookie'],
@@ -16560,6 +16602,7 @@ try {
                 'requested_at' => '',
                 'customer_address' => '',
                 'customer_note' => '',
+                'captcha_id' => extractHiddenInputValue($incompleteFoodOrderPage['body'], 'captcha_id'),
                 'captcha' => httpIntegrationExtractCaptchaAnswer($incompleteFoodOrderPage['body']),
             ],
             $incompleteFoodOrderSession['cookie'],
@@ -16589,6 +16632,7 @@ try {
                 'customer_name' => 'HTTP Zákazník', 'customer_email' => $quantityEmail,
                 'customer_phone' => '+420123456789', 'fulfillment_type' => 'delivery',
                 'requested_at' => $foodRequestedAtInput, 'customer_address' => 'HTTP ulice 1',
+                'captcha_id' => extractHiddenInputValue($quantityPage['body'], 'captcha_id'),
                 'captcha' => httpIntegrationExtractCaptchaAnswer($quantityPage['body']),
             ];
             if ($invalidQuantity === 'stale') {
@@ -16640,6 +16684,7 @@ try {
                 'requested_at' => $foodRequestedAtInput,
                 'customer_address' => 'HTTP ulice 1, Testov 100 00',
                 'customer_note' => 'Prosím připravit k vyzvednutí.',
+                'captcha_id' => extractHiddenInputValue($validFoodOrderPage['body'], 'captcha_id'),
                 'captcha' => $validFoodOrderCaptcha,
             ],
             $validFoodOrderSession['cookie'],
@@ -22256,6 +22301,12 @@ try {
             'sort_order' => 40,
         ],
     ];
+    foreach (['captcha', 'captcha_id', 'csrf_token', 'hp_website'] as $position => $technicalName) {
+        $publicFormFields[] = array_replace($publicFormFields[0], [
+            'name' => $technicalName, 'label' => 'Vlastní údaj ' . $position,
+            'is_required' => 0, 'sort_order' => 50 + $position,
+        ]);
+    }
     $publicFormFieldStmt = $pdo->prepare(
         "INSERT INTO cms_form_fields (
             form_id, field_type, label, name, placeholder, default_value, help_text, options,
@@ -22309,6 +22360,7 @@ try {
         return [
             'response' => $response,
             'csrf_token' => $csrfToken,
+            'captcha_id' => extractHiddenInputValue($response['body'], 'captcha_id'),
             'captcha_answer' => $captchaAnswer,
         ];
     };
@@ -22322,6 +22374,14 @@ try {
 
     $publicFormInitialState = $fetchPublicFormState();
     $publicFormInitialBody = (string)($publicFormInitialState['response']['body'] ?? '');
+    preg_match('/<form\b[^>]*\bdata-conditional-form\b[^>]*>.*?<\/form>/is', $publicFormInitialBody, $publicFormMatch);
+    $publicFormMarkup = $publicFormMatch[0] ?? '';
+    foreach (['captcha', 'captcha_id', 'csrf_token', 'hp_website'] as $technicalName) {
+        if (substr_count($publicFormMarkup, 'name="' . $technicalName . '"') !== 1
+            || !str_contains($publicFormMarkup, 'name="__kora_field_' . $technicalName . '"')) {
+            $publicFormIssues[] = 'vlastní pole koliduje s technickým polem ' . $technicalName;
+        }
+    }
     if (!httpIntegrationInputHasAttributes($publicFormInitialBody, 'field-full_name', ['autocomplete' => 'name'])
         || !httpIntegrationInputHasAttributes($publicFormInitialBody, 'field-contact_email', ['autocomplete' => 'email'])
         || !httpIntegrationInputHasAttributes($publicFormInitialBody, 'field-project_url', ['autocomplete' => 'url'])
@@ -22344,6 +22404,7 @@ try {
         $publicFormUrl,
         [
             'csrf_token' => (string)$requiredFieldsState['csrf_token'],
+            'captcha_id' => $requiredFieldsState['captcha_id'],
             'captcha' => (string)$requiredFieldsState['captcha_answer'],
         ],
         $publicFormSession['cookie'],
@@ -22379,6 +22440,7 @@ try {
         $publicFormUrl,
         [
             'csrf_token' => (string)$invalidEmailUrlState['csrf_token'],
+            'captcha_id' => $invalidEmailUrlState['captcha_id'],
             'captcha' => (string)$invalidEmailUrlState['captcha_answer'],
             'full_name' => $basePublicFields['full_name'],
             'contact_email' => 'neni-email',
@@ -22428,6 +22490,7 @@ try {
         $publicFormUrl,
         [
             'csrf_token' => (string)$invalidCaptchaState['csrf_token'],
+            'captcha_id' => $invalidCaptchaState['captcha_id'],
             'captcha' => '0',
             'full_name' => $basePublicFields['full_name'],
             'contact_email' => $basePublicFields['contact_email'],
@@ -22449,6 +22512,9 @@ try {
     }
     if (!str_contains($invalidCaptchaResponse['body'], $publicCaptchaErrorSuggestion)) {
         $publicFormIssues[] = 'submit veřejného formuláře s chybnou CAPTCHou nezobrazil validační chybu s návrhem opravy';
+    }
+    if (httpIntegrationFieldHasAriaInvalid($invalidCaptchaResponse['body'], 'field-__kora_field_captcha')) {
+        $publicFormIssues[] = 'chyba ověření byla přiřazena k uživatelskému poli';
     }
     if (!httpIntegrationFieldHasAriaInvalid($invalidCaptchaResponse['body'], 'captcha')) {
         $publicFormIssues[] = 'submit veřejného formuláře s chybnou CAPTCHou neoznačil pole captcha jako aria-invalid';
@@ -22475,6 +22541,7 @@ try {
         $publicFormUrl,
         [
             'csrf_token' => (string)$invalidTypeState['csrf_token'],
+            'captcha_id' => $invalidTypeState['captcha_id'],
             'captcha' => (string)$invalidTypeState['captcha_answer'],
             'full_name' => $basePublicFields['full_name'],
             'contact_email' => $basePublicFields['contact_email'],
@@ -22515,7 +22582,11 @@ try {
         $publicFormUrl,
         [
             'csrf_token' => (string)$validSubmitState['csrf_token'],
+            'captcha_id' => $validSubmitState['captcha_id'],
             'captcha' => (string)$validSubmitState['captcha_answer'],
+            '__kora_field_captcha' => 'vlastní údaj',
+            '__kora_field_captcha_id' => 'vlastní identifikátor',
+            '__kora_field_hp_website' => 'vlastní web',
             'full_name' => $basePublicFields['full_name'],
             'contact_email' => $basePublicFields['contact_email'],
             'project_url' => $basePublicFields['project_url'],
@@ -22546,6 +22617,12 @@ try {
         if (!is_array($submissionData)) {
             $publicFormIssues[] = 'validní submit veřejného formuláře neuložil čitelná JSON data';
         } else {
+            if (($submissionData['captcha'] ?? null) !== 'vlastní údaj'
+                || ($submissionData['captcha_id'] ?? null) !== 'vlastní identifikátor'
+                || ($submissionData['hp_website'] ?? null) !== 'vlastní web'
+                || ($submissionData['csrf_token'] ?? null) !== '') {
+                $publicFormIssues[] = 'uložená data obsahují technické údaje místo vlastních odpovědí';
+            }
             if ((string)($submissionData['full_name'] ?? '') !== $basePublicFields['full_name']) {
                 $publicFormIssues[] = 'validní submit veřejného formuláře neuložil full_name';
             }

@@ -14,6 +14,14 @@ Záznam je povinný u nového nebo podstatně změněného formuláře, dialogu,
 
 ## Rozhodnutí
 
+### 2026-12-12: Samostatné ověření formulářů a oprava chyb v Kontaktu
+
+- Datum a rozsah: RC2-110 až RC2-112. Deset veřejných formulářů s matematickou otázkou, souhrn Kontaktu a pole Formulářů se shodnými technickými názvy.
+- Dotčená kritéria: `1.3.1`, `2.1.1`, `2.2.1`, `3.3.1`, `3.3.2`, `3.3.3`, `3.3.7`, `4.1.2`, `4.1.3`.
+- Rozhodnutí: návštěvník nemusí znovu vyplňovat příklad jen proto, že na jiné kartě otevřel formulář. Skrytý identifikátor nezavádí ovládací prvek pro klávesnici ani odpočet. Po neúspěšném pokusu je nutný nový výpočet. V Kontaktu lze přejít z chyby na příslušné pole. Chyba ověření se neváže na vlastní datové pole téhož jména. Bez zvýšení stavu v hlavní matici.
+- Automatizovaný důkaz: `build/unit_tests.php`, `build/theme_view_audit_selftest.php`, běhová kontrola POST formulářů, `contact_topics_and_reply_http`, `public_form_submit_http` a izolovaný test přihlášené rezervace.
+- Ruční ověření nebo zbývající riziko: klávesnice, NVDA/Firefox a zoom podle [protokolu](manual-test-protocol.md#ověření-ve-více-kartách-rc2-110-až-rc2-112) zatím neověřeny. Změna neřeší obtížnost samotného výpočtu pro některé uživatele ani vypršení relace.
+
 ### 2026-12-12: Import staršího JSON bez nepovinných polí
 
 - Datum a rozsah: RC2-109. Potvrzený import v administraci bez změny rozhraní, souborového formátu nebo oprávnění.

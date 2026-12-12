@@ -1,5 +1,19 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Izolace testu zámku, 2026-12-12
+
+**RC2-113, P2.** Při souběhu s HTTP testy nebo běhovým auditem mohl samotný test zámku po dvou sekundách chybně selhat. Oba jeho pomocné procesy používají stejný dočasný adresář vyhrazený jednomu testu. Test ověřuje umístění zámku i čekání druhého procesu až do uvolnění. Skutečné databázové sady dál sdílejí původní zámek projektu.
+
+## Veřejné formuláře a více karet, 2026-12-12
+
+| ID | Priorita | Nález | Oprava a důkaz |
+|---|---|---|---|
+| RC2-110 | P1 | Společná odpověď v relaci se přepsala načtením další stránky. Některé řadiče navíc předaly ověření pole namísto řetězce. | Deset míst používá jednorázové náhodné ID svázané s účelem, u detailů také s ID obsahu. Limit 32 nevyužitých příkladů na relaci, bez nového časovače. Unit testy kontrolují i záměnu, spotřebování a limit; HTTP test odesílá dva formuláře z jedné relace. |
+| RC2-111 | P2 | Kontaktní formulář načítal data znovu při vykreslení. Neřetězcový vstup způsobil chybu a délku jména a předmětu hlídal jen prohlížeč. | Jednotné čtení hodnot, kontrola limitů před uložením, odkazy ze souhrnu na chybná pole. HTTP test `contact_topics_and_reply_http`. |
+| RC2-112 | P1 | Shoda jména uživatelského pole s technickým mohla zaměnit obsah odpovědi za ověřovací údaje formuláře. | Odlišné názvy při přenosu a při přiřazení chyb, stejné uložené klíče, názvy podmínek se překládají i pro JS. Unit testy a `public_form_submit_http` kontrolují oddělení v HTML i uložených datech. |
+
+Bez změny schématu a oprávnění. Statický audit motivu kontroluje přítomnost dynamického skrytého pole u otázky, běhový audit kontroluje konkrétní formuláře. Vlastní přepsané šablony vyžadují [kontrolu při přechodu](admin-guide.md#ověřovací-otázky-ve-veřejných-formulářích). Přechod neakceptuje samotnou odpověď ze starého formuláře.
+
 ## Zpětná kompatibilita JSON, 2026-12-12
 
 **RC2-109, P2.** Při importu staršího článku bez termínů se do PHP logu zapisovala dvě varování o chybějících klíčích. Na dvanácti místech v sedmi modulech čte import volitelnou hodnotu s výchozím `null` před původním převodem prázdné hodnoty. Schéma a formát souboru se nemění. Kontroly: `json_import_utf8_http` ověřuje i NULL v kategorii a obou termínech článku, runtime audit hlídá čtení nepovinných polí.

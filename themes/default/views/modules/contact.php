@@ -48,7 +48,13 @@ $fieldAttributes = static function (string $key, array $extraDescriptions = []) 
         <div id="form-errors" class="status-message status-message--error" role="alert" aria-atomic="true" aria-labelledby="contact-errors-heading">
           <p id="contact-errors-heading" class="sr-only">Kontaktní zprávu se nepodařilo odeslat</p>
           <ul>
-            <?php foreach ($errors as $error): ?><li><?= h($error) ?></li><?php endforeach; ?>
+            <?php foreach ($errors as $key => $error): ?>
+              <?php if (isset($fieldErrors[$key])): ?>
+                <li><a href="#<?= h((string)$key) ?>"><?= h($error) ?></a></li>
+              <?php else: ?>
+                <li><?= h($error) ?></li>
+              <?php endif; ?>
+            <?php endforeach; ?>
           </ul>
         </div>
       <?php endif; ?>
@@ -110,6 +116,7 @@ $fieldAttributes = static function (string $key, array $extraDescriptions = []) 
           </div>
 
           <div class="field">
+            <input type="hidden" name="captcha_id" value="<?= h((string)($captchaId ?? '')) ?>">
             <label for="captcha">Ověření: kolik je <?= h($captchaExpr) ?>? <span aria-hidden="true">*</span></label>
             <input type="text" id="captcha" name="captcha" class="form-control form-control--compact" required
                    aria-required="true" inputmode="numeric" autocomplete="off"<?= $fieldAttributes('captcha') ?>>

@@ -71,6 +71,7 @@ $postedEmail = (string)($postedEmail ?? '');
           <?php endif; ?>
 
           <div class="field">
+            <input type="hidden" name="captcha_id" value="<?= h((string)($captchaId ?? '')) ?>">
             <label for="board-subscribe-captcha">Ověření: kolik je <?= h((string)$captchaExpr) ?>? <span aria-hidden="true">*</span></label>
             <?php $captchaHasError = in_array('captcha', $errorFields, true); ?>
             <input type="text" id="board-subscribe-captcha" name="captcha" class="form-control form-control--compact" required aria-required="true"

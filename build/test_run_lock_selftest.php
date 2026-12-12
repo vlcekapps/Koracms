@@ -184,16 +184,22 @@ file_put_contents($argv[2], 'acquired');
 PHP
     );
 
+    // Both probes must share a lock, but not the one held by a real DB suite.
+    $probeTemp = 'sys_temp_dir=' . $tempRoot;
     $holder = testRunLockSelfTestStartProcess(
-        [PHP_BINARY, $holderScript, $lockHelperPath, $readyFile, $releaseFile],
+        [PHP_BINARY, '-d', $probeTemp, $holderScript, $lockHelperPath, $readyFile, $releaseFile],
         $projectRoot,
         $logPath
     );
 
     testRunLockSelfTestWaitForFile($readyFile, 2000, 'holder lock marker');
+    $probeLocks = glob($tempRoot . DIRECTORY_SEPARATOR . 'koracms-db-tests-*.lock');
+    if ($probeLocks === false || count($probeLocks) !== 1) {
+        testRunLockSelfTestFail('Holder must acquire a private test lock inside the fixture directory.');
+    }
 
     $waiter = testRunLockSelfTestStartProcess(
-        [PHP_BINARY, $waiterScript, $lockHelperPath, $acquiredFile],
+        [PHP_BINARY, '-d', $probeTemp, $waiterScript, $lockHelperPath, $acquiredFile],
         $projectRoot,
         $logPath
     );

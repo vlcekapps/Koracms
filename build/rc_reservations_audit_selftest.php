@@ -335,7 +335,7 @@ if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
     throw new RuntimeException('pdo_sqlite is required; no configured database fallback is allowed.');
 }
 evaluate(substr(source('lib/reservation_booking_validation.php'), strlen('<?php')));
-foreach (['inputInt', 'currentUserContactDefaults'] as $name) {
+foreach (['inputInt', 'currentUserContactDefaults', 'captchaGenerate'] as $name) {
     loadFunction($name === 'inputInt' ? 'db.php' : 'auth.php', $name);
 }
 foreach (['appendUrlQuery', 'reservationCalendarToken', 'reservationBookingEventLabels', 'reservationRecordBookingEvent',
@@ -432,6 +432,7 @@ foreach (['09:00' => '09:30', '09:15' => '09:45'] as $open => $boundary) {
     $_GET = ['slug' => 'room-1', 'date' => tomorrow()];
     $_POST = [];
     $xpath = dom(runFile('reservations/book.php'));
+    same($xpath->query('//input[@name="captcha" or @name="captcha_id"]')->length, 0, 'signed-in booking has no guest challenge');
     same($xpath->query('//select[@name="start_time"]/option[@value="' . $open . '"]')->length, 1, 'free range start is offered');
     same($xpath->query('//select[@name="start_time"]/option[@value="' . $boundary . '"]')->length, 0, 'occupied boundary is not offered as a start');
     same($xpath->query('//select[@name="start_time"]/option[@value="' . $close . '"]')->length, 0, 'closing boundary is not a start');

@@ -156,13 +156,13 @@ function shopHttpSessionData(string $id): array
  */
 function shopHttpCheckoutFields(array $session, array $page, array $data = []): array
 {
-    foreach (['csrf_token', 'checkout_nonce', 'action', 'quote_signature'] as $name) {
+    foreach (['csrf_token', 'checkout_nonce', 'action', 'quote_signature', 'captcha_id'] as $name) {
         $value = extractHiddenInputValue($page['body'], $name);
         if ($value !== '') {
             $data[$name] = $value;
         }
     }
-    $data['captcha'] = (string)(shopHttpSessionData($session['id'])['captcha_answer'] ?? '');
+    $data['captcha'] = (string)(shopHttpSessionData($session['id'])['captcha_challenges'][$data['captcha_id'] ?? '']['answer'] ?? '');
     return $data;
 }
 

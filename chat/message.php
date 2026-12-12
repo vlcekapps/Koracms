@@ -79,7 +79,7 @@ if ($isPostRequest) {
     if ($formData['message'] !== '' && chatMessageContainsUrl($formData['message'])) {
         $errors[] = 'Do textu odpovědi nevkládejte webové adresy ani odkazy.';
     }
-    if (!captchaVerify($_POST['captcha'] ?? '')) {
+    if (!captchaVerify('chat-reply:' . $messageId)) {
         $errors[] = 'Nesprávná odpověď na ověřovací příklad.';
     }
 
@@ -107,7 +107,7 @@ if ($isPostRequest) {
 }
 
 $replies = $threadAvailable ? chatPublicReplies($pdo, (int)$message['id']) : [];
-$captchaExpr = captchaGenerate();
+[$captchaExpr, $captchaId] = captchaGenerate('chat-reply:' . $messageId);
 $siteName = getSetting('site_name', 'Kora CMS');
 $topicName = trim((string)($message['topic_name'] ?? $message['topic_label'] ?? ''));
 $pageTitle = $threadAvailable ? 'Zpráva od ' . (string)$message['name'] : 'Vlákno chatu již není dostupné';
@@ -130,6 +130,7 @@ renderPublicPage([
         'replies' => $replies,
         'errors' => $errors,
         'successState' => $successState,
+        'captchaId' => $captchaId,
         'captchaExpr' => $captchaExpr,
         'formData' => $formData,
         'backUrl' => $backUrl,

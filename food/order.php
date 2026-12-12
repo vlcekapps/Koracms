@@ -129,7 +129,7 @@ if ($isPostRequest) {
         } else {
             $requestedAt = null;
         }
-        if (!captchaVerify((string)($_POST['captcha'] ?? ''))) {
+        if (!captchaVerify('food:' . (int)$card['id'])) {
             $captchaError = publicCaptchaErrorMessage();
             $errors[] = $captchaError;
             $fieldErrors['captcha'] = $captchaError;
@@ -272,7 +272,7 @@ if ($isPostRequest) {
     }
 }
 
-$captchaExpr = captchaGenerate();
+[$captchaExpr, $captchaId] = captchaGenerate('food:' . (int)$card['id'], !$success && foodCardCanAcceptOrders($card));
 
 renderPublicPage([
     'title' => 'Poptávka z lístku – ' . (string)$card['title'] . ' – ' . $siteName,
@@ -291,6 +291,7 @@ renderPublicPage([
         'fieldErrors' => $fieldErrors,
         'referenceCode' => $referenceCode,
         'formData' => $formData,
+        'captchaId' => $captchaId,
         'captchaExpr' => $captchaExpr,
     ],
     'current_nav' => 'food',

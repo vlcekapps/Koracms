@@ -172,6 +172,7 @@ $fieldAttributes = static function (string $key, array $extraDescriptions = []) 
           <fieldset class="form-fieldset">
             <legend>Ověření</legend>
             <div class="field">
+              <input type="hidden" name="captcha_id" value="<?= h((string)($captchaId ?? '')) ?>">
               <label for="captcha">Kolik je <?= h($captchaExpr) ?>? <span aria-hidden="true">*</span></label>
               <input type="text" id="captcha" name="captcha" class="form-control form-control--compact" required
                      aria-required="true" autocomplete="off" inputmode="numeric"<?= $fieldAttributes('captcha') ?>>

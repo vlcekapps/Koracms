@@ -206,7 +206,7 @@ if ($isPostRequest) {
             $errors[] = $message;
             $fieldErrors['guest_phone'] = $message;
         }
-        if (!captchaVerify($_POST['captcha'] ?? '')) {
+        if (!captchaVerify('reservation:' . $resId)) {
             $captchaError = publicCaptchaErrorMessage();
             $errors[] = $captchaError;
             $fieldErrors['captcha'] = $captchaError;
@@ -409,7 +409,7 @@ if (!empty($errors)) {
 }
 
 $weekdayLabels = ['Pondělí', 'Úterý', 'Středa', 'Čtvrtek', 'Pátek', 'Sobota', 'Neděle'];
-$captchaExpr = $isGuest ? captchaGenerate() : '';
+[$captchaExpr, $captchaId] = captchaGenerate('reservation:' . $resId, $isGuest && !empty($slots));
 
 renderPublicPage([
     'title' => 'Rezervace – ' . $resource['name'] . ' – ' . $siteName,
@@ -435,6 +435,7 @@ renderPublicPage([
         'isGuest' => $isGuest,
         'existingBookings' => $existingBookings,
         'maxPartySize' => (int)$resource['capacity'] ?: 100,
+        'captchaId' => $captchaId,
         'captchaExpr' => $captchaExpr,
         'formData' => [
             'slot' => $_POST['slot'] ?? '',

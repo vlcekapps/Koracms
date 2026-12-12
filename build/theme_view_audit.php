@@ -374,9 +374,20 @@ function themeViewAuditCheckHtmlElementContracts(string $relativePath, string $s
         }
     }
 
+    $captchaLine = null;
+    $hasChallengeId = false;
     foreach (['input', 'select', 'textarea'] as $tagName) {
         foreach (themeViewAuditHtmlTags($source, $tagName) as $match) {
             $controlType = themeViewAuditControlType($tagName, $match['tag']);
+            if ($tagName === 'input') {
+                $name = themeViewAuditTagAttributeValue($match['tag'], 'name');
+                if ($name === 'captcha') {
+                    $captchaLine = $match['line'];
+                } elseif ($name === 'captcha_id' && $controlType === 'hidden'
+                    && themeViewAuditIsDynamicAttributeValue((string)themeViewAuditTagAttributeValue($match['tag'], 'value'))) {
+                    $hasChallengeId = true;
+                }
+            }
             if (in_array($controlType, ['hidden', 'submit', 'button', 'reset', 'image'], true)) {
                 continue;
             }
@@ -399,6 +410,9 @@ function themeViewAuditCheckHtmlElementContracts(string $relativePath, string $s
                 $issues[] = $relativePath . ':' . $match['line'] . ' contains a form control without matching label or ARIA label.';
             }
         }
+    }
+    if ($captchaLine !== null && !$hasChallengeId) {
+        $issues[] = $relativePath . ':' . $captchaLine . ' contains captcha without a dynamic hidden captcha_id.';
     }
 }
 

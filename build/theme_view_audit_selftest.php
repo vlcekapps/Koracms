@@ -152,6 +152,9 @@ assertThemeViewAuditPasses(
   <div id="fixture-panel">
     <label for="fixture-input">Ukázkové pole</label>
     <input id="fixture-input" name="fixture_input">
+    <input type="hidden" name="captcha_id" value="<?= h($captchaId) ?>">
+    <label for="captcha">Ověření</label>
+    <input id="captcha" name="captcha">
     <img src="/uploads/example.jpg" alt="">
     <iframe src="/media/preview.php?id=1" title="Náhled PDF"></iframe>
     <a href="https://example.test" target="_blank" rel="noopener noreferrer">Externí odkaz<?= newWindowLinkSrOnlySuffix() ?></a>
@@ -403,6 +406,25 @@ assertThemeViewAuditFails(
 <label for="missing-input">Pole</label>
 PHP,
     'missing static label target "missing-input"'
+);
+
+assertThemeViewAuditFails(
+    'Legacy captcha without challenge id',
+    <<<'PHP'
+<label for="captcha">Ověření</label>
+<input id="captcha" name="captcha">
+PHP,
+    'captcha without a dynamic hidden captcha_id'
+);
+
+assertThemeViewAuditFails(
+    'Hardcoded captcha id',
+    <<<'PHP'
+<input type="hidden" name="captcha_id" value="constant">
+<label for="captcha">Ověření</label>
+<input id="captcha" name="captcha">
+PHP,
+    'captcha without a dynamic hidden captcha_id'
 );
 
 assertThemeViewAuditFails(

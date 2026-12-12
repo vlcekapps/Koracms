@@ -2373,6 +2373,12 @@ function analyzeHtml(string $html): array
         if ($csrfInputs->length === 0) {
             $issues[] = 'post form without csrf_token';
         }
+        if ($xpath->query('.//input[@name="captcha"]', $form)->length > 0) {
+            $ids = $xpath->query('.//input[@type="hidden" and @name="captcha_id"]', $form);
+            if ($ids->length !== 1 || preg_match('/^[a-f0-9]{32}$/D', $ids->item(0)->getAttribute('value')) !== 1) {
+                $issues[] = 'captcha form without one valid challenge id';
+            }
+        }
     }
 
     foreach ($xpath->query('//iframe') as $iframe) {
@@ -7379,6 +7385,7 @@ if ($articleId === false) {
                     'author_name' => 'Runtime Audit Blocked',
                     'author_email' => $blockedEmail,
                     'comment' => 'Tento komentář má skončit ve spamu kvůli blokovanému e-mailu.',
+                    'captcha_id' => extractHiddenInputValue($blockedForm['body'], 'captcha_id'),
                     'captcha' => (string)$blockedCaptcha,
                     'hp_website' => '',
                 ],
@@ -7427,6 +7434,7 @@ if ($articleId === false) {
                     'author_name' => 'Runtime Audit Phrase',
                     'author_email' => $phraseEmail,
                     'comment' => 'Komentář obsahuje frázi ' . $spamPhrase . ' a má skončit ve spamu.',
+                    'captcha_id' => extractHiddenInputValue($phraseForm['body'], 'captcha_id'),
                     'captcha' => (string)$phraseCaptcha,
                     'hp_website' => '',
                 ],
@@ -7471,6 +7479,7 @@ if ($articleId === false) {
                     'author_name' => 'Runtime Audit Pending',
                     'author_email' => $pendingEmail,
                     'comment' => 'Tento komentář má čekat na schválení.',
+                    'captcha_id' => extractHiddenInputValue($pendingForm['body'], 'captcha_id'),
                     'captcha' => (string)$pendingCaptcha,
                     'hp_website' => '',
                 ],
@@ -7552,6 +7561,7 @@ if (!isModuleEnabled('chat')) {
                 'name' => 'Runtime Audit Chat',
                 'email' => '',
                 'message' => $pendingChatMessage,
+                'captcha_id' => extractHiddenInputValue($pendingChatForm['body'], 'captcha_id'),
                 'captcha' => (string)$pendingChatCaptcha,
                 'hp_website' => '',
             ],
@@ -7624,6 +7634,7 @@ if (!isModuleEnabled('chat')) {
                 'name' => 'Runtime Audit URL',
                 'email' => 'runtimeaudit-chat-' . bin2hex(random_bytes(4)) . '@example.test',
                 'message' => $urlSpamMessage,
+                'captcha_id' => extractHiddenInputValue($urlChatForm['body'], 'captcha_id'),
                 'captcha' => (string)$urlChatCaptcha,
                 'hp_website' => '',
             ],
@@ -13264,7 +13275,7 @@ if (!str_contains($boardCatsSource, 'uniqueBoardCategorySlug(')
     || !str_contains($boardCatsSource, 'boardCategoryPath(')) {
     $boardSourceIssues[] = 'board category admin is missing landing metadata support';
 }
-if (!str_contains($boardSubscribeSource, "captchaVerify((string)(\$_POST['captcha'] ?? ''))")
+if (!str_contains($boardSubscribeSource, "captchaVerify('board')")
     || !str_contains($boardSubscribeSource, 'sendBoardSubscriptionConfirmation(')
     || !str_contains($boardSubscribeSource, 'publicCaptchaErrorMessage()')
     || !str_contains($boardSubscribeViewSource, 'aria-invalid="true"')) {
@@ -14530,7 +14541,7 @@ if ($httpIntegrationSource === '') {
 }
 foreach ([
     'verifyCsrf();',
-    'captchaVerify($_POST[\'captcha\'] ?? \'\')',
+    "captchaVerify('form:' . (int)\$form['id'])",
     'storePublicFormUploads(',
     'formDeleteUploadedFile(',
     '$fieldErrors = [];',
@@ -14608,7 +14619,7 @@ if ($publicFormsHttpIssues === []) {
 
 echo "=== public_error_suggestion_guardrails ===\n";
 $publicErrorSuggestionIssues = [];
-$publicCaptchaErrorSuggestion = 'Chybná odpověď na ověřovací otázku. Zkuste výpočet znovu a zadejte jen číslo.';
+$publicCaptchaErrorSuggestion = 'Ověření se nezdařilo. Spočítejte aktuální příklad a zadejte jen číslo.';
 $publicErrorSuggestionSources = [
     'contact controller' => (string)file_get_contents(dirname(__DIR__) . '/contact/index.php'),
     'food order controller' => (string)file_get_contents(dirname(__DIR__) . '/food/order.php'),
@@ -14647,7 +14658,7 @@ foreach ([
 }
 if ($unitTestsSource === ''
     || !str_contains($unitTestsSource, 'publicCaptchaErrorMessage()')
-    || !str_contains($unitTestsSource, 'Zkuste výpočet znovu a zadejte jen číslo.')) {
+    || !str_contains($unitTestsSource, 'Spočítejte aktuální příklad a zadejte jen číslo.')) {
     $publicErrorSuggestionIssues[] = 'unit tests must cover the shared public captcha error suggestion helper';
 }
 if ($publicErrorSuggestionIssues === []) {
@@ -15071,7 +15082,7 @@ if (!str_contains($foodFormSource, 'Objednávkové poptávky')) {
 }
 foreach ([
     'verifyCsrf()',
-    "captchaVerify((string)(\$_POST['captcha'] ?? ''))",
+    "captchaVerify('food:' . (int)\$card['id'])",
     'honeypotTriggered()',
     "rateLimit('food_order'",
     'foodOrderSelectableChoices',
@@ -22557,7 +22568,7 @@ foreach ([
     }
 }
 foreach ([
-    "captchaVerify((string)(\$_POST['captcha'] ?? ''))",
+    "captchaVerify('newsletter')",
     "\$errorFields[] = 'email';",
     "\$errorFields[] = 'captcha';",
 ] as $newsletterSubscribeControllerFragment) {
@@ -24178,7 +24189,7 @@ if ($shopIssues === []) {
 echo "=== rc2_reservations_subscriptions_media_contract ===\n";
 $followupIssues = [];
 foreach ([
-    'auth.php' => ["preg_match('/^[0-9]{1,3}$/D'", "unset(\$_SESSION['captcha_answer'])"],
+    'auth.php' => ["preg_match('/^[0-9]{1,3}$/D'", "unset(\$_SESSION['captcha_challenges'][\$id])"],
     'lib/presentation.php' => ['function prepareBoardSubscription(', 'function removeBoardSubscription(', 'bool $forUpdate = false'],
     'cron.php' => ['SELECT id FROM cms_res_resources WHERE id = ?', 'reservationBookingForNotification($pdo, $bookingId, true)', '$pdo->beginTransaction()', '$pdo->commit()'],
     'admin/res_booking_save.php' => ["\$action === 'no_show'", "\$booking['booking_date'] >= date('Y-m-d')", 'confirm_reservation_status_'],

@@ -173,7 +173,7 @@ if ($isPostRequest) {
 
         verifyCsrf();
 
-        if (!captchaVerify(is_string($_POST['captcha'] ?? null) ? $_POST['captcha'] : '')) {
+        if (!captchaVerify('comment:' . $articleId)) {
             $addCommentError('captcha', publicCaptchaErrorMessage());
         }
 
@@ -255,7 +255,7 @@ try {
     $comments = $commentsStmt->fetchAll();
 }
 
-$captchaExpr = captchaGenerate();
+[$captchaExpr, $captchaId] = captchaGenerate('comment:' . $articleId, !empty($commentsState['enabled']));
 
 $articleContent = buildBlogArticleTableOfContents(renderContent((string)($article['content'] ?? '')));
 $articleSeries = ($previewToken === '') ? articleSeriesNavigation($pdo, $article) : [];
@@ -304,6 +304,7 @@ renderPublicPage([
         'commentFieldErrors' => $commentFieldErrors,
         'commentResult' => $commentResult,
         'commentsState' => $commentsState,
+        'captchaId' => $captchaId,
         'captchaExpr' => $captchaExpr,
         'related' => $related,
         'formData' => [

@@ -42,7 +42,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errors[] = 'Zadejte platnou e-mailovou adresu.';
             $errorFields[] = 'email';
         }
-        if (!captchaVerify((string)($_POST['captcha'] ?? ''))) {
+        if (!captchaVerify('board')) {
             $errors[] = publicCaptchaErrorMessage();
             $errorFields[] = 'captcha';
         }
@@ -67,7 +67,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$captchaExpr = captchaGenerate();
+[$captchaExpr, $captchaId] = captchaGenerate('board', $state === 'form' || $state === 'error');
 
 renderPublicPage([
     'title' => 'Odběr vývěsky – ' . $siteName,
@@ -80,6 +80,7 @@ renderPublicPage([
         'state' => $state,
         'errors' => $errors,
         'errorFields' => $errorFields,
+        'captchaId' => $captchaId,
         'captchaExpr' => $captchaExpr,
         'postedEmail' => $postedEmail,
         'categories' => $categories,

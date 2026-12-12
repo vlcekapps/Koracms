@@ -43,7 +43,7 @@ if ($isPostRequest) {
 
     verifyCsrf();
 
-    if (!captchaVerify($_POST['captcha'] ?? '')) {
+    if (!captchaVerify('chat')) {
         $errors[] = 'Nesprávná odpověď na ověřovací příklad.';
     }
 
@@ -144,7 +144,7 @@ $messagesStmt->execute(array_merge(
     [$pagination['perPage'], $pagination['offset']]
 ));
 $messages = $messagesStmt->fetchAll();
-$captchaExpr = captchaGenerate();
+[$captchaExpr, $captchaId] = captchaGenerate('chat');
 
 $pagerParams = [];
 if ($searchQuery !== '') {
@@ -173,6 +173,7 @@ renderPublicPage([
         'errors' => $errors,
         'successState' => $successState,
         'successReference' => $successReference,
+        'captchaId' => $captchaId,
         'captchaExpr' => $captchaExpr,
         'searchQuery' => $searchQuery,
         'sortOrder' => $sortOrder,

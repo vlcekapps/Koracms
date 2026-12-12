@@ -49,10 +49,13 @@ function rcCommentPrivacyHttpChecks(
             ['jiná adresa', $account, $otherEmail, 'pending'],
             ['vlastní účet', $account, $readerEmail, 'approved'],
         ] as [$case, $identity, $email, $expected]) {
-            $session = koraPrimeTestSession($identity + ['captcha_answer' => 42]);
+            $session = koraPrimeTestSession($identity);
+            $form = fetchUrl($articleUrl, $session['cookie'], 0);
             $content = $name . ': ' . $case;
             $response = postUrl($articleUrl, [
-                'csrf_token' => $session['csrf'], 'captcha' => '42', 'author_name' => $name,
+                'csrf_token' => $session['csrf'], 'author_name' => $name,
+                'captcha_id' => extractHiddenInputValue($form['body'], 'captcha_id'),
+                'captcha' => httpIntegrationExtractCaptchaAnswer($form['body']),
                 'author_email' => $email, 'comment' => $content,
             ], $session['cookie'], 0);
             $lookup->execute([$articleId, $name, $content]);

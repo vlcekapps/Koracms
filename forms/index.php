@@ -236,13 +236,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         verifyCsrf();
 
-        if (!captchaVerify($_POST['captcha'] ?? '')) {
+        if (!captchaVerify('form:' . (int)$form['id'])) {
             $addFieldError('captcha', publicCaptchaErrorMessage());
         }
 
         $previewData = [];
         foreach ($fields as $field) {
             $name = (string)$field['name'];
+            $inputName = publicFormInputName($name);
             $fieldType = normalizeFormFieldType((string)($field['field_type'] ?? 'text'));
             $defaultValue = trim((string)($field['default_value'] ?? ''));
 
@@ -256,7 +257,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             if ($fieldType === 'checkbox_group') {
-                $rawValues = $_POST[$name] ?? [];
+                $rawValues = $_POST[$inputName] ?? [];
                 $previewData[$name] = is_array($rawValues)
                     ? array_values(array_filter(array_map(static fn ($item): string => trim((string)$item), $rawValues), static fn (string $item): bool => $item !== ''))
                     : [];
@@ -264,16 +265,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             if (in_array($fieldType, ['checkbox', 'consent'], true)) {
-                $previewData[$name] = isset($_POST[$name]) ? '1' : '';
+                $previewData[$name] = isset($_POST[$inputName]) ? '1' : '';
                 continue;
             }
 
             if ($fieldType === 'file') {
-                $previewData[$name] = publicFormUploadInputHasFile($_FILES[$name] ?? null) ? '__uploaded__' : '';
+                $previewData[$name] = publicFormUploadInputHasFile($_FILES[$inputName] ?? null) ? '__uploaded__' : '';
                 continue;
             }
 
-            $rawValue = $_POST[$name] ?? '';
+            $rawValue = $_POST[$inputName] ?? '';
             $previewData[$name] = is_array($rawValue) ? '' : trim((string)$rawValue);
         }
 
@@ -281,6 +282,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $notificationData = [];
         foreach ($fields as $field) {
             $name = (string)$field['name'];
+            $inputName = publicFormInputName($name);
             $label = (string)$field['label'];
             $fieldType = normalizeFormFieldType((string)($field['field_type'] ?? 'text'));
             $required = (int)($field['is_required'] ?? 0) === 1;
@@ -304,20 +306,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             if ($fieldType === 'checkbox_group') {
-                $rawValues = $_POST[$name] ?? [];
+                $rawValues = $_POST[$inputName] ?? [];
                 $value = is_array($rawValues)
                     ? array_values(array_filter(array_map(static fn ($item): string => trim((string)$item), $rawValues), static fn (string $item): bool => $item !== ''))
                     : [];
                 $formData[$name] = $value;
 
                 if ($required && $value === []) {
-                    $addFieldError($name, publicFormRequiredFieldErrorMessage($label, $fieldType));
+                    $addFieldError($inputName, publicFormRequiredFieldErrorMessage($label, $fieldType));
                 }
 
                 $allowedOptions = formFieldOptionsList((string)($field['options'] ?? ''));
                 foreach ($value as $selectedOption) {
                     if (!in_array($selectedOption, $allowedOptions, true)) {
-                        $addFieldError($name, publicFormOptionFieldErrorMessage($label));
+                        $addFieldError($inputName, publicFormOptionFieldErrorMessage($label));
                         break;
                     }
                 }
@@ -328,19 +330,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             if (in_array($fieldType, ['checkbox', 'consent'], true)) {
-                $value = isset($_POST[$name]) ? '1' : '';
+                $value = isset($_POST[$inputName]) ? '1' : '';
                 $formData[$name] = $value;
                 if ($required && $value !== '1') {
-                    $addFieldError($name, publicFormRequiredFieldErrorMessage($label, $fieldType));
+                    $addFieldError($inputName, publicFormRequiredFieldErrorMessage($label, $fieldType));
                 }
                 $submissionData[$name] = $value;
                 $notificationData[$label] = formSubmissionDisplayValueForField($field, $value);
                 continue;
             } elseif ($fieldType === 'file') {
-                $hasUpload = publicFormUploadInputHasFile($_FILES[$name] ?? null);
+                $hasUpload = publicFormUploadInputHasFile($_FILES[$inputName] ?? null);
                 if (!$hasUpload) {
                     if ($required) {
-                        $addFieldError($name, publicFormRequiredFieldErrorMessage($label, $fieldType));
+                        $addFieldError($inputName, publicFormRequiredFieldErrorMessage($label, $fieldType));
                     }
                     $emptyFileValue = formFieldAllowsMultipleFiles($field) ? [] : '';
                     $submissionData[$name] = $emptyFileValue;
@@ -348,9 +350,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     continue;
                 }
 
-                $uploadResult = storePublicFormUploads($field, $_FILES[$name] ?? null);
+                $uploadResult = storePublicFormUploads($field, $_FILES[$inputName] ?? null);
                 if (isset($uploadResult['error'])) {
-                    $addFieldError($name, publicFormUploadFieldErrorMessage($label, (string)$uploadResult['error']));
+                    $addFieldError($inputName, publicFormUploadFieldErrorMessage($label, (string)$uploadResult['error']));
                     $submissionData[$name] = formFieldAllowsMultipleFiles($field) ? [] : '';
                     $notificationData[$label] = '';
                     continue;
@@ -364,23 +366,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 continue;
             } else {
-                $rawValue = $_POST[$name] ?? '';
+                $rawValue = $_POST[$inputName] ?? '';
                 $value = is_array($rawValue) ? '' : trim((string)$rawValue);
                 $formData[$name] = $value;
             }
 
             if ($required && $value === '') {
-                $addFieldError($name, publicFormRequiredFieldErrorMessage($label, $fieldType));
+                $addFieldError($inputName, publicFormRequiredFieldErrorMessage($label, $fieldType));
             }
 
             if ($fieldType === 'email' && $value !== '' && !filter_var($value, FILTER_VALIDATE_EMAIL)) {
-                $addFieldError($name, publicFormEmailFieldErrorMessage($label));
+                $addFieldError($inputName, publicFormEmailFieldErrorMessage($label));
             }
 
             if ($fieldType === 'url' && $value !== '') {
                 $normalizedUrlValue = normalizePublicFormUrlFieldValue($value);
                 if ($normalizedUrlValue === '') {
-                    $addFieldError($name, publicFormUrlFieldErrorMessage($label));
+                    $addFieldError($inputName, publicFormUrlFieldErrorMessage($label));
                 } else {
                     $value = $normalizedUrlValue;
                     $formData[$name] = $value;
@@ -390,7 +392,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (in_array($fieldType, ['select', 'radio'], true) && $value !== '') {
                 $allowedOptions = formFieldOptionsList((string)($field['options'] ?? ''));
                 if (!in_array($value, $allowedOptions, true)) {
-                    $addFieldError($name, publicFormOptionFieldErrorMessage($label));
+                    $addFieldError($inputName, publicFormOptionFieldErrorMessage($label));
                 }
             }
 
@@ -492,7 +494,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$captchaExpr = captchaGenerate();
+[$captchaExpr, $captchaId] = captchaGenerate('form:' . (int)$form['id'], !$success);
 
 $pageData = [
     'title' => (string)$form['title'] . ' – ' . $siteName,
@@ -509,6 +511,7 @@ $pageData = [
         'success' => $success,
         'successActions' => $successActions,
         'formData' => $formData,
+        'captchaId' => $captchaId,
         'captchaExpr' => $captchaExpr,
         'isEmbedded' => $isEmbedded,
     ],

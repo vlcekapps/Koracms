@@ -14,7 +14,7 @@ checkMaintenanceMode();
 $protectionErrors = [];
 $action = $requestMethod === 'POST' ? shopPublicString($_POST, 'action') : '';
 if ($requestMethod === 'POST') {
-    if ($action === 'place' && !captchaVerify(shopPublicString($_POST, 'captcha'))) {
+    if ($action === 'place' && !captchaVerify('shop:checkout')) {
         $protectionErrors['captcha'] = publicCaptchaErrorMessage();
     }
     shopPublicVerifyCsrf();
@@ -251,10 +251,11 @@ if ($selectedRule !== null && $summary['available']) {
         $previewTax += shopRateTax((int)$item['subtotal'], (int)$selectedRule[$rateKey]);
     }
 }
-$captchaExpr = $requestMethod !== 'HEAD' && $isReview && $ready && $summary['available'] && $paymentMethods !== [] && $taxRules !== [] ? captchaGenerate() : '';
+[$captchaExpr, $captchaId] = captchaGenerate('shop:checkout', $isReview && $ready && $summary['available'] && $paymentMethods !== [] && $taxRules !== []);
 shopPublicRender('Dokončení objednávky', 'checkout', array_merge($summary, [
     'ready' => $ready, 'settings' => $settings, 'taxRules' => $taxRules, 'paymentMethods' => $paymentMethods,
     'formData' => $formData, 'errors' => $errors, 'fieldErrors' => $fieldErrors,
+    'captchaId' => $captchaId,
     'captchaExpr' => $captchaExpr, 'previewTax' => $previewTax, 'selectedRule' => $selectedRule,
     'signedIn' => currentUserId() !== null, 'isReview' => $isReview,
     'nonce' => $nonce, 'quoteSignature' => $quoteSignature,

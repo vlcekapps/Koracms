@@ -223,6 +223,14 @@ Nový scénář z 2026-09-05, zatím ručně neprovedený. Kritéria: `1.3.1`, `
 4. Ověřte nedostupný bridge a bezpečně simulované selhání API. Návrh zůstane zachovaný; po nejednoznačném výsledku se má oznámit pokyn nejdřív zkontrolovat repozitář a existující issue připojit, ne slepě opakovat odeslání. Potvrzení vypnutého bridge se testuje vývojářským požadavkem, ne zapojením cizího produkčního účtu.
 5. Až při výslovně schváleném testu externí služby potvrďte platný návrh. Ověřte shodný obsah a štítky na GitHubu, jediný odkaz/historii v CMS a případný webhook. Výsledek, konfiguraci, datum, prohlížeč a NVDA verzi zapište zvlášť; izolovaný automatický test tento reálný průchod nenahrazuje. Vizuální focus, zoom a kontrast ověří vidící tester.
 
+### Ověření ve více kartách (RC2-110 až RC2-112)
+
+Na testovací instalaci, bez skutečných rozesílek. Opakovat s klávesnicí, NVDA/Firefox a při zvětšení 200 a 400 %. Výsledek ručního průchodu zatím není zaznamenán.
+
+1. Otevřít Kontakt, rozepsat zprávu, zjistit příklad. Na další kartě otevřít článek s komentáři a poté druhý Kontakt. Vrátit se do první karty a odeslat správnou odpověď. Očekává se jediná zpráva a její referenční kód.
+2. Na druhé kartě Kontaktu nechat prázdný předmět, vyplnit zprávu a správný výsledek. Zkontrolovat, že souhrn nehlásí chybu ověření, odkaz přesune fokus na předmět a zpráva zůstala zachována. Po chybě přečíst aktuální příklad.
+3. Ve vlastním formuláři s polem „Captcha“ zadat záměrně chybný výsledek matematické otázky. Ověřit, že čtečka přiřadí chybu jen k otázce, uživatelský text zůstane a pořadí klávesy Tab neobsahuje skryté ID. Po úspěchu ověřit v administraci skutečnou odpověď.
+
 ### Jména, komentáře a dlouhé výpisy (RC2-101 až RC2-106)
 
 1. V NVDA a Firefoxu projděte klávesnicí článek s komentáři. U jména má zaznít, že bude veřejné, u e-mailu jeho nepovinný a neveřejný účel. Po chybě zkontrolujte nápovědu i související chybu a návrat ze souhrnu na pole.

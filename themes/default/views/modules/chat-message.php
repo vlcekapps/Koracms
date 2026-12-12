@@ -93,6 +93,7 @@
           <textarea id="reply-message" name="message" class="form-control" required aria-required="true"><?= h($formData['message']) ?></textarea>
         </div>
         <div class="field">
+          <input type="hidden" name="captcha_id" value="<?= h((string)($captchaId ?? '')) ?>">
           <label for="reply-captcha">Ověření: kolik je <?= h($captchaExpr) ?>? <span aria-hidden="true">*</span></label>
           <input type="text" id="reply-captcha" name="captcha" class="form-control form-control--compact" required
                  aria-required="true" inputmode="numeric" autocomplete="off">

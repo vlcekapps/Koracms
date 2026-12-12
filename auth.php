@@ -1443,32 +1443,51 @@ function csrfRotate(): void
 }
 
 /**
- * Vygeneruje příklad z násobilky (2–9 × 2–9) a uloží správnou odpověď do session.
- * Vrátí text příkladu, např. "3 × 7".
+ * Každý zobrazený formulář má vlastní jednorázový příklad, i na dalších kartách.
+ * @return array{string, string} Text příkladu a neprůhledné ID pro skryté pole.
  */
-function captchaGenerate(): string
+function captchaGenerate(string $scope, bool $visible = true): array
 {
+    if (!$visible || ($_SERVER['REQUEST_METHOD'] ?? '') === 'HEAD') {
+        return ['', ''];
+    }
+
     $a = random_int(2, 9);
     $b = random_int(2, 9);
-    $_SESSION['captcha_answer'] = $a * $b;
-    return "{$a} × {$b}";
+    $id = bin2hex(random_bytes(16));
+    $challenges = $_SESSION['captcha_challenges'] ?? [];
+    // Omezíme velikost session, ne dobu vyhrazenou na vyplnění formuláře.
+    while (count($challenges) >= 32) {
+        array_shift($challenges);
+    }
+    $challenges[$id] = ['scope' => $scope, 'answer' => $a * $b];
+    $_SESSION['captcha_challenges'] = $challenges;
+    return ["{$a} × {$b}", $id];
 }
 
 /**
- * Ověří uživatelovu odpověď na CAPTCHA. Jednorázové – odpověď ze session se po ověření odstraní.
+ * Spotřebuje jen příklad příslušného formuláře, i při chybné odpovědi.
  */
-function captchaVerify(string $input): bool
+function captchaVerify(string $scope): bool
 {
-    $expected = $_SESSION['captcha_answer'] ?? null;
-    unset($_SESSION['captcha_answer']);
-    if ($expected === null) {
+    $id = $_POST['captcha_id'] ?? null;
+    if (!is_string($id) || preg_match('/^[a-f0-9]{32}$/D', $id) !== 1) {
+        return false;
+    }
+    $challenge = $_SESSION['captcha_challenges'][$id] ?? null;
+    if (($challenge['scope'] ?? null) !== $scope) {
+        return false;
+    }
+    unset($_SESSION['captcha_challenges'][$id]);
+    $input = $_POST['captcha'] ?? null;
+    if (!is_string($input)) {
         return false;
     }
     $answer = trim($input);
     if (preg_match('/^[0-9]{1,3}$/D', $answer) !== 1) {
         return false;
     }
-    return (int)$answer === (int)$expected;
+    return (int)$answer === $challenge['answer'];
 }
 
 /**
@@ -1476,7 +1495,7 @@ function captchaVerify(string $input): bool
  */
 function publicCaptchaErrorMessage(): string
 {
-    return 'Chybná odpověď na ověřovací otázku. Zkuste výpočet znovu a zadejte jen číslo.';
+    return 'Ověření se nezdařilo. Spočítejte aktuální příklad a zadejte jen číslo.';
 }
 
 /**

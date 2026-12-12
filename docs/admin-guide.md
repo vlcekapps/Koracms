@@ -82,6 +82,22 @@ Exporty odpovědí formulářů, výsledků anket, výkonu obsahu a auditního l
 
 Pokud text začíná znakem `=`, `+`, `-` nebo `@`, a to i za mezerami, CMS před něj v CSV přidá apostrof. U telefonu s mezinárodní předvolbou proto můžete v importu vidět například `'+420…`. Je to úprava exportu, nikoli změna odpovědi v databázi. Záporné číselné rozdíly návštěvnosti zůstávají čísly. Při zpracování nedůvěryhodných dat importujte textové sloupce jako text. Chování tabulkových procesorů se liší a po opětovném uložení nemusí ochrana zůstat zachována.
 
+## Ověřovací otázky ve veřejných formulářích
+
+Při psaní zprávy v Kontaktu můžete na jiné kartě otevřít další formulář. Každý příklad má vlastní identifikátor. Po neúspěšném ověření odpovězte na příklad, který se zobrazí nyní. V Kontaktu vedou odkazy v souhrnu chyb přímo na pole k opravě. Platný text zprávy zůstane vyplněný.
+
+Platí pro Kontakt, komentáře blogu, zprávu a odpověď v Chatu, odběr newsletteru a Vývěsky, vlastní Formuláře, rezervaci hosta, poptávku Food a poslední krok nákupu. Ověření platí jen v dané relaci a pro příslušný formulář či obsah. CMS ponechává nejvýše 32 posledních nevyužitých příkladů. Neprodlužuje tím relaci ani nemění samostatnou kontrolu CSRF.
+
+**Před nasazením s vlastní šablonou:** pokud přebíráte formuláře z výchozího motivu, stačí aktualizovat celý CMS včetně šablon. Ve vlastních kopiích přeneste do stejného formuláře jako `name="captcha"` také následující pole. Do případné dílčí šablony předejte vedle `$captchaExpr` také `$captchaId`.
+
+```php
+<input type="hidden" name="captcha_id" value="<?= h((string)($captchaId ?? '')) ?>">
+```
+
+U vlastní kopie `modules/forms-show.php` převezměte z výchozího motivu i volání `publicFormInputName()` pro názvy polí, lokální chyby a podmíněné zobrazení. Pole s klíči `captcha`, `captcha_id`, `csrf_token` nebo `hp_website` se tak nepletou s technickými hodnotami. V historii odpovědí, exportech a podmínkách zůstávají původní klíče.
+
+Spusťte `php build/theme_view_audit.php themes/nazev-motivu` ve vývojové kopii projektu. Po aktualizaci vyprázdněte případnou cache HTML a vyzkoušejte odeslání ze dvou karet. Formulář otevřený před aktualizací nový identifikátor nemá. Před jeho obnovením si zachovejte rozepsaný text.
+
 ## Soukromí autorů a komentářů
 
 V komentáři se zveřejní **jméno a text**. Lze použít přezdívku. Přihlášenému návštěvníkovi se může předvyplnit celé jméno, proto si ho má před odesláním zkontrolovat. Nepovinný e-mail je přístupný moderátorovi a slouží také k případnému oznámení o schválení. Do jména ani textu nepište adresu, kterou nechcete zveřejnit.

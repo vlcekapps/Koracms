@@ -48,7 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errors[] = 'Zadejte platnou e-mailovou adresu.';
             $errorFields[] = 'email';
         }
-        if (!captchaVerify((string)($_POST['captcha'] ?? ''))) {
+        if (!captchaVerify('newsletter')) {
             $errors[] = publicCaptchaErrorMessage();
             $errorFields[] = 'captcha';
         }
@@ -74,7 +74,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$captchaExpr = captchaGenerate();
+[$captchaExpr, $captchaId] = captchaGenerate('newsletter', $state === 'form' || $state === 'error');
 
 renderPublicPage([
     'title' => 'Odběr novinek – ' . $siteName,
@@ -86,6 +86,7 @@ renderPublicPage([
         'state' => $state,
         'errors' => $errors,
         'errorFields' => $errorFields,
+        'captchaId' => $captchaId,
         'captchaExpr' => $captchaExpr,
         'postedEmail' => trim((string)($_POST['email'] ?? '')),
     ],

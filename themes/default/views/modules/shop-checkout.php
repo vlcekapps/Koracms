@@ -16,6 +16,7 @@ $signedIn = !empty($signedIn);
 $nonce = (string)($nonce ?? '');
 $quoteSignature = (string)($quoteSignature ?? '');
 $captchaExpr = (string)($captchaExpr ?? '');
+$captchaId = (string)($captchaId ?? '');
 $settings = is_array($settings ?? null) ? $settings : [];
 $formData = array_replace(array_fill_keys(['customer_name', 'email', 'address', 'city', 'postal_code', 'country_code', 'payment_method_id'], ''), is_array($formData ?? null) ? $formData : []);
 ?>
@@ -136,7 +137,7 @@ $formData = array_replace(array_fill_keys(['customer_name', 'email', 'address', 
               <p id="shop-digital-help" class="field-help">Právo na odstoupení nezaniká pouhým odesláním objednávky. Důsledky nastávají až zpřístupněním digitálního obsahu za splnění zákonných podmínek.</p>
               <?= shopPublicFieldError($fieldErrors, 'confirm_digital') ?>
             </fieldset>
-            <?= renderThemeView('modules/shop-captcha', compact('captchaExpr', 'fieldErrors')) ?>
+            <?= renderThemeView('modules/shop-captcha', compact('captchaExpr', 'captchaId', 'fieldErrors')) ?>
             <p>Odesláním vzniká povinnost zaplatit <strong><?= h(shopMoney((int)$total)) ?></strong>. Cena a daň jsou před přijetím znovu ověřeny na serveru.</p>
             <button type="submit" class="button-primary">Objednávka zavazující k platbě</button>
           </form>

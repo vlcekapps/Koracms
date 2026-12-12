@@ -10300,6 +10300,16 @@ function normalizeFormFieldType(string $type): string
     return array_key_exists($normalized, formFieldTypeDefinitions()) ? $normalized : 'text';
 }
 
+// Oddělit technická pole od odpovědí, aniž bychom měnili klíče v uložených datech.
+function publicFormInputName(string $name): string
+{
+    $prefix = '__kora_field_';
+    if (str_starts_with($name, $prefix) || in_array($name, ['captcha', 'captcha_id', 'csrf_token', 'hp_website'], true)) {
+        return $prefix . $name;
+    }
+    return $name;
+}
+
 /**
  * @param array<string, mixed> $field
  */
