@@ -8,11 +8,6 @@ if (!isModuleEnabled('gallery')) {
     exit;
 }
 
-function galleryCountLabel(int $count, string $one, string $few, string $many): string
-{
-    return $count . ' ' . ($count === 1 ? $one : ($count < 5 ? $few : $many));
-}
-
 function galleryAlbumsCountLabel(int $count): string
 {
     if ($count === 1) {
@@ -27,7 +22,7 @@ function galleryAlbumsCountLabel(int $count): string
 
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
-$searchQuery = trim((string)($_GET['q'] ?? ''));
+$searchQuery = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
 $perPage = 12;
 
 $whereParts = [galleryAlbumPublicVisibilitySql('a')];

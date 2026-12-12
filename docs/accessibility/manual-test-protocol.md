@@ -223,6 +223,16 @@ Nový scénář z 2026-09-05, zatím ručně neprovedený. Kritéria: `1.3.1`, `
 4. Ověřte nedostupný bridge a bezpečně simulované selhání API. Návrh zůstane zachovaný; po nejednoznačném výsledku se má oznámit pokyn nejdřív zkontrolovat repozitář a existující issue připojit, ne slepě opakovat odeslání. Potvrzení vypnutého bridge se testuje vývojářským požadavkem, ne zapojením cizího produkčního účtu.
 5. Až při výslovně schváleném testu externí služby potvrďte platný návrh. Ověřte shodný obsah a štítky na GitHubu, jediný odkaz/historii v CMS a případný webhook. Výsledek, konfiguraci, datum, prohlížeč a NVDA verzi zapište zvlášť; izolovaný automatický test tento reálný průchod nenahrazuje. Vizuální focus, zoom a kontrast ověří vidící tester.
 
+### Galerie a dostupnost odkazů (RC2-88 až RC2-93)
+
+Ruční průchod dosud neproveden. Na testovacím webu použijte Firefox s NVDA, klávesnici a zvětšení 200 % a 400 %.
+
+1. Připravte tři úrovně alb a fotografii s odlišným názvem, popiskem a alternativním textem. V seznamu alb i podalb poslechněte odkaz na album. Název se nemá opakovat kvůli obálce.
+2. Ověřte vlastní alternativní text fotografie v albu, detailu, widgetu a galerii vložené do článku. Vložte fotografii přes editor a zkontrolujte výsledný popis.
+3. Skryjte nejvyšší album. V administraci projděte filtr skrytých alb a fotografií. Důvod musí být srozumitelný bez barvy. Návštěvník nesmí najít fotografii ani její podalbum ve vyhledávání. Po zveřejnění rodiče se vraťte k fotografii.
+4. Přesuňte do Koše položku Ke stažení a jídelní lístek. Vyhledejte je, projděte odkazy ve widgetu i článku a po obnově zopakujte. Zaměření musí být viditelné a nesmí zůstat prázdné odkazy.
+5. Upravte widget s neveřejným albem. Poslechněte popis volby a nápovědu. Po odstranění původního alba změňte jen název widgetu. Nesmí se vybrat všechny fotografie. Přepněte na ně výslovně a ověřte výsledek na webu.
+
 ### Doplňkový průchod hromadných změn a Koše (RC2-79 až RC2-87)
 
 Dosud neprovedeno ručně. Použijte pouze testovací obsah, Firefox s NVDA a klávesnici. Zopakujte při zvětšení 200 % a 400 %.

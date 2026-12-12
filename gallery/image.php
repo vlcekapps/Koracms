@@ -9,8 +9,7 @@ if (!isModuleEnabled('gallery')) {
 }
 
 $photoId = inputInt('get', 'id');
-$size = (string)($_GET['size'] ?? 'full');
-$size = $size === 'thumb' ? 'thumb' : 'full';
+$size = ($_GET['size'] ?? '') === 'thumb' ? 'thumb' : 'full';
 
 if ($photoId === null) {
     sendFileDownloadNotFound();
@@ -18,11 +17,8 @@ if ($photoId === null) {
 
 $pdo = db_connect();
 $stmt = $pdo->prepare(
-    "SELECT p.id, p.filename, p.deleted_at AS photo_deleted_at, a.deleted_at AS album_deleted_at,
-            COALESCE(p.status, 'published') AS photo_status,
-            COALESCE(p.is_published, 1) AS photo_published,
-            COALESCE(a.status, 'published') AS album_status,
-            COALESCE(a.is_published, 1) AS album_published
+    "SELECT p.id, p.filename, a.parent_id,
+            (" . galleryPhotoPublicVisibilitySql('p') . " AND " . galleryAlbumOwnVisibilitySql('a') . ") AS locally_visible
      FROM cms_gallery_photos p
      INNER JOIN cms_gallery_albums a ON a.id = p.album_id
      WHERE p.id = ?
@@ -35,12 +31,8 @@ if ($photo === null) {
     sendFileDownloadNotFound();
 }
 
-$isPublic = $photo['photo_deleted_at'] === null
-    && $photo['album_deleted_at'] === null
-    && (string)$photo['photo_status'] === 'published'
-    && (int)$photo['photo_published'] === 1
-    && (string)$photo['album_status'] === 'published'
-    && (int)$photo['album_published'] === 1;
+$isPublic = (bool)$photo['locally_visible']
+    && galleryHasPublicAncestors($pdo, $photo['parent_id'] === null ? null : (int)$photo['parent_id']);
 
 if (!$isPublic && !currentUserHasCapability('content_manage_shared')) {
     sendFileDownloadNotFound();
@@ -55,4 +47,5 @@ if ($filePath === '') {
     sendFileDownloadNotFound();
 }
 
-sendInlineStoredFileResponse($filePath, basename($filePath), $isPublic, $isHeadRequest);
+// Před použitím uložené kopie znovu ověřit i viditelnost nadřazených alb.
+sendInlineStoredFileResponse($filePath, basename($filePath), $isPublic, $isHeadRequest, 0);

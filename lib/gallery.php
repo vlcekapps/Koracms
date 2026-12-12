@@ -85,6 +85,87 @@ function galleryArchiveSegment(string $name): string
     return $name;
 }
 
+function galleryCountLabel(int $count, string $one, string $few, string $many): string
+{
+    return $count . ' ' . ($count === 1 ? $one : ($count >= 2 && $count <= 4 ? $few : $many));
+}
+
+/**
+ * Pro MySQL 5.7 bez rekurzivního CTE: z publikovaných rodičů ponecháme
+ * pouze větve dosažitelné z kořene. Cykly a sirotci se do nich nedostanou.
+ *
+ * @param array<int, int|null> $parents
+ * @return list<int>
+ */
+function galleryReachableAlbumIds(array $parents): array
+{
+    $ids = [];
+    $children = [];
+    foreach ($parents as $id => $parentId) {
+        if ($parentId === null) {
+            $ids[] = $id;
+        } else {
+            $children[$parentId][] = $id;
+        }
+    }
+    for ($i = 0; isset($ids[$i]); ++$i) {
+        foreach ($children[$ids[$i]] ?? [] as $childId) {
+            $ids[] = $childId;
+        }
+    }
+
+    return $ids;
+}
+
+/** @return list<int> */
+function galleryPublicParentIds(PDO $pdo): array
+{
+    static $cached = null;
+    if ($cached !== null && PHP_SAPI !== 'cli' && !$pdo->inTransaction()) {
+        return $cached;
+    }
+    $rows = $pdo->query(
+        "SELECT a.id, a.parent_id FROM cms_gallery_albums a
+         INNER JOIN (SELECT DISTINCT parent_id FROM cms_gallery_albums WHERE parent_id IS NOT NULL) tree
+            ON tree.parent_id = a.id
+         WHERE " . galleryAlbumOwnVisibilitySql('a')
+    );
+    $parents = [];
+    foreach ($rows as $row) {
+        $parents[(int)$row['id']] = $row['parent_id'] === null ? null : (int)$row['parent_id'];
+    }
+    $ids = galleryReachableAlbumIds($parents);
+    if (PHP_SAPI !== 'cli' && !$pdo->inTransaction()) {
+        $cached = $ids;
+    }
+
+    return $ids;
+}
+
+// Při doručování jednotlivých obrázků stačí ověřit jedinou větev.
+function galleryHasPublicAncestors(PDO $pdo, ?int $parentId): bool
+{
+    if ($parentId === null) {
+        return true;
+    }
+    $stmt = $pdo->prepare("SELECT parent_id FROM cms_gallery_albums WHERE id = ? AND " . galleryAlbumOwnVisibilitySql());
+    $seen = [];
+    while ($parentId !== null) {
+        if (isset($seen[$parentId])) {
+            return false;
+        }
+        $seen[$parentId] = true;
+        $stmt->execute([$parentId]);
+        $row = $stmt->fetch();
+        if (!$row) {
+            return false;
+        }
+        $parentId = $row['parent_id'] === null ? null : (int)$row['parent_id'];
+    }
+
+    return true;
+}
+
 /**
  * Sestaví drobečkový trail od kořene po dané album.
  * Vrací pole [ ['id'=>…, 'name'=>…], … ] od nejstaršího k aktuálnímu.
@@ -97,13 +178,16 @@ function gallery_breadcrumb(int $albumId): array
     $trail = [];
     $id    = $albumId;
     $seen  = [];
-    while ($id !== null && !in_array($id, $seen, true)) {
-        $seen[] = $id;
-        $stmt   = $pdo->prepare("SELECT id, name, slug, parent_id FROM cms_gallery_albums WHERE id = ?");
+    $stmt = $pdo->prepare("SELECT id, name, slug, parent_id FROM cms_gallery_albums WHERE id = ? AND " . galleryAlbumOwnVisibilitySql());
+    while ($id !== null) {
+        if (isset($seen[$id])) {
+            return [];
+        }
+        $seen[$id] = true;
         $stmt->execute([$id]);
         $row = $stmt->fetch();
         if (!$row) {
-            break;
+            return [];
         }
         array_unshift($trail, [
             'id' => (int)$row['id'],
@@ -127,10 +211,13 @@ function gallery_cover_url(int $albumId, int $depth = 0): string
     }
     $pdo  = db_connect();
 
-    $stmt = $pdo->prepare("SELECT cover_photo_id FROM cms_gallery_albums WHERE id = ?");
+    $stmt = $pdo->prepare("SELECT cover_photo_id FROM cms_gallery_albums WHERE id = ? AND " . galleryAlbumPublicVisibilitySql());
     $stmt->execute([$albumId]);
     $album = $stmt->fetch();
-    if ($album && $album['cover_photo_id']) {
+    if (!$album) {
+        return '';
+    }
+    if ($album['cover_photo_id']) {
         $s = $pdo->prepare(
             "SELECT id
              FROM cms_gallery_photos

@@ -273,7 +273,7 @@ function widgetInstanceAvailability(array $widget): array
             if (widgetCountByQuery(
                 "SELECT COUNT(*)
                  FROM cms_downloads
-                 WHERE status = 'published' AND is_published = 1"
+                 WHERE " . downloadPublicVisibilitySql()
             ) === 0) {
                 $reasons[] = 'zatím nejsou žádné veřejné položky ke stažení';
             }
@@ -409,6 +409,10 @@ function widgetInstanceAvailability(array $widget): array
             if ($albumId > 0) {
                 if (widgetCountByQuery("SELECT COUNT(*) FROM cms_gallery_albums WHERE id = ?", [$albumId]) === 0) {
                     $reasons[] = 'vybrané album už neexistuje';
+                    break;
+                }
+                if (widgetCountByQuery("SELECT COUNT(*) FROM cms_gallery_albums WHERE id = ? AND " . galleryAlbumPublicVisibilitySql(), [$albumId]) === 0) {
+                    $reasons[] = 'vybrané album nebo některé z nadřazených alb není veřejné';
                     break;
                 }
                 if (widgetCountByQuery(
@@ -875,7 +879,7 @@ function renderWidget_latest_downloads(array $widget, array $settings, string $z
                 d.version_label, d.platform_label, d.release_date, d.filename, d.original_name, d.file_size,
                 d.external_url, d.is_featured, d.download_count, d.external_click_count
          FROM cms_downloads d
-         WHERE d.status = 'published' AND d.is_published = 1
+         WHERE " . downloadPublicVisibilitySql('d') . "
          ORDER BY d.is_featured DESC, COALESCE(d.release_date, DATE(d.created_at)) DESC, d.created_at DESC, d.id DESC
          LIMIT ?"
     );
@@ -1602,7 +1606,7 @@ function renderWidget_gallery_preview(array $widget, array $settings, string $zo
     $params[] = 6;
 
     $stmt = $pdo->prepare(
-        "SELECT p.id, p.album_id, p.filename, p.title, p.slug
+        "SELECT p.id, p.album_id, p.filename, p.title, p.slug, p.alt_text, p.caption
          FROM cms_gallery_photos p
          INNER JOIN cms_gallery_albums a ON a.id = p.album_id
          {$where}
@@ -1626,7 +1630,7 @@ function renderWidget_gallery_preview(array $widget, array $settings, string $zo
         $out .= widgetCardTitle($widget, $title);
         $out .= '<div class="widget-gallery-grid widget-gallery-grid--compact">';
         foreach ($photos as $p) {
-            $out .= '<img class="widget-gallery-grid__image" src="' . h((string)$p['thumb_url']) . '" alt="' . h((string)($p['title'] ?? $p['label'])) . '" loading="lazy">';
+            $out .= '<img class="widget-gallery-grid__image" src="' . h((string)$p['thumb_url']) . '" alt="' . h((string)$p['alt_text_resolved']) . '" loading="lazy">';
         }
         $out .= '</div>';
         $out .= '<p class="widget-gallery-link"><a href="' . BASE_URL . '/gallery/index.php">Celá galerie</a></p>';
@@ -1638,7 +1642,7 @@ function renderWidget_gallery_preview(array $widget, array $settings, string $zo
     $out .= '<div class="section-heading"><div><h2 id="w-' . (int)$widget['id'] . '-title" class="section-title">' . $title . '</h2></div></div>';
     $out .= '<div class="widget-gallery-grid widget-gallery-grid--wide">';
     foreach ($photos as $p) {
-        $out .= '<img class="widget-gallery-grid__image" src="' . h((string)$p['thumb_url']) . '" alt="' . h((string)($p['title'] ?? $p['label'])) . '" loading="lazy">';
+        $out .= '<img class="widget-gallery-grid__image" src="' . h((string)$p['thumb_url']) . '" alt="' . h((string)$p['alt_text_resolved']) . '" loading="lazy">';
     }
     $out .= '</div>';
     $out .= '<div class="button-row button-row--start widget-gallery-actions"><a class="button-secondary" href="' . BASE_URL . '/gallery/index.php">Celá galerie</a></div>';

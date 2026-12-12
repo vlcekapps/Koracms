@@ -64,6 +64,12 @@ Hromadné odebrání stránek, událostí, dokumentů Vývěsky, položek Ke sta
 
 Také **Galerie** zachová při přesunu alba do Koše soubory a podalba. Obnova vrací jen vybranou položku, nikoli celý strom. Obsah Koše není součástí exportu alb do ZIPu.
 
+### Viditelnost obsahu napříč webem
+
+V Galerii lze dočasně skrýt celou větev vypnutím publikace nadřazeného alba. Není nutné upravovat jednotlivé fotografie. Výpisy, hledání, mapa webu i doručení obrázku kontrolují celou cestu až ke kořeni. Alternativní text fotografie se přenáší také do widgetu a galerie vložené v článku.
+
+Vyhledávání vynechává jídelní lístky a soubory z Koše. Dynamicky vložené karty respektují vypnutí zdrojového modulu. To nemění ručně napsaný text ani statické odkazy v článcích. Podrobnosti jsou v [příručce správce](docs/admin-guide.md#galerie).
+
 ## Proč Kora CMS?
 
 Název Kora je krátký, dobře zapamatovatelný a záměrně českému uchu blízký. Evokuje kůru stromu: pevnou ochrannou vrstvu, která drží živý obsah pohromadě, ale nepřekáží růstu. Stejně má Kora CMS chránit a uspořádat obsah webu, zůstat stabilní, čitelný a přístupný, a přitom nevnucovat zbytečně složitý framework tam, kde stačí poctivě napsané PHP.

@@ -1,5 +1,20 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Veřejná dostupnost a alternativní texty, 2026-12-12
+
+Výchozí revize `537e58d6`. Rozsah: Galerie včetně souborů, veřejné vyhledávání, výběr obsahu, widgety, mapa webu a dynamické karty modulů. Bez změny schématu, instalace, migrace, exportu, URL a verze.
+
+| ID | Priorita | Nález | Oprava a důkaz |
+|---|---|---|---|
+| RC2-88 | P1 | Veřejné podalbum mohlo zpřístupnit fotografie i název neveřejného předka. | Výpis vychází jen z dosažitelných veřejných větví. Obrázek ověřuje celou svou větev před vydáním souboru. HTTP kontroluje tři úrovně, skrytí a návrat, test médií navíc chybějící vazby, cyklus, schvalování, Koš, GET a HEAD. |
+| RC2-89 | P2 | Widget a galerie v článku ignorovaly alternativní text, výběr fotografie jej nepřenášel. Název alba se v odkazu opakoval. | Vlastní popis fotografie má přednost, obálka vedle nadpisu je dekorativní. HTTP kontroluje HTML i JSON výběru. |
+| RC2-90 | P2 | Vyhledávání nabízelo položky Ke stažení a lístky z Koše. Soubory zůstávaly také ve widgetu a vložené kartě. Netextový dotaz mohl shodit stránku. | Shodné podmínky dostupnosti, netextový dotaz se ignoruje. HTTP kontroluje zveřejnění, přesun a obnovu. |
+| RC2-91 | P2 | Dynamické karty zobrazovaly obsah vypnutých modulů. | Před načtením obsahu ověřit modul Galerie, Formuláře, Ankety, Ke stažení, Podcasty, Místa, Události nebo Vývěska. Jednotkové testy pro jednotlivé karty a HTTP scénář Galerie. |
+| RC2-92 | P2 | Vyprázdnění mezipaměti odstraňovalo jen místní odkaz. Další čtení v témže požadavku mohlo vrátit zastaralé nastavení, blog nebo členství v týmu. | Odstranění skutečných globálních položek. Regrese načte stav před změnou a ověří vypnutí i zapnutí Galerie, nově založený blog a vyprázdnění všech čtyř blogových mezipamětí. |
+| RC2-93 | P2 | Ztracený výběr alba při uložení widgetu rozšířil zdroj na všechny veřejné fotografie. | Zachovat původní omezení při chybějícím či neplatném vstupu. Výběr rozlišuje skryté a odstraněné album, HTTP test ověřuje popis a změnu na všechny fotografie pouze volbou 0. |
+
+Důkazy: `build/rc2_modules_http.php`, `build/rc_bulk_trash_http.php`, `build/rc_media_security_selftest.php`, `build/unit_tests.php` a `build/runtime_audit.php`. Změna se netýká již uložených statických kopií obsahu. Nejde o prohlášení shody WCAG.
+
 ## Hromadné akce, Vývěska a soubory Ke stažení, 2026-12-12
 
 Výchozí revize `45099d78`. Rozsah: sdílené akce a přehledy stránek, událostí, Vývěsky, položek Ke stažení, jídelních lístků a anket, schvalování, Koš a soubory katalogu. Využíváme existující schéma. Bez změny instalace, migrace, formátu exportu, veřejných adres a verze.

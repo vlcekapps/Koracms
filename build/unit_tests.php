@@ -1637,6 +1637,24 @@ assert_equals(
     'media with alt and rights metadata is complete'
 );
 
+test_section('blog cache invalidation');
+foreach (['_CMS_BLOGS_CACHE', '_CMS_BLOG_MEMBERSHIPS_ENABLED_CACHE', '_CMS_BLOG_MEMBERSHIP_CACHE', '_CMS_BLOG_MEMBERSHIP_BLOG_MAP_CACHE'] as $cacheKey) {
+    $GLOBALS[$cacheKey] = ['stale'];
+    clearBlogCache();
+    assert_false(isset($GLOBALS[$cacheKey]), 'Invalidate ' . $cacheKey . ' in the same request');
+}
+
+test_section('gallery ancestry and disabled embedded modules');
+assert_equals([7, 4, 1], galleryReachableAlbumIds([1 => 4, 4 => 7, 7 => null, 2 => 3, 3 => 2, 5 => 5, 6 => 99]), 'Only albums with a complete published ancestry are reachable');
+assert_equals([], galleryReachableAlbumIds([1 => 4, 4 => 7]), 'No album in a hidden branch is reachable');
+assert_equals('0 fotek', galleryCountLabel(0, 'fotka', 'fotky', 'fotek'), 'Zero uses Czech plural');
+assert_equals('3 fotky', galleryCountLabel(3, 'fotka', 'fotky', 'fotek'), 'Few uses Czech plural');
+foreach (['Gallery', 'Form', 'Poll', 'Download', 'PodcastShow', 'Place', 'Event', 'Board'] as $embed) {
+    $renderer = 'renderContent' . $embed . 'Shortcode';
+    assert_equals('', $renderer('example'), $embed . ' shortcode skips disabled module without a DB lookup');
+}
+assert_equals('', renderContentPodcastEpisodeShortcode('example', 'first'), 'No episode from a disabled podcast');
+
 test_section('gallery photo metadata helpers');
 
 $galleryPhotoWithAlt = [

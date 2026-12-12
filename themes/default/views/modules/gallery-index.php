@@ -59,7 +59,7 @@ $clearUrl = (string)($clearUrl ?? (BASE_URL . '/gallery/index.php'));
           <article class="card gallery-card" aria-labelledby="<?= h($albumTitleId) ?>">
             <a class="gallery-card__link" href="<?= h((string)$album['public_path']) ?>">
               <?php if ($album['cover_url'] !== ''): ?>
-                <img class="gallery-card__image" src="<?= h((string)$album['cover_url']) ?>" alt="<?= h((string)$album['name']) ?>">
+                <img class="gallery-card__image" src="<?= h((string)$album['cover_url']) ?>" alt="">
               <?php else: ?>
                 <div class="gallery-card__placeholder" aria-hidden="true">Bez náhledu</div>
               <?php endif; ?>

@@ -85,8 +85,7 @@ function getSettings(): array
 
 function clearSettingsCache(): void
 {
-    global $_CMS_SETTINGS;
-    unset($_CMS_SETTINGS);
+    unset($GLOBALS['_CMS_SETTINGS']);
 }
 
 function getSetting(string $key, string $default = ''): string

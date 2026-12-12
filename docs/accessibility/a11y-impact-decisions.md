@@ -14,6 +14,15 @@ Záznam je povinný u nového nebo podstatně změněného formuláře, dialogu,
 
 ## Rozhodnutí
 
+### 2026-12-12: Viditelnost alb, popisy fotografií a dostupné cíle
+
+- Datum a rozsah: Galerie, náhledy, widgety, výběr obsahu, dynamické karty, vyhledávání a obnova nastavení v požadavku. RC2-88 až RC2-93.
+- Dotčená kritéria: `1.1.1`, `1.3.1`, `1.4.1`, `2.4.4`, `2.4.6`, `3.3.2`, `4.1.2`.
+- Rozhodnutí: odkaz na album pojmenovává viditelný nadpis, obálka má prázdný alt. Samostatná fotografie přebírá vlastní alternativní text. Zděděné skrytí je pojmenované textem a přehled nenabízí nefunkční veřejný odkaz. Odkazy na nedostupné položky nemají zůstávat ve výsledcích a dynamických kartách. Beze změny stavu v matici.
+- Automatizovaný důkaz: `build/rc2_modules_http.php` kontroluje nadpisy a obálky, popis na detailu, v albu, widgetu, článku i JSON výběru a stav v administraci. `build/rc_bulk_trash_http.php` ověřuje odebrání a návrat výsledků. `build/unit_tests.php` pokrývá skloňování počtů i vypnuté moduly.
+- Výběr alba: stav je součástí textu volby, nápověda popisuje dopad neveřejného alba. Ztracená volba nerozšíří zdroj widgetu. `build/rc2_modules_http.php` ověřuje vazbu nápovědy, text stavu a explicitní změnu rozsahu. Oprava mezipaměti nemění ovládání.
+- Ruční ověření nebo zbývající riziko: není ověřeno s NVDA a zvětšením. Výstižnost popisu je odpovědností autora, zejména u starších fotografií bez vyplněného alternativního textu.
+
 ### 2026-12-12: Galerie, obnova hierarchie a výběr pro ZIP
 
 - Datum a rozsah: přesun alb, podalb a fotografií, skupiny filtrů, obnova a trvalé smazání, export ZIP. RC2-86 a RC2-87.

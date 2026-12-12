@@ -50,8 +50,12 @@ function rcBulkTrashHttpChecks(PDO $pdo, string $baseUrl, array $session): array
             $settings[$key] = getSetting('module_' . $key, '0');
             saveSetting('module_' . $key, '1');
         }
+        $check(httpIntegrationStatusCode(fetchUrl($root . '/search.php?q%5B%5D=ignored', '', 0)) === 200, 'Non-text search must not crash');
+        $check(getBlogBySlug($prefix) === null, 'Unexpected test blog collision');
         $pdo->prepare('INSERT INTO cms_blogs (name, slug) VALUES (?,?)')->execute([$prefix, $prefix]);
         $blogId = (int)$pdo->lastInsertId();
+        clearBlogCache();
+        $check((int)(getBlogBySlug($prefix)['id'] ?? 0) === $blogId, 'Blog cache stayed stale after refresh');
         $check(koraEnsureDirectory(dirname($filePath)), 'Cannot create download test directory');
         $handle = fopen($filePath, 'xb');
         $check($handle !== false, 'Cannot create download test file');
@@ -65,7 +69,7 @@ function rcBulkTrashHttpChecks(PDO $pdo, string $baseUrl, array $session): array
                 'pages' => ['title, slug, blog_id, status', [$slug, $slug, $blogId, 'draft']],
                 'events' => ['title, slug, event_date, status', [$slug, $slug, '2037-01-01 09:00:00', 'draft']],
                 'board' => ['title, slug, posted_date, status', [$slug, $slug, date('Y-m-d', strtotime('+1 month')), 'draft']],
-                'downloads' => ['title, slug, filename, status', [$slug, $slug, basename($filePath), 'draft']],
+                'downloads' => ['title, slug, filename, status, is_featured, release_date', [$slug, $slug, basename($filePath), 'draft', 1, '2037-01-01']],
                 'polls' => ['question, slug', [$slug, $slug]],
                 'food' => ['title, slug', [$slug, $slug]],
             };
@@ -135,8 +139,24 @@ function rcBulkTrashHttpChecks(PDO $pdo, string $baseUrl, array $session): array
                 $triggerActive = false;
             }
             $publicFile = $root . '/downloads/file.php?id=' . $id;
+            $checkListing = static function (bool $visible) use ($module, $slug, $root, $check): void {
+                if (!in_array($module, ['downloads', 'food'], true)) {
+                    return;
+                }
+                $path = $module === 'food' ? foodCardPublicPath(['slug' => $slug]) : downloadPublicPath(['slug' => $slug]);
+                $response = fetchUrl($root . '/search.php?q=' . $slug, '', 0);
+                $check(httpIntegrationStatusCode($response) === 200 && str_contains($response['body'], 'href="' . $path . '"') === $visible,
+                    $module . ': search ignored trash state, expected visible=' . (int)$visible);
+                if ($module === 'downloads') {
+                    $widget = renderWidget_latest_downloads(['id' => 1, 'title' => 'Ke stažení'], ['count' => 10], 'footer');
+                    $check(str_contains($widget, $path) === $visible, 'Downloads widget ignored trash state');
+                    $check(str_contains(renderContentDownloadShortcode($slug), $path) === $visible, 'Download embed ignored trash state');
+                }
+            };
+            $checkListing(true);
             $response = $post('bulk.php', $delete);
             $check(responseHasLocationHeader($response['headers'], $redirect, $baseUrl) && !empty($read()['deleted_at']), $module . ': bulk trash failed');
+            $checkListing(false);
             if ($module === 'downloads') {
                 $check(is_file($filePath) && httpIntegrationStatusCode(fetchUrl($publicFile, '', 0)) === 404, 'Trashed file not preserved privately');
             }
@@ -146,6 +166,7 @@ function rcBulkTrashHttpChecks(PDO $pdo, string $baseUrl, array $session): array
             }
             $post('trash.php', ['action' => 'restore'] + $trash);
             $check($read()['deleted_at'] === null, $module . ': restore failed');
+            $checkListing(true);
             if ($module === 'board') {
                 $check(array_column($rows('SELECT event_type FROM cms_board_publication_events WHERE board_id=? ORDER BY id', [$id]), 'event_type')
                     === ['deleted', 'restored'], 'Unexpected board publication events');
@@ -184,6 +205,7 @@ function rcBulkTrashHttpChecks(PDO $pdo, string $baseUrl, array $session): array
         }
         if ($blogId > 0) {
             $pdo->prepare('DELETE FROM cms_blogs WHERE id=? AND slug=?')->execute([$blogId, $prefix]);
+            clearBlogCache();
         }
         if ($fileCreated && is_file($filePath) && file_get_contents($filePath) === $prefix) {
             unlink($filePath);

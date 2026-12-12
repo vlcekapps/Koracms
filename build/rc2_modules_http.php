@@ -242,6 +242,7 @@ function rc2GalleryFileHttpChecks(PDO $pdo, string $baseUrl, array $adminSession
         $safeResponse = fetchUrl($baseUrl . BASE_URL . '/gallery/image.php?id=' . $safeId, '', 0);
         $thumbResponse = fetchUrl($baseUrl . BASE_URL . '/gallery/image.php?id=' . $safeId . '&size=thumb', '', 0);
         if (httpIntegrationStatusCode($safeResponse) !== 200 || $safeResponse['body'] !== $imageBytes
+            || !httpIntegrationHeaderContains($safeResponse, 'Cache-Control', 'max-age=0')
             || httpIntegrationStatusCode($thumbResponse) !== 200 || $thumbResponse['body'] !== $imageBytes) {
             $issues[] = 'Gallery valid image or safe missing-thumbnail fallback is broken';
         }
@@ -297,8 +298,107 @@ function rc2GalleryFileHttpChecks(PDO $pdo, string $baseUrl, array $adminSession
                 }
             }
         }
+        $leafSlug = $prefix . '-leaf';
+        $alt = $prefix . ' pohled na náměstí';
+        $root = $baseUrl . BASE_URL;
+        $pdo->prepare("INSERT INTO cms_gallery_albums (name,slug,parent_id,status,is_published) VALUES (?,?,?,'published',1)")
+            ->execute([$leafSlug, $leafSlug, $childId]);
+        $leafId = (int)$pdo->lastInsertId();
+        try {
+            $pdo->prepare('UPDATE cms_gallery_photos SET album_id=?, alt_text=? WHERE id=?')->execute([$leafId, $alt, $safeId]);
+            $widget = static fn (string $zone): string => renderWidget_gallery_preview(['id' => 1, 'title' => 'Galerie'], ['album_id' => $leafId], $zone);
+            $photoUrl = $root . '/gallery/photo.php?slug=' . $prefix . '-safe';
+            $albumUrl = $root . '/gallery/album.php?slug=' . $leafSlug;
+            $imageUrl = $root . '/gallery/image.php?id=' . $safeId;
+            $pickerUrl = $root . '/admin/content_reference_search.php?type=gallery&q=' . $prefix;
+            $picker = json_decode(fetchUrl($pickerUrl, $adminSession['cookie'], 0)['body'], true);
+            if (!in_array($alt, array_column($picker['results'] ?? [], 'media_alt'), true)) {
+                $issues[] = 'Gallery picker lost the explicit alternative text';
+            }
+            foreach (['widget' => $widget('footer'), 'home' => $widget('homepage'), 'embed' => renderContentGalleryShortcode($leafSlug),
+                'album' => fetchUrl($albumUrl, '', 0)['body'], 'photo' => fetchUrl($photoUrl, '', 0)['body']] as $surface => $html) {
+                if (!str_contains((string)$html, 'alt="' . $alt . '"')) {
+                    $issues[] = 'Gallery alt missing: ' . $surface;
+                }
+            }
+            $childPage = fetchUrl($root . '/gallery/album.php?slug=' . $prefix . '-child', '', 0);
+            if (!preg_match('/<img[^>]+class="gallery-card__image"[^>]*alt=""/', $childPage['body'])
+                || !str_contains($childPage['body'], 'gallery-subalbum-title-' . $leafId)) {
+                $issues[] = 'Gallery subalbum link must use its heading without repeating the cover name';
+            }
+            $albumsPage = fetchUrl($root . '/gallery/index.php?q=' . $prefix, '', 0);
+            $invalidQuery = fetchUrl($root . '/gallery/index.php?q%5B%5D=ignored', '', 0);
+            if (httpIntegrationStatusCode($invalidQuery) !== 200 || !preg_match('/name="q"\s+value=""/', $invalidQuery['body'])) {
+                $issues[] = 'Gallery search did not ignore a non-text query';
+            }
+            if (!preg_match('/<img[^>]+class="gallery-card__image"[^>]*alt=""/', $albumsPage['body'])
+                || !str_contains($albumsPage['body'], 'gallery-album-title-' . $leafId)) {
+                $issues[] = 'Gallery album link must use its heading without repeating the cover name';
+            }
+            $pdo->prepare('UPDATE cms_gallery_albums SET is_published=0 WHERE id=?')->execute([$albumId]);
+            foreach ([$photoUrl, $albumUrl, $imageUrl, $imageUrl . '&size=thumb'] as $url) {
+                if (httpIntegrationStatusCode(fetchUrl($url, '', 0)) !== 404) {
+                    $issues[] = 'Hidden grandparent did not block ' . parse_url($url, PHP_URL_PATH);
+                }
+            }
+            $preview = fetchUrl($imageUrl, $adminSession['cookie'], 0);
+            if ($preview['body'] !== $imageBytes || !httpIntegrationHeaderContains($preview, 'Cache-Control', 'no-store')) {
+                $issues[] = 'Authorized preview of a hidden branch must remain private';
+            }
+            if ($widget('footer') !== '' || renderContentGalleryShortcode($leafSlug) !== '' || gallery_breadcrumb($leafId) !== []) {
+                $issues[] = 'Hidden gallery branch in widget, embed or breadcrumb';
+            }
+            $widgetSettings = ['album_id' => $leafId];
+            $availability = widgetInstanceAvailability(['widget_type' => 'gallery_preview', 'settings' => $widgetSettings, 'is_active' => 1]);
+            $widgetForm = fetchUrl($root . '/admin/widgets.php', $adminSession['cookie'], 0);
+            if ($availability['displayable'] || !str_contains(implode(' ', $availability['reasons']), 'není veřejné')
+                || !str_contains($widgetForm['body'], $leafSlug . ' (neveřejné)')
+                || !str_contains($widgetForm['body'], 'aria-describedby="wd-album-help"')
+                || substr_count($widgetForm['body'], 'id="wd-album-help"') !== 1) {
+                $issues[] = 'Gallery widget did not explain disabled album visibility';
+            }
+            $pdo->prepare("INSERT INTO cms_widgets (zone,widget_type,title,settings,sort_order,is_active) VALUES ('footer','gallery_preview',?,?,1,0)")
+                ->execute([$leafSlug, json_encode($widgetSettings)]);
+            $widgetId = (int)$pdo->lastInsertId();
+            try {
+                $readWidget = $pdo->prepare('SELECT settings FROM cms_widgets WHERE id=?');
+                foreach ([[], ['widget_album_id' => 'invalid'], ['widget_album_id' => '0']] as $fields) {
+                    $saved = postUrl($root . '/admin/widget_save.php', $fields + [
+                        'csrf_token' => $adminSession['csrf'], 'widget_id' => $widgetId, 'title' => $leafSlug,
+                    ], $adminSession['cookie'], 0);
+                    $readWidget->execute([$widgetId]);
+                    $stored = json_decode((string)$readWidget->fetchColumn(), true);
+                    $expected = ($fields['widget_album_id'] ?? '') === '0' ? 0 : $leafId;
+                    if (httpIntegrationStatusCode($saved) !== 302 || ($stored['album_id'] ?? null) !== $expected) {
+                        $issues[] = 'Widget scope must change to all photos only on explicit selection';
+                    }
+                }
+            } finally {
+                $pdo->prepare("DELETE FROM cms_widgets WHERE id=? AND widget_type='gallery_preview'")->execute([$widgetId]);
+            }
+            foreach (['picker' => fetchUrl($pickerUrl, $adminSession['cookie'], 0),
+                'search' => fetchUrl($root . '/search.php?q=' . $prefix, '', 0), 'sitemap' => fetchUrl($root . '/sitemap.php', '', 0)] as $surface => $result) {
+                if (httpIntegrationStatusCode($result) !== 200 || str_contains($result['body'], $leafSlug) || str_contains($result['body'], $prefix . '-safe')) {
+                    $issues[] = 'Gallery hidden branch not excluded from ' . $surface;
+                }
+            }
+            $adminPhotos = fetchUrl($root . '/admin/gallery_photos.php?album_id=' . $leafId, $adminSession['cookie'], 0);
+            if (!str_contains($adminPhotos['body'], 'Skryto kvůli albu') || str_contains($adminPhotos['body'], 'href="' . BASE_URL . '/gallery/photo/' . $prefix . '-safe')) {
+                $issues[] = 'Admin photo visibility did not reflect the hidden branch';
+            }
+            $pdo->prepare('UPDATE cms_gallery_albums SET is_published=1 WHERE id=?')->execute([$albumId]);
+            if (fetchUrl($imageUrl, '', 0)['body'] !== $imageBytes || !str_contains($widget('footer'), $alt)) {
+                $issues[] = 'Gallery branch did not recover when the ancestor became public again';
+            }
+        } finally {
+            $pdo->prepare('UPDATE cms_gallery_albums SET is_published=1 WHERE id=?')->execute([$albumId]);
+            $pdo->prepare('UPDATE cms_gallery_photos SET album_id=? WHERE id=?')->execute([$albumId, $safeId]);
+            $pdo->prepare('DELETE FROM cms_gallery_albums WHERE id=? AND slug=?')->execute([$leafId, $leafSlug]);
+        }
         saveSetting('module_gallery', '0');
-        clearSettingsCache();
+        if (isModuleEnabled('gallery') || renderContentGalleryShortcode($prefix) !== '') {
+            $issues[] = 'Disabled Gallery still rendered an embedded album';
+        }
         $disabled = postUrl($baseUrl . BASE_URL . '/admin/gallery_export_zip.php', [
             'csrf_token' => $adminSession['csrf'], 'ids' => [$albumId], 'confirm_gallery_albums_bulk_action' => '1',
         ], $adminSession['cookie'], 0);
@@ -306,7 +406,9 @@ function rc2GalleryFileHttpChecks(PDO $pdo, string $baseUrl, array $adminSession
             $issues[] = 'Disabled Gallery module allowed a ZIP export';
         }
         saveSetting('module_gallery', '1');
-        clearSettingsCache();
+        if (!isModuleEnabled('gallery') || renderContentGalleryShortcode($prefix) === '') {
+            $issues[] = 'Gallery did not reappear after re-enabling the module in the same request';
+        }
         $postGallery = static fn (string $endpoint, array $data): array => postUrl($baseUrl . BASE_URL . '/admin/' . $endpoint,
             ['csrf_token' => $adminSession['csrf']] + $data, $adminSession['cookie'], 0);
         $trash = static fn (string $action, string $module, int $id): array => $postGallery('trash.php',

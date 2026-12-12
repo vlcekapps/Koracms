@@ -9,14 +9,14 @@ if (!isModuleEnabled('gallery')) {
 }
 
 $photoId = inputInt('get', 'id');
-$photoSlug = galleryPhotoSlug(trim((string)($_GET['slug'] ?? '')));
+$photoSlug = is_string($_GET['slug'] ?? null) ? galleryPhotoSlug(trim($_GET['slug'])) : '';
 if ($photoId === null && $photoSlug === '') {
     header('Location: ' . BASE_URL . '/gallery/index.php');
     exit;
 }
 
-$searchQuery = trim((string)($_GET['q'] ?? ''));
-$listingPage = max(1, (int)($_GET['strana'] ?? 1));
+$searchQuery = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$listingPage = max(1, inputInt('get', 'strana') ?? 1);
 
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');

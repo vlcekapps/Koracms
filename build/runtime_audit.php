@@ -7090,8 +7090,8 @@ if (!str_contains($contentSearchSource, "SELECT id, name AS title, slug, descrip
 if (str_contains($contentSearchSource, "SELECT id, name AS title, slug, excerpt, COALESCE(updated_at, created_at) AS created_at, 'gallery_album' AS type")) {
     $contentSnippetIssues[] = 'content reference search gallery album query still references non-existent excerpt column';
 }
-if (str_contains($contentSearchSource, 'p.caption') || str_contains($contentSearchSource, 'p.alt_text')) {
-    $contentSnippetIssues[] = 'content reference search gallery photo query still references non-existent caption/alt_text columns';
+if (!str_contains($contentSearchSource, 'p.alt_text, p.caption') || !str_contains($contentSearchSource, "galleryPhotoPublicVisibilitySql('p', 'a')")) {
+    $contentSnippetIssues[] = 'gallery picker must read photo metadata only for publicly reachable albums';
 }
 if (!str_contains($contentSearchSource, 'p.title LIKE ? OR p.slug LIKE ? OR a.name LIKE ?')) {
     $contentSnippetIssues[] = 'content reference search gallery photo query is not using real gallery photo fields';
@@ -13596,8 +13596,13 @@ if (!str_contains($galleryExportSource, 'default_license_url')
     || !str_contains($galleryImportSource, 'default_credit')) {
     $gallerySourceIssues[] = 'gallery export/import is missing photo metadata or album defaults';
 }
-if (!str_contains($galleryIndexControllerSource, "trim((string)(\$_GET['q'] ?? ''))")) {
-    $gallerySourceIssues[] = 'gallery index is missing public search support';
+foreach (['index' => $galleryIndexControllerSource, 'album' => $galleryAlbumControllerSource, 'photo' => $galleryPhotoControllerSource, 'search' => $gallerySearchSource] as $route => $source) {
+    if (!str_contains($source, "is_string(\$_GET['q'] ?? null)") || !str_contains($source, "trim(\$_GET['q'])")) {
+        $gallerySourceIssues[] = 'public search must handle non-text input on ' . $route;
+    }
+}
+if (!str_contains($galleryIndexControllerSource, 'a.name LIKE ?') || !str_contains($galleryIndexControllerSource, 'a.slug LIKE ?')) {
+    $gallerySourceIssues[] = 'gallery index must search album names and slugs';
 }
 if (!str_contains($galleryIndexControllerSource, 'paginate(')) {
     $gallerySourceIssues[] = 'gallery index is missing pagination support';

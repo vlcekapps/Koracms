@@ -511,6 +511,9 @@ function renderContentGalleryShortcode(string $slug): ?string
     if ($normalizedSlug === '') {
         return null;
     }
+    if (!isModuleEnabled('gallery')) {
+        return '';
+    }
 
     try {
         $pdo = db_connect();
@@ -530,7 +533,7 @@ function renderContentGalleryShortcode(string $slug): ?string
         $album = hydrateGalleryAlbumPresentation($album);
 
         $photoStmt = $pdo->prepare(
-            "SELECT p.id, p.album_id, p.filename, p.title, p.slug, p.sort_order, p.created_at
+            "SELECT p.id, p.album_id, p.filename, p.title, p.slug, p.alt_text, p.caption, p.sort_order, p.created_at
              FROM cms_gallery_photos p
              INNER JOIN cms_gallery_albums a ON a.id = p.album_id
              WHERE p.album_id = ?
@@ -567,7 +570,7 @@ function renderContentGalleryShortcode(string $slug): ?string
         $html .= '<div class="content-gallery-embed__grid">';
         foreach ($photos as $photo) {
             $html .= '<a class="content-gallery-embed__item" href="' . h((string)$photo['public_path']) . '">'
-                . '<img src="' . h((string)$photo['thumb_url']) . '" alt="' . h((string)$photo['label']) . '">'
+                . '<img src="' . h((string)$photo['thumb_url']) . '" alt="' . h((string)$photo['alt_text_resolved']) . '">'
                 . '</a>';
         }
         $html .= '</div>';
@@ -800,7 +803,7 @@ function renderContentInteractiveEmbed(array $config): string
 function renderContentFormShortcode(string $slug): string
 {
     $normalizedSlug = formSlug($slug);
-    if ($normalizedSlug === '') {
+    if ($normalizedSlug === '' || !isModuleEnabled('forms')) {
         return '';
     }
 
@@ -837,7 +840,7 @@ function renderContentFormShortcode(string $slug): string
 function renderContentPollShortcode(string $slug): string
 {
     $normalizedSlug = pollSlug($slug);
-    if ($normalizedSlug === '') {
+    if ($normalizedSlug === '' || !isModuleEnabled('polls')) {
         return '';
     }
 
@@ -876,7 +879,7 @@ function renderContentPollShortcode(string $slug): string
 function renderContentDownloadShortcode(string $slug): string
 {
     $normalizedSlug = downloadSlug($slug);
-    if ($normalizedSlug === '') {
+    if ($normalizedSlug === '' || !isModuleEnabled('downloads')) {
         return '';
     }
 
@@ -885,8 +888,7 @@ function renderContentDownloadShortcode(string $slug): string
             "SELECT *
              FROM cms_downloads
              WHERE slug = ?
-               AND status = 'published'
-               AND is_published = 1
+               AND " . downloadPublicVisibilitySql() . "
              LIMIT 1"
         );
         $stmt->execute([$normalizedSlug]);
@@ -921,7 +923,7 @@ function renderContentDownloadShortcode(string $slug): string
 function renderContentPodcastShowShortcode(string $slug): string
 {
     $normalizedSlug = podcastShowSlug($slug);
-    if ($normalizedSlug === '') {
+    if ($normalizedSlug === '' || !isModuleEnabled('podcast')) {
         return '';
     }
 
@@ -962,6 +964,10 @@ function renderContentPodcastShowShortcode(string $slug): string
 
 function renderContentPodcastEpisodeShortcode(string $showSlug, string $episodeSlug): string
 {
+    if (!isModuleEnabled('podcast')) {
+        return '';
+    }
+
     try {
         $stmt = db_connect()->prepare(
             "SELECT
@@ -1014,7 +1020,7 @@ function renderContentPodcastEpisodeShortcode(string $showSlug, string $episodeS
 function renderContentPlaceShortcode(string $slug): string
 {
     $normalizedSlug = placeSlug($slug);
-    if ($normalizedSlug === '') {
+    if ($normalizedSlug === '' || !isModuleEnabled('places')) {
         return '';
     }
 
@@ -1057,7 +1063,7 @@ function renderContentPlaceShortcode(string $slug): string
 function renderContentEventShortcode(string $slug): string
 {
     $normalizedSlug = eventSlug($slug);
-    if ($normalizedSlug === '') {
+    if ($normalizedSlug === '' || !isModuleEnabled('events')) {
         return '';
     }
 
@@ -1100,7 +1106,7 @@ function renderContentEventShortcode(string $slug): string
 function renderContentBoardShortcode(string $slug): string
 {
     $normalizedSlug = boardSlug($slug);
-    if ($normalizedSlug === '') {
+    if ($normalizedSlug === '' || !isModuleEnabled('board')) {
         return '';
     }
 

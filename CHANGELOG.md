@@ -11,6 +11,11 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- Galerie vyžaduje veřejné album i všechny jeho předky. Skrytá větev se nenabízí ve vyhledávání, výběru obsahu, mapě webu, widgetu ani vložené galerii. Kontrola platí také pro přímé adresy fotografií a miniatur. Administrace vysvětluje zděděné skrytí.
+- Widget, galerie v článku i výběr fotografie v editoru respektují zadaný alternativní text. Obálka alba už v odkazu neopakuje jeho název a prázdné album uvádí „0 fotek“.
+- Nastavení widgetu Galerie rozlišuje neveřejná, odstraněná a nedostupná alba. Chybějící nebo neplatná volba nezmění původní omezení na všechny fotografie.
+- Po uložení nastavení nebo vyprázdnění mezipaměti blogů čte CMS aktuální nastavení, seznam blogů a členství v týmu už ve stejném požadavku.
+- Vyhledávání nezobrazuje jídelní lístky a položky Ke stažení z Koše a zvládne i neplatný formát dotazu. Widget a vložená karta nenabízejí odstraněné soubory. Vypnuté moduly přestanou vykreslovat své dynamické karty v obsahu.
 - Hromadné odebrání stránek, událostí, dokumentů Vývěsky, položek Ke stažení, jídelních lístků a anket už nepřeskakuje Koš. Přesun zachová soubory, objednávky i hlasy. Neaktuální výběr se nezpracuje jen zčásti.
 - Galerie přesouvá do Koše i hromadně odebraná alba a fotografie. Obnovují se samostatně, od nadřazeného alba. ZIP, počty fotografií, řazení a výběr titulní fotografie vynechávají Koš.
 - Hromadná publikace zapne i viditelnost. Skrytí nevytváří žádost o schválení. Vývěska ukládá změnu spolu s evidencí a odběratele upozorňuje až po úspěšném zápisu.

@@ -10,13 +10,14 @@ if ($albumId === null) {
 }
 
 $pdo = db_connect();
-$albumStmt = $pdo->prepare("SELECT * FROM cms_gallery_albums WHERE id = ? AND deleted_at IS NULL");
+$albumStmt = $pdo->prepare("SELECT *, (" . galleryAlbumPublicVisibilitySql() . ") AS visible_on_web FROM cms_gallery_albums WHERE id = ? AND deleted_at IS NULL");
 $albumStmt->execute([$albumId]);
 $album = $albumStmt->fetch();
 if (!$album) {
     header('Location: ' . BASE_URL . '/admin/gallery_albums.php');
     exit;
 }
+$albumVisible = (bool)$album['visible_on_web'];
 $album = hydrateGalleryAlbumPresentation($album);
 
 $q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
@@ -41,9 +42,12 @@ if ($q !== '') {
 if ($statusFilter === 'pending') {
     $whereSql .= " AND COALESCE(status,'published') = 'pending'";
 } elseif ($statusFilter === 'published') {
-    $whereSql .= " AND COALESCE(status,'published') = 'published' AND COALESCE(is_published, 1) = 1";
+    $whereSql .= $albumVisible ? " AND COALESCE(status,'published') = 'published' AND COALESCE(is_published, 1) = 1" : ' AND 1 = 0';
 } elseif ($statusFilter === 'hidden') {
-    $whereSql .= " AND COALESCE(status,'published') = 'published' AND COALESCE(is_published, 1) = 0";
+    $whereSql .= " AND COALESCE(status,'published') = 'published'";
+    if ($albumVisible) {
+        $whereSql .= " AND COALESCE(is_published, 1) = 0";
+    }
 }
 if ($metadataFilter === 'missing_alt') {
     $whereSql .= " AND TRIM(COALESCE(alt_text, '')) = ''";
@@ -165,6 +169,8 @@ $reorderDisabledReason = 'Rychlé přesuny fungují při řazení podle pořadí
             <?php $photoStatus = (string)($photo['status'] ?? 'published'); ?>
             <?php if ($photoStatus === 'pending'): ?>
               <strong class="status-badge status-badge--pending">Čeká</strong>
+            <?php elseif (!$albumVisible && (int)($photo['is_published'] ?? 1) === 1): ?>
+              <strong>Skryto kvůli albu</strong>
             <?php elseif ((int)($photo['is_published'] ?? 1) === 1): ?>
               Publikováno
             <?php else: ?>
@@ -174,7 +180,7 @@ $reorderDisabledReason = 'Rychlé přesuny fungují při řazení podle pořadí
           <td class="actions">
             <a href="<?= BASE_URL ?>/admin/gallery_photo_form.php?id=<?= (int)$photo['id'] ?>&amp;album_id=<?= (int)$album['id'] ?>" class="btn">Upravit</a>
             <a href="<?= BASE_URL ?>/admin/revisions.php?type=gallery_photo&amp;id=<?= (int)$photo['id'] ?>">Historie revizí</a>
-            <?php if ((int)($photo['is_published'] ?? 1) === 1 && ($photo['status'] ?? 'published') === 'published'): ?>
+            <?php if ($albumVisible && (int)($photo['is_published'] ?? 1) === 1 && $photoStatus === 'published'): ?>
               <a href="<?= h((string)$photo['public_path']) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
             <?php endif; ?>
             <form method="post" action="<?= BASE_URL ?>/admin/gallery_photo_reorder.php">

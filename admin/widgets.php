@@ -40,7 +40,10 @@ if (isModuleEnabled('newsletter')) {
     $featuredSourceOptions['newsletter'] = 'Newsletter';
 }
 try {
-    $allAlbums = $pdo->query("SELECT id, name FROM cms_gallery_albums ORDER BY name")->fetchAll();
+    $allAlbums = $pdo->query(
+        "SELECT id, name, deleted_at, (" . galleryAlbumPublicVisibilitySql() . ") AS visible_on_web
+         FROM cms_gallery_albums ORDER BY name, id"
+    )->fetchAll();
 } catch (\PDOException $e) {
 }
 try {
@@ -263,12 +266,13 @@ adminHeader('Widgety');
 
       <div id="wd-field-album" class="widget-dialog-field" hidden aria-hidden="true">
         <label for="wd-album">Album</label>
-        <select id="wd-album" name="widget_album_id" disabled>
-          <option value="0">Všechny fotky</option>
+        <select id="wd-album" name="widget_album_id" aria-describedby="wd-album-help" disabled>
+          <option value="0">Všechny veřejné fotografie</option>
           <?php foreach ($allAlbums as $alb): ?>
-            <option value="<?= (int)$alb['id'] ?>"><?= h($alb['name']) ?></option>
+            <option value="<?= (int)$alb['id'] ?>"><?= h($alb['name']) ?><?= $alb['deleted_at'] !== null ? ' (v Koši)' : (!$alb['visible_on_web'] ? ' (neveřejné)' : '') ?></option>
           <?php endforeach; ?>
         </select>
+        <small id="wd-album-help" class="field-help">Widget zobrazí jen veřejné fotografie. Pokud vybrané album není veřejné nebo je prázdné, widget se nezobrazí.</small>
       </div>
 
       <div id="wd-field-show" class="widget-dialog-field" hidden aria-hidden="true">
@@ -418,7 +422,15 @@ adminHeader('Widgety');
     }
     if (type === 'gallery_preview') {
       toggleDialogField('album', true);
-      document.getElementById('wd-album').value = s.album_id || 0;
+      var album = document.getElementById('wd-album');
+      var removed = album.querySelector('[data-missing]');
+      if (removed) removed.remove();
+      album.value = s.album_id || 0;
+      if (album.selectedIndex < 0 && s.album_id) {
+        var missing = new Option('Původní album už není dostupné', String(s.album_id), false, true);
+        missing.dataset.missing = '1';
+        album.add(missing);
+      }
     }
     if (type === 'latest_podcast_episodes') {
       toggleDialogField('show', true);

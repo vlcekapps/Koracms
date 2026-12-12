@@ -4,7 +4,7 @@ require_once __DIR__ . '/db.php';
 checkMaintenanceMode();
 
 $siteName = getSetting('site_name', 'Kora CMS');
-$q        = trim($_GET['q'] ?? '');
+$q        = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
 $results  = [];
 
 function searchLogSourceError(string $source, \Throwable $e): void
@@ -247,7 +247,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
                 $like,
                 "SELECT id, title, slug, COALESCE(NULLIF(description, ''), title) AS perex,
                         COALESCE(valid_from, updated_at, created_at) AS created_at, 'food_card' AS type",
-                "FROM cms_food_cards WHERE status = 'published' AND is_published = 1",
+                "FROM cms_food_cards WHERE " . foodCardPublicVisibilitySql(),
                 'title, description, content',
                 [],
                 'COALESCE(valid_from, created_at) DESC, id DESC',
@@ -312,7 +312,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
                 $like,
                 "SELECT id, title, slug, COALESCE(NULLIF(excerpt, ''), description) AS perex,
                         COALESCE(release_date, created_at) AS created_at, 'download' AS type",
-                "FROM cms_downloads WHERE status = 'published' AND is_published = 1",
+                "FROM cms_downloads WHERE " . downloadPublicVisibilitySql(),
                 'title, excerpt, description',
                 [],
                 'is_featured DESC, COALESCE(release_date, created_at) DESC, id DESC',

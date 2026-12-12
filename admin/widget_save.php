@@ -65,7 +65,12 @@ switch ($type) {
         $settings['cta_text'] = trim($_POST['widget_cta_text'] ?? '');
         break;
     case 'gallery_preview':
-        $settings['album_id'] = (int)($_POST['widget_album_id'] ?? 0);
+        // Jen výslovná volba všech fotografií smí zrušit omezení na album.
+        if (($_POST['widget_album_id'] ?? null) === '0') {
+            $settings['album_id'] = 0;
+        } elseif (($albumId = inputInt('post', 'widget_album_id')) !== null) {
+            $settings['album_id'] = $albumId;
+        }
         break;
     case 'selected_form':
         $settings['form_id'] = (int)($_POST['widget_form_id'] ?? 0) ?: 0;

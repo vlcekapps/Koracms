@@ -8,13 +8,8 @@ if (!isModuleEnabled('gallery')) {
     exit;
 }
 
-function galleryCountLabel(int $count, string $one, string $few, string $many): string
-{
-    return $count . ' ' . ($count === 1 ? $one : ($count < 5 ? $few : $many));
-}
-
 $albumId = inputInt('get', 'id');
-$albumSlug = galleryAlbumSlug(trim((string)($_GET['slug'] ?? '')));
+$albumSlug = is_string($_GET['slug'] ?? null) ? galleryAlbumSlug(trim($_GET['slug'])) : '';
 if ($albumId === null && $albumSlug === '') {
     header('Location: ' . BASE_URL . '/gallery/index.php');
     exit;
@@ -22,7 +17,7 @@ if ($albumId === null && $albumSlug === '') {
 
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
-$searchQuery = trim((string)($_GET['q'] ?? ''));
+$searchQuery = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
 $perPage = 18;
 
 if ($albumSlug !== '') {

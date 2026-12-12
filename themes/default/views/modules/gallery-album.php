@@ -90,7 +90,7 @@ $clearUrl = (string)($clearUrl ?? galleryAlbumPublicPath($album));
           <article class="card gallery-card" aria-labelledby="<?= h($subAlbumTitleId) ?>">
             <a class="gallery-card__link" href="<?= h((string)$subAlbum['public_path']) ?>">
               <?php if ($subAlbum['cover_url'] !== ''): ?>
-                <img class="gallery-card__image" src="<?= h((string)$subAlbum['cover_url']) ?>" alt="<?= h((string)$subAlbum['name']) ?>">
+                <img class="gallery-card__image" src="<?= h((string)$subAlbum['cover_url']) ?>" alt="">
               <?php else: ?>
                 <div class="gallery-card__placeholder" aria-hidden="true">Bez náhledu</div>
               <?php endif; ?>

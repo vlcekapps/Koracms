@@ -498,16 +498,32 @@ try {
     $pdo->exec("INSERT INTO cms_gallery_photos (id,album_id,filename,status,is_published) VALUES (1,1,'fixture.png','published',1)");
     writeFixture($GLOBALS['rcRoot'] . '/uploads/gallery/fixture.png', 'PHOTO');
     writeFixture($GLOBALS['rcRoot'] . '/uploads/gallery/thumbs/fixture.png', 'THUMB');
+    $pdo->exec("INSERT INTO cms_gallery_albums (id,status,is_published,parent_id) VALUES (10,'published',1,11),(11,'published',1,NULL)");
+    $pdo->exec('UPDATE cms_gallery_albums SET parent_id=10 WHERE id=1');
     foreach (['GET', 'HEAD'] as $method) {
         foreach (['full', 'thumb'] as $size) {
-            foreach (['public', 'photo_deleted', 'album_deleted'] as $state) {
+            foreach (['public', 'photo_deleted', 'album_deleted', 'ancestor_pending', 'ancestor_hidden', 'ancestor_deleted', 'cycle', 'orphan'] as $state) {
                 $pdo->exec('UPDATE cms_gallery_photos SET deleted_at=NULL');
-                $pdo->exec('UPDATE cms_gallery_albums SET deleted_at=NULL');
+                $pdo->exec("UPDATE cms_gallery_albums SET deleted_at=NULL, status='published', is_published=1");
+                $pdo->exec('UPDATE cms_gallery_albums SET parent_id=NULL WHERE id=11');
                 if ($state === 'photo_deleted') {
                     $pdo->exec("UPDATE cms_gallery_photos SET deleted_at='2026-09-05'");
                 } elseif ($state === 'album_deleted') {
-                    $pdo->exec("UPDATE cms_gallery_albums SET deleted_at='2026-09-05'");
+                    $pdo->exec("UPDATE cms_gallery_albums SET deleted_at='2026-09-05' WHERE id=1");
+                } elseif ($state === 'ancestor_pending') {
+                    $pdo->exec("UPDATE cms_gallery_albums SET status='pending' WHERE id=11");
+                } elseif ($state === 'ancestor_hidden') {
+                    $pdo->exec('UPDATE cms_gallery_albums SET is_published=0 WHERE id=11');
+                } elseif ($state === 'ancestor_deleted') {
+                    $pdo->exec("UPDATE cms_gallery_albums SET deleted_at='2026-09-05' WHERE id=11");
+                } elseif ($state === 'cycle') {
+                    $pdo->exec('UPDATE cms_gallery_albums SET parent_id=1 WHERE id=11');
+                } elseif ($state === 'orphan') {
+                    $pdo->exec('UPDATE cms_gallery_albums SET parent_id=999 WHERE id=11');
                 }
+                $listed = $pdo->query("SELECT p.id FROM cms_gallery_photos p JOIN cms_gallery_albums a ON a.id=p.album_id WHERE " . galleryPhotoPublicVisibilitySql('p', 'a'));
+                same((int)$listed->fetchColumn(), $state === 'public' ? 1 : 0, 'Gallery listing ' . $state);
+                $listed->closeCursor();
                 $_SERVER['REQUEST_METHOD'] = $method;
                 $_GET = ['id' => 1, 'size' => $size];
                 try {
@@ -518,6 +534,8 @@ try {
             }
         }
     }
+    $pdo->exec('UPDATE cms_gallery_albums SET parent_id=NULL WHERE id=1');
+    $pdo->exec('DELETE FROM cms_gallery_albums WHERE id IN (10,11)');
     writeFixture($GLOBALS['rcRoot'] . '/outside.png', 'OUTSIDE-GALLERY-SENTINEL');
     $pdo->exec('UPDATE cms_gallery_albums SET deleted_at=NULL');
     foreach (['../../outside.png', '..\\..\\outside.png', $GLOBALS['rcRoot'] . '/outside.png', 'fixture.png:stream', 'payload.php'] as $unsafeFilename) {

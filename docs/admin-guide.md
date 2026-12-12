@@ -814,7 +814,17 @@ Modulová příloha [accessibility/modules/recipes.md](accessibility/modules/rec
 
 ## Galerie
 
-Modul galerie je vhodný pro fotoalba, kroniky, dokumentaci akcí i menší obrazové archivy. Nově je dotažený jak po redakční stránce, tak po stránce veřejné viditelnosti a bezpečnosti souborů.
+### Jak dočasně skrýt celou větev
+
+U nadřazeného alba zrušte volbu **Publikováno**. Fotografie a podalba zůstanou v administraci, jejich vlastní nastavení se nezmění. V přehledu je najdete mezi skrytými. Text „Skryto kvůli nadřazenému albu“ nebo „Skryto kvůli albu“ odlišuje tuto situaci od vlastního skrytí položky. Veřejný odkaz se v takovém případě nenabízí.
+
+Po opětovném zveřejnění rodiče se vrátí jen položky, které samy splňují podmínky zveřejnění a mají veřejnou celou cestu k hlavnímu albu. Čekající, smazané a jednotlivě skryté fotografie se tím nezveřejní. Chybějící nebo zacyklená návaznost se nepovažuje za veřejnou.
+
+Veřejný web kontroluje i přímou adresu fotografie, originál a miniaturu. Prohlížeč má před dalším použitím nové odpovědi ověřit její platnost. Náhled správce není veřejný. Dostupnost ověřujte také v anonymním okně. Dříve stažené kopie a staré odpovědi v mezipaměti nelze takto zpětně odstranit.
+
+V nastavení widgetu **Galerie** najdete u neveřejného alba poznámku „neveřejné“ nebo „v Koši“. Pokud původní album už neexistuje, zvolte jiné album. Dokud zůstane vybrané nedostupné album, widget se nezobrazí. Pro výběr napříč alby zvolte výslovně **Všechny veřejné fotografie**.
+
+**Alternativní text** popište podle obsahu fotografie, ne podle názvu souboru. Využije ho i widget, galerie vložená do článku a výběr fotografie v editoru. Při vložení samostatného obrázku zkontrolujte popis v kontextu článku. Pozdější změna v Galerii nepřepisuje již vložené HTML.
 
 ### Co se nastavuje u alba
 

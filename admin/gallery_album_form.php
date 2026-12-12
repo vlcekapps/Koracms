@@ -159,7 +159,7 @@ adminHeader($pageTitle);
     <div class="admin-field-row">
       <label>
         <input type="checkbox" name="is_published" value="1"<?= (int)($album['is_published'] ?? 1) === 1 ? ' checked' : '' ?>>
-        Publikováno (viditelné na webu)
+        Publikováno (na webu jen tehdy, jsou-li veřejná i všechna nadřazená alba)
       </label>
     </div>
 

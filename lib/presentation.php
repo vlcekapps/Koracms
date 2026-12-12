@@ -24,8 +24,12 @@ function getAllBlogs(): array
 
 function clearBlogCache(): void
 {
-    global $_CMS_BLOGS_CACHE, $_CMS_BLOG_MEMBERSHIPS_ENABLED_CACHE, $_CMS_BLOG_MEMBERSHIP_CACHE, $_CMS_BLOG_MEMBERSHIP_BLOG_MAP_CACHE;
-    unset($_CMS_BLOGS_CACHE, $_CMS_BLOG_MEMBERSHIPS_ENABLED_CACHE, $_CMS_BLOG_MEMBERSHIP_CACHE, $_CMS_BLOG_MEMBERSHIP_BLOG_MAP_CACHE);
+    unset(
+        $GLOBALS['_CMS_BLOGS_CACHE'],
+        $GLOBALS['_CMS_BLOG_MEMBERSHIPS_ENABLED_CACHE'],
+        $GLOBALS['_CMS_BLOG_MEMBERSHIP_CACHE'],
+        $GLOBALS['_CMS_BLOG_MEMBERSHIP_BLOG_MAP_CACHE']
+    );
 }
 
 function presentationLogFileDeleteFailure(string $scope, string $path): void
@@ -6502,13 +6506,25 @@ function galleryAlbumPublicUrl(array $album, array $query = []): string
     return siteUrl(appendUrlQuery(galleryAlbumPublicRequestPath($album), $query));
 }
 
-function galleryAlbumPublicVisibilitySql(string $alias = ''): string
+function galleryAlbumOwnVisibilitySql(string $alias = ''): string
 {
     $prefix = $alias !== '' ? rtrim($alias, '.') . '.' : '';
 
     return "{$prefix}deleted_at IS NULL"
         . " AND COALESCE({$prefix}status, 'published') = 'published'"
         . " AND COALESCE({$prefix}is_published, 1) = 1";
+}
+
+function galleryAlbumPublicVisibilitySql(string $alias = ''): string
+{
+    $prefix = $alias !== '' ? rtrim($alias, '.') . '.' : '';
+    $parents = galleryPublicParentIds(db_connect());
+    $ancestry = "{$prefix}parent_id IS NULL";
+    if ($parents !== []) {
+        $ancestry .= " OR {$prefix}parent_id IN (" . implode(',', $parents) . ')';
+    }
+
+    return galleryAlbumOwnVisibilitySql($alias) . " AND ({$ancestry})";
 }
 
 /**
@@ -6970,6 +6986,13 @@ function downloadSeriesPath(array $series, array $query = []): string
 function downloadSeriesUrl(array $series, array $query = []): string
 {
     return siteUrl(appendUrlQuery(downloadSeriesRequestPath($series), $query));
+}
+
+function downloadPublicVisibilitySql(string $alias = ''): string
+{
+    $prefix = $alias !== '' ? rtrim($alias, '.') . '.' : '';
+
+    return "{$prefix}deleted_at IS NULL AND {$prefix}status = 'published' AND {$prefix}is_published = 1";
 }
 
 /**

@@ -18,12 +18,13 @@ if ($q !== '') {
     $whereParts[] = '(a.name LIKE ? OR a.slug LIKE ? OR a.description LIKE ? OR COALESCE(p.name, \'\') LIKE ?)';
     $params = ['%' . $q . '%', '%' . $q . '%', '%' . $q . '%', '%' . $q . '%'];
 }
+$publicAlbumSql = galleryAlbumPublicVisibilitySql('a');
 if ($statusFilter === 'pending') {
     $whereParts[] = "COALESCE(a.status,'published') = 'pending'";
 } elseif ($statusFilter === 'published') {
-    $whereParts[] = "COALESCE(a.status,'published') = 'published' AND COALESCE(a.is_published, 1) = 1";
+    $whereParts[] = $publicAlbumSql;
 } elseif ($statusFilter === 'hidden') {
-    $whereParts[] = "COALESCE(a.status,'published') = 'published' AND COALESCE(a.is_published, 1) = 0";
+    $whereParts[] = "COALESCE(a.status,'published') = 'published' AND NOT ({$publicAlbumSql})";
 }
 if ($hierarchyFilter === 'root') {
     $whereParts[] = 'a.parent_id IS NULL';
@@ -34,6 +35,7 @@ $whereSql = 'WHERE ' . implode(' AND ', $whereParts);
 
 $stmt = $pdo->prepare(
     "SELECT a.id, a.name, a.slug, a.parent_id, a.description, a.cover_photo_id,
+            ({$publicAlbumSql}) AS visible_on_web,
             COALESCE(a.status,'published') AS status, COALESCE(a.is_published, 1) AS is_published,
             (SELECT COUNT(*) FROM cms_gallery_photos gp WHERE gp.album_id = a.id AND gp.deleted_at IS NULL) AS photo_count,
             (SELECT COUNT(*) FROM cms_gallery_albums gs WHERE gs.parent_id = a.id AND gs.deleted_at IS NULL) AS sub_count,
@@ -158,8 +160,10 @@ adminHeader('Alba galerie');
           <td>
             <?php if (($album['status'] ?? 'published') === 'pending'): ?>
               <strong class="status-badge status-badge--pending">Čeká</strong>
-            <?php elseif ((int)($album['is_published'] ?? 1) === 1): ?>
+            <?php elseif ($album['visible_on_web']): ?>
               Publikováno
+            <?php elseif ((int)$album['is_published'] === 1): ?>
+              <strong>Skryto kvůli nadřazenému albu</strong>
             <?php else: ?>
               <strong>Skryto</strong>
             <?php endif; ?>
@@ -168,7 +172,7 @@ adminHeader('Alba galerie');
             <a href="<?= BASE_URL ?>/admin/gallery_photos.php?album_id=<?= (int)$album['id'] ?>" class="btn">Spravovat fotografie</a>
             <a href="<?= BASE_URL ?>/admin/gallery_album_form.php?id=<?= (int)$album['id'] ?>" class="btn">Upravit</a>
             <a href="<?= BASE_URL ?>/admin/revisions.php?type=gallery_album&amp;id=<?= (int)$album['id'] ?>" class="btn">Historie revizí</a>
-            <?php if ((int)($album['is_published'] ?? 1) === 1 && ($album['status'] ?? 'published') === 'published'): ?>
+            <?php if ($album['visible_on_web']): ?>
               <a href="<?= h((string)$album['public_path']) ?>" class="btn" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
             <?php endif; ?>
             <?php if (($album['status'] ?? 'published') === 'pending' && currentUserHasCapability('content_approve_shared')): ?>
