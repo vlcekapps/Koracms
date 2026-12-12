@@ -213,6 +213,13 @@ function articleCommentsState(array $article): array
     ];
 }
 
+function commentEmailMatchesAccount(string $authorEmail, string $accountEmail): bool
+{
+    $email = trim($authorEmail);
+    return $email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) !== false
+        && strcasecmp($email, trim($accountEmail)) === 0;
+}
+
 /**
  * @return array{status:string, public_result:string}
  */
@@ -233,28 +240,22 @@ function determineCommentStatus(PDO $pdo, string $authorName, string $authorEmai
         return ['status' => 'approved', 'public_result' => 'approved'];
     }
 
-    if ($mode === 'known') {
+    // db.php refreshes the signed-in, confirmed account before processing the form.
+    if ($mode === 'known' && isLoggedIn() && currentUserId() > 0
+        && commentEmailMatchesAccount($authorEmail, (string)($_SESSION['cms_user_email'] ?? ''))) {
         $normalizedEmail = mb_strtolower(trim($authorEmail));
-        if ($normalizedEmail !== '') {
-            try {
-                $stmt = $pdo->prepare(
-                    "SELECT COUNT(*) FROM cms_comments
-                     WHERE LOWER(author_email) = ? AND status = 'approved'"
-                );
-                $stmt->execute([$normalizedEmail]);
-                if ((int)$stmt->fetchColumn() > 0) {
-                    return ['status' => 'approved', 'public_result' => 'approved'];
-                }
-            } catch (\PDOException $e) {
-                $stmt = $pdo->prepare(
-                    "SELECT COUNT(*) FROM cms_comments
-                     WHERE LOWER(author_email) = ? AND is_approved = 1"
-                );
-                $stmt->execute([$normalizedEmail]);
-                if ((int)$stmt->fetchColumn() > 0) {
-                    return ['status' => 'approved', 'public_result' => 'approved'];
-                }
+        try {
+            $stmt = $pdo->prepare("SELECT 1 FROM cms_comments WHERE LOWER(author_email) = ? AND status = 'approved' LIMIT 1");
+            $stmt->execute([$normalizedEmail]);
+        } catch (\PDOException $e) {
+            if ($e->getCode() !== '42S22') {
+                throw $e;
             }
+            $stmt = $pdo->prepare('SELECT 1 FROM cms_comments WHERE LOWER(author_email) = ? AND is_approved = 1 LIMIT 1');
+            $stmt->execute([$normalizedEmail]);
+        }
+        if ($stmt->fetchColumn()) {
+            return ['status' => 'approved', 'public_result' => 'approved'];
         }
     }
 

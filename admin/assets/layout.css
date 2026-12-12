@@ -223,6 +223,28 @@ button:disabled, input[type=button]:disabled, input[type=submit]:disabled, input
 .res-bookings-filter-row { display:flex; gap:.5rem; flex-wrap:wrap; align-items:flex-end; }
 .res-bookings-filter-select { width:auto; }
 .res-bookings-hidden-note { color:#666; font-size:.85rem; margin-top:-.5rem; margin-bottom:1rem; }
+.pager {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+  padding: 0;
+  list-style: none;
+}
+.pager > li > a,
+.pager > li > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2rem;
+  min-height: 2rem;
+  padding: .25rem;
+}
+.pager [aria-current="page"] {
+  font-weight: bold;
+  border: 2px solid currentColor;
+  border-radius: .25rem;
+}
 .res-bookings-pager-list { list-style:none; display:flex; gap:.5rem; padding:0; margin-top:1rem; flex-wrap:wrap; }
 .res-booking-status--pending { color:#8a4b00; }
 .res-booking-status--confirmed { color:#1b5e20; }

@@ -109,7 +109,7 @@ adminHeader($accountId !== null ? 'Upravit uživatelský účet' : 'Nový uživa
     <label for="nickname">Přezdívka</label>
     <input type="text" id="nickname" name="nickname" maxlength="100" aria-describedby="nickname-help"
            value="<?= h((string)$account['nickname']) ?>">
-    <small id="nickname-help" class="field-help">Zobrazí se místo jména a příjmení.</small>
+      <small id="nickname-help" class="field-help">Přezdívka nahradí jméno a příjmení ve veřejném podpisu. Přihlašovací e-mail se jako náhradní podpis nepoužije.</small>
 
     <label for="role">Role</label>
     <select id="role" name="role"<?= adminFieldAttributes('role', $formErrorFields, [], ['role-help']) ?>>
@@ -184,10 +184,10 @@ adminHeader($accountId !== null ? 'Upravit uživatelský účet' : 'Nový uživa
         </label>
       </div>
 
-      <label for="author_slug">Slug veřejného autora <span aria-hidden="true">*</span></label>
+      <label for="author_slug">Slug veřejného autora</label>
       <input type="text" id="author_slug" name="author_slug" maxlength="255" pattern="[a-z0-9\-]+"
              value="<?= h((string)($account['author_slug'] ?? '')) ?>"<?= adminFieldAttributes('author_slug', $formErrorFields, [], ['author-slug-help']) ?>>
-      <small id="author-slug-help" class="field-help">Adresa autora se vyplní automaticky podle jména nebo přezdívky. Použijte malá písmena, číslice a pomlčky.</small>
+      <small id="author-slug-help" class="field-help">Součást veřejné adresy profilu. Použijte malá písmena, číslice a pomlčky. Prázdné pole se doplní z přezdívky, jména nebo slova „autor“. Změnou adresy přestanou fungovat původní odkazy.</small>
       <?php adminRenderFieldError('author_slug', $formErrorFields, [], $fieldErrorMessages['author_slug']); ?>
 
       <label for="author_bio">Krátké bio / medailonek</label>
@@ -253,7 +253,6 @@ adminHeader($accountId !== null ? 'Upravit uživatelský účet' : 'Nový uživa
     const nicknameInput = document.getElementById('nickname');
     const firstNameInput = document.getElementById('first_name');
     const lastNameInput = document.getElementById('last_name');
-    const emailInput = document.getElementById('email');
     const slugInput = document.getElementById('author_slug');
     let slugManual = <?= !empty($account['author_slug']) ? 'true' : 'false' ?>;
 
@@ -272,13 +271,7 @@ adminHeader($accountId !== null ? 'Upravit uživatelský účet' : 'Nový uživa
 
         const firstName = firstNameInput?.value.trim() ?? '';
         const lastName = lastNameInput?.value.trim() ?? '';
-        const fullName = [firstName, lastName].filter(Boolean).join(' ').trim();
-        if (fullName !== '') {
-            return fullName;
-        }
-
-        const email = emailInput?.value.trim() ?? '';
-        return email.includes('@') ? email.split('@')[0] : email;
+        return [firstName, lastName].filter(Boolean).join(' ').trim();
     };
 
     const syncAuthorRole = () => {
@@ -301,7 +294,7 @@ adminHeader($accountId !== null ? 'Upravit uživatelský účet' : 'Nový uživa
         slugManual = this.value.trim() !== '';
     });
 
-    [nicknameInput, firstNameInput, lastNameInput, emailInput].forEach((input) => {
+    [nicknameInput, firstNameInput, lastNameInput].forEach((input) => {
         input?.addEventListener('input', function () {
             if (slugManual || !slugInput) {
                 return;

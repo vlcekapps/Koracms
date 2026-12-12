@@ -17,6 +17,7 @@ require_once __DIR__ . '/http_test_helpers.php';
 require_once __DIR__ . '/rc_publication_http.php';
 require_once __DIR__ . '/rc_session_security_http.php';
 require_once __DIR__ . '/rc_maintenance_http.php';
+require_once __DIR__ . '/rc_public_identity_http.php';
 require_once __DIR__ . '/rc2_modules_http.php';
 require_once __DIR__ . '/rc_reservations_audit_http.php';
 require_once __DIR__ . '/rc_food_media_usage_http.php';
@@ -4148,7 +4149,7 @@ try {
     $formSubmissionsCsvEmail = 'csv-export-' . bin2hex(random_bytes(4)) . '@example.test';
     $formSubmissionsCsvData = json_encode([
         'email_pro_odpoved' => $formSubmissionsCsvEmail,
-        'popis_pozadavku' => 'Citlivá odpověď pro CSV export.',
+        'popis_pozadavku' => '=Citlivá odpověď pro CSV export.',
     ], JSON_UNESCAPED_UNICODE);
     if (!is_string($formSubmissionsCsvData)) {
         $formSubmissionsCsvData = '{}';
@@ -4231,6 +4232,7 @@ try {
         || !httpIntegrationHeaderContains($formSubmissionsCsvDownloadResponse, 'X-Content-Type-Options', 'nosniff')
         || !str_contains($formSubmissionsCsvDownloadResponse['body'], 'Reference;Datum;Stav')
         || !str_contains($formSubmissionsCsvDownloadResponse['body'], $formSubmissionsCsvEmail)
+        || !str_contains($formSubmissionsCsvDownloadResponse['body'], "'=Citlivá odpověď pro CSV export.")
         || $formSubmissionsCsvLogCountAfterConfirmed !== $formSubmissionsCsvLogCountBefore + 1) {
         $formSubmissionsCsvErrorPreventionIssues[] = 'potvrzený CSV export odpovědí nevrátil bezpečný attachment nebo nezapsal audit log';
     }
@@ -5930,7 +5932,6 @@ try {
                 'slug' => $importArticleSlug,
                 'perex' => '',
                 'content' => '<p>Importovaný článek série.</p>',
-                'category_id' => null,
                 'blog_id' => $importBlogId,
                 'comments_enabled' => 1,
                 'status' => 'published',
@@ -6053,6 +6054,11 @@ try {
         || (string)($importedSeries['slug'] ?? '') !== $importSeriesSlug
         || (int)($importedSeries['article_id'] ?? 0) !== $importArticleId) {
         $jsonImportIssues[] = 'validní UTF-8 JSON import neobnovil blogovou sérii a vazbu na článek';
+    }
+    $importedDates = $pdo->prepare('SELECT category_id, publish_at, unpublish_at FROM cms_articles WHERE id = ?');
+    $importedDates->execute([$importArticleId]);
+    if ($importedDates->fetch(PDO::FETCH_NUM) !== [null, null, null]) {
+        $jsonImportIssues[] = 'starší článek bez kategorie a termínů nebyl importován s prázdnými hodnotami';
     }
     httpIntegrationRestoreSettings($originalImportSettings);
 
@@ -10864,6 +10870,10 @@ try {
     }
     $blogCommentSession = koraPrimeTestSession([]);
     $blogCommentUrl = $baseUrl . BASE_URL . '/' . rawurlencode($relatedBlogSlug) . '/' . rawurlencode($mainRelatedSlug);
+    httpIntegrationPrintResult('rc2_comment_privacy_http', rcCommentPrivacyHttpChecks(
+        $pdo, $baseUrl . BASE_URL, $blogCommentUrl, $mainRelatedArticleId, $adminSession['cookie'],
+        $prefillPublicUserId, $prefillPublicEmail
+    ), $failures);
     $blogCommentFormResponse = fetchUrl($blogCommentUrl, $blogCommentSession['cookie'], 0);
     $blogCommentCsrf = extractHiddenInputValue($blogCommentFormResponse['body'], 'csrf_token');
     if (httpIntegrationStatusCode($blogCommentFormResponse) !== 200 || $blogCommentCsrf === '') {
@@ -10871,11 +10881,14 @@ try {
     } else {
         if ($prefillPublicUserId > 0) {
             $blogCommentPrefillSession = koraPrimeTestSession([
+                'cms_logged_in' => true,
+                'cms_user_role' => 'public',
                 'cms_user_id' => $prefillPublicUserId,
                 'cms_user_name' => $prefillPublicName,
             ], 'kora-http-blog-comment-prefill-' . bin2hex(random_bytes(3)));
             $blogCommentPrefillResponse = fetchUrl($blogCommentUrl, $blogCommentPrefillSession['cookie'], 0);
             if (httpIntegrationStatusCode($blogCommentPrefillResponse) !== 200
+                || !httpIntegrationHeaderContains($blogCommentPrefillResponse, 'Cache-Control', 'no-store')
                 || !httpIntegrationInputHasAttributes($blogCommentPrefillResponse['body'], 'author_name', [
                     'value' => $prefillPublicName,
                     'autocomplete' => 'name',
@@ -10899,6 +10912,7 @@ try {
             'role="alert" aria-atomic="true" aria-labelledby="comment-errors-heading"',
             $publicCaptchaErrorSuggestion,
             'id="comment-author-name-error"',
+            'aria-describedby="comment-author-name-help comment-author-name-error"',
             'id="comment-author-email-error"',
             'id="comment-body-error"',
             'id="comment-captcha-error"',
@@ -12031,6 +12045,28 @@ try {
     $createdNewsIds[] = (int)$pdo->lastInsertId();
 
     $authorHubPath = '/author/' . rawurlencode($authorHubSlug);
+    try {
+        $pdo->prepare("UPDATE cms_users SET nickname = '', first_name = '', last_name = '' WHERE id = ?")->execute([$authorHubUserId]);
+        $anonymousByline = fetchPublicAuthorBySlug($pdo, $authorHubSlug);
+        if (!$anonymousByline || array_key_exists('email', $anonymousByline)) {
+            $authorHubIssues[] = 'Veřejný profil není oddělený od přihlašovacího e-mailu.';
+        }
+        foreach ([
+            $authorHubPath => $authorHubArticleTitle,
+            BASE_URL . '/authors/' => $authorHubSlug,
+            BASE_URL . '/news/index.php?autor=' . rawurlencode($authorHubSlug) => $authorHubNewsTitle,
+            newsPublicPath(['slug' => $authorHubNewsSlug]) => $authorHubNewsTitle,
+        ] as $publicPath => $expectedText) {
+            $noNameResponse = fetchUrl($baseUrl . $publicPath, '', 0);
+            if (httpIntegrationStatusCode($noNameResponse) !== 200 || !str_contains($noNameResponse['body'], $expectedText)
+                || str_contains($noNameResponse['body'], $authorHubEmail)) {
+                $authorHubIssues[] = 'Veřejný obsah autora bez jména chybí nebo ukazuje e-mail: ' . $publicPath;
+            }
+        }
+    } finally {
+        $pdo->prepare("UPDATE cms_users SET nickname = 'HTTP Hub Autor', first_name = 'HTTP', last_name = 'Author Hub' WHERE id = ?")
+            ->execute([$authorHubUserId]);
+    }
     $authorHubResponse = fetchUrl($baseUrl . $authorHubPath, '', 0);
     if (httpIntegrationStatusCode($authorHubResponse) !== 200) {
         $authorHubIssues[] = 'profil autora s obsahovým hubem nevrátil 200';

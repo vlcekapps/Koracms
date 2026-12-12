@@ -1978,6 +1978,70 @@ assert_contains('rel="prev"', $pagerHtml, 'pager keeps previous relation');
 assert_contains('rel="next"', $pagerHtml, 'pager keeps next relation');
 assert_contains('class="sr-only">Stránkování</h2>', renderPager(1, 2, '/items?', ''), 'pager uses fallback heading when label is empty');
 assert_equals('', renderPager(1, 1, '/items?', 'Strankovani testu'), 'single-page pager stays empty');
+assert_contains('aria-label="Stránka 3 z 3"', $pagerHtml, 'pager identifies numeric destinations');
+assert_contains('aria-current="page"><span class="sr-only">Stránka </span>2', $pagerHtml, 'pager announces current page');
+$longPager = renderPager(500000, 1000000, '/items?q=0&', 'Dlouhý seznam');
+assert_true(substr_count($longPager, '<a ') <= 10, 'pager bounds the number of focus stops');
+assert_equals(2, substr_count($longPager, '&hellip;'), 'pager collapses both long gaps');
+foreach ([1, 499999, 500001, 1000000] as $destination) {
+    assert_contains('/items?q=0&amp;strana=' . $destination . '"', $longPager, 'pager keeps filters on page ' . $destination);
+}
+assert_false(str_contains(renderPager(-1, 10, '?', ''), 'rel="prev"'), 'first page has no previous link');
+assert_false(str_contains(renderPager(20, 10, '?', ''), 'rel="next"'), 'last page has no next link');
+assert_equals(0, substr_count(renderPager(5, 9, '?', ''), '&hellip;'), 'short lists retain all links');
+
+test_section('Spreadsheet CSV export');
+foreach ([',', ';'] as $separator) {
+    $stream = fopen('php://memory', 'w+b');
+    $quoted = "Řádek; s čárkou, uvozovkou \\\" a koncem\nřádku";
+    writeAdminCsvRow($stream, [$quoted, '=text', ' +420', "\t@text", '-text', -12, '0', ''], $separator);
+    rewind($stream);
+    assert_equals(
+        [$quoted, "'=text", "' +420", "'\t@text", "'-text", '-12', '0', ''],
+        fgetcsv($stream, 0, $separator, '"', ''),
+        'CSV keeps fields intact, protects text, and retains signed numbers: ' . $separator
+    );
+    fclose($stream);
+}
+
+test_section('News and poll navigation');
+(static function (): void {
+    $q = '0';
+    $page = 2;
+    $pages = $totalPages = 3;
+    $pager_base_url = '?q=0&';
+    $row = ['id' => 73, 'created_at' => '2026-01-02 12:00:00'];
+    $items = [$row + ['title' => 'Novinka 0 & 1', 'slug' => 'novinka-0']];
+    ob_start();
+    require dirname(__DIR__) . '/themes/default/views/modules/news-index.php';
+    $html = (string)ob_get_clean();
+    assert_contains('Zobrazit novinku<span class="sr-only">: Novinka 0 &amp; 1</span>', $html, 'news link includes the escaped title');
+    assert_contains('strana=1" rel="prev"><span aria-hidden="true">&larr;</span> Novější', $html, 'previous news page is newer');
+    assert_contains('strana=3" rel="next">Starší', $html, 'next news page is older');
+
+    $poll = null;
+    $polls = [$row + ['question' => 'Anketa 0', 'public_path' => '/polls/anketa-0']];
+    foreach ([false, true] as $archiv) {
+        ob_start();
+        require dirname(__DIR__) . '/themes/default/views/modules/polls-index.php';
+        $html = (string)ob_get_clean();
+        assert_contains('polls/index.php?' . ($archiv ? '' : 'archiv=1&amp;') . 'q=0"', $html, 'poll tabs retain zero query');
+        assert_contains('polls/index.php?' . ($archiv ? 'archiv=1&amp;' : '') . 'q=0&amp;strana=3"', $html, 'poll pager retains zero query');
+    }
+})();
+
+test_section('Author and comment email privacy');
+require_once dirname(__DIR__) . '/lib/comments.php';
+$privateAccount = ['email' => 'private-login@example.test', 'author_slug' => 'redaktor', 'role' => 'author', 'author_public_enabled' => 1];
+assert_equals('autor', authorSlugCandidate($privateAccount), 'login does not seed a public slug');
+assert_equals('Autor', authorDisplayName(['email' => $privateAccount['email']]), 'private profile has neutral fallback');
+assert_equals('Autor: redaktor', authorDisplayName($privateAccount), 'public fallback uses only a published slug');
+assert_equals('Redakce', authorDisplayName($privateAccount + ['nickname' => 'Redakce']), 'nickname takes precedence');
+assert_equals($privateAccount['email'], hydrateAuthorPresentation($privateAccount)['email'], 'admin account retains email for 2FA');
+assert_true(commentEmailMatchesAccount(' Reader@example.test ', 'reader@example.test'), 'verified account address matches');
+assert_false(commentEmailMatchesAccount('', ''), 'missing addresses do not confer trust');
+assert_false(commentEmailMatchesAccount('invalid', 'invalid'), 'invalid addresses do not confer trust');
+assert_false(commentEmailMatchesAccount('other@example.test', 'reader@example.test'), 'different account cannot borrow history');
 
 // ─── 9. formatFileSize() ───────────────────────────────────────────────────
 

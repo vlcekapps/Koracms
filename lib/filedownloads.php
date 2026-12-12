@@ -114,6 +114,23 @@ function sendFileDownloadNotFound(string $message = 'Soubor nebyl nalezen.', boo
     exit;
 }
 
+/**
+ * @param resource $output
+ * @param array<int, string|int|float> $fields
+ */
+function writeAdminCsvRow($output, array $fields, string $separator = ','): void
+{
+    foreach ($fields as $index => $value) {
+        // Only text needs a spreadsheet guard. Numeric trend deltas must remain numbers.
+        if (is_string($value) && preg_match('/^[\p{Z}\p{C}]*[=+@\-＝＋＠－]/u', $value) !== 0) {
+            $fields[$index] = "'" . $value;
+        }
+    }
+    if (fputcsv($output, $fields, $separator, '"', '') === false) {
+        throw new RuntimeException('Nepodařilo se zapsat řádek CSV.');
+    }
+}
+
 function sendAdminAttachmentHeaders(string $contentType, string $downloadName, ?int $contentLength = null): void
 {
     $normalizedContentType = trim(str_replace(["\r", "\n"], '', $contentType));

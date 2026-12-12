@@ -366,9 +366,9 @@ if ($isContentCsvExport) {
     $outputHandle = fopen('php://output', 'wb');
     if ($outputHandle !== false) {
         fwrite($outputHandle, "\xEF\xBB\xBF");
-        fputcsv($outputHandle, ['Modul', 'Obsah', 'Typ', 'URL', 'Zobrazení', 'Unikátní návštěvníci', 'Předchozí období', 'Změna'], ';');
+        writeAdminCsvRow($outputHandle, ['Modul', 'Obsah', 'Typ', 'URL', 'Zobrazení', 'Unikátní návštěvníci', 'Předchozí období', 'Změna'], ';');
         foreach ($contentRowsWithTrend as $trendRow) {
-            fputcsv($outputHandle, [
+            writeAdminCsvRow($outputHandle, [
                 (string)$trendRow['module_label'],
                 (string)$trendRow['title'],
                 (string)$trendRow['page_type'],

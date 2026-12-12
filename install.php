@@ -1705,7 +1705,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         )->execute([
             $adminEmail,
             $adminPasswordHash,
-            uniqueAuthorSlug($pdo, strstr($adminEmail, '@', true) ?: 'autor'),
+            uniqueAuthorSlug($pdo, 'autor'),
         ]);
         applySiteProfilePreset($siteProfile);
 

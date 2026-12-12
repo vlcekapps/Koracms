@@ -82,12 +82,12 @@ $renderAuthorName = static function (array $item): string {
             <?php if (!empty($item['excerpt'])): ?>
               <p><?= h((string)$item['excerpt']) ?></p>
             <?php endif; ?>
-            <p><a class="section-link" href="<?= h($newsLink($item)) ?>">Zobrazit novinku <span aria-hidden="true">&rarr;</span></a></p>
+            <p><a class="section-link" href="<?= h($newsLink($item)) ?>">Zobrazit novinku<span class="sr-only">: <?= h((string)$item['title']) ?></span> <span aria-hidden="true">&rarr;</span></a></p>
           </article>
         <?php endforeach; ?>
       </div>
 
-      <?= renderPager($page, $pages, $pager_base_url, 'Stránkování novinek', 'Starší', 'Novější') ?>
+      <?= renderPager($page, $pages, $pager_base_url, 'Stránkování novinek', 'Novější', 'Starší') ?>
     <?php endif; ?>
   </section>
 </div>

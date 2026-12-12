@@ -88,7 +88,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'nickname' => $nickname,
             'first_name' => $firstName,
             'last_name' => $lastName,
-            'email' => $email,
         ]);
     $authorSlug = authorSlug($authorSlugSource);
     if ($authorSlug === '') {
@@ -245,7 +244,7 @@ adminHeader('Můj profil');
     <label for="nickname">Přezdívka</label>
     <input type="text" id="nickname" name="nickname" maxlength="100" aria-describedby="profile-nickname-help"
            value="<?= h($currentRow['nickname']) ?>">
-    <small id="profile-nickname-help" class="field-help">Zobrazí se místo jména a příjmení.</small>
+    <small id="profile-nickname-help" class="field-help">Přezdívka nahradí jméno a příjmení ve veřejném podpisu. Přihlašovací e-mail se jako náhradní podpis nepoužije.</small>
 
     <label for="email">E-mail (pro přihlášení) <span aria-hidden="true">*</span></label>
     <input type="email" id="email" name="email" required aria-required="true"
@@ -318,10 +317,10 @@ adminHeader('Můj profil');
       </label>
     </div>
 
-    <label for="author_slug">Slug veřejného autora <span aria-hidden="true">*</span></label>
+    <label for="author_slug">Slug veřejného autora</label>
     <input type="text" id="author_slug" name="author_slug" maxlength="255" pattern="[a-z0-9\-]+"
            value="<?= h((string)($currentRow['author_slug'] ?? '')) ?>"<?= adminFieldAttributes('author_slug', $fieldErrors, [], ['profile-author-slug-help']) ?>>
-    <small id="profile-author-slug-help" class="field-help">Používejte malá písmena, číslice a pomlčky.</small>
+    <small id="profile-author-slug-help" class="field-help">Součást veřejné adresy profilu. Použijte malá písmena, číslice a pomlčky. Prázdné pole se doplní z přezdívky, jména nebo slova „autor“. Změnou adresy přestanou fungovat původní odkazy.</small>
     <?php adminRenderFieldError('author_slug', $fieldErrors, [], $fieldErrorMessages['author_slug']); ?>
 
     <label for="author_bio">Krátké bio / medailonek</label>
@@ -375,7 +374,6 @@ adminHeader('Můj profil');
     const nicknameInput = document.getElementById('nickname');
     const firstNameInput = document.getElementById('first_name');
     const lastNameInput = document.getElementById('last_name');
-    const emailInput = document.getElementById('email');
     const slugInput = document.getElementById('author_slug');
     let slugManual = <?= !empty($currentRow['author_slug']) ? 'true' : 'false' ?>;
 
@@ -394,20 +392,14 @@ adminHeader('Můj profil');
 
         const firstName = firstNameInput?.value.trim() ?? '';
         const lastName = lastNameInput?.value.trim() ?? '';
-        const fullName = [firstName, lastName].filter(Boolean).join(' ').trim();
-        if (fullName !== '') {
-            return fullName;
-        }
-
-        const email = emailInput?.value.trim() ?? '';
-        return email.includes('@') ? email.split('@')[0] : email;
+        return [firstName, lastName].filter(Boolean).join(' ').trim();
     };
 
     slugInput?.addEventListener('input', function () {
         slugManual = this.value.trim() !== '';
     });
 
-    [nicknameInput, firstNameInput, lastNameInput, emailInput].forEach((input) => {
+    [nicknameInput, firstNameInput, lastNameInput].forEach((input) => {
         input?.addEventListener('input', function () {
             if (slugManual || !slugInput) {
                 return;

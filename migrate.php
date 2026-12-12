@@ -2496,7 +2496,7 @@ try {
 
     if ((int)$authorSlugColumnCheck->fetchColumn() > 0) {
         $userRows = $pdo->query(
-            "SELECT id, email, first_name, last_name, nickname, role, author_slug
+            "SELECT id, first_name, last_name, nickname, role, author_slug
              FROM cms_users
              WHERE role != 'public'
              ORDER BY is_superadmin DESC, id ASC"
@@ -3487,7 +3487,7 @@ try {
             )->execute([
                 $adminEmail,
                 $adminHash,
-                uniqueAuthorSlug($pdo, strstr($adminEmail, '@', true) ?: 'autor'),
+                uniqueAuthorSlug($pdo, 'autor'),
             ]);
             $log[] = "✓ Superadmin <code>{$adminEmail}</code> migrován do cms_users – OK";
         } else {

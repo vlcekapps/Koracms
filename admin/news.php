@@ -4,7 +4,7 @@ requireLogin(BASE_URL . '/admin/login.php');
 requireModuleEnabled('news');
 
 $pdo = db_connect();
-$deleteError = trim((string)($_GET['delete_error'] ?? ''));
+$deleteError = is_string($_GET['delete_error'] ?? null) ? trim($_GET['delete_error']) : '';
 $deleteErrorId = inputInt('get', 'delete_error_id');
 $deleteErrorMessage = match ($deleteError) {
     'confirm_required' => 'Novinka nebyla smazána. Potvrďte přesun vybrané novinky do Koše.',
@@ -12,8 +12,8 @@ $deleteErrorMessage = match ($deleteError) {
     'save' => 'Novinku se nepodařilo přesunout do Koše. Zkontrolujte její stav a případně akci zopakujte.',
     default => '',
 };
-$q = trim((string)($_GET['q'] ?? ''));
-$statusFilter = trim((string)($_GET['status'] ?? 'all'));
+$q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$statusFilter = is_string($_GET['status'] ?? null) ? trim($_GET['status']) : 'all';
 $allowedStatusFilters = ['all', 'draft', 'pending', 'published'];
 if (!in_array($statusFilter, $allowedStatusFilters, true)) {
     $statusFilter = 'all';
@@ -70,13 +70,9 @@ $listQuery = array_filter([
     'strana' => $page > 1 ? $page : null,
 ], static fn ($value): bool => $value !== null);
 $currentListUrl = BASE_URL . '/admin/news.php' . ($listQuery !== [] ? '?' . http_build_query($listQuery) : '');
-$pagerBaseUrl = '?' . http_build_query(array_filter([
-    'q' => $q !== '' ? $q : null,
-    'status' => $statusFilter !== 'all' ? $statusFilter : null,
-])) . ($q !== '' || $statusFilter !== 'all' ? '&' : '');
-if ($pagerBaseUrl === '?') {
-    $pagerBaseUrl = '?';
-}
+$pagerQuery = $listQuery;
+unset($pagerQuery['strana']);
+$pagerBaseUrl = '?' . ($pagerQuery !== [] ? http_build_query($pagerQuery) . '&' : '');
 
 adminHeader('Novinky');
 ?>
@@ -190,7 +186,7 @@ adminHeader('Novinky');
     <?php endforeach; ?>
     </tbody>
   </table>
-  <?= renderPager($page, $pages, $pagerBaseUrl, 'Stránkování novinek', 'Starší stránka', 'Novější stránka') ?>
+  <?= renderPager($page, $pages, $pagerBaseUrl, 'Stránkování novinek', 'Novější stránka', 'Starší stránka') ?>
   <?= bulkCheckboxJs() ?>
 <?php endif; ?>
 

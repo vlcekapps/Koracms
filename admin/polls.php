@@ -156,7 +156,7 @@ adminHeader('Ankety');
     <?php endforeach; ?>
     </tbody>
   </table>
-  <?= renderPager($page, $pages, $pagerBaseUrl, 'Stránkování anket', 'Starší stránka', 'Novější stránka') ?>
+  <?= renderPager($page, $pages, $pagerBaseUrl, 'Stránkování anket', 'Novější stránka', 'Starší stránka') ?>
   <?= bulkCheckboxJs() ?>
 <?php endif; ?>
 

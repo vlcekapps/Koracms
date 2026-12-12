@@ -158,9 +158,9 @@ if ($isCsvExport) {
     $outputHandle = fopen('php://output', 'wb');
     if ($outputHandle !== false) {
         fwrite($outputHandle, "\xEF\xBB\xBF");
-        fputcsv($outputHandle, ['ID', 'Datum a čas', 'Uživatel', 'ID uživatele', 'Akce', 'Podrobnosti'], ';');
+        writeAdminCsvRow($outputHandle, ['ID', 'Datum a čas', 'Uživatel', 'ID uživatele', 'Akce', 'Podrobnosti'], ';');
         foreach ($exportRows as $exportRow) {
-            fputcsv($outputHandle, [
+            writeAdminCsvRow($outputHandle, [
                 (int)$exportRow['id'],
                 (string)$exportRow['created_at'],
                 (string)$exportRow['user_name'],

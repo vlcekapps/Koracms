@@ -11,9 +11,9 @@ if (!isModuleEnabled('news')) {
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 $perPage = max(1, (int)getSetting('news_per_page', '10'));
-$q = trim((string)($_GET['q'] ?? ''));
+$q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
 $like = '%' . $q . '%';
-$authorSlug = authorSlug(trim((string)($_GET['autor'] ?? '')));
+$authorSlug = authorSlug(is_string($_GET['autor'] ?? null) ? trim($_GET['autor']) : '');
 $activeAuthor = $authorSlug !== '' ? fetchPublicAuthorBySlug($pdo, $authorSlug) : null;
 
 $whereParts = [newsPublicVisibilitySql('n')];
@@ -45,7 +45,7 @@ $pagination = paginate(
 
 $stmt = $pdo->prepare(
     "SELECT n.id, n.title, n.slug, n.content, n.meta_title, n.meta_description, n.created_at, n.updated_at,
-            COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),''), u.email) AS author_name,
+            COALESCE(NULLIF(TRIM(u.nickname),''), NULLIF(TRIM(CONCAT_WS(' ',u.first_name,u.last_name)),'')) AS author_name,
             u.author_public_enabled, u.author_slug, u.role AS author_role
      FROM cms_news n
      LEFT JOIN cms_users u ON u.id = n.author_id

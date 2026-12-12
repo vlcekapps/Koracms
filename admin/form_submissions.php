@@ -229,13 +229,16 @@ if ($isCsvExport) {
     logAction('form_submissions_export_csv', 'form_id=' . $formId . ' count=' . $submissionCount);
 
     $out = fopen('php://output', 'w');
+    if ($out === false) {
+        exit;
+    }
     fprintf($out, "\xEF\xBB\xBF");
 
     $headerRow = ['Reference', 'Datum', 'Stav', 'Priorita', 'Štítky', 'Přiřazeno', 'Interní poznámka'];
     foreach ($fieldDefinitions as $field) {
         $headerRow[] = (string)($field['label'] ?? '');
     }
-    fputcsv($out, $headerRow, ';');
+    writeAdminCsvRow($out, $headerRow, ';');
 
     foreach ($submissions as $submission) {
         $data = json_decode((string)($submission['data'] ?? ''), true) ?: [];
@@ -264,7 +267,7 @@ if ($isCsvExport) {
             $row[] = formSubmissionDisplayValueForField($fieldDefinition, $data[$fieldName] ?? '');
         }
 
-        fputcsv($out, $row, ';');
+        writeAdminCsvRow($out, $row, ';');
     }
 
     fclose($out);

@@ -1,5 +1,31 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Zpětná kompatibilita JSON, 2026-12-12
+
+**RC2-109, P2.** Při importu staršího článku bez termínů se do PHP logu zapisovala dvě varování o chybějících klíčích. Na dvanácti místech v sedmi modulech čte import volitelnou hodnotu s výchozím `null` před původním převodem prázdné hodnoty. Schéma a formát souboru se nemění. Kontroly: `json_import_utf8_http` ověřuje i NULL v kategorii a obou termínech článku, runtime audit hlídá čtení nepovinných polí.
+
+## Administrátorské exporty CSV, 2026-12-12
+
+| ID | Priorita | Nález | Oprava a důkaz |
+|---|---|---|---|
+| RC2-107 | P2 | PHP log hlásil použití výchozího parametru `escape` při každém volání `fputcsv`. | Společný zápis s explicitním prázdným `escape`. Zpětné načtení obou oddělovačů v unit testu a lokální kontrola po 1 000 řádcích na PHP 8.1 až 8.5. |
+| RC2-108 | P1 | Export vkládal externí text do buněk bez odlišení od vzorců. | Ochranný apostrof pro text, zachování čísel. Jednotkové testy a kontrola odpovědi ve staženém CSV formuláře. Bez změny původních dat, oprávnění či potvrzení exportu. |
+
+Podklady: [PHP: fputcsv](https://www.php.net/manual/en/function.fputcsv.php) a [OWASP: CSV Injection](https://owasp.org/www-community/attacks/CSV_Injection). Ochrana při exportu nezaručuje chování všech tabulkových procesorů.
+
+## Soukromí autorů, moderace a stránkování, 2026-12-12
+
+Výchozí revize `28f0797e`. Rozsah: Blog, Autoři, Novinky, Ankety, nastavení účtů a sdílené stránkování. Instalace a migrace používají neutrální náhradní slug jen tam, kde adresa teprve vzniká. Bez změny schématu, exportu, uložených kontaktů a existujících URL.
+
+| ID | Priorita | Nález | Oprava a důkaz |
+|---|---|---|---|
+| RC2-101 | P1 | Šablona publikovala kontakt komentujícího včetně odkazu na e-mail v rozporu s nápovědou. | Veřejné dotazy nevybírají kontakt ani ve starší variantě. HTTP porovná zobrazení téhož komentáře na webu a v moderaci. |
+| RC2-102 | P1 | V režimu pro známé komentující stačilo znát schválenou adresu. | Kontrola identity účtu a historie. HTTP ověřuje hosta, vlastní i cizí adresu. Náhradní dotaz je vyhrazen jen chybějícím sloupcům. |
+| RC2-103 | P1 | Při chybějícím podpisu se mohla zobrazit přihlašovací adresa. Část adresy také vstupovala do návrhu slugu. | Oddělené veřejné dotazy, neutrální náhrada, úprava obou editorů a zakládání profilů. HTTP profil, adresář a Novinky bez jména, jednotkové testy a audit vlastního profilu. |
+| RC2-104 | P2 | Předvyplněný formulář a návrat po chybě obsahují osobní údaje. Nestandardní hodnoty mohly přerušit validaci. | Soukromá odpověď bez ukládání pro přihlášené a POST, kontrola řetězců, nápověda u veřejného jména. HTTP ověřuje hlavičku a vazbu na chybu. |
+| RC2-105 | P2 | Jedna zastávka klávesnice na každou stranu a čísla bez kontextu. | Omezený počet cílů, popis stránky a celku, zalamování. Jednotkový test s milionem stran a mezními hodnotami. |
+| RC2-106 | P2 | Obrácený směr časových odkazů, ztráta hledání `0` a nerozlišitelné odkazy na novinky. | Opravené popisky a sestavení dotazu, název novinky v přístupném názvu odkazu. Jednotkové testy šablon Novinek a Anket a postup ověření v ručním protokolu. |
+
 ## Údržba, RSS a přepisy, 2026-12-12
 
 Výchozí revize `acda03a0`. Rozsah: režim údržby a nastavení, App Market, mapa webu, blog, podcasty, Food a Ke stažení. Bez změny datového modelu, instalace, migrace, exportu, URL a verze.

@@ -97,7 +97,9 @@ if ($isSocialPreviewCrawler && session_status() === PHP_SESSION_NONE) {
 function sendSocialPreviewCacheHeaders(): void
 {
     if (
-        (defined('KORA_FORCE_NO_STORE_NO_INDEX') && KORA_FORCE_NO_STORE_NO_INDEX === true)
+        !in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)
+        || isLoggedIn()
+        || (defined('KORA_FORCE_NO_STORE_NO_INDEX') && KORA_FORCE_NO_STORE_NO_INDEX === true)
         || isSensitiveNoStoreNoIndexRequestPath()
     ) {
         return;

@@ -223,6 +223,14 @@ Nový scénář z 2026-09-05, zatím ručně neprovedený. Kritéria: `1.3.1`, `
 4. Ověřte nedostupný bridge a bezpečně simulované selhání API. Návrh zůstane zachovaný; po nejednoznačném výsledku se má oznámit pokyn nejdřív zkontrolovat repozitář a existující issue připojit, ne slepě opakovat odeslání. Potvrzení vypnutého bridge se testuje vývojářským požadavkem, ne zapojením cizího produkčního účtu.
 5. Až při výslovně schváleném testu externí služby potvrďte platný návrh. Ověřte shodný obsah a štítky na GitHubu, jediný odkaz/historii v CMS a případný webhook. Výsledek, konfiguraci, datum, prohlížeč a NVDA verzi zapište zvlášť; izolovaný automatický test tento reálný průchod nenahrazuje. Vizuální focus, zoom a kontrast ověří vidící tester.
 
+### Jména, komentáře a dlouhé výpisy (RC2-101 až RC2-106)
+
+1. V NVDA a Firefoxu projděte klávesnicí článek s komentáři. U jména má zaznít, že bude veřejné, u e-mailu jeho nepovinný a neveřejný účel. Po chybě zkontrolujte nápovědu i související chybu a návrat ze souhrnu na pole.
+2. Na testovacím webu porovnejte schválený komentář jako host a jako moderátor. Host nesmí najít adresu z kontaktního pole ani v seznamu odkazů. Ověřte nápovědu u volby automatického schvalování známých autorů a vyzkoušejte hosta i přihlášeného autora.
+3. V profilu i editoru účtu projděte přezdívku a slug. Zkontrolujte, že náhradní podpis autora bez jména v Novinkách ani na profilu nečte přihlašovací adresu.
+4. V seznamu odkazů rozlište dvě novinky podle titulku. Na výpisu s více než devíti stránkami ověřte první, prostřední a poslední stránku, vyslovení čísla a celku a správný směr časových odkazů. Výpustka ani aktuální číslo nesmí přidat zastávku tabulátoru.
+5. Zkuste hledání `0` ve správě Novinek a v Anketách včetně přechodu na archiv. V šířce 320 CSS px a při zvětšení až na 400 % ověřte zalomení, viditelný fokus a čitelnost všech čísel bez oříznutí.
+
 ### Údržba webu a přepisy epizod (RC2-94 až RC2-100)
 
 1. Na testovací instalaci projděte ve Firefoxu s NVDA a klávesnicí nastavení údržby. Ověřte popis výjimky pro redakci i nápovědu k prázdné zprávě. Zkuste prázdný text, dva řádky a dlouhý nerozdělený řetězec.

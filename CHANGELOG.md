@@ -11,6 +11,11 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- Import starších JSON souborů správně zpracuje vynechanou kategorii, termíny publikace a další nepovinná pole v článcích, událostech, galerii, lístcích, epizodách, FAQ a vývěsce bez varování o chybějícím klíči.
+- CSV exporty z Formulářů, Anket, Statistik a auditního logu už na PHP 8.4 nezapisují upozornění při každém řádku. Uvozovky se přenášejí i vedle zpětného lomítka. Text, který by tabulkový procesor mohl číst jako vzorec, dostane při exportu ochranný apostrof.
+- Blog už u schválených komentářů nezobrazuje kontaktní e-mail ani odkaz na něj. V režimu pro známé autory nestačí zadat dříve schválenou adresu: musí patřit přihlášenému potvrzenému účtu. Hosté mohou dál psát, jejich komentáře čekají na schválení.
+- Novinky ani veřejný profil nepoužijí přihlašovací e-mail jako náhradní podpis. Nová adresa autora se už nenavrhuje z e-mailu. Existující adresy profilů se nemění.
+- Dlouhé výpisy mají kratší stránkování s pojmenovanými cíli pro čtečky. Novinky a správa Anket opravují směr odkazů na starší a novější záznamy. Hledaný výraz `0` se neztratí při přechodu mezi stránkami správy Novinek a veřejných Anket.
 - Při údržbě zůstane web dostupný jen účtům s přístupem do administrace. Zákaznický účet už údržbu neobchází. RSS, mapa webu i služby App Marketu oznamují dočasnou nedostupnost. Prázdná zpráva se nahradí výchozím textem.
 - Neveřejný náhled RSS podcastu se neukládá do mezipaměti. Veřejné RSS podcastu, kapitoly a přepis vyžadují před dalším použitím ověření aktuálnosti. Kanály správně zapisují uvozovky a zvláštní znaky v XML. Samostatný přepis má odkaz na epizodu a umožňuje přeskočit na obsah.
 - RSS vypnutého blogu už neposkytuje cílený kanál a mapa webu vynechává jídelní lístky v Koši.

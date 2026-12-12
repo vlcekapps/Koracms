@@ -12,12 +12,7 @@ function paginate(PDO $pdo, string $countQuery, array $countParams, int $perPage
 {
     $stmt = $pdo->prepare($countQuery);
     $stmt->execute($countParams);
-    $total      = (int)$stmt->fetchColumn();
-    $totalPages = max(1, (int)ceil($total / max(1, $perPage)));
-    $page       = max(1, min($totalPages, (int)($_GET['strana'] ?? 1)));
-    $offset     = ($page - 1) * $perPage;
-
-    return compact('perPage', 'total', 'totalPages', 'page', 'offset');
+    return paginateArray((int)$stmt->fetchColumn(), $perPage);
 }
 
 /**
@@ -30,7 +25,8 @@ function paginateArray(int $total, int $perPage = 10, ?int $requestedPage = null
     $total = max(0, $total);
     $perPage = max(1, $perPage);
     $totalPages = max(1, (int)ceil($total / $perPage));
-    $page = max(1, min($totalPages, $requestedPage ?? (int)($_GET['strana'] ?? 1)));
+    $rawPage = $_GET['strana'] ?? 1;
+    $page = max(1, min($totalPages, $requestedPage ?? (is_scalar($rawPage) ? (int)$rawPage : 1)));
     $offset = ($page - 1) * $perPage;
 
     return compact('perPage', 'total', 'totalPages', 'page', 'offset');
@@ -48,6 +44,7 @@ function renderPager(int $page, int $totalPages, string $baseUrl, string $ariaLa
 
     static $pagerInstance = 0;
 
+    $page = max(1, min($page, $totalPages));
     $headingText = trim($ariaLabel) !== '' ? $ariaLabel : 'Stránkování';
     $pagerInstance++;
     $headingId = 'pager-heading-' . $pagerInstance . '-' . substr(sha1($headingText), 0, 8);
@@ -60,12 +57,27 @@ function renderPager(int $page, int $totalPages, string $baseUrl, string $ariaLa
         $out .= '    <li><a href="' . h($baseUrl) . 'strana=' . ($page - 1) . '" rel="prev"><span aria-hidden="true">&larr;</span> ' . h($prevLabel) . '</a></li>' . "\n";
     }
 
-    for ($p = 1; $p <= $totalPages; $p++) {
-        if ($p === $page) {
-            $out .= '    <li><span aria-current="page">' . $p . '</span></li>' . "\n";
-        } else {
-            $out .= '    <li><a href="' . h($baseUrl) . 'strana=' . $p . '">' . $p . '</a></li>' . "\n";
+    // Keep the ends reachable without producing thousands of focus stops.
+    $start = max(2, min($page - 2, $totalPages - 5));
+    $end = min($totalPages - 1, $start + 4);
+    if ($start === 3) {
+        $start--;
+    }
+    if ($end === $totalPages - 2) {
+        $end++;
+    }
+    $numbers = $totalPages <= 9 ? range(1, $totalPages) : [1, ...range($start, $end), $totalPages];
+    $previous = 0;
+    foreach ($numbers as $p) {
+        if ($p > $previous + 1) {
+            $out .= '    <li aria-hidden="true">&hellip;</li>' . "\n";
         }
+        if ($p === $page) {
+            $out .= '    <li><span aria-current="page"><span class="sr-only">Stránka </span>' . $p . '<span class="sr-only"> z ' . $totalPages . '</span></span></li>' . "\n";
+        } else {
+            $out .= '    <li><a href="' . h($baseUrl) . 'strana=' . $p . '" aria-label="Stránka ' . $p . ' z ' . $totalPages . '">' . $p . '</a></li>' . "\n";
+        }
+        $previous = $p;
     }
 
     if ($page < $totalPages) {

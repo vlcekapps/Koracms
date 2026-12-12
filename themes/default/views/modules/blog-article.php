@@ -261,10 +261,7 @@ $renderCommentFieldError = static function (string $field) use ($commentFieldErr
           <?php $commentTitleId = 'comment-author-' . (int)$commentIndex; ?>
           <article class="comment-card" aria-labelledby="<?= h($commentTitleId) ?>">
             <p class="meta-row meta-row--tight">
-              <strong id="<?= h($commentTitleId) ?>"><?= h($comment['author_name']) ?></strong>
-              <?php if ($comment['author_email'] !== ''): ?>
-                <a href="mailto:<?= h($comment['author_email']) ?>"><?= h($comment['author_email']) ?></a>
-              <?php endif; ?>
+              <strong id="<?= h($commentTitleId) ?>"><?= h(trim((string)$comment['author_name']) !== '' ? $comment['author_name'] : 'Anonymní čtenář') ?></strong>
               <time datetime="<?= h(str_replace(' ', 'T', $comment['created_at'])) ?>"><?= formatCzechDate($comment['created_at']) ?></time>
             </p>
             <p class="comment-text"><?= h($comment['content']) ?></p>
@@ -302,7 +299,8 @@ $renderCommentFieldError = static function (string $field) use ($commentFieldErr
         <div class="field">
           <label for="author_name">Jméno <span aria-hidden="true">*</span></label>
           <input type="text" id="author_name" name="author_name" class="form-control" required
-                 aria-required="true" maxlength="100" autocomplete="name" value="<?= h($formData['author_name']) ?>"<?= $commentFieldAttributes('author_name') ?>>
+                 aria-required="true" maxlength="100" autocomplete="name" value="<?= h($formData['author_name']) ?>"<?= $commentFieldAttributes('author_name', ['comment-author-name-help']) ?>>
+          <small id="comment-author-name-help" class="help-text">Toto jméno bude u komentáře veřejné. Můžete použít přezdívku.</small>
           <?php $renderCommentFieldError('author_name'); ?>
         </div>
 
@@ -311,7 +309,7 @@ $renderCommentFieldError = static function (string $field) use ($commentFieldErr
           <input type="email" id="author_email" name="author_email" class="form-control" maxlength="255"
                  autocomplete="email"<?= $commentFieldAttributes('author_email', ['comment-author-email-help']) ?>
                  value="<?= h($formData['author_email']) ?>">
-          <small id="comment-author-email-help" class="help-text">Nepovinné pole, nebude zveřejněno.</small>
+          <small id="comment-author-email-help" class="help-text">Nepovinné pole. E-mail slouží k moderaci a případnému oznámení o schválení. U komentáře se nezveřejní.</small>
           <?php $renderCommentFieldError('author_email'); ?>
         </div>
 

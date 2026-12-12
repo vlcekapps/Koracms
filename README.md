@@ -208,6 +208,10 @@ Repozitář se nastavuje v administraci v sekci **Obecná nastavení**.
 
 GA4 Measurement ID zadejte v administraci: **Obecná nastavení → Google Analytics a vlastní kód**. CMS automaticky vloží gtag.js do hlavičky webu.
 
+### Soukromí autorů a komentářů
+
+V Blogu je u komentáře veřejné zadané jméno a text, nikoli kontaktní e-mail. Automatické schválení známého autora vyžaduje přihlášení k potvrzenému účtu, shodu e-mailu a dříve schválený komentář. Ostatní režimy moderace se nemění. Veřejný podpis ani nově navrhovaná adresa autora nepřebírají přihlašovací e-mail. [Postup kontroly po aktualizaci](docs/admin-guide.md#soukromí-autorů-a-komentářů).
+
 ### Režim údržby
 
 V administraci: **Obecná nastavení → Provoz webu → Zapnout režim údržby**. Návštěvníci včetně přihlášených zákazníků uvidí stránku se zprávou a HTTP kódem 503. Výjimku mají jen přihlášení uživatelé s přístupem do administrace. Jejich náhled se neukládá do mezipaměti.

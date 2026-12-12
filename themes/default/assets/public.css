@@ -2207,8 +2207,13 @@ body.theme-public textarea.form-control {
   list-style: none;
 }
 
-.pager a,
-.pager span {
+.pager > li {
+  display: flex;
+  align-items: center;
+}
+
+.pager > li > a,
+.pager > li > span {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2223,6 +2228,8 @@ body.theme-public textarea.form-control {
 }
 
 .pager span[aria-current="page"] {
+  font-weight: bold;
+  text-decoration: underline;
   color: #ffffff;
   background: var(--accent);
   border-color: var(--accent);

@@ -9,7 +9,7 @@ if (!isModuleEnabled('blog')) {
 }
 
 $id = inputInt('get', 'id');
-$slug = articleSlug(trim($_GET['slug'] ?? ''));
+$slug = articleSlug(is_string($_GET['slug'] ?? null) ? trim($_GET['slug']) : '');
 if ($id === null && $slug === '') {
     header('Location: index.php');
     exit;
@@ -17,7 +17,8 @@ if ($id === null && $slug === '') {
 
 $pdo = db_connect();
 
-$previewToken = trim($_GET['preview'] ?? '');
+$previewInput = $_GET['preview'] ?? '';
+$previewToken = is_string($previewInput) ? trim($previewInput) : '__invalid_preview_token__';
 if ($previewToken !== '') {
     sendNoStoreNoIndexHeaders();
     if (!isValidArticlePreviewToken($previewToken)) {
@@ -101,8 +102,8 @@ if (!$article) {
 $article = hydrateAuthorPresentation($article);
 
 if ($previewToken === '' && $slug === '' && !empty($article['slug'])) {
-    $commentRedirect = trim($_GET['komentar'] ?? '');
-    header('Location: ' . articlePublicPath($article, $commentRedirect !== '' ? ['komentar' => $commentRedirect] : []));
+    $commentRedirect = $_GET['komentar'] ?? '';
+    header('Location: ' . articlePublicPath($article, in_array($commentRedirect, ['approved', 'pending'], true) ? ['komentar' => $commentRedirect] : []));
     exit;
 }
 
@@ -136,11 +137,17 @@ $commentErrors = [];
 $commentFieldErrors = [];
 $commentContactDefaults = currentUserContactDefaults($pdo);
 $isPostRequest = $_SERVER['REQUEST_METHOD'] === 'POST';
+$authorName = $isPostRequest ? (is_string($_POST['author_name'] ?? null) ? trim($_POST['author_name']) : '') : $commentContactDefaults['name'];
+$authorEmail = $isPostRequest ? (is_string($_POST['author_email'] ?? null) ? trim($_POST['author_email']) : '') : $commentContactDefaults['email'];
+$content = is_string($_POST['comment'] ?? null) ? trim($_POST['comment']) : '';
+if ($isPostRequest || isLoggedIn()) {
+    header('Cache-Control: private, no-store');
+}
 $addCommentError = static function (string $field, string $message) use (&$commentErrors, &$commentFieldErrors): void {
     $commentErrors[] = $message;
     $commentFieldErrors[$field] = $message;
 };
-$commentResult = trim($_GET['komentar'] ?? '');
+$commentResult = is_string($_GET['komentar'] ?? null) ? trim($_GET['komentar']) : '';
 if (!in_array($commentResult, ['approved', 'pending'], true)) {
     $commentResult = '';
 }
@@ -166,13 +173,9 @@ if ($isPostRequest) {
 
         verifyCsrf();
 
-        if (!captchaVerify($_POST['captcha'] ?? '')) {
+        if (!captchaVerify(is_string($_POST['captcha'] ?? null) ? $_POST['captcha'] : '')) {
             $addCommentError('captcha', publicCaptchaErrorMessage());
         }
-
-        $authorName = trim($_POST['author_name'] ?? '');
-        $authorEmail = trim($_POST['author_email'] ?? '');
-        $content = trim($_POST['comment'] ?? '');
 
         if ($authorName === '') {
             $addCommentError('author_name', 'Doplňte jméno, pod kterým se má komentář zobrazit.');
@@ -180,7 +183,7 @@ if ($isPostRequest) {
         if (mb_strlen($authorName) > 100) {
             $addCommentError('author_name', 'Zkraťte jméno na nejvýše 100 znaků.');
         }
-        if ($authorEmail !== '' && !filter_var($authorEmail, FILTER_VALIDATE_EMAIL)) {
+        if (!is_string($_POST['author_email'] ?? '') || ($authorEmail !== '' && !filter_var($authorEmail, FILTER_VALIDATE_EMAIL))) {
             $addCommentError('author_email', 'Zadejte úplnou e-mailovou adresu ve tvaru jmeno@example.cz, nebo pole nechte prázdné.');
         }
         if ($content === '') {
@@ -203,6 +206,9 @@ if ($isPostRequest) {
                     commentStatusApprovalValue($commentStatus),
                 ]);
             } catch (\PDOException $e) {
+                if ($e->getCode() !== '42S22') {
+                    throw $e;
+                }
                 $pdo->prepare(
                     "INSERT INTO cms_comments (article_id, author_name, author_email, content, is_approved)
                      VALUES (?, ?, ?, ?, ?)"
@@ -228,19 +234,22 @@ if ($isPostRequest) {
 $comments = [];
 try {
     $commentsStmt = $pdo->prepare(
-        "SELECT author_name, author_email, content, created_at
+        "SELECT author_name, content, created_at
          FROM cms_comments
          WHERE article_id = ? AND status = 'approved'
-         ORDER BY created_at ASC"
+         ORDER BY created_at ASC, id ASC"
     );
     $commentsStmt->execute([$articleId]);
     $comments = $commentsStmt->fetchAll();
 } catch (\PDOException $e) {
+    if ($e->getCode() !== '42S22') {
+        throw $e;
+    }
     $commentsStmt = $pdo->prepare(
-        "SELECT author_name, author_email, content, created_at
+        "SELECT author_name, content, created_at
          FROM cms_comments
          WHERE article_id = ? AND is_approved = 1
-         ORDER BY created_at ASC"
+         ORDER BY created_at ASC, id ASC"
     );
     $commentsStmt->execute([$articleId]);
     $comments = $commentsStmt->fetchAll();
@@ -298,9 +307,9 @@ renderPublicPage([
         'captchaExpr' => $captchaExpr,
         'related' => $related,
         'formData' => [
-            'author_name' => $isPostRequest ? trim((string)($_POST['author_name'] ?? '')) : $commentContactDefaults['name'],
-            'author_email' => $isPostRequest ? trim((string)($_POST['author_email'] ?? '')) : $commentContactDefaults['email'],
-            'comment' => trim($_POST['comment'] ?? ''),
+            'author_name' => $authorName,
+            'author_email' => $authorEmail,
+            'comment' => $content,
         ],
     ],
     'current_nav' => 'blog:' . articleBlogSlug($article),

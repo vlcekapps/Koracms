@@ -180,10 +180,12 @@ adminHeader('Nastavení webu');
 
       <p>
         <input type="radio" id="comment_moderation_known" name="comment_moderation_mode" value="known"
+               aria-describedby="comment-moderation-known-help"
                <?= $formState['comment_moderation_mode'] === 'known' ? 'checked' : '' ?>>
         <label for="comment_moderation_known" class="admin-checkbox-label">
-          Automaticky schválit autora, který už má schválený komentář se stejným e-mailem
+          Automaticky schvalovat známé přihlášené autory
         </label>
+        <small id="comment-moderation-known-help" class="field-help">Autor musí uvést e-mail svého potvrzeného účtu a mít u této adresy už schválený komentář. Ostatní komentáře včetně komentářů hostů čekají na schválení.</small>
       </p>
 
       <p>

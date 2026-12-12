@@ -72,6 +72,30 @@ Tyto odkazy jsou součástí WCAG 2.2 `3.2.6 Consistent Help` evidence. Pokud no
 
 ---
 
+## Starší exporty JSON
+
+U staršího článku bez kategorie, začátku nebo konce publikace nemusíte chybějící klíče do JSON dopisovat. Příslušné hodnoty zůstanou prázdné. Stejné pravidlo platí pro nepovinný konec události, nadřazené album a titulní fotografii, období platnosti lístku, začátek publikace epizody, kategorii FAQ a kategorii či datum sejmutí položky vývěsky. Stávající kontrola a potvrzení importu zůstávají povinné.
+
+## Čtení exportů CSV
+
+Exporty odpovědí formulářů, výsledků anket, výkonu obsahu a auditního logu používají UTF-8. Při ručním importu nastavte pro ankety čárku, pro ostatní tři soubory středník. Textovým oddělovačem jsou dvojité uvozovky.
+
+Pokud text začíná znakem `=`, `+`, `-` nebo `@`, a to i za mezerami, CMS před něj v CSV přidá apostrof. U telefonu s mezinárodní předvolbou proto můžete v importu vidět například `'+420…`. Je to úprava exportu, nikoli změna odpovědi v databázi. Záporné číselné rozdíly návštěvnosti zůstávají čísly. Při zpracování nedůvěryhodných dat importujte textové sloupce jako text. Chování tabulkových procesorů se liší a po opětovném uložení nemusí ochrana zůstat zachována.
+
+## Soukromí autorů a komentářů
+
+V komentáři se zveřejní **jméno a text**. Lze použít přezdívku. Přihlášenému návštěvníkovi se může předvyplnit celé jméno, proto si ho má před odesláním zkontrolovat. Nepovinný e-mail je přístupný moderátorovi a slouží také k případnému oznámení o schválení. Do jména ani textu nepište adresu, kterou nechcete zveřejnit.
+
+V nastavení komentářů volba **Automaticky schvalovat známé přihlášené autory** vyžaduje současně potvrzený přihlášený účet, jeho vlastní e-mail a alespoň jeden dříve schválený komentář s touto adresou. Hosté, lidé bez historie a přihlášení s jinou či prázdnou adresou čekají na schválení. Pravidla pro spam se uplatní před rozhodnutím o schválení. Režimy ručního schvalování všech komentářů a okamžitého zveřejnění se nemění.
+
+**Po aktualizaci:**
+
+1. Zkontrolujte jako nepřihlášený návštěvník starší článek s komentáři. Oprava platí i pro dříve schválené komentáře. Pokud stránku ukládá externí cache nebo CDN, obnovte její kopie. Již stažené kopie CMS změnit nemůže.
+2. U vlastní šablony ověřte, že nevyžaduje `author_email` ve veřejném výpisu komentářů ani `email` v datech veřejného autora. V administraci kontakt zůstává.
+3. V **Můj profil** nebo při úpravě uživatele zkontrolujte přezdívku, jméno a slug. Podpis upřednostní přezdívku před jménem. Prázdný slug se doplní z přezdívky, jména nebo slova `autor`. Dříve uložený slug může obsahovat část e-mailu před zavináčem. CMS staré adresy nepřejmenuje. Při ruční změně upravte odkazy a podle potřeby nastavte přesměrování.
+
+U rozsáhlých výpisů nabízí společné stránkování první, poslední a okolní stránky. Výpustka není tlačítko. Čísla stránek mají pro čtečky také celkový počet stran. U Novinek a ve správě Anket vede **Starší** k vyššímu číslu stránky, **Novější** k nižšímu.
+
 ## Jak ověřit údržbu webu
 
 V **Obecných nastaveních → Provoz webu** můžete vyplnit zprávu pro návštěvníky. Nové řádky zůstanou zachované, při prázdném poli se zobrazí výchozí zpráva. Po zapnutí údržby otevřete web také v anonymním okně. Zprávu má vidět jak anonymní návštěvník, tak přihlášený zákazník. Účet s přístupem do administrace dál uvidí náhled webu.

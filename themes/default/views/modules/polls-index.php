@@ -132,17 +132,17 @@ $selectedOptionIds = $selectedOptionIds ?? [];
     <?php
       $activeUrl = appendUrlQuery(BASE_URL . '/polls/index.php', array_filter([
           'q' => $q !== '' ? $q : null,
-      ]));
+      ], static fn ($value): bool => $value !== null));
       $archiveUrl = appendUrlQuery(BASE_URL . '/polls/index.php', array_filter([
           'archiv' => '1',
           'q' => $q !== '' ? $q : null,
-      ]));
+      ], static fn ($value): bool => $value !== null));
       $clearUrl = $archiv ? BASE_URL . '/polls/index.php?archiv=1' : BASE_URL . '/polls/index.php';
       $pagerBaseUrl = BASE_URL . '/polls/index.php?';
       $pagerParams = array_filter([
           'archiv' => $archiv ? '1' : null,
           'q' => $q !== '' ? $q : null,
-      ]);
+      ], static fn ($value): bool => $value !== null);
       if ($pagerParams !== []) {
           $pagerBaseUrl .= http_build_query($pagerParams) . '&';
       }

@@ -831,7 +831,7 @@ if (isModuleEnabled('news')) {
 
     $runtimeAuditNewsStmt = $pdo->prepare(
         "SELECT n.id, n.title, n.slug, n.content, n.meta_title, n.meta_description, n.created_at, n.updated_at,
-                COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),''), u.email) AS author_name,
+                COALESCE(NULLIF(TRIM(u.nickname),''), NULLIF(TRIM(CONCAT_WS(' ',u.first_name,u.last_name)),'')) AS author_name,
                 u.author_public_enabled, u.author_slug, u.role AS author_role
          FROM cms_news n
          LEFT JOIN cms_users u ON u.id = n.author_id
@@ -3088,6 +3088,9 @@ foreach ($pages as $page) {
     }
 
     if ($page['label'] === 'admin_profile') {
+        if (!preg_match('/<input[^>]*name="email"[^>]*value="[^"]+@[^"]+"/i', $result['body'])) {
+            $issues[] = 'authenticated profile is missing the account email';
+        }
         if (!str_contains($result['body'], 'name="author_public_enabled"')) {
             $issues[] = 'author public toggle is missing in admin profile';
         }
@@ -3283,8 +3286,9 @@ foreach ($pages as $page) {
         'admin_gallery_album_create_form' => ['Adresa se vyplní automaticky podle názvu alba.'],
         'admin_gallery_photo_form' => ['Adresa se vyplní automaticky podle titulku fotografie.'],
         'admin_gallery_photo_create_form' => ['Můžete vybrat více fotografií najednou.'],
-        'admin_user_form' => ['Adresa autora se vyplní automaticky podle jména nebo přezdívky.'],
-        'admin_user_create_form' => ['Adresa autora se vyplní automaticky podle jména nebo přezdívky.'],
+        'admin_user_form' => ['Prázdné pole se doplní z přezdívky, jména nebo slova „autor“.'],
+        'admin_user_create_form' => ['Prázdné pole se doplní z přezdívky, jména nebo slova „autor“.'],
+        'admin_profile' => ['Prázdné pole se doplní z přezdívky, jména nebo slova „autor“.'],
     ];
     $adminFormCopyExpectations['admin_polls_form'] = ['<legend>Anketa</legend>', '<legend>Nastavení hlasování</legend>', '<legend>Časové omezení</legend>', '<legend>Vyhledávače a sdílení</legend>'];
     $adminFormCopyExpectations['admin_polls_create_form'] = ['<legend>Anketa</legend>', '<legend>Nastavení hlasování</legend>', '<legend>Časové omezení</legend>', '<legend>Vyhledávače a sdílení</legend>'];
@@ -7982,6 +7986,15 @@ if ($cronGuardIssues === []) {
 
 echo "=== foundation_guardrails ===\n";
 $foundationIssues = [];
+if (preg_match('/\$row\[[^\]]+\]\s*\?:\s*null/', $adminImportSource)) {
+    $foundationIssues[] = 'JSON import must handle absent optional fields before converting empty values to null';
+}
+foreach (['audit_log', 'form_submissions', 'polls_results_export', 'statistics'] as $csvPage) {
+    $csvSource = (string)file_get_contents(dirname(__DIR__) . '/admin/' . $csvPage . '.php');
+    if (!str_contains($csvSource, 'writeAdminCsvRow(') || str_contains($csvSource, 'fputcsv(')) {
+        $foundationIssues[] = $csvPage . ' must use the shared CSV writer';
+    }
+}
 $formatCheckScriptText = '';
 $analyseStrictScriptText = '';
 $composerPayload = json_decode($composerSource, true);
@@ -12658,7 +12671,7 @@ if (!str_contains($blogPresentationSource, 'function buildBlogArticleTableOfCont
 foreach ([
     'comment field errors data' => [$blogArticleControllerSource, '$commentFieldErrors = [];', '$addCommentError', 'publicCaptchaErrorMessage()'],
     'comment field attributes helper' => [$blogArticleViewSource, '$commentFieldAttributes', 'aria-invalid="true"', 'aria-describedby'],
-    'comment author field error' => [$blogArticleViewSource, 'comment-author-name-error', '$commentFieldAttributes(\'author_name\')'],
+    'comment author field error' => [$blogArticleViewSource, 'comment-author-name-error', '$commentFieldAttributes(\'author_name\', [\'comment-author-name-help\'])'],
     'comment email field error' => [$blogArticleViewSource, 'comment-author-email-help', '$commentFieldAttributes(\'author_email\', [\'comment-author-email-help\'])'],
     'comment body field error' => [$blogArticleViewSource, 'comment-body-error', '$commentFieldAttributes(\'comment\')'],
     'comment captcha field error' => [$blogArticleViewSource, 'comment-captcha-error', '$commentFieldAttributes(\'captcha\')'],
@@ -12669,6 +12682,12 @@ foreach ([
             $blogAdminIssues[] = 'blog comment form is missing field-level accessibility guardrail: ' . $blogCommentGuardrailLabel . ' / ' . $blogCommentGuardrailFragment;
         }
     }
+}
+if (str_contains($blogArticleViewSource, '$comment[\'author_email\']')
+    || str_contains($blogArticleControllerSource, 'SELECT author_name, author_email')
+    || !str_contains($commentsSource, 'commentEmailMatchesAccount(')
+    || !str_contains($commentsSource, '$_SESSION[\'cms_user_email\']')) {
+    $blogAdminIssues[] = 'Comment email privacy or signed-in moderation check is missing';
 }
 if (!str_contains($blogSeriesControllerSource, 'publicBlogSeriesDetail($pdo, $blogId, $seriesSlug)')
     || !str_contains($blogSeriesControllerSource, 'renderPublicNotFoundPage')
@@ -13880,8 +13899,7 @@ if (!str_contains($pollResultsExportSource, "\$requestMethod = requireHttpMethod
     || !str_contains($pollResultsExportSource, 'Vybraných odpovědí')) {
     $pollSourceIssues[] = 'poll CSV export is missing review-confirm aggregate export guardrails';
 }
-if (str_contains($pollResultsExportSource, "fputcsv(\$output, ['ip_hash'")
-    || str_contains($pollResultsExportSource, "fputcsv(\$output, ['voter_hash'")) {
+if (preg_match("/(?:fputcsv|writeAdminCsvRow)\\([^,]+,\\s*\\[\\s*'(?:ip_hash|voter_hash)'/", $pollResultsExportSource)) {
     $pollSourceIssues[] = 'poll CSV export must not output raw hash fields';
 }
 if ($pollSourceIssues === []) {
@@ -14804,8 +14822,12 @@ foreach ([
 foreach ([
     '$commentContactDefaults = currentUserContactDefaults($pdo);',
     '$isPostRequest = $_SERVER[\'REQUEST_METHOD\'] === \'POST\';',
-    '\'author_name\' => $isPostRequest ? trim((string)($_POST[\'author_name\'] ?? \'\')) : $commentContactDefaults[\'name\'],',
-    '\'author_email\' => $isPostRequest ? trim((string)($_POST[\'author_email\'] ?? \'\')) : $commentContactDefaults[\'email\'],',
+    '$authorName = $isPostRequest ?',
+    '$authorEmail = $isPostRequest ?',
+    ': $commentContactDefaults[\'name\'];',
+    ': $commentContactDefaults[\'email\'];',
+    '\'author_name\' => $authorName,',
+    '\'author_email\' => $authorEmail,',
 ] as $redundantEntryBlogCommentFragment) {
     if (!str_contains($blogArticleControllerSource, $redundantEntryBlogCommentFragment)) {
         $redundantEntryIssues[] = 'blog article controller is missing redundant-entry fragment: ' . $redundantEntryBlogCommentFragment;
@@ -16684,7 +16706,7 @@ if (!str_contains($adminStatisticsSource, 'Výkon obsahu')
     || !str_contains($adminStatisticsSource, "\$confirmStatisticsContentCsvExport = isset(\$_POST['confirm_statistics_content_csv_export'])")
     || !str_contains($adminStatisticsSource, 'sendAdminAttachmentHeaders(')
     || !str_contains($adminStatisticsSource, "logAction(\n        'statistics_content_export_csv'")
-    || !str_contains($adminStatisticsSource, "fputcsv(\$outputHandle, ['Modul', 'Obsah', 'Typ', 'URL', 'Zobrazení', 'Unikátní návštěvníci', 'Předchozí období', 'Změna']")) {
+    || !str_contains($adminStatisticsSource, "writeAdminCsvRow(\$outputHandle, ['Modul', 'Obsah', 'Typ', 'URL', 'Zobrazení', 'Unikátní návštěvníci', 'Předchozí období', 'Změna']")) {
     $adminFieldErrorIssues[] = 'admin statistics detail is missing long-term content performance tables or safe CSV export';
 }
 if (!str_contains($foodCardSource, "trackPageView('food_card', (int)\$card['id']);")
@@ -16754,7 +16776,7 @@ foreach ([
     '!$confirmAuditLogCsvExport',
     "logAction(\n        'audit_log_export_csv'",
     'sendAdminAttachmentHeaders(',
-    "fputcsv(\$outputHandle, ['ID', 'Datum a čas', 'Uživatel', 'ID uživatele', 'Akce', 'Podrobnosti']",
+    "writeAdminCsvRow(\$outputHandle, ['ID', 'Datum a čas', 'Uživatel', 'ID uživatele', 'Akce', 'Podrobnosti']",
     'Zkontrolovat CSV export',
 ] as $auditLogExportPreventionFragment) {
     if (!str_contains($auditLogSource, $auditLogExportPreventionFragment)) {
@@ -17949,6 +17971,7 @@ $adminFieldErrorForms = [
     'reservation resource form' => [$reservationFormSource, "adminFieldAttributes('capacity'", 'hours-error', 'blocked-dates-error'],
     'gallery album form' => [$galleryAlbumFormSource, "adminFieldAttributes('name'", "adminFieldAttributes('slug'", "adminFieldAttributes('parent_id'"],
     'gallery photo form' => [$galleryPhotoFormSource, "adminFieldAttributes('slug'", "adminRenderFieldError('slug'"],
+    'moderation explanation' => [$settingsAdminSource, 'aria-describedby="comment-moderation-known-help"', 'id="comment-moderation-known-help"'],
     'user form' => [$userFormValidationSource, "adminFieldAttributes('email'", "adminFieldAttributes('author_slug'", "adminFieldAttributes('author_avatar'"],
     'profile form' => [$profileFormValidationSource, "adminFieldAttributes('email'", "adminFieldAttributes('totp_verify'", "adminFieldAttributes('author_slug'"],
     'settings form' => [$settingsAdminSource, "adminFieldAttributes('site_name'", "adminFieldAttributes('board_public_label'", "adminFieldAttributes('github_issues_repository'", "adminFieldAttributes('site_logo'", 'id="settings-form-errors" aria-atomic="true"'],

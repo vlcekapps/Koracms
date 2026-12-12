@@ -181,17 +181,17 @@ if (!is_resource($output)) {
 }
 
 fwrite($output, "\xEF\xBB\xBF");
-fputcsv($output, ['Otázka', (string)$poll['question']]);
-fputcsv($output, ['Typ hlasování', (string)($poll['vote_mode_label'] ?? 'Jedna možnost')]);
-fputcsv($output, ['Viditelnost výsledků', (string)($poll['results_visibility_label'] ?? 'Po hlasování')]);
-fputcsv($output, ['Hlasujících', $voterCount]);
-fputcsv($output, ['Vybraných odpovědí', $selectionCount]);
-fputcsv($output, []);
-fputcsv($output, ['Možnost', 'Počet výběrů', 'Procento z hlasujících']);
+writeAdminCsvRow($output, ['Otázka', (string)$poll['question']]);
+writeAdminCsvRow($output, ['Typ hlasování', (string)($poll['vote_mode_label'] ?? 'Jedna možnost')]);
+writeAdminCsvRow($output, ['Viditelnost výsledků', (string)($poll['results_visibility_label'] ?? 'Po hlasování')]);
+writeAdminCsvRow($output, ['Hlasujících', $voterCount]);
+writeAdminCsvRow($output, ['Vybraných odpovědí', $selectionCount]);
+writeAdminCsvRow($output, []);
+writeAdminCsvRow($output, ['Možnost', 'Počet výběrů', 'Procento z hlasujících']);
 
 foreach ($options as $option) {
     $optionSelections = (int)($option['selection_count'] ?? 0);
-    fputcsv($output, [
+    writeAdminCsvRow($output, [
         (string)($option['option_text'] ?? ''),
         $optionSelections,
         pollResultPercentage($optionSelections, $percentageDenominator),

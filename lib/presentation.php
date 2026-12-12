@@ -5614,12 +5614,6 @@ function authorSlugCandidate(array $account): string
         return $fullName;
     }
 
-    $email = trim((string)($account['email'] ?? ''));
-    if ($email !== '') {
-        $localPart = strstr($email, '@', true);
-        return $localPart !== false && $localPart !== '' ? $localPart : $email;
-    }
-
     return 'autor';
 }
 
@@ -8915,7 +8909,8 @@ function authorDisplayName(array $author): string
         return $fullName;
     }
 
-    return trim((string)($author['email'] ?? ''));
+    $slug = authorSlug((string)($author['author_slug'] ?? ''));
+    return $slug !== '' && authorPublicEnabled($author) ? 'Autor: ' . $slug : 'Autor';
 }
 
 function normalizeAuthorWebsite(string $value): string
@@ -9298,7 +9293,7 @@ function fetchPublicAuthorBySlug(PDO $pdo, string $slug): ?array
     }
 
     $stmt = $pdo->prepare(
-        "SELECT id, email, first_name, last_name, nickname, role,
+        "SELECT id, first_name, last_name, nickname, role,
                 author_public_enabled, author_slug, author_bio, author_avatar, author_website
          FROM cms_users
          WHERE author_slug = ? AND author_public_enabled = 1 AND role != 'public'
@@ -9320,7 +9315,7 @@ function fetchPublicAuthorById(PDO $pdo, int $userId): ?array
     }
 
     $stmt = $pdo->prepare(
-        "SELECT id, email, first_name, last_name, nickname, role,
+        "SELECT id, first_name, last_name, nickname, role,
                 author_public_enabled, author_slug, author_bio, author_avatar, author_website
          FROM cms_users
          WHERE id = ? AND author_public_enabled = 1 AND role != 'public'
@@ -9367,7 +9362,7 @@ function fetchPublicAuthors(PDO $pdo): array
         : 'NULL';
 
     $authors = $pdo->query(
-        "SELECT u.id, u.email, u.first_name, u.last_name, u.nickname, u.role, u.is_superadmin,
+        "SELECT u.id, u.first_name, u.last_name, u.nickname, u.role, u.is_superadmin,
                 u.author_public_enabled, u.author_slug, u.author_bio, u.author_avatar, u.author_website,
                 {$articleCountSelect} AS article_count,
                 {$newsCountSelect} AS news_count,
@@ -9409,7 +9404,7 @@ function resolveHomeAuthor(PDO $pdo): ?array
     }
 
     $authors = $pdo->query(
-        "SELECT id, email, first_name, last_name, nickname, role,
+        "SELECT id, first_name, last_name, nickname, role,
                 author_public_enabled, author_slug, author_bio, author_avatar, author_website
          FROM cms_users
          WHERE author_public_enabled = 1 AND role != 'public'

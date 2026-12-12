@@ -14,6 +14,31 @@ Záznam je povinný u nového nebo podstatně změněného formuláře, dialogu,
 
 ## Rozhodnutí
 
+### 2026-12-12: Import staršího JSON bez nepovinných polí
+
+- Datum a rozsah: RC2-109. Potvrzený import v administraci bez změny rozhraní, souborového formátu nebo oprávnění.
+- Dotčená kritéria: `3.3.1`, `3.3.2`, `3.3.4`, `4.1.3`.
+- Rozhodnutí: chybějící nepovinný údaj není chyba souboru. Do výstupu nepatří technické varování. Přístupný popis, potvrzení před zápisem, hlášení neplatného souboru i výsledek importu se nemění. Bez zvýšení stavu v hlavní matici.
+- Automatizovaný důkaz: `json_import_utf8_http` v `build/http_integration.php` ověřuje prázdný vstup, odmítnutí bez potvrzení, hlášení výsledku a údaje článku po importu. `build/runtime_audit.php` kontroluje volitelná pole.
+- Ruční ověření nebo zbývající riziko: se čtečkou ověřit, že po importu kopie staršího exportu lze najít souhrn a nejsou hlášeny chyby chybějících volitelných údajů.
+
+### 2026-12-12: Čitelnost exportovaných buněk CSV
+
+- Datum a rozsah: RC2-107 a RC2-108. Odpovědi formulářů, výsledky anket, statistiky obsahu a auditní log.
+- Dotčená kritéria: `1.3.1`, `1.3.2`, `3.3.4`. Hodnotíme vazbu dat na záhlaví a zachování potvrzení exportu, nikoli přístupnost externího tabulkového procesoru.
+- Rozhodnutí: zachovat záhlaví, pořadí, oddělovač i záporné číselné hodnoty. Rizikový text dostává při exportu apostrof, který může čtečka vyslovit. Příručka popisuje jeho význam. Způsob stažení, ověření oprávnění a povinné potvrzení se nemění. Bez zvýšení stavu v hlavní matici.
+- Automatizovaný důkaz: `build/unit_tests.php` načítá zpět řádek se zalomením, uvozovkou, oddělovači a koncovou prázdnou buňkou. `build/runtime_audit.php` hlídá sdílený zápis. `build/http_integration.php` kontroluje potvrzení, hlavičky a obsah CSV.
+- Ruční ověření nebo zbývající riziko: ověřit v používaném tabulkovém procesoru s NVDA, že se po importu víceřádkového textu nezmění sloupce a že se správně čtou záhlaví i následné buňky.
+
+### 2026-12-12: Jméno u komentáře, podpis autora a navigace ve výpisech
+
+- Datum a rozsah: RC2-101 až RC2-106. Veřejný Blog, Autoři, Novinky a Ankety, nastavení moderace, vlastní profil, editor uživatele a sdílené stránkování na webu a v administraci.
+- Dotčená kritéria: `1.3.1`, `1.4.10`, `2.1.1`, `2.4.3`, `2.4.4`, `2.4.7`, `2.5.3`, `3.3.1`, `3.3.2`, `4.1.2`.
+- Rozhodnutí: pole jména uvádí, že je veřejné, a e-mail vysvětluje svůj neveřejný účel. Nápověda u chyby zůstane dostupná spolu s chybou. U přezdívky a slugu je popsán veřejný dopad, u moderace podmínky schválení. Číselný odkaz obsahuje ve svém názvu číslo a počet stran, aktuální strana není odkaz. Mezery v řadě nejsou ovládací prvky. Odkazy „Zobrazit novinku“ rozlišuje i titulek. Bez zvýšení stavu v hlavní matici.
+- Automatizovaný důkaz: `build/unit_tests.php` ověřuje jméno, e-mail účtu a krátké i dlouhé stránkování. `build/runtime_audit.php` kontroluje formuláře, nápovědy a veřejné načítání komentářů. `build/rc_public_identity_http.php` a `build/http_integration.php` rozlišují hosta, vlastní účet, moderátora a autora bez jména, ověřují chyby a vazby polí.
+- Ověření v prohlížeči 12. 12. 2026: na localhostu po Enteru na odkazu Archiv zůstalo v hledání Anket `0` i v odkazu zpět. V Novinkách měl první Tab cíl „Přeskočit na obsah“. Z číselného odkazu přešel Tab na „Starší“, Enter otevřel druhou stránku. Strom přístupnosti obsahoval „Stránka 2 z 2“, „Novější“ na první stranu a odlišné titulky u odkazů „Zobrazit novinku“.
+- Ruční ověření nebo zbývající riziko: čtení nápověd a chyb v NVDA/Firefox, seznam odkazů, viditelný fokus a zalomení při 400 % podle `manual-test-protocol.md`. Automatické testy nedokládají reálný výstup čtečky ani chování vlastních motivů.
+
 ### 2026-12-12: Údržba webu, přístup k RSS a samostatný přepis
 
 - Datum a rozsah: RC2-94 až RC2-100. Nastavení údržby, systémová stránka, App Market, RSS, mapa webu, kapitoly a přepis podcastu.

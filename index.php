@@ -12,7 +12,7 @@ if (isModuleEnabled('news') && $homeNewsCount > 0) {
     $homeNewsFetchLimit = $homeNewsCount + 1;
     $stmt = db_connect()->prepare(
         "SELECT n.id, n.title, n.slug, n.content, n.created_at,
-                COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),''), u.email) AS author_name,
+                COALESCE(NULLIF(TRIM(u.nickname),''), NULLIF(TRIM(CONCAT_WS(' ',u.first_name,u.last_name)),'')) AS author_name,
                 u.author_public_enabled, u.author_slug, u.role AS author_role
          FROM cms_news n
          LEFT JOIN cms_users u ON u.id = n.author_id
