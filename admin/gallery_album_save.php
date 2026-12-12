@@ -66,7 +66,7 @@ if ($parentId !== null) {
         }
     }
 
-    $parentExistsStmt = $pdo->prepare("SELECT COUNT(*) FROM cms_gallery_albums WHERE id = ?");
+    $parentExistsStmt = $pdo->prepare("SELECT COUNT(*) FROM cms_gallery_albums WHERE id = ? AND deleted_at IS NULL");
     $parentExistsStmt->execute([$parentId]);
     if ((int)$parentExistsStmt->fetchColumn() === 0) {
         $redirectBack($id, 'parent');
@@ -84,7 +84,7 @@ if ($normalizedSlug !== '' && $normalizedSlug !== $resolvedSlug) {
 }
 
 if ($id !== null) {
-    $albumStmt = $pdo->prepare("SELECT id FROM cms_gallery_albums WHERE id = ?");
+    $albumStmt = $pdo->prepare("SELECT id FROM cms_gallery_albums WHERE id = ? AND deleted_at IS NULL");
     $albumStmt->execute([$id]);
     if (!$albumStmt->fetch()) {
         $redirectBack(null, 'required');
@@ -93,7 +93,7 @@ if ($id !== null) {
 
 $coverPhotoId = null;
 if ($coverId !== null && $id !== null) {
-    $coverStmt = $pdo->prepare("SELECT COUNT(*) FROM cms_gallery_photos WHERE id = ? AND album_id = ?");
+    $coverStmt = $pdo->prepare("SELECT COUNT(*) FROM cms_gallery_photos WHERE id = ? AND album_id = ? AND deleted_at IS NULL");
     $coverStmt->execute([$coverId, $id]);
     if ((int)$coverStmt->fetchColumn() > 0) {
         $coverPhotoId = $coverId;
@@ -103,7 +103,7 @@ if ($coverId !== null && $id !== null) {
 $isPublished = isset($_POST['is_published']) ? 1 : 0;
 
 if ($id !== null) {
-    $existingAlbumStmt = $pdo->prepare("SELECT * FROM cms_gallery_albums WHERE id = ?");
+    $existingAlbumStmt = $pdo->prepare("SELECT * FROM cms_gallery_albums WHERE id = ? AND deleted_at IS NULL");
     $existingAlbumStmt->execute([$id]);
     $existingAlbum = $existingAlbumStmt->fetch() ?: null;
     if ($existingAlbum === null) {

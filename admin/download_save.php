@@ -174,6 +174,14 @@ $notifyNewDownload = false;
 try {
     $pdo->beginTransaction();
     if ($id !== null) {
+        $lock = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $currentRow = $pdo->prepare('SELECT * FROM cms_downloads WHERE id = ? AND deleted_at IS NULL' . $lock);
+        $currentRow->execute([$id]);
+        $lockedDownload = $currentRow->fetch();
+        $volatile = ['download_count' => true, 'external_click_count' => true, 'updated_at' => true];
+        if (!$lockedDownload || array_diff_key($lockedDownload, $volatile) !== array_diff_key($existingDownload, $volatile)) {
+            throw new RuntimeException('Položka se během přípravy změnila.');
+        }
         $oldSnapshot = downloadRevisionSnapshot($existingDownload);
         $oldPath = downloadPublicPath($existingDownload);
 
@@ -306,7 +314,8 @@ try {
         $notifyNewDownload = $status === 'pending';
     }
 
-    if (!mediaApplyFileChanges($prepared['files'], $prepared['removals'], static fn (): bool => $pdo->commit())) {
+    $removals = downloadUnusedPaths($pdo, $prepared['removals']);
+    if (!mediaApplyFileChanges($prepared['files'], $removals, static fn (): bool => $pdo->commit())) {
         throw new RuntimeException('Cannot commit download files and record.');
     }
 } catch (Throwable $e) {

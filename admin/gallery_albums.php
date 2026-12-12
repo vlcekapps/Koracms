@@ -4,7 +4,7 @@ requireCapability('content_manage_shared', 'Přístup odepřen. Pro správu gale
 requireModuleEnabled('gallery');
 
 $pdo = db_connect();
-$q = trim($_GET['q'] ?? '');
+$q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
 $statusFilter = in_array($_GET['status'] ?? '', ['all', 'pending', 'published', 'hidden'], true)
     ? (string)$_GET['status']
     : 'all';
@@ -35,8 +35,8 @@ $whereSql = 'WHERE ' . implode(' AND ', $whereParts);
 $stmt = $pdo->prepare(
     "SELECT a.id, a.name, a.slug, a.parent_id, a.description, a.cover_photo_id,
             COALESCE(a.status,'published') AS status, COALESCE(a.is_published, 1) AS is_published,
-            (SELECT COUNT(*) FROM cms_gallery_photos gp WHERE gp.album_id = a.id) AS photo_count,
-            (SELECT COUNT(*) FROM cms_gallery_albums gs WHERE gs.parent_id = a.id) AS sub_count,
+            (SELECT COUNT(*) FROM cms_gallery_photos gp WHERE gp.album_id = a.id AND gp.deleted_at IS NULL) AS photo_count,
+            (SELECT COUNT(*) FROM cms_gallery_albums gs WHERE gs.parent_id = a.id AND gs.deleted_at IS NULL) AS sub_count,
             p.name AS parent_name
      FROM cms_gallery_albums a
      LEFT JOIN cms_gallery_albums p ON p.id = a.parent_id
@@ -48,7 +48,12 @@ $albums = array_map(
     static fn (array $album): array => hydrateGalleryAlbumPresentation($album),
     $stmt->fetchAll()
 );
-$galleryBulkConfirmError = trim((string)($_GET['error'] ?? '')) === 'gallery_bulk_confirm_required';
+$currentUrl = appendUrlQuery(BASE_URL . '/admin/gallery_albums.php', [
+    'q' => $q,
+    'status' => $statusFilter !== 'all' ? $statusFilter : null,
+    'scope' => $hierarchyFilter !== 'all' ? $hierarchyFilter : null,
+]);
+$galleryBulkConfirmError = ($_GET['error'] ?? '') === 'gallery_bulk_confirm_required';
 $galleryBulkErrorFields = $galleryBulkConfirmError ? ['confirm_gallery_albums_bulk_action'] : [];
 $galleryBulkConfirmErrorMessage = 'Hromadnou akci s alby galerie nejde provést bez potvrzení kontroly vybraných alb a zvolené akce.';
 
@@ -61,7 +66,9 @@ adminHeader('Alba galerie');
   <p id="gallery-bulk-form-error" class="error" role="alert" aria-atomic="true"><?= h($galleryBulkConfirmErrorMessage) ?></p>
 <?php endif; ?>
 
-<form method="get" class="button-row button-row--baseline admin-stack-sm">
+<form method="get">
+  <fieldset class="admin-filter-fieldset button-row button-row--baseline admin-stack-sm">
+    <legend class="sr-only">Filtrování alb</legend>
   <div>
     <label for="q" class="visually-hidden">Hledat v albech</label>
     <input type="search" id="q" name="q" placeholder="Hledat v albech..." value="<?= h($q) ?>" class="admin-search-input">
@@ -87,6 +94,7 @@ adminHeader('Alba galerie');
   <?php if ($q !== '' || $statusFilter !== 'all' || $hierarchyFilter !== 'all'): ?>
     <a href="gallery_albums.php" class="btn">Zrušit filtr</a>
   <?php endif; ?>
+  </fieldset>
 </form>
 
 <?php if (empty($albums)): ?>
@@ -101,23 +109,23 @@ adminHeader('Alba galerie');
   <form method="post" action="<?= BASE_URL ?>/admin/bulk.php" id="bulk-form"<?= $galleryBulkConfirmError ? ' aria-describedby="gallery-bulk-form-error"' : '' ?>>
     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
     <input type="hidden" name="module" value="gallery_albums">
-    <input type="hidden" name="redirect" value="<?= h(BASE_URL) ?>/admin/gallery_albums.php">
+    <input type="hidden" name="redirect" value="<?= h($currentUrl) ?>">
     <fieldset class="admin-fieldset-card">
       <legend>Hromadné akce s vybranými alby</legend>
       <p id="bulk-status" class="field-help field-help--flush" aria-live="polite">Zatím není vybrané žádné album.</p>
       <div class="admin-stack-sm">
         <p id="gallery-bulk-review-help" class="field-help field-help--flush">
-          Před smazáním nebo ZIP exportem zkontrolujte vybraná alba a zvolenou akci. ZIP export může obsahovat fotografie a názvy alb nebo souborů; smazání odstraní alba včetně fotografií a revizní historie.
+          Do Koše se přesunou i podalba a fotografie. Obnovují se jednotlivě, od nadřazeného alba. ZIP obsahuje názvy alb a souborů, ale vynechá obsah Koše.
         </p>
         <label for="confirm_gallery_albums_bulk_action" class="admin-checkbox-label">
           <input type="checkbox" id="confirm_gallery_albums_bulk_action" name="confirm_gallery_albums_bulk_action" value="1" required aria-required="true"<?= adminFieldAttributes('confirm_gallery_albums_bulk_action', $galleryBulkErrorFields, [], ['gallery-bulk-review-help'], 'confirm-gallery-albums-bulk-action-error') ?>>
           Potvrzuji, že jsem zkontroloval(a) vybraná alba galerie a zvolenou hromadnou akci.
         </label>
-        <?php adminRenderFieldError('confirm_gallery_albums_bulk_action', $galleryBulkErrorFields, [], 'Před smazáním nebo exportem ZIP zaškrtněte potvrzení kontroly vybraných alb a zvolené akce.', 'confirm-gallery-albums-bulk-action-error'); ?>
+        <?php adminRenderFieldError('confirm_gallery_albums_bulk_action', $galleryBulkErrorFields, [], 'Před přesunem do Koše nebo exportem ZIP potvrďte kontrolu vybraných alb a zvolené akce.', 'confirm-gallery-albums-bulk-action-error'); ?>
       </div>
       <div class="button-row">
         <button type="submit" name="action" value="delete" class="btn btn-danger bulk-action-btn"
-                disabled data-confirm="Smazat vybraná alba včetně fotografií?">Smazat vybrané</button>
+                disabled>Přesunout vybraná alba do Koše</button>
         <button type="submit" name="action" value="export_zip" class="btn bulk-action-btn"
                 disabled formaction="<?= BASE_URL ?>/admin/gallery_export_zip.php">Exportovat do ZIP</button>
       </div>
@@ -168,7 +176,7 @@ adminHeader('Alba galerie');
                 <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
                 <input type="hidden" name="module" value="gallery_albums">
                 <input type="hidden" name="id" value="<?= (int)$album['id'] ?>">
-                <input type="hidden" name="redirect" value="<?= h(BASE_URL) ?>/admin/gallery_albums.php">
+                <input type="hidden" name="redirect" value="<?= h($currentUrl) ?>">
                 <button type="submit" class="btn btn-success">Schválit</button>
               </form>
             <?php endif; ?>

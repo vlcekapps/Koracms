@@ -479,6 +479,10 @@ try {
     $response = request('downloads/file.php', [], ['id' => '1'], 'GET');
     same($response['body'], 'original bytes', 'Public local download uses owned file');
     same((int)$pdo->query('SELECT download_count FROM cms_downloads WHERE id = 1')->fetchColumn(), 1, 'GET counts once');
+    $pdo->exec("UPDATE cms_downloads SET filename = 'missing/owned.txt' WHERE id = 1");
+    same(request('downloads/file.php', [], ['id' => '1'], 'GET')['status'], 404, 'Invalid stored reference cannot alias another download');
+    same((int)$pdo->query('SELECT download_count FROM cms_downloads WHERE id = 1')->fetchColumn(), 1, 'Invalid reference does not count');
+    $pdo->exec("UPDATE cms_downloads SET filename = 'owned.txt' WHERE id = 1");
     $response = request('downloads/external.php', [], ['id' => '1'], 'HEAD');
     same($response['headers'], ['Location: https://example.com/release'], 'HEAD external redirect');
     same((int)$pdo->query('SELECT external_click_count FROM cms_downloads WHERE id = 1')->fetchColumn(), 0, 'HEAD external not counted');
@@ -533,6 +537,25 @@ try {
     same($response['headers'], ['Location: /admin/downloads.php'], 'Fresh attachment removal saved');
     same(is_file($replacementPath), false, 'Confirmed file removed');
     same(is_file($imagePath), false, 'Confirmed image removed');
+    $shared = ['filename' => 'shared.txt', 'image_file' => 'shared.png'];
+    $sharedFile = dirname($filePath) . '/shared.txt';
+    $sharedImage = dirname($imagePath) . '/shared.png';
+    $variant = dirname($imagePath) . '/shared.webp';
+    foreach ([$sharedFile, $sharedImage, $variant] as $path) {
+        writeFixture($path, 'shared');
+    }
+    $pdo->exec("UPDATE cms_downloads SET filename='shared.txt', image_file='shared.png', deleted_at=NOW() WHERE id=2");
+    deleteUnusedDownloadFiles($pdo, $shared);
+    same(downloadUnusedPaths($pdo, [$sharedFile, $sharedImage, $variant]), [], 'Trashed owner protects shared download and preview');
+    $pdo->exec("UPDATE cms_downloads SET filename='', image_file='', deleted_at=NULL WHERE id=2");
+    deleteUnusedDownloadFiles($pdo, ['filename' => '../shared.txt', 'image_file' => '../shared.png']);
+    foreach ([$sharedFile, $sharedImage, $variant] as $path) {
+        same(is_file($path), true, 'Invalid references cannot delete a same-name file');
+    }
+    deleteUnusedDownloadFiles($pdo, $shared);
+    foreach ([$sharedFile, $sharedImage, $variant] as $path) {
+        same(is_file($path), false, 'Unreferenced download, image and variant removed');
+    }
     same($pdo->query('SELECT filename FROM cms_downloads WHERE id = 1')->fetchColumn(), '', 'External-only row has no local filename');
 
     $response = request('admin/download_delete.php', ['csrf_token' => 'fixture-csrf', 'id' => '1', 'confirm_download_delete_1' => '1']);

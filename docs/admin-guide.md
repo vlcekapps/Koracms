@@ -62,7 +62,7 @@ CSV export audit logu používá stejný princip pro provozní a bezpečnostní 
 
 ZIP export šablony také vyžaduje kontrolu před stažením. Obrazovka připomíná, že balíček přenáší manifest, uloženou vizuální konfiguraci a statické assety šablony; správce musí potvrdit kontrolu vybrané šablony a oprávnění ke stažení, jinak server neodešle attachment ani nezapíše audit log.
 
-Galerie používá stejný pattern pro hromadné smazání alb a ZIP export vybraných alb. Přehled alb zobrazí review dopadu, správce potvrdí kontrolu výběru a zvolené akce a server bez potvrzení neodstraní alba/fotografie/revize ani neodešle ZIP attachment.
+V Galerii před přesunem alb do Koše nebo exportem ZIP potvrďte kontrolu výběru a zvolené akce. Server bez potvrzení akci neprovede.
 
 Sdílené hromadné mazání v běžných administračních přehledech používá obecný `confirm_bulk_delete` guardrail. Přehled zobrazí review dopadu smazání, správce potvrdí kontrolu výběru a server bez potvrzení neprovede cleanup, nesmaže data ani nezapíše audit log.
 
@@ -71,6 +71,20 @@ Mazání jednotlivého přesměrování používá stejný review-and-confirm pr
 Tyto odkazy jsou součástí WCAG 2.2 `3.2.6 Consistent Help` evidence. Pokud nový modul zavádí vlastní podporu, inbox, kontaktní workflow nebo redakční pravidla, zvažte doplnění této stránky, veřejné patičky nebo dokumentace tak, aby správce ani návštěvník nemuseli hledat nápovědu na každé obrazovce jiným způsobem.
 
 ---
+
+## Hromadné akce a obnova z Koše
+
+U stránek, událostí, dokumentů Vývěsky, položek Ke stažení, jídelních lístků, anket, Galerie, FAQ a Novinek můžete odebraný obsah obnovit z Koše. Neplatí to pro všechny akce v CMS. Například odstranění kategorií blogu zůstává trvalé.
+
+1. Vyfiltrujte seznam, vyberte položky a před přesunem do Koše potvrďte výběr. Při přesunu jednotlivé stránky nebo ankety použijte potvrzení u jejího názvu. Předchozí potvrzení se nepřenáší.
+2. Po návratu zkontrolujte výsledek. Pokud některá položka už není dostupná, CMS nezmění ani zbytek výběru. Načtěte seznam znovu a výběr upravte.
+3. Omylem odebranou položku obnovte v **Koši**. Obnovená položka si ponechá svůj stav, takže dříve publikovaný obsah může být ihned veřejný. Zkontrolujte termín, umístění v navigaci a případná přesměrování.
+
+**Galerie:** s vybraným albem se do Koše přesunou jeho podalba i fotografie. Obnovujte jednotlivě: nejprve nadřazené album, potom podalba a nakonec zvolené fotografie. Obnova alba sama žádnou fotografii nezveřejní. Chcete-li album trvale odstranit, postupujte opačně, od fotografií a nejnižších podalb. Neprázdné album nelze trvale smazat. ZIP vynechá obsah Koše. Při výběru náhledové fotografie se nabízejí jen fotografie mimo Koš.
+
+**Trvalé smazání** už nelze vrátit v administraci. Může odstranit také hlasy a možnosti ankety, položky lístku včetně objednávek nebo soubor ke stažení. U položek Ke stažení se soubor ponechá, pokud ho ještě používá jiná položka včetně položek v Koši. Při importu musí místní soubor odpovídat povolenému názvu a typu, nikoli cestě k souboru. Po importu zkontrolujte upozornění na neplatné zdroje.
+
+**Publikovat** zapne i viditelnost, ale neruší plánované termíny. **Skrýt** není odeslání ke schválení. V Novinkách se publikovaný text vrátí do konceptu. U Vývěsky se změna ukládá spolu s evidencí zveřejnění a upozornění se odesílá až po uložení nově veřejného dokumentu. Ankety se hromadně nepublikují.
 
 ## Command centrum administrace
 

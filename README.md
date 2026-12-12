@@ -60,6 +60,10 @@ Vývěska používá pro souborový přístup, evidenci a rozhodování o upozor
 
 Znalostní báze ukládá změny otázky, revize a přesměrování v jedné transakci. Hromadné mazání FAQ a Novinek je vratné přes Koš. Pro schválení musí položka stále čekat na schválení a nesmí být v Koši. Podrobnosti uvádí [příručka administrace](docs/admin-guide.md#znalostní-báze--faq-workflow).
 
+Hromadné odebrání stránek, událostí, dokumentů Vývěsky, položek Ke stažení, jídelních lístků a anket vede do Koše. Soubory, hlasy i objednávky zůstávají u položek pro případ obnovy. Je-li některá vybraná položka mezitím nedostupná, správce dostane vysvětlení a může výběr opravit. [Postup a dopady trvalého odstranění](docs/admin-guide.md#hromadné-akce-a-obnova-z-koše).
+
+Také **Galerie** zachová při přesunu alba do Koše soubory a podalba. Obnova vrací jen vybranou položku, nikoli celý strom. Obsah Koše není součástí exportu alb do ZIPu.
+
 ## Proč Kora CMS?
 
 Název Kora je krátký, dobře zapamatovatelný a záměrně českému uchu blízký. Evokuje kůru stromu: pevnou ochrannou vrstvu, která drží živý obsah pohromadě, ale nepřekáží růstu. Stejně má Kora CMS chránit a uspořádat obsah webu, zůstat stabilní, čitelný a přístupný, a přitom nevnucovat zbytečně složitý framework tam, kde stačí poctivě napsané PHP.

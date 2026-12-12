@@ -14,6 +14,22 @@ Záznam je povinný u nového nebo podstatně změněného formuláře, dialogu,
 
 ## Rozhodnutí
 
+### 2026-12-12: Galerie, obnova hierarchie a výběr pro ZIP
+
+- Datum a rozsah: přesun alb, podalb a fotografií, skupiny filtrů, obnova a trvalé smazání, export ZIP. RC2-86 a RC2-87.
+- Dotčená kritéria: `1.3.1`, `2.1.1`, `2.4.6`, `2.5.3`, `3.3.1`, `3.3.2`, `3.3.3`, `3.3.4`, `4.1.2`, `4.1.3`.
+- Rozhodnutí: popis před potvrzením rozlišuje přesun a export. Fotografie má potvrzení vázané na řádek, pojmenovanou skupinu a chybu. Obnova je výslovná pro každou položku. Koš textem vysvětluje pořadí při blokované obnově a trvalém odstranění. Beze změny stavu v matici.
+- Automatizovaný důkaz: `build/rc2_modules_http.php` ověřuje odmítnutí nepotvrzené akce, popisek a chybový stav, obsah ZIPu, dostupnost fotografie, pořadí obnovy i ochranu originálu. `build/rc2_modules_selftest.php` ověřuje i neaktuální editor, `build/runtime_audit.php` návaznost na bezpečný úklid.
+- Ruční ověření nebo zbývající riziko: ověřit se čtečkou rozlišení fotografie, přechod mezi výběrem a akcemi, oznámení chyby u podalba a přehled Koše při zvětšení.
+
+### 2026-12-12: Obnovitelné hromadné akce a potvrzení u konkrétního řádku
+
+- Datum a rozsah: Stránky, Události, Vývěska, Ke stažení, jídelní lístky a Ankety, související přehledy, schvalování Vývěsky a Koš. Registr RC2-79 až RC2-85.
+- Dotčená kritéria: `1.3.1`, `2.1.1`, `2.4.6`, `2.5.3`, `3.3.1`, `3.3.2`, `3.3.3`, `3.3.4`, `4.1.2`, `4.1.3`.
+- Rozhodnutí: přesun výběru do Koše je vratný. Stav obsahu je textový, filtry mají pojmenovanou skupinu a výsledek akce se zobrazí po návratu. U stránky a ankety se potvrzuje konkrétní položka i bez JavaScriptu. Chyba patří k příslušnému políčku a nepřebírá se starý souhlas. Koš upozorňuje na dopad trvalého smazání. Bez zvýšení stavu v hlavní matici.
+- Automatizovaný důkaz: `build/rc_bulk_trash_http.php` a `build/http_integration.php` ověřují přesuny, obnovu, zachování dat, názvy ovládacích prvků a vazby chyb v HTML. Doplňují je `build/unit_tests.php`, `build/rc_download_integrity_selftest.php` a kontrola `rc2_bulk_trash_contract` v runtime auditu.
+- Ruční ověření nebo zbývající riziko: s NVDA a Firefoxem projít výběr klávesnicí, rozlišení řádků, opravu nepotvrzené akce, oznámení výsledku a návrat k výběru. Zbývá ověřit také zoom a přeskupení obsahu v úzkém okně.
+
 ### 2026-12-12: FAQ, hromadný Koš a schvalování obsahu
 
 - Datum a rozsah: editor, kategorie a přehled FAQ, hromadné akce FAQ a Novinek, schvalovací fronta a přehledy administrace. Registr RC2-72 až RC2-78.

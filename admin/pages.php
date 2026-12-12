@@ -3,8 +3,8 @@ require_once __DIR__ . '/layout.php';
 requireCapability('content_manage_shared', 'Přístup odepřen. Pro správu statických stránek nemáte potřebné oprávnění.');
 
 $pdo = db_connect();
-$q = trim((string)($_GET['q'] ?? ''));
-$statusFilter = in_array($_GET['status'] ?? '', ['all', 'pending', 'published', 'hidden'], true)
+$q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$statusFilter = in_array($_GET['status'] ?? '', ['all', 'draft', 'pending', 'published', 'hidden'], true)
     ? (string)$_GET['status']
     : 'all';
 
@@ -18,7 +18,9 @@ if ($q !== '') {
     $params[] = '%' . $q . '%';
 }
 
-if ($statusFilter === 'pending') {
+if ($statusFilter === 'draft') {
+    $where[] = "p.status = 'draft'";
+} elseif ($statusFilter === 'pending') {
     $where[] = "COALESCE(p.status,'published') = 'pending'";
 } elseif ($statusFilter === 'published') {
     $where[] = "COALESCE(p.status,'published') = 'published' AND p.is_published = 1";
@@ -159,7 +161,9 @@ adminHeader('Statické stránky');
 
 <p class="field-help field-help--flush">Globální statické stránky se řadí v <a href="<?= BASE_URL ?>/admin/menu.php">Navigaci webu</a>. Blogové stránky mají vlastní pořadí jen uvnitř konkrétního blogu.</p>
 
-<form method="get" class="button-row button-row--baseline admin-stack-sm">
+<form method="get">
+  <fieldset class="admin-filter-fieldset button-row button-row--baseline admin-stack-sm">
+    <legend class="sr-only">Filtrování statických stránek</legend>
   <div>
     <label for="q">Hledat</label>
     <input type="search" id="q" name="q" value="<?= h($q) ?>" placeholder="Název, slug nebo obsah stránky" class="admin-search-input">
@@ -169,6 +173,7 @@ adminHeader('Statické stránky');
     <select id="status" name="status" class="admin-input-auto">
       <option value="all"<?= $statusFilter === 'all' ? ' selected' : '' ?>>Vše</option>
       <option value="published"<?= $statusFilter === 'published' ? ' selected' : '' ?>>Publikováno</option>
+      <option value="draft"<?= $statusFilter === 'draft' ? ' selected' : '' ?>>Koncepty</option>
       <option value="pending"<?= $statusFilter === 'pending' ? ' selected' : '' ?>>Čekající</option>
       <option value="hidden"<?= $statusFilter === 'hidden' ? ' selected' : '' ?>>Skryté</option>
     </select>
@@ -177,6 +182,7 @@ adminHeader('Statické stránky');
   <?php if ($q !== '' || $statusFilter !== 'all'): ?>
     <a href="<?= BASE_URL ?>/admin/pages.php" class="btn">Zrušit filtr</a>
   <?php endif; ?>
+  </fieldset>
 </form>
 
 <?php if ($pages === []): ?>
@@ -188,7 +194,7 @@ adminHeader('Statické stránky');
     <?php endif; ?>
   </p>
 <?php else: ?>
-  <?= bulkActions('pages', BASE_URL . '/admin/pages.php', 'Hromadné akce se stránkami', 'stránka') ?>
+  <?= bulkActions('pages', $currentRedirect, 'Hromadné akce se stránkami', 'stránka') ?>
   <table>
     <caption>Přehled statických stránek</caption>
     <thead>
@@ -228,7 +234,9 @@ adminHeader('Statické stránky');
             <?php endif; ?>
           </td>
           <td>
-            <?php if ($page['status'] === 'pending'): ?>
+            <?php if ($page['status'] === 'draft'): ?>
+              <strong>Koncept</strong>
+            <?php elseif ($page['status'] === 'pending'): ?>
               <strong class="status-badge status-badge--pending">Čeká na schválení</strong>
             <?php elseif ((int)$page['is_published'] === 1): ?>
               Publikováno
@@ -277,13 +285,7 @@ adminHeader('Statické stránky');
               <input type="hidden" name="id" value="<?= $pageId ?>">
               <button type="submit" class="btn" data-confirm="Vytvořit kopii stránky?">Duplikovat</button>
             </form>
-            <form method="post" action="<?= BASE_URL ?>/admin/page_delete.php"
-                  data-confirm="Smazat tuto stránku?">
-              <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
-              <input type="hidden" name="id" value="<?= $pageId ?>">
-              <input type="hidden" name="redirect" value="<?= h($currentRedirect) ?>">
-              <button type="submit" class="btn btn-danger">Smazat</button>
-            </form>
+            <?php adminRenderTrashForm('page', $pageId, (string)$page['title'], $currentRedirect); ?>
           </td>
         </tr>
       <?php endforeach; ?>

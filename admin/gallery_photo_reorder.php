@@ -2,6 +2,8 @@
 
 require_once __DIR__ . '/../db.php';
 requireCapability('content_manage_shared', 'Přístup odepřen. Pro správu galerie nemáte potřebné oprávnění.');
+requireModuleEnabled('gallery');
+requireHttpMethods(['POST']);
 verifyCsrf();
 
 $photoId = inputInt('post', 'id');
@@ -15,7 +17,7 @@ if ($photoId === null || $albumId === null || !in_array($direction, ['up', 'down
 }
 
 $pdo = db_connect();
-$photoStmt = $pdo->prepare("SELECT id FROM cms_gallery_photos WHERE id = ? AND album_id = ?");
+$photoStmt = $pdo->prepare("SELECT id FROM cms_gallery_photos WHERE id = ? AND album_id = ? AND deleted_at IS NULL");
 $photoStmt->execute([$photoId, $albumId]);
 if (!$photoStmt->fetch()) {
     header('Location: ' . ($redirect !== '' ? $redirect : (BASE_URL . '/admin/gallery_photos.php?album_id=' . $albumId)));
@@ -25,7 +27,7 @@ if (!$photoStmt->fetch()) {
 $photosStmt = $pdo->prepare(
     "SELECT id
      FROM cms_gallery_photos
-     WHERE album_id = ?
+     WHERE album_id = ? AND deleted_at IS NULL
      ORDER BY sort_order, id"
 );
 $photosStmt->execute([$albumId]);
@@ -39,7 +41,7 @@ if ($currentIndex !== false) {
         $orderedIds[$currentIndex] = $orderedIds[$targetIndex];
         $orderedIds[$targetIndex] = $currentValue;
 
-        $updateStmt = $pdo->prepare("UPDATE cms_gallery_photos SET sort_order = ? WHERE id = ?");
+        $updateStmt = $pdo->prepare("UPDATE cms_gallery_photos SET sort_order = ? WHERE id = ? AND deleted_at IS NULL");
         foreach ($orderedIds as $position => $orderedId) {
             $updateStmt->execute([$position, $orderedId]);
         }

@@ -4,6 +4,27 @@
 
 // ─────────────────────────────── Galerie ──────────────────────────────────
 
+/**
+ * The caller has locked and trashed the selected roots in this transaction.
+ * Mark children before visiting them, even for overlapping roots or cycles.
+ * @param list<int> $albumIds
+ */
+function galleryTrashAlbumContents(PDO $pdo, array $albumIds): void
+{
+    while ($albumIds !== []) {
+        $marks = implode(',', array_fill(0, count($albumIds), '?'));
+        $pdo->prepare("UPDATE cms_gallery_photos SET deleted_at = NOW() WHERE album_id IN ({$marks}) AND deleted_at IS NULL")
+            ->execute($albumIds);
+        $children = $pdo->prepare("SELECT id FROM cms_gallery_albums WHERE parent_id IN ({$marks}) AND deleted_at IS NULL ORDER BY id FOR UPDATE");
+        $children->execute($albumIds);
+        $albumIds = array_map('intval', $children->fetchAll(PDO::FETCH_COLUMN));
+        if ($albumIds !== []) {
+            $childMarks = implode(',', array_fill(0, count($albumIds), '?'));
+            $pdo->prepare("UPDATE cms_gallery_albums SET deleted_at = NOW() WHERE id IN ({$childMarks})")->execute($albumIds);
+        }
+    }
+}
+
 function galleryStoredFilename(string $filename): string
 {
     if ($filename === '' || strlen($filename) > 255
@@ -113,10 +134,10 @@ function gallery_cover_url(int $albumId, int $depth = 0): string
         $s = $pdo->prepare(
             "SELECT id
              FROM cms_gallery_photos
-             WHERE id = ?
+             WHERE id = ? AND album_id = ?
                AND " . galleryPhotoPublicVisibilitySql()
         );
-        $s->execute([$album['cover_photo_id']]);
+        $s->execute([$album['cover_photo_id'], $albumId]);
         $p = $s->fetch();
         if ($p) {
             return galleryPhotoMediaPath($p, 'thumb');
@@ -365,7 +386,7 @@ function collectAlbumTree(PDO $pdo, int $albumId, string $basePath, string $gall
         $seen[] = $id;
 
         // Fotky tohoto alba
-        $stmt = $pdo->prepare("SELECT id, filename FROM cms_gallery_photos WHERE album_id = ? ORDER BY sort_order, id");
+        $stmt = $pdo->prepare("SELECT id, filename FROM cms_gallery_photos WHERE album_id = ? AND deleted_at IS NULL ORDER BY sort_order, id");
         $stmt->execute([$id]);
         $photos = $stmt->fetchAll();
 
@@ -384,7 +405,7 @@ function collectAlbumTree(PDO $pdo, int $albumId, string $basePath, string $gall
         }
 
         // Podřazená alba
-        $subStmt = $pdo->prepare("SELECT id, name FROM cms_gallery_albums WHERE parent_id = ? ORDER BY name");
+        $subStmt = $pdo->prepare("SELECT id, name FROM cms_gallery_albums WHERE parent_id = ? AND deleted_at IS NULL ORDER BY name");
         $subStmt->execute([$id]);
         foreach ($subStmt->fetchAll() as $sub) {
             $subName = galleryArchiveSegment((string)$sub['name']);

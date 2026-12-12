@@ -462,12 +462,12 @@ try {
     $testDb->exec("INSERT INTO cms_polls (id,question,slug,status) VALUES (2,'Bulk','bulk','active')");
     same(pollDeletePermanently($testDb, 2, false), true, 'Explicit bulk purge accepts active poll');
 
-    $testDb->exec('CREATE TABLE cms_gallery_albums (id INTEGER PRIMARY KEY, name TEXT)');
-    $testDb->exec("INSERT INTO cms_gallery_albums VALUES (1,'Album'),(2,'Other')");
+    $testDb->exec('CREATE TABLE cms_gallery_albums (id INTEGER PRIMARY KEY, name TEXT, deleted_at TEXT)');
+    $testDb->exec("INSERT INTO cms_gallery_albums (id,name) VALUES (1,'Album'),(2,'Other')");
     $testDb->exec('CREATE TABLE cms_gallery_photos (id INTEGER PRIMARY KEY, album_id INTEGER, title TEXT, slug TEXT,
         alt_text TEXT, caption TEXT, description TEXT, credit TEXT, license_label TEXT, license_url TEXT,
-        taken_at TEXT, location_label TEXT, sort_order INTEGER, is_published INTEGER)');
-    $testDb->exec("INSERT INTO cms_gallery_photos VALUES (1,1,'Original','original','','','','','','',NULL,'',0,1)");
+        taken_at TEXT, location_label TEXT, sort_order INTEGER, is_published INTEGER, deleted_at TEXT)');
+    $testDb->exec("INSERT INTO cms_gallery_photos VALUES (1,1,'Original','original','','','','','','',NULL,'',0,1,NULL)");
     $_POST = ['csrf_token' => 'test-csrf', 'mode' => 'edit', 'id' => '1', 'album_id' => '1', 'title' => 'Nový titulek',
         'slug' => 'new', 'alt_text' => 'Výstižný alternativní text', 'caption' => 'Nový popisek', 'description' => 'Dlouhý popis',
         'credit' => 'Autor', 'license_url' => 'javascript:bad', 'taken_at' => '2026-09-05'];
@@ -482,6 +482,10 @@ try {
     same($xpath->query('//textarea[@name="description"]')->item(0)->textContent, $_POST['description'], 'Photo description survives redirect');
     same($xpath->query('//input[@name="is_published" and @checked]')->length, 0, 'Unchecked publication survives redirect');
     same(adminEditorFormFlashTake('gallery_photo', 1, 1), [], 'Metadata flash consumed once');
+    $testDb->exec("UPDATE cms_gallery_photos SET deleted_at='2026-12-12' WHERE id=1");
+    $_POST['license_url'] = '';
+    runFile('admin/gallery_photo_save.php');
+    same($testDb->query('SELECT title FROM cms_gallery_photos WHERE id=1')->fetchColumn(), 'Original', 'Stale editor leaves trashed photo intact');
     foreach (['githubIssueDraftValues', 'githubIssueDraftErrorFields', 'githubIssueDraftStore', 'githubIssueDraftPull',
         'normalizeGitHubRepository', 'formSubmissionHasGitHubIssue'] as $function) {
         loadFunction('lib/github.php', $function);

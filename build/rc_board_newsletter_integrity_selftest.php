@@ -314,7 +314,7 @@ try {
     foreach (['slugify', 'boardSlug', 'uniqueBoardSlug', 'boardTypeLabel', 'boardPublicRequestPath', 'boardPublicPath',
         'boardPreviewPath', 'appendUrlQuery', 'boardIsPubliclyReachable', 'boardAttachmentChecksum',
         'boardPublicationEventLabels', 'recordBoardPublicationEvent', 'deleteUnusedBoardFiles',
-        'boardAttachmentMimeMap', 'boardStoredFilename', 'boardStoredFilePath', 'uploadBoardStoredFile', 'uploadBoardImage', 'deleteBoardStoredFile',
+        'catalogStoredFilename', 'catalogStoredFilePath', 'boardAttachmentMimeMap', 'boardStoredFilename', 'boardStoredFilePath', 'uploadBoardStoredFile', 'uploadBoardImage', 'deleteBoardStoredFile',
         'deleteBoardImageFile', 'boardImageUrl', 'storePresentationUploadedFile', 'presentationImageMimeMap',
         'deleteRedirectsTargetingPath', 'upsertPathRedirect', 'formatCzechDate'] as $name) {
         loadFunction('lib/presentation.php', $name);

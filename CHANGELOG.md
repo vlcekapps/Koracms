@@ -10,6 +10,12 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 - **Digitální obchod**: nový volitelný katalog virtuálních produktů s kategoriemi, chráněnými soubory mimo webroot, košíkem a nákupem bez registrace nebo se stávajícím účtem. Dvoukroková rekapitulace chrání konečnou cenu a nový souhlas s digitálním dodáním. Bankovní převod používá platební výzvu s QR (alt `qr kód k platbě`); po ověřené úhradě vzniká neměnná faktura a soukromý odkaz ke stažení. Volitelná Fio kontrola páruje přesný účet, částku, měnu, VS a unikátní pohyb, e-maily mají omezené opakování. Online odstoupení před dodáním má dvoukrokové potvrzení a trvalý doklad bez předstírání refundace. Podpora nastavení neplátce/plátce a obou variant OSS a zahraničních zemí v CZK vyžaduje explicitní sazby a daňové ověření; CMS nenahrazuje právní ani účetní kontrolu. Instalace, migrace, bezpečný katalogový import/export, testy a modulový ACR jsou součástí změny; objednávky a bankovní klíče se do JSON exportu nepřenášejí.
 
 ### Opraveno
+
+- Hromadné odebrání stránek, událostí, dokumentů Vývěsky, položek Ke stažení, jídelních lístků a anket už nepřeskakuje Koš. Přesun zachová soubory, objednávky i hlasy. Neaktuální výběr se nezpracuje jen zčásti.
+- Galerie přesouvá do Koše i hromadně odebraná alba a fotografie. Obnovují se samostatně, od nadřazeného alba. ZIP, počty fotografií, řazení a výběr titulní fotografie vynechávají Koš.
+- Hromadná publikace zapne i viditelnost. Skrytí nevytváří žádost o schválení. Vývěska ukládá změnu spolu s evidencí a odběratele upozorňuje až po úspěšném zápisu.
+- Přehledy rozlišují stav obsahu a po akci zachovávají filtry. Přesun jednotlivé stránky nebo ankety vyžaduje potvrzení u konkrétního řádku i bez JavaScriptu.
+- Ke stažení odmítá neplatné odkazy na místní soubory v datech katalogu. Výměna souboru ani trvalé odstranění položky nemají smazat soubor jiné položky, a to ani v Koši.
 - Schvalování kontroluje oprávnění, zapnutí modulu a čekající stav mimo Koš. Autor Novinek nemůže hromadně publikovat ani skrývat obsah. Fronta schvalování a přehledy obsahu nepočítají položky v Koši.
 - FAQ ukládá odpověď, revizi a přesměrování společně, po chybě zachová text, rozlišuje koncepty a brání cyklům kategorií. Vizuální editor má popisek a záložní textové pole. Jednotlivé i hromadné mazání FAQ a Novinek přesouvá obsah do Koše; trvalé smazání odstraňuje také související historii a u FAQ zpětnou vazbu.
 

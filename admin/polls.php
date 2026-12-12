@@ -4,8 +4,8 @@ requireCapability('content_manage_shared', 'Přístup odepřen. Pro správu anke
 requireModuleEnabled('polls');
 
 $pdo = db_connect();
-$q = trim((string)($_GET['q'] ?? ''));
-$statusFilter = trim((string)($_GET['status'] ?? 'all'));
+$q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$statusFilter = is_string($_GET['status'] ?? null) ? trim($_GET['status']) : 'all';
 $allowedStatusFilters = ['all', 'active', 'scheduled', 'closed'];
 if (!in_array($statusFilter, $allowedStatusFilters, true)) {
     $statusFilter = 'all';
@@ -72,7 +72,9 @@ adminHeader('Ankety');
 ?>
 <p class="button-row button-row--start"><a href="polls_form.php?redirect=<?= urlencode($currentListUrl) ?>" class="btn">+ Nová anketa</a></p>
 
-<form method="get" class="button-row button-row--baseline admin-stack-sm">
+<form method="get">
+  <fieldset class="admin-filter-fieldset button-row button-row--baseline admin-stack-sm">
+    <legend class="sr-only">Filtrování anket</legend>
   <div>
     <label for="q" class="visually-hidden">Hledat v anketách</label>
     <input type="search" id="q" name="q" placeholder="Hledat v anketách..." value="<?= h($q) ?>" class="admin-search-input">
@@ -90,6 +92,7 @@ adminHeader('Ankety');
   <?php if ($q !== '' || $statusFilter !== 'all'): ?>
     <a href="polls.php" class="btn">Zrušit filtr</a>
   <?php endif; ?>
+  </fieldset>
 </form>
 
 <?php if (empty($polls)): ?>
@@ -147,12 +150,7 @@ adminHeader('Ankety');
           <?php if ($state !== 'scheduled'): ?>
             <a href="<?= h(pollPublicPath($poll)) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
           <?php endif; ?>
-          <form action="polls_delete.php" method="post">
-            <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
-            <input type="hidden" name="id" value="<?= (int)$poll['id'] ?>">
-            <input type="hidden" name="redirect" value="<?= h($currentListUrl) ?>">
-            <button type="submit" class="btn btn-danger" data-confirm="Smazat anketu včetně všech hlasů?">Smazat</button>
-          </form>
+          <?php adminRenderTrashForm('poll', (int)$poll['id'], (string)$poll['question'], $currentListUrl); ?>
         </td>
       </tr>
     <?php endforeach; ?>

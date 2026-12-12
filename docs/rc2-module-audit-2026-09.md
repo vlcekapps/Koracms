@@ -1,5 +1,25 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Hromadné akce, Vývěska a soubory Ke stažení, 2026-12-12
+
+Výchozí revize `45099d78`. Rozsah: sdílené akce a přehledy stránek, událostí, Vývěsky, položek Ke stažení, jídelních lístků a anket, schvalování, Koš a soubory katalogu. Využíváme existující schéma. Bez změny instalace, migrace, formátu exportu, veřejných adres a verze.
+
+| ID | Priorita | Nález | Oprava a důkaz |
+|---|---|---|---|
+| RC2-79 | P1 | Hromadné mazání v šesti modulech na rozdíl od jednotlivého odebrání obcházelo Koš. Ohrožovalo i hlasy, objednávky a soubory. | Zámek a kontrola celého výběru před změnou. HTTP ověřuje odmítnutí neúplného výběru, přesun, obnovu a samostatné trvalé odstranění včetně návazných dat. |
+| RC2-80 | P2 | Hromadná publikace nezapínala viditelnost a skrytí vracelo obsah do schvalovací fronty. | Zápis stavu a viditelnosti respektuje model příslušného modulu. Regrese kontroluje cyklus zveřejnit, skrýt a znovu zveřejnit. Ankety změnu publikace přes tuto akci nepodporují. |
+| RC2-81 | P2 | Změna Vývěsky mohla obejít evidenci zveřejnění a upozornění. | Schválení i hromadná změna zapisují příslušnou událost ve stejné transakci. Odesílání následuje až po potvrzení změny. Test vynutí chybu zápisu evidence u vlastního dokumentu a ověří návrat původního stavu. |
+| RC2-82 | P2 | Jednotlivé odebrání stránky či ankety spoléhalo na JavaScript. Text u ankety naznačoval trvalé odstranění hlasů. | Pojmenované potvrzení pro konkrétní záznam, kontrola na serveru, propojená chyba bez předvyplnění souhlasu. HTTP testuje i nesprávné potvrzení, metodu a CSRF. |
+| RC2-83 | P2 | Některé seznamy nerozlišovaly koncept od publikovaného obsahu a po akci ztrácely filtr. | Přehledy rozlišují koncepty, seskupují filtry a zachovávají cestu zpět. Test DOM kontroluje text, názvy skupin, návratovou adresu a jednoznačnost cílů ARIA. |
+| RC2-84 | P2 | Po trvalém odstranění mohly zůstat revize, zámky, přímá přesměrování nebo opuštěné soubory. | Úklid vazeb podle typu. U katalogu se po potvrzení databázové změny odstraní jen nepoužívané soubory. Regrese rozlišuje Koš, obnovu a posledního vlastníka. |
+| RC2-85 | P1 | Chybná cesta ve starších datech katalogu se mohla zkrátit na jméno jiného souboru. Při výměně chyběla ochrana sdílených souborů. | Kontrola uloženého názvu a typu, ověření cesty při práci se souborem, kontrola dat před zápisem a využití včetně Koše a variant WebP. Import neplatnou referenci nepřevezme. HTTP test navíc ověřuje nedostupnost stažení v Koši a obsah souboru po obnově. |
+| RC2-86 | P1 | Hromadná akce Galerie fyzicky mazala i podalba a soubory. Při obnově nebo trvalém smazání nebyla kontrolována vazba na nadřazené album. | Přesun celého výběru v transakci, obnova jednotlivě od kořene, trvalé smazání pouze prázdného alba a odstranění souborů až po poslední referenci. |
+| RC2-87 | P2 | ZIP i některé nabídky, počty a operace editoru zahrnovaly položky v Koši. Řádkové odebrání fotografie spoléhalo na JS. | Výběr mimo Koš, serverové potvrzení konkrétní fotografie, kontrola exportu rozbalením, test neaktuálního editoru a ochrana souboru sdíleného s podalbem. |
+
+Důkazy: `build/rc_bulk_trash_http.php`, kontrola anket v `build/http_integration.php`, `build/rc_download_integrity_selftest.php`, `build/rc2_modules_http.php`, `build/rc2_modules_selftest.php`, jednotkové testy a `rc2_bulk_trash_contract` v provozním auditu. [Rozhodnutí ACR a zbývající ruční kontroly](accessibility/a11y-impact-decisions.md). Dokument Vývěsky v regresním scénáři má budoucí datum, test neověřuje doručení e-mailu odběrateli. Trvalé mazání kategorií blogu není součástí přechodu na Koš.
+
+Lokální ověření na PHP 8.3.37: lint 39 upravených PHP souborů, styl kontrolovaných souborů, `composer analyse:strict` (247 souborů), 1 674 jednotkových testů, `composer test:rc-core` včetně číselných řetězců, audit ACR, provozní audit a 117 skupin HTTP kontrol prošly. Spojení SMTP bylo nedostupné (`SKIP`). Souhrnný lokální běh se zastavil během úprav Galerie; statická analýza a následné kontroly byly ověřeny samostatně. Ruční průchod se čtečkou není součástí tohoto výsledku.
+
 ## FAQ a společné schvalování, 2026-12-12
 
 Výchozí revize `3a95476c`. Rozsah: správa FAQ, schvalování obsahu, výběr v Novinkách a FAQ, související přehledy. Stávající schéma v instalaci a migraci obsahuje potřebné stavy i Koš. Bez změny schématu, exportu, veřejných adres a verze.

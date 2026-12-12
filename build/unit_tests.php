@@ -208,6 +208,18 @@ assert_equals('gallery', adminContentModuleKey('gallery_photos'), 'Bulk photos u
 assert_equals('podcast', adminContentModuleKey('podcast_shows'), 'Approval of podcast shows checks the podcast module');
 assert_equals(null, adminContentModuleKey('pages'), 'Global pages do not require a separate pages module');
 assert_equals('faq', adminContentModuleKey('faq'), 'Approval of FAQ requires FAQ enabled');
+foreach (['news', 'faq', 'pages', 'events', 'board', 'food', 'downloads', 'polls', 'gallery_albums', 'gallery_photos'] as $trashEntity) {
+    assert_true(adminBulkUsesTrash($trashEntity), $trashEntity . ' selection must move to trash');
+}
+assert_false(adminBulkUsesTrash('blog_categories'), 'Categories are not promised an unsupported restore');
+assert_false(adminBulkUsesTrash('unknown'), 'Unknown entities cannot opt into bulk trash');
+assert_equals('příručka.PDF', downloadStoredFilename('příručka.PDF'), 'Valid legacy download name preserved');
+assert_equals('cover.jpg', downloadStoredFilename('cover.jpg', true), 'Valid download image name preserved');
+foreach (['images/cover.jpg', '../guide.pdf', 'folder\\guide.pdf', '.htaccess', 'file.zip ', "x\0.pdf", 'CON.zip', 'invalid.php'] as $badReference) {
+    assert_equals('', downloadStoredFilename($badReference), 'Invalid download reference is not normalized into another file');
+}
+assert_equals('', downloadStoredFilename('guide.pdf', true), 'Download cannot become a cover');
+assert_equals('', downloadImageUrl(['image_file' => 'folder/cover.jpg']), 'Invalid cover cannot be linked');
 assert_false(roleHasCapability('author', adminContentApprovalCapability('news')), 'Author cannot bulk approve news');
 assert_true(roleHasCapability('editor', adminContentApprovalCapability('news')), 'Editor can approve news');
 assert_equals('content_approve_shared', adminContentApprovalCapability('faq'), 'FAQ approval requires shared approval');

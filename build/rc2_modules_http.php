@@ -307,21 +307,73 @@ function rc2GalleryFileHttpChecks(PDO $pdo, string $baseUrl, array $adminSession
         }
         saveSetting('module_gallery', '1');
         clearSettingsCache();
+        $postGallery = static fn (string $endpoint, array $data): array => postUrl($baseUrl . BASE_URL . '/admin/' . $endpoint,
+            ['csrf_token' => $adminSession['csrf']] + $data, $adminSession['cookie'], 0);
+        $trash = static fn (string $action, string $module, int $id): array => $postGallery('trash.php',
+            compact('action', 'module', 'id') + ['confirm_permanent_delete' => '1']);
+        $inTrash = static function (string $module, int $id) use ($pdo): bool {
+            $stmt = $pdo->prepare("SELECT COUNT(*) FROM cms_{$module} WHERE id = ? AND deleted_at IS NOT NULL");
+            $stmt->execute([$id]);
+            return (int)$stmt->fetchColumn() === 1;
+        };
+        $list = BASE_URL . '/admin/gallery_photos.php?album_id=' . $albumId;
+        $field = 'confirm_gallery_photo_delete_' . $safeId;
+        $single = ['id' => $safeId, 'redirect' => $list];
+        $postGallery('gallery_photo_delete.php', $single);
+        $error = fetchUrl($baseUrl . $list . '&delete_error=confirm_required&delete_error_id=' . $safeId, $adminSession['cookie'], 0);
+        if ($inTrash('gallery_photos', $safeId) || !str_contains($error['body'], 'for="' . $field . '"')
+            || !str_contains($error['body'], 'aria-invalid="true"')) {
+            $issues[] = 'Gallery did not require a fresh photo-specific confirmation';
+        }
+        $postGallery('gallery_photo_delete.php', [$field => '1'] + $single);
+        $withoutPhoto = $postGallery('gallery_export_zip.php', ['ids' => [$albumId], 'confirm_gallery_albums_bulk_action' => '1']);
+        if (!$inTrash('gallery_photos', $safeId) || httpIntegrationStatusCode($withoutPhoto) !== 200
+            || array_key_exists('album/' . $filename, rc2GalleryZipContents($withoutPhoto['body']))) {
+            $issues[] = 'Gallery ZIP included a trashed photo';
+        }
+        $trash('restore', 'gallery_photos', $safeId);
+        $sharedId = $insertPhoto($filename, 'shared');
+        $pdo->prepare('UPDATE cms_gallery_photos SET album_id = ? WHERE id = ?')->execute([$childId, $sharedId]);
         foreach ([['gallery_photos', $badId, 'confirm_bulk_delete'], ['gallery_albums', $albumId, 'confirm_gallery_albums_bulk_action']] as [$module, $id, $confirmation]) {
             $response = postUrl($baseUrl . BASE_URL . '/admin/bulk.php', [
                 'csrf_token' => $adminSession['csrf'], 'module' => $module, 'action' => 'delete',
                 'ids' => [$id], $confirmation => '1', 'redirect' => BASE_URL . '/admin/gallery_albums.php',
             ], $adminSession['cookie'], 0);
-            $table = $module === 'gallery_photos' ? 'cms_gallery_photos' : 'cms_gallery_albums';
-            $remaining = $pdo->prepare("SELECT COUNT(*) FROM {$table} WHERE id=?");
-            $remaining->execute([$id]);
-            if (httpIntegrationStatusCode($response) !== 302 || (int)$remaining->fetchColumn() !== 0
-                || file_get_contents($outsidePath) !== $sentinel) {
-                $issues[] = $module . ': bulk cleanup damaged an outside sentinel or did not finish';
+            if (httpIntegrationStatusCode($response) !== 302 || !$inTrash($module, $id)
+                || file_get_contents($outsidePath) !== $sentinel || !is_file($gallery . $filename)) {
+                $issues[] = $module . ': bulk trash damaged files or did not finish';
             }
         }
-        if (file_exists($gallery . $filename)) {
-            $issues[] = 'Gallery bulk cleanup left its safe original behind';
+        $trash('purge', 'gallery_albums', $albumId);
+        $trash('restore', 'gallery_albums', $childId);
+        $trash('restore', 'gallery_photos', $safeId);
+        if (!$inTrash('gallery_albums', $albumId) || !$inTrash('gallery_albums', $childId)
+            || !$inTrash('gallery_photos', $sharedId) || !$inTrash('gallery_photos', $safeId)
+            || httpIntegrationStatusCode(fetchUrl($baseUrl . BASE_URL . '/gallery/image.php?id=' . $safeId, '', 0)) !== 404) {
+            $issues[] = 'Gallery trash lost parent-child integrity or public visibility protection';
+        }
+        $trash('restore', 'gallery_albums', $albumId);
+        if ($inTrash('gallery_albums', $albumId) || !$inTrash('gallery_photos', $badId)
+            || !$inTrash('gallery_albums', $childId) || !$inTrash('gallery_photos', $safeId)) {
+            $issues[] = 'Gallery restore did not isolate the selected album';
+        }
+        $postGallery('bulk.php', ['module' => 'gallery_albums', 'action' => 'delete', 'ids' => [$albumId],
+            'confirm_gallery_albums_bulk_action' => '1', 'redirect' => BASE_URL . '/admin/gallery_albums.php']);
+        foreach ([$safeId, $badId, $badAlbumId] as $photoId) {
+            $trash('purge', 'gallery_photos', $photoId);
+        }
+        clearstatcache(true, $gallery . $filename);
+        if (!is_file($gallery . $filename)) {
+            $issues[] = 'Gallery cleanup removed a file still needed by another trashed photo';
+        }
+        $trash('purge', 'gallery_photos', $sharedId);
+        $trash('purge', 'gallery_albums', $childId);
+        $trash('purge', 'gallery_albums', $albumId);
+        clearstatcache(true, $gallery . $filename);
+        $remaining = $pdo->prepare('SELECT COUNT(*) FROM cms_gallery_albums WHERE id IN (?,?)');
+        $remaining->execute([$albumId, $childId]);
+        if (file_exists($gallery . $filename) || (int)$remaining->fetchColumn() !== 0 || file_get_contents($outsidePath) !== $sentinel) {
+            $issues[] = 'Gallery permanent cleanup left the original or albums behind or damaged an outside sentinel';
         }
     } finally {
         saveSetting('module_gallery', $oldModule);

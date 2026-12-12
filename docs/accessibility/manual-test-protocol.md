@@ -223,6 +223,15 @@ Nový scénář z 2026-09-05, zatím ručně neprovedený. Kritéria: `1.3.1`, `
 4. Ověřte nedostupný bridge a bezpečně simulované selhání API. Návrh zůstane zachovaný; po nejednoznačném výsledku se má oznámit pokyn nejdřív zkontrolovat repozitář a existující issue připojit, ne slepě opakovat odeslání. Potvrzení vypnutého bridge se testuje vývojářským požadavkem, ne zapojením cizího produkčního účtu.
 5. Až při výslovně schváleném testu externí služby potvrďte platný návrh. Ověřte shodný obsah a štítky na GitHubu, jediný odkaz/historii v CMS a případný webhook. Výsledek, konfiguraci, datum, prohlížeč a NVDA verzi zapište zvlášť; izolovaný automatický test tento reálný průchod nenahrazuje. Vizuální focus, zoom a kontrast ověří vidící tester.
 
+### Doplňkový průchod hromadných změn a Koše (RC2-79 až RC2-87)
+
+Dosud neprovedeno ručně. Použijte pouze testovací obsah, Firefox s NVDA a klávesnici. Zopakujte při zvětšení 200 % a 400 %.
+
+1. Vyfiltrujte dva podobně pojmenované záznamy ve Stránkách, Anketách a fotografiích Galerie. V seznamu tlačítek musí jít rozlišit cíl přesunu. Aktivujte řádkový přesun bez souhlasu. Najděte hlášení i nezaškrtnuté políčko se správným popisem chyby. Po potvrzení ověřte návrat k filtru a textový výsledek.
+2. Vyberte více položek Ke stažení. Ověřte oznámení počtu, dostupnost akcí a potvrzení přesunu. Mezitím v druhém okně odeberte jednu vybranou položku. První okno má po odeslání vysvětlit neaktuální výběr, zbývající položky zůstanou beze změny.
+3. V Koši ověřte, že potvrzení trvalého smazání ankety a jídelního lístku oznamuje také dopad na hlasy nebo objednávky. Místo smazání zvolte obnovu a zkontrolujte původní stav dat.
+4. V Galerii po přesunu jedné fotografie ověřte, že chybí v ZIPu. Přesuňte celé album s podalbem. Zkuste nejprve obnovit podalbum a odstranit neprázdné album. Obě odmítnutí musí mít srozumitelné vysvětlení. Obnovte nadřazené album a potom podalbum. Dříve odebraná fotografie musí zůstat v Koši.
+
 ### Doplňkový průchod vratného mazání Míst
 
 1. Připravte veřejné místo s obrázkem a navázanou veřejnou událostí. V přehledu Míst odešlete řádkový přesun bez `confirm_place_delete_<id>`. NVDA má jednou oznámit atomický alert; checkbox má mít `aria-invalid` a popis přes existující review i field-level chybu. Místo, obrázek, událost ani audit log se nesmí změnit.

@@ -16,6 +16,8 @@ $purgeErrorModule = trim((string)($_GET['purge_module'] ?? ''));
 $purgeErrorItemId = inputInt('get', 'purge_id');
 $error = match ((string)($_GET['err'] ?? '')) {
     'confirm_purge' => 'Před trvalým smazáním potvrďte, že položku už nebude možné obnovit.',
+    'gallery_parent' => 'Nejdřív obnovte nadřazené album. Položka zůstala v Koši.',
+    'gallery_contents' => 'Album stále obsahuje fotografie nebo podalba. Nejdřív je vyřešte v Koši. Album nebylo smazáno.',
     'invalid_action' => 'Akci se nepodařilo provést. Vyberte položku z koše znovu.',
     default => '',
 };
@@ -23,8 +25,8 @@ $error = match ((string)($_GET['err'] ?? '')) {
 // Akce: obnovit nebo trvale smazat
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verifyCsrf();
-    $action = trim($_POST['action'] ?? '');
-    $module = trim($_POST['module'] ?? '');
+    $action = is_string($_POST['action'] ?? null) ? trim($_POST['action']) : '';
+    $module = is_string($_POST['module'] ?? null) ? trim($_POST['module']) : '';
     $itemId = inputInt('post', 'id');
     $redirectQuery = 'err=invalid_action';
 
@@ -88,6 +90,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     koraLog('warning', 'board restore notification failed', ['board_id' => $itemId, 'exception' => $exception]);
                 }
             }
+        } elseif ($action === 'restore' && in_array($module, ['gallery_albums', 'gallery_photos'], true)) {
+            $parentColumn = $module === 'gallery_albums' ? 'parent_id' : 'album_id';
+            try {
+                $pdo->beginTransaction();
+                $entry = $pdo->prepare("SELECT {$parentColumn} AS parent_id FROM {$cfg['table']} WHERE id = ? AND deleted_at IS NOT NULL FOR UPDATE");
+                $entry->execute([$itemId]);
+                $row = $entry->fetch();
+                if (!$row) {
+                    $pdo->rollBack();
+                } else {
+                    $parent = $pdo->prepare('SELECT id FROM cms_gallery_albums WHERE id = ? AND deleted_at IS NULL FOR UPDATE');
+                    $parent->execute([$row['parent_id']]);
+                    if ($row['parent_id'] !== null && $parent->fetchColumn() === false) {
+                        $pdo->rollBack();
+                        $redirectQuery = 'err=gallery_parent';
+                    } else {
+                        $pdo->prepare("UPDATE {$cfg['table']} SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL")->execute([$itemId]);
+                        $pdo->commit();
+                        logAction('trash_restore', "module={$module} id={$itemId}");
+                        $redirectQuery = 'ok=restored';
+                    }
+                }
+            } catch (Throwable $exception) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                koraLog('warning', 'gallery restore failed', ['exception' => $exception, 'id' => $itemId]);
+            }
         } elseif ($action === 'restore') {
             $restoreStmt = $pdo->prepare("UPDATE {$cfg['table']} SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL");
             $restoreStmt->execute([$itemId]);
@@ -100,7 +130,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         } elseif ($action === 'purge') {
             $confirmedPermanentDelete = isset($_POST['confirm_permanent_delete'])
-                && (string)$_POST['confirm_permanent_delete'] === '1';
+                && $_POST['confirm_permanent_delete'] === '1';
             if (!$confirmedPermanentDelete) {
                 $redirectQuery = http_build_query([
                     'err' => 'confirm_purge',
@@ -111,6 +141,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $genericPurge = !in_array($module, ['places', 'articles', 'polls'], true);
                 $purgedEventImageFile = '';
                 $purgedBoardFiles = [];
+                $purgedDownload = [];
+                $purgedGalleryFile = '';
                 try {
                     if ($genericPurge) {
                         $pdo->beginTransaction();
@@ -233,14 +265,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         } else {
                             $pdo->prepare("DELETE FROM cms_content_locks WHERE entity_type = 'news' AND entity_id = ?")->execute([$itemId]);
                         }
+                    } elseif ($module === 'pages') {
+                        $pageStmt = $pdo->prepare('SELECT id, slug, blog_id FROM cms_pages WHERE id = ?');
+                        $pageStmt->execute([$itemId]);
+                        $trashedPage = $pageStmt->fetch();
+                        if (empty($trashedPage['blog_id']) || pageBlogContext($trashedPage)) {
+                            deleteRedirectsTargetingPath($pdo, pagePublicPath($trashedPage), true);
+                        }
+                        $pdo->prepare("DELETE FROM cms_revisions WHERE entity_type = 'page' AND entity_id = ?")->execute([$itemId]);
+                        $pdo->prepare("DELETE FROM cms_content_locks WHERE entity_type = 'page' AND entity_id = ?")->execute([$itemId]);
                     } elseif ($module === 'events') {
-                        $imageStmt = $pdo->prepare('SELECT image_file FROM cms_events WHERE id = ?');
+                        $imageStmt = $pdo->prepare('SELECT id, slug, image_file FROM cms_events WHERE id = ?');
                         $imageStmt->execute([$itemId]);
-                        $purgedEventImageFile = (string)$imageStmt->fetchColumn();
+                        $trashedEvent = $imageStmt->fetch();
+                        $purgedEventImageFile = (string)$trashedEvent['image_file'];
+                        deleteRedirectsTargetingPath($pdo, eventPublicPath($trashedEvent), true);
+                        $pdo->prepare("DELETE FROM cms_content_locks WHERE entity_type = 'event' AND entity_id = ?")->execute([$itemId]);
                         $pdo->prepare("DELETE FROM cms_revisions WHERE entity_type = 'event' AND entity_id = ?")->execute([$itemId]);
                     } elseif ($module === 'downloads') {
+                        $downloadStmt = $pdo->prepare('SELECT id, slug, filename, image_file FROM cms_downloads WHERE id = ?');
+                        $downloadStmt->execute([$itemId]);
+                        $purgedDownload = $downloadStmt->fetch();
+                        deleteRedirectsTargetingPath($pdo, downloadPublicPath($purgedDownload), true);
                         $pdo->prepare("DELETE FROM cms_revisions WHERE entity_type = 'download' AND entity_id = ?")->execute([$itemId]);
                     } elseif ($module === 'food_cards') {
+                        $cardStmt = $pdo->prepare('SELECT id, slug FROM cms_food_cards WHERE id = ?');
+                        $cardStmt->execute([$itemId]);
+                        deleteRedirectsTargetingPath($pdo, foodCardPublicPath($cardStmt->fetch()), true);
                         $orderIds = $pdo->prepare("SELECT id FROM cms_food_orders WHERE card_id = ?");
                         $orderIds->execute([$itemId]);
                         $foodOrderIds = array_map('intval', array_column($orderIds->fetchAll(), 'id'));
@@ -273,8 +324,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $pdo->prepare("DELETE FROM cms_podcasts WHERE show_id = ?")->execute([$itemId]);
                         $pdo->prepare("DELETE FROM cms_revisions WHERE entity_type = 'podcast_show' AND entity_id = ?")->execute([$itemId]);
                     } elseif ($module === 'gallery_albums') {
+                        foreach (['cms_gallery_photos' => 'album_id', 'cms_gallery_albums' => 'parent_id'] as $table => $column) {
+                            $child = $pdo->prepare("SELECT id FROM {$table} WHERE {$column} = ? LIMIT 1 FOR UPDATE");
+                            $child->execute([$itemId]);
+                            if ($child->fetchColumn() !== false) {
+                                $pdo->rollBack();
+                                header('Location: ' . BASE_URL . '/admin/trash.php?err=gallery_contents');
+                                exit;
+                            }
+                        }
+                        $album = $pdo->prepare('SELECT id, slug FROM cms_gallery_albums WHERE id = ?');
+                        $album->execute([$itemId]);
+                        deleteRedirectsTargetingPath($pdo, galleryAlbumPublicPath($album->fetch()), true);
                         $pdo->prepare("DELETE FROM cms_revisions WHERE entity_type = 'gallery_album' AND entity_id = ?")->execute([$itemId]);
                     } elseif ($module === 'gallery_photos') {
+                        $photo = $pdo->prepare('SELECT id, slug, filename FROM cms_gallery_photos WHERE id = ?');
+                        $photo->execute([$itemId]);
+                        $photoRow = $photo->fetch();
+                        $purgedGalleryFile = galleryStoredFilename((string)$photoRow['filename']);
+                        deleteRedirectsTargetingPath($pdo, galleryPhotoPublicPath($photoRow), true);
+                        $pdo->prepare('UPDATE cms_gallery_albums SET cover_photo_id = NULL WHERE cover_photo_id = ?')->execute([$itemId]);
                         $pdo->prepare("DELETE FROM cms_revisions WHERE entity_type = 'gallery_photo' AND entity_id = ?")->execute([$itemId]);
                     } elseif ($module === 'board') {
                         $boardRedirectStmt = $pdo->prepare(
@@ -290,6 +359,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             deleteRedirectsTargetingPath($pdo, boardPublicPath($boardForRedirectCleanup), true);
                         }
                         $pdo->prepare("DELETE FROM cms_board_publication_events WHERE board_id = ?")->execute([$itemId]);
+                        $pdo->prepare("DELETE FROM cms_content_locks WHERE entity_type = 'board' AND entity_id = ?")->execute([$itemId]);
                         $pdo->prepare("DELETE FROM cms_revisions WHERE entity_type = 'board' AND entity_id = ?")->execute([$itemId]);
                     }
                     if (!in_array($module, ['places', 'articles', 'polls'], true)) {
@@ -304,6 +374,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             deleteUnusedEventImageFile($pdo, $purgedEventImageFile);
                         } elseif ($module === 'board') {
                             deleteUnusedBoardFiles($pdo, $purgedBoardFiles);
+                        } elseif ($module === 'downloads') {
+                            deleteUnusedDownloadFiles($pdo, $purgedDownload);
+                        } elseif ($module === 'gallery_photos' && $purgedGalleryFile !== '') {
+                            try {
+                                $owner = $pdo->prepare('SELECT id FROM cms_gallery_photos WHERE filename = ? LIMIT 1');
+                                $owner->execute([$purgedGalleryFile]);
+                                if ($owner->fetchColumn() === false) {
+                                    deleteGalleryPhotoFile($purgedGalleryFile);
+                                }
+                            } catch (Throwable $exception) {
+                                koraLog('warning', 'gallery file cleanup failed', ['exception' => $exception, 'id' => $itemId]);
+                            }
                         }
                         $redirectQuery = 'ok=purged';
                     }
@@ -391,6 +473,15 @@ adminHeader('Koš');
         $trashItemTitle = trim((string)$item['title']) !== '' ? (string)$item['title'] : ('ID ' . (string)$item['id']);
         $trashItemContext = (string)$item['label'] . ' „' . $trashItemTitle . '“';
         $purgeReviewId = $trashItemDomId . '-purge-review';
+        $purgeImpact = match ($item['module']) {
+            'food_cards' => 'Odstraní se také sekce, položky, varianty a všechny objednávky tohoto lístku.',
+            'polls' => 'Odstraní se také možnosti a všechny hlasy této ankety.',
+            'downloads' => 'Odstraní se také nesdílený místní soubor a obrázek položky.',
+            'board' => 'Odstraní se také evidence zveřejnění a nesdílené soubory dokumentu.',
+            'gallery_albums' => 'Obnova vrátí jen album, ne jeho obsah. Trvale smazat lze pouze prázdné album.',
+            'gallery_photos' => 'Před obnovou fotografie obnovte její album. Trvalé smazání odstraní i nesdílený originál a náhled.',
+            default => '',
+        };
         $purgeConfirmField = 'confirm_permanent_delete';
         $purgeConfirmId = $trashItemDomId . '-purge-confirm';
         $purgeConfirmErrorId = $trashItemDomId . '-purge-confirm-error';
@@ -423,7 +514,7 @@ adminHeader('Koš');
               <input type="hidden" name="module" value="<?= h($item['module']) ?>">
               <input type="hidden" name="id" value="<?= $item['id'] ?>">
               <input type="hidden" name="action" value="purge">
-              <p id="<?= h($purgeReviewId) ?>" class="admin-description admin-description--muted admin-copy--compact">Zkontrolujte typ, název a datum smazání v tomto řádku. Trvalé smazání nejde vrátit zpět.</p>
+              <p id="<?= h($purgeReviewId) ?>" class="admin-description admin-description--muted admin-copy--compact">Zkontrolujte typ, název a datum smazání v tomto řádku. Trvalé smazání nejde vrátit zpět.<?= $purgeImpact !== '' ? ' ' . h($purgeImpact) : '' ?></p>
               <label for="<?= h($purgeConfirmId) ?>" class="admin-checkbox-label">
                 <input type="checkbox" id="<?= h($purgeConfirmId) ?>" name="<?= h($purgeConfirmField) ?>" value="1" required aria-required="true"<?= adminFieldAttributes($purgeConfirmField, $purgeErrorFields, [], [$purgeReviewId], $purgeConfirmErrorId) ?>>
                 Rozumím, že položku nepůjde obnovit.

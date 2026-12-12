@@ -69,7 +69,7 @@ try {
         }
         $ownedDirectories[] = $directory;
     }
-    foreach (['boardAttachmentMimeMap', 'boardStoredFilename', 'boardStoredFilePath', 'boardImageUrl',
+    foreach (['catalogStoredFilename', 'catalogStoredFilePath', 'boardAttachmentMimeMap', 'boardStoredFilename', 'boardStoredFilePath', 'boardImageUrl',
         'boardAttachmentChecksum', 'deleteBoardStoredFile', 'deleteBoardImageFile', 'deleteUnusedBoardFiles',
         'slugify', 'boardSlug', 'uniqueBoardSlug'] as $name) {
         loadFunction('lib/presentation.php', $name);

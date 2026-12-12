@@ -142,6 +142,36 @@ function adminRenderFieldError(
         . '" class="field-help field-error">' . h($message) . '</small>';
 }
 
+function adminRenderTrashForm(string $entity, int $id, string $title, string $redirect): void
+{
+    [$endpoint, $label] = match ($entity) {
+        'page' => ['page_delete.php', 'stránku'],
+        'poll' => ['polls_delete.php', 'anketu'],
+        'gallery_photo' => ['gallery_photo_delete.php', 'fotografii'],
+        default => throw new InvalidArgumentException('Neznámý typ položky Koše.'),
+    };
+    $field = 'confirm_' . $entity . '_delete_' . $id;
+    $hasError = ($_GET['delete_error'] ?? '') === 'confirm_required' && inputInt('get', 'delete_error_id') === $id;
+    $errors = $hasError ? [$field] : [];
+    $context = $label . ' „' . $title . '“';
+    ?>
+    <form method="post" action="<?= h(BASE_URL . '/admin/' . $endpoint) ?>" novalidate>
+      <fieldset class="admin-inline-fieldset">
+        <legend class="sr-only">Přesunout <?= h($context) ?> do Koše</legend>
+        <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
+        <input type="hidden" name="id" value="<?= $id ?>">
+        <input type="hidden" name="redirect" value="<?= h($redirect) ?>">
+        <label for="<?= h($field) ?>" class="admin-checkbox-label">
+          <input type="checkbox" name="<?= h($field) ?>" id="<?= h($field) ?>" value="1" required aria-required="true"<?= adminFieldAttributes($field, $errors) ?>>
+          Potvrzuji přesun do Koše<span class="sr-only">: <?= h($title) ?></span>
+        </label>
+        <?php adminRenderFieldError($field, $errors, [], 'Nejdřív potvrďte přesun této položky do Koše.'); ?>
+        <button type="submit" class="btn btn-danger">Přesunout do Koše<span class="sr-only">: <?= h($title) ?></span></button>
+      </fieldset>
+    </form>
+    <?php
+}
+
 function adminRenderContentLockRefreshScript(string $entityType, ?int $entityId): void
 {
     if ($entityId === null || $entityId <= 0) {
@@ -576,6 +606,10 @@ function adminHeader(string $pageTitle): void
     if (isset($_SESSION['admin_content_error'])) {
         echo '<p class="error" role="alert" aria-atomic="true">' . h($_SESSION['admin_content_error']) . '</p>';
         unset($_SESSION['admin_content_error']);
+    }
+    if (isset($_SESSION['admin_content_status'])) {
+        echo '<p class="success" role="status">' . h($_SESSION['admin_content_status']) . '</p>';
+        unset($_SESSION['admin_content_status']);
     }
 }
 

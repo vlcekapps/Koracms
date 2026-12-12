@@ -3,37 +3,35 @@
 require_once __DIR__ . '/../db.php';
 requireCapability('content_manage_shared', 'Přístup odepřen. Pro správu galerie nemáte potřebné oprávnění.');
 requireModuleEnabled('gallery');
+requireHttpMethods(['POST']);
 verifyCsrf();
 
 $id = inputInt('post', 'id');
-if ($id === null) {
-    header('Location: ' . BASE_URL . '/admin/gallery_albums.php');
-    exit;
-}
-
 $pdo = db_connect();
-
-/**
- * Rekurzivně soft-deletne album, všechna podalbuma a jejich fotografie.
- */
-function softDeleteAlbumRecursive(PDO $pdo, int $albumId): void
-{
-    // Soft delete fotografií v tomto albu
-    $pdo->prepare("UPDATE cms_gallery_photos SET deleted_at = NOW() WHERE album_id = ? AND deleted_at IS NULL")->execute([$albumId]);
-
-    // Rekurzivně soft-deletnout podalbuma
-    $stmt = $pdo->prepare("SELECT id FROM cms_gallery_albums WHERE parent_id = ? AND deleted_at IS NULL");
-    $stmt->execute([$albumId]);
-    foreach ($stmt->fetchAll() as $sub) {
-        softDeleteAlbumRecursive($pdo, (int)$sub['id']);
+if ($id === null || ($_POST['confirm_gallery_album_delete_' . $id] ?? '') !== '1') {
+    $_SESSION['admin_content_error'] = 'Album nebylo přesunuto. Vyberte je a potvrďte přesun v přehledu alb.';
+} else {
+    try {
+        $pdo->beginTransaction();
+        $remove = $pdo->prepare('UPDATE cms_gallery_albums SET deleted_at = NOW() WHERE id = ? AND deleted_at IS NULL');
+        $remove->execute([$id]);
+        if ($remove->rowCount() !== 1) {
+            $pdo->rollBack();
+            $_SESSION['admin_content_error'] = 'Album už není dostupné. Nic se nezměnilo.';
+        } else {
+            galleryTrashAlbumContents($pdo, [$id]);
+            $pdo->commit();
+            logAction('gallery_album_delete', 'id=' . $id . ' soft=true');
+            $_SESSION['admin_content_status'] = 'Album včetně podalb a fotografií bylo přesunuto do Koše.';
+        }
+    } catch (Throwable $exception) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        koraLog('warning', 'gallery album trash failed', ['exception' => $exception, 'id' => $id]);
+        $_SESSION['admin_content_error'] = 'Album se nepodařilo přesunout do Koše. Zkuste to znovu.';
     }
-
-    // Soft delete tohoto alba
-    $pdo->prepare("UPDATE cms_gallery_albums SET deleted_at = NOW() WHERE id = ? AND deleted_at IS NULL")->execute([$albumId]);
 }
-
-softDeleteAlbumRecursive($pdo, $id);
-logAction('gallery_album_delete', 'id=' . $id . ' soft=true');
 
 header('Location: ' . BASE_URL . '/admin/gallery_albums.php');
 exit;

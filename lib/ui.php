@@ -469,6 +469,11 @@ function logAction(string $action, string $detail = ''): void
     }
 }
 
+function adminBulkUsesTrash(string $module): bool
+{
+    return in_array($module, ['news', 'faq', 'pages', 'events', 'board', 'food', 'downloads', 'polls', 'gallery_albums', 'gallery_photos'], true);
+}
+
 /**
  * Vrátí kompletní bulk akce fieldset + form (sjednocený vzor).
  * Form se zavře hned za fieldsetem – checkboxy v tabulce mají form="bulk-form".
@@ -481,8 +486,10 @@ function logAction(string $action, string $detail = ''): void
  */
 function bulkActions(string $module, string $redirect, string $legend, string $itemLabel = 'položka', bool $showPublish = true): string
 {
-    $useTrash = in_array($module, ['news', 'faq'], true);
-    $bulkDeleteConfirmError = trim((string)($_GET['error'] ?? '')) === 'bulk_delete_confirm_required';
+    $useTrash = adminBulkUsesTrash($module);
+    $showPublish = $showPublish && !in_array($module, ['polls', 'blog_categories'], true)
+        && currentUserHasCapability(adminContentApprovalCapability($module));
+    $bulkDeleteConfirmError = ($_GET['error'] ?? '') === 'bulk_delete_confirm_required';
     $bulkDeleteErrorFields = $bulkDeleteConfirmError ? ['confirm_bulk_delete'] : [];
     $bulkIdPrefix = strtolower((string)preg_replace('/[^a-z0-9_-]+/i', '-', $module));
     $bulkIdPrefix = trim($bulkIdPrefix, '-');
@@ -493,7 +500,9 @@ function bulkActions(string $module, string $redirect, string $legend, string $i
     $bulkDeleteReviewHelpId = $bulkIdPrefix . '-bulk-delete-review-help';
     $bulkDeleteCheckboxId = $bulkIdPrefix . '-confirm-bulk-delete';
     $bulkDeleteFieldErrorId = $bulkIdPrefix . '-confirm-bulk-delete-error';
-    $bulkDeleteErrorMessage = 'Sdílené hromadné smazání nejde provést bez potvrzení kontroly vybraných položek a dopadu smazání.';
+    $bulkDeleteErrorMessage = $useTrash
+        ? 'Položky nebyly přesunuty do Koše. Vyberte je znovu a potvrďte přesun.'
+        : 'Sdílené hromadné smazání nejde provést bez potvrzení kontroly vybraných položek a dopadu smazání.';
 
     $out = '<form method="post" action="' . BASE_URL . '/admin/bulk.php" id="bulk-form"'
          . ($bulkDeleteConfirmError ? ' aria-describedby="' . h($bulkDeleteFormErrorId) . '"' : '') . '>'
@@ -519,7 +528,8 @@ function bulkActions(string $module, string $redirect, string $legend, string $i
          . '</label>';
     if ($bulkDeleteConfirmError) {
         $out .= '<small id="' . h($bulkDeleteFieldErrorId) . '" class="field-help field-error">'
-              . 'Před hromadným smazáním zaškrtněte potvrzení kontroly vybraných položek a dopadu smazání.'
+              . ($useTrash ? 'Zaškrtněte potvrzení přesunu vybraných položek do Koše.'
+                  : 'Před hromadným smazáním zaškrtněte potvrzení kontroly vybraných položek a dopadu smazání.')
               . '</small>';
     }
     $out .= '<div class="button-row">'
@@ -527,7 +537,8 @@ function bulkActions(string $module, string $redirect, string $legend, string $i
          . ($useTrash ? '>Přesunout vybrané do Koše' : ' data-confirm="Smazat vybrané?">Smazat vybrané') . '</button>';
     if ($showPublish) {
         $out .= '<button type="submit" name="action" value="publish" class="btn bulk-action-btn" disabled>Publikovat vybrané</button>'
-              . '<button type="submit" name="action" value="hide" class="btn bulk-action-btn" disabled>Skrýt vybrané</button>';
+              . '<button type="submit" name="action" value="hide" class="btn bulk-action-btn" disabled>'
+              . ($module === 'news' ? 'Převést publikované novinky na koncept' : 'Skrýt vybrané') . '</button>';
     }
     $out .= '</div></fieldset></form>';
     return $out;

@@ -37,12 +37,12 @@ if (
     sendFileDownloadNotFound();
 }
 
-$storedName = trim((string)$file['filename']);
+$storedName = downloadStoredFilename((string)$file['filename']);
 if ($storedName === '') {
     sendFileDownloadNotFound();
 }
 
-$storedPath = __DIR__ . '/../uploads/downloads/' . basename($storedName);
+$storedPath = downloadStoredFilePath($storedName);
 if (!is_file($storedPath) || !is_readable($storedPath)) {
     sendFileDownloadNotFound();
 }

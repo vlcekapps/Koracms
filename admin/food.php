@@ -12,10 +12,10 @@ $deleteErrorMessage = match ($deleteError) {
     'save' => 'Lístek se nepodařilo přesunout do Koše. Zkontrolujte jeho stav a případně akci zopakujte.',
     default => '',
 };
-$q = trim($_GET['q'] ?? '');
-$statusFilter = trim($_GET['status'] ?? 'all');
-$typeFilter = trim($_GET['type'] ?? 'all');
-$scopeFilter = trim($_GET['scope'] ?? 'all');
+$q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$statusFilter = is_string($_GET['status'] ?? null) ? trim($_GET['status']) : 'all';
+$typeFilter = is_string($_GET['type'] ?? null) ? trim($_GET['type']) : 'all';
+$scopeFilter = is_string($_GET['scope'] ?? null) ? trim($_GET['scope']) : 'all';
 $allowedStatusFilters = ['all', 'pending', 'published', 'hidden'];
 if (!in_array($statusFilter, $allowedStatusFilters, true)) {
     $statusFilter = 'all';
@@ -84,6 +84,13 @@ $items = array_map(
 
 $canApprove = currentUserHasCapability('content_approve_shared');
 
+$currentListUrl = appendUrlQuery(BASE_URL . '/admin/food.php', [
+    'q' => $q,
+    'status' => $statusFilter !== 'all' ? $statusFilter : null,
+    'type' => $typeFilter !== 'all' ? $typeFilter : null,
+    'scope' => $scopeFilter !== 'all' ? $scopeFilter : null,
+]);
+
 adminHeader('Jídelní a nápojový lístek');
 ?>
 <?php if ($deleteErrorMessage !== ''): ?><p id="food-delete-error" class="error" role="alert" aria-atomic="true"><?= h($deleteErrorMessage) ?></p><?php endif; ?>
@@ -94,7 +101,9 @@ adminHeader('Jídelní a nápojový lístek');
   <a href="food_orders.php" class="btn">Objednávkové poptávky</a>
 </p>
 
-<form method="get" class="button-row button-row--baseline admin-stack-sm">
+<form method="get">
+  <fieldset class="admin-filter-fieldset button-row button-row--baseline admin-stack-sm">
+    <legend class="sr-only">Filtrování jídelních a nápojových lístků</legend>
   <div>
     <label for="q" class="visually-hidden">Hledat v lístcích</label>
     <input type="search" id="q" name="q" placeholder="Hledat v lístcích…"
@@ -130,6 +139,7 @@ adminHeader('Jídelní a nápojový lístek');
   <?php if ($q !== '' || $statusFilter !== 'all' || $typeFilter !== 'all' || $scopeFilter !== 'all'): ?>
     <a href="food.php" class="btn">Zrušit filtr</a>
   <?php endif; ?>
+  </fieldset>
 </form>
 
 <?php if (empty($items)): ?>
@@ -142,7 +152,7 @@ adminHeader('Jídelní a nápojový lístek');
     <?php endif; ?>
   </p>
 <?php else: ?>
-  <?= bulkActions('food', BASE_URL . '/admin/food.php', 'Hromadné akce s jídelníčky', 'položka') ?>
+  <?= bulkActions('food', $currentListUrl, 'Hromadné akce s jídelníčky', 'položka') ?>
   <?php
   $groups = [];
     foreach ($items as $item) {
@@ -217,7 +227,7 @@ adminHeader('Jídelní a nápojový lístek');
               <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
               <input type="hidden" name="module" value="food">
               <input type="hidden" name="id" value="<?= (int)$card['id'] ?>">
-              <input type="hidden" name="redirect" value="<?= h(BASE_URL) ?>/admin/food.php">
+              <input type="hidden" name="redirect" value="<?= h($currentListUrl) ?>">
               <button type="submit" class="btn btn-success">Schválit</button>
             </form>
           <?php endif; ?>

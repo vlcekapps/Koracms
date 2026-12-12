@@ -11,17 +11,17 @@ $deleteErrorMessage = match ($deleteError) {
     'invalid' => 'Událost nejde přesunout do Koše, protože už není dostupná.',
     default => '',
 };
-$q = trim((string)($_GET['q'] ?? ''));
-$statusFilter = trim((string)($_GET['status'] ?? 'all'));
-$typeFilter = trim((string)($_GET['typ'] ?? 'all'));
-$scopeFilter = trim((string)($_GET['scope'] ?? 'all'));
+$q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$statusFilter = is_string($_GET['status'] ?? null) ? trim($_GET['status']) : 'all';
+$typeFilter = is_string($_GET['typ'] ?? null) ? trim($_GET['typ']) : 'all';
+$scopeFilter = is_string($_GET['scope'] ?? null) ? trim($_GET['scope']) : 'all';
 $eventTypes = loadEventTypes($pdo, false);
 $eventTypeBySlug = [];
 foreach ($eventTypes as $eventType) {
     $eventTypeBySlug[(string)$eventType['slug']] = $eventType;
 }
 
-$allowedStatusFilters = ['all', 'pending', 'published', 'hidden'];
+$allowedStatusFilters = ['all', 'draft', 'pending', 'published', 'hidden'];
 if (!in_array($statusFilter, $allowedStatusFilters, true)) {
     $statusFilter = 'all';
 }
@@ -42,7 +42,9 @@ if ($q !== '') {
     }
 }
 
-if ($statusFilter === 'pending') {
+if ($statusFilter === 'draft') {
+    $whereParts[] = "e.status = 'draft'";
+} elseif ($statusFilter === 'pending') {
     $whereParts[] = "COALESCE(e.status, 'published') = 'pending'";
 } elseif ($statusFilter === 'published') {
     $whereParts[] = "COALESCE(e.status, 'published') = 'published' AND e.is_published = 1";
@@ -101,6 +103,13 @@ $events = array_map(
     $stmt->fetchAll()
 );
 
+$currentListUrl = appendUrlQuery(BASE_URL . '/admin/events.php', [
+    'q' => $q,
+    'status' => $statusFilter !== 'all' ? $statusFilter : null,
+    'typ' => $typeFilter !== 'all' ? $typeFilter : null,
+    'scope' => $scopeFilter !== 'all' ? $scopeFilter : null,
+]);
+
 adminHeader('Události');
 ?>
 <?php if ($deleteErrorMessage !== ''): ?>
@@ -111,7 +120,9 @@ adminHeader('Události');
   <a href="event_types.php" class="btn">Typy akcí</a>
 </p>
 
-<form method="get" class="button-row button-row--baseline admin-stack-sm">
+<form method="get">
+  <fieldset class="admin-filter-fieldset button-row button-row--baseline admin-stack-sm">
+    <legend class="sr-only">Filtrování událostí</legend>
   <div>
     <label for="q" class="visually-hidden">Hledat v událostech</label>
     <input type="search" id="q" name="q" placeholder="Hledat v událostech…"
@@ -142,6 +153,7 @@ adminHeader('Události');
     <select id="status" name="status">
       <option value="all"<?= $statusFilter === 'all' ? ' selected' : '' ?>>Vše</option>
       <option value="published"<?= $statusFilter === 'published' ? ' selected' : '' ?>>Publikované</option>
+      <option value="draft"<?= $statusFilter === 'draft' ? ' selected' : '' ?>>Koncepty</option>
       <option value="pending"<?= $statusFilter === 'pending' ? ' selected' : '' ?>>Čekající</option>
       <option value="hidden"<?= $statusFilter === 'hidden' ? ' selected' : '' ?>>Skryté</option>
     </select>
@@ -150,6 +162,7 @@ adminHeader('Události');
   <?php if ($q !== '' || $statusFilter !== 'all' || $typeFilter !== 'all' || $scopeFilter !== 'all'): ?>
     <a href="events.php" class="btn">Zrušit filtr</a>
   <?php endif; ?>
+  </fieldset>
 </form>
 
 <?php if (empty($events)): ?>
@@ -161,7 +174,7 @@ adminHeader('Události');
     <?php endif; ?>
   </p>
 <?php else: ?>
-  <?= bulkActions('events', BASE_URL . '/admin/events.php', 'Hromadné akce s událostmi', 'událost') ?>
+  <?= bulkActions('events', $currentListUrl, 'Hromadné akce s událostmi', 'událost') ?>
   <table>
     <caption>Přehled událostí</caption>
     <thead>
@@ -200,7 +213,9 @@ adminHeader('Události');
         </td>
         <td><?= h((string)($event['location_display'] !== '' ? $event['location_display'] : '–')) ?></td>
         <td>
-          <?php if (($event['status'] ?? 'published') === 'pending'): ?>
+          <?php if (($event['status'] ?? 'published') === 'draft'): ?>
+            <strong>Koncept</strong>
+          <?php elseif (($event['status'] ?? 'published') === 'pending'): ?>
             <strong class="status-badge status-badge--pending"><span aria-hidden="true">⏳</span> Čeká na schválení</strong>
           <?php elseif ((int)($event['is_published'] ?? 0) === 1): ?>
             Publikováno
@@ -218,7 +233,7 @@ adminHeader('Události');
               <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
               <input type="hidden" name="module" value="events">
               <input type="hidden" name="id" value="<?= (int)$event['id'] ?>">
-              <input type="hidden" name="redirect" value="<?= h(BASE_URL) ?>/admin/events.php">
+              <input type="hidden" name="redirect" value="<?= h($currentListUrl) ?>">
               <button type="submit" class="btn btn-success">Schválit</button>
             </form>
           <?php endif; ?>

@@ -1286,6 +1286,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 // Soubory ke stažení
                 if (!empty($data['downloads']) && is_array($data['downloads'])) {
+                    $invalidDownloadReferences = 0;
                     $ins = $pdo->prepare(
                         "INSERT IGNORE INTO cms_downloads
                          (id, title, slug, download_type, dl_category_id, excerpt, description,
@@ -1297,6 +1298,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     );
                     $findDownloadSeriesStmt = $pdo->prepare("SELECT id FROM cms_download_series WHERE slug = ? LIMIT 1");
                     foreach ($data['downloads'] as $row) {
+                        foreach (['filename' => false, 'image_file' => true] as $column => $image) {
+                            $reference = $row[$column] ?? '';
+                            $row[$column] = is_string($reference) ? downloadStoredFilename($reference, $image) : '';
+                            if ($reference !== '' && $row[$column] === '') {
+                                $invalidDownloadReferences++;
+                                if (!$image) {
+                                    $row['file_size'] = 0;
+                                    $row['original_name'] = '';
+                                    $row['checksum_sha256'] = '';
+                                    if (normalizeDownloadExternalUrl((string)($row['external_url'] ?? '')) === '') {
+                                        $row['is_published'] = 0;
+                                    }
+                                }
+                            }
+                        }
                         $catId = $row['dl_category_id'] ?? null;
                         $title = (string)($row['title'] ?? 'Soubor ke stažení');
                         $createdAt = !empty($row['created_at']) ? (string)$row['created_at'] : date('Y-m-d H:i:s');
@@ -1347,6 +1363,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         ]);
                     }
                     $summary[] = 'Soubory ke stažení importovány.';
+                    if ($invalidDownloadReferences > 0) {
+                        $summary[] = 'Ke stažení: počet vynechaných neplatných odkazů na soubory: ' . $invalidDownloadReferences . '. Položky bez náhradního odkazu byly skryty.';
+                    }
                 }
 
                 // Jídelní / nápojové lístky

@@ -25,7 +25,7 @@ $fieldErrorMessages = [
 
 $photo = null;
 if ($id !== null) {
-    $stmt = $pdo->prepare("SELECT * FROM cms_gallery_photos WHERE id = ?");
+    $stmt = $pdo->prepare("SELECT * FROM cms_gallery_photos WHERE id = ? AND deleted_at IS NULL");
     $stmt->execute([$id]);
     $photo = $stmt->fetch();
     if ($photo) {
@@ -45,7 +45,7 @@ if ($albumId === null) {
     exit;
 }
 
-$albumStmt = $pdo->prepare("SELECT * FROM cms_gallery_albums WHERE id = ?");
+$albumStmt = $pdo->prepare("SELECT * FROM cms_gallery_albums WHERE id = ? AND deleted_at IS NULL");
 $albumStmt->execute([$albumId]);
 $album = $albumStmt->fetch();
 if (!$album) {

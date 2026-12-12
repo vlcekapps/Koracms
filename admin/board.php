@@ -12,9 +12,9 @@ $deleteErrorMessage = match ($deleteError) {
     'failed' => 'Položku vývěsky se nepodařilo přesunout do Koše. Data i evidence zveřejnění zůstaly zachované.',
     default => '',
 };
-$q = trim($_GET['q'] ?? '');
-$statusFilter = trim($_GET['status'] ?? 'all');
-$allowedStatusFilters = ['all', 'pending', 'published', 'scheduled', 'hidden'];
+$q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$statusFilter = is_string($_GET['status'] ?? null) ? trim($_GET['status']) : 'all';
+$allowedStatusFilters = ['all', 'draft', 'pending', 'published', 'scheduled', 'hidden'];
 if (!in_array($statusFilter, $allowedStatusFilters, true)) {
     $statusFilter = 'all';
 }
@@ -30,7 +30,9 @@ if ($q !== '') {
     }
 }
 
-if ($statusFilter === 'pending') {
+if ($statusFilter === 'draft') {
+    $whereParts[] = "b.status = 'draft'";
+} elseif ($statusFilter === 'pending') {
     $whereParts[] = "COALESCE(b.status,'published') = 'pending'";
 } elseif ($statusFilter === 'published') {
     $whereParts[] = "COALESCE(b.status,'published') = 'published' AND b.is_published = 1 AND b.posted_date <= CURDATE()";
@@ -86,6 +88,11 @@ try {
 
 $publicLabel = boardModulePublicLabel();
 
+$currentListUrl = appendUrlQuery(BASE_URL . '/admin/board.php', [
+    'q' => $q,
+    'status' => $statusFilter !== 'all' ? $statusFilter : null,
+]);
+
 adminHeader('Úřední deska');
 ?>
 <?php if ($deleteErrorMessage !== ''): ?><p id="board-delete-error" class="error" role="alert" aria-atomic="true"><?= h($deleteErrorMessage) ?></p><?php endif; ?>
@@ -107,7 +114,9 @@ adminHeader('Úřední deska');
   <a href="board_cats.php">Kategorie vývěsky</a>
 </p>
 
-<form method="get" class="button-row button-row--baseline admin-stack-sm">
+<form method="get">
+  <fieldset class="admin-filter-fieldset button-row button-row--baseline admin-stack-sm">
+    <legend class="sr-only">Filtrování dokumentů vývěsky</legend>
   <div>
     <label for="q" class="visually-hidden">Hledat v modulu Úřední deska</label>
     <input type="search" id="q" name="q" placeholder="Hledat v položkách..." value="<?= h($q) ?>" class="admin-search-input">
@@ -118,6 +127,7 @@ adminHeader('Úřední deska');
       <option value="all"<?= $statusFilter === 'all' ? ' selected' : '' ?>>Vše</option>
       <option value="published"<?= $statusFilter === 'published' ? ' selected' : '' ?>>Publikované</option>
       <option value="scheduled"<?= $statusFilter === 'scheduled' ? ' selected' : '' ?>>Naplánované</option>
+      <option value="draft"<?= $statusFilter === 'draft' ? ' selected' : '' ?>>Koncepty</option>
       <option value="pending"<?= $statusFilter === 'pending' ? ' selected' : '' ?>>Čekající</option>
       <option value="hidden"<?= $statusFilter === 'hidden' ? ' selected' : '' ?>>Skryté</option>
     </select>
@@ -126,12 +136,13 @@ adminHeader('Úřední deska');
   <?php if ($q !== '' || $statusFilter !== 'all'): ?>
     <a href="board.php" class="btn">Zrušit filtr</a>
   <?php endif; ?>
+  </fieldset>
 </form>
 
 <?php if (empty($items)): ?>
   <p><?= $q !== '' || $statusFilter !== 'all' ? 'Pro zvolený filtr tu teď nejsou žádné položky.' : 'Zatím tu nejsou žádné položky této sekce.' ?></p>
 <?php else: ?>
-  <?= bulkActions('board', BASE_URL . '/admin/board.php', 'Hromadné akce s vývěskou', 'dokument') ?>
+  <?= bulkActions('board', $currentListUrl, 'Hromadné akce s vývěskou', 'dokument') ?>
   <table>
     <caption>Přehled položek sekce <?= h($publicLabel) ?></caption>
     <thead>
@@ -189,7 +200,9 @@ adminHeader('Úřední deska');
         </td>
         <td><?= $document['author_name'] ? h((string)$document['author_name']) : '<em>-</em>' ?></td>
         <td>
-          <?php if ($document['status'] === 'pending'): ?>
+          <?php if ($document['status'] === 'draft'): ?>
+            <strong>Koncept</strong>
+          <?php elseif ($document['status'] === 'pending'): ?>
             <strong class="status-badge status-badge--pending"><span aria-hidden="true">⟳</span> Čeká na schválení</strong>
           <?php elseif (!(int)$document['is_published']): ?>
             <strong>Skryto</strong>
@@ -218,7 +231,7 @@ adminHeader('Úřední deska');
               <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
               <input type="hidden" name="module" value="board">
               <input type="hidden" name="id" value="<?= (int)$document['id'] ?>">
-              <input type="hidden" name="redirect" value="<?= h(BASE_URL) ?>/admin/board.php">
+              <input type="hidden" name="redirect" value="<?= h($currentListUrl) ?>">
               <button type="submit" class="btn btn-success">Schválit</button>
             </form>
           <?php endif; ?>

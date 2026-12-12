@@ -26,6 +26,7 @@ require_once __DIR__ . '/rc_content_picker_http.php';
 require_once __DIR__ . '/rc_food_card_integrity_http.php';
 require_once __DIR__ . '/rc_news_integrity_http.php';
 require_once __DIR__ . '/rc_faq_integrity_http.php';
+require_once __DIR__ . '/rc_bulk_trash_http.php';
 require_once __DIR__ . '/rc_board_integrity_http.php';
 require_once __DIR__ . '/shop_http.php';
 
@@ -759,6 +760,7 @@ try {
     httpIntegrationPrintResult('rc2_food_card_integrity_http', rcFoodCardIntegrityHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_news_integrity_http', rcNewsIntegrityHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_faq_integrity_http', rcFaqIntegrityHttpChecks($pdo, $baseUrl, $adminSession), $failures);
+    httpIntegrationPrintResult('rc2_bulk_trash_http', rcBulkTrashHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_board_newsletter_integrity_http', rcBoardIntegrityHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('digital_shop_http', shopHttpChecks($pdo, $baseUrl, $adminSession), $failures);
 
@@ -1410,6 +1412,23 @@ try {
                 : ['action' => 'delete', 'module' => 'polls', 'ids' => [(string)$cleanupPollId], 'confirm_bulk_delete' => '1', 'redirect' => BASE_URL . '/admin/polls.php'];
             $cleanupResponse = postUrl($baseUrl . BASE_URL . '/admin/' . ($purgeMode === 'trash' ? 'trash.php' : 'bulk.php'),
                 ['csrf_token' => $adminSession['csrf']] + $cleanupPost, $adminSession['cookie'], 0);
+            if ($purgeMode === 'bulk') {
+                $trashPoll = ['module' => 'polls', 'id' => $cleanupPollId, 'csrf_token' => $adminSession['csrf']];
+                $isTrashed = $pdo->prepare('SELECT deleted_at IS NOT NULL FROM cms_polls WHERE id = ?');
+                $isTrashed->execute([$cleanupPollId]);
+                if (httpIntegrationStatusCode($cleanupResponse) !== 302 || (int)$isTrashed->fetchColumn() !== 1
+                    || array_values($pollCounts($cleanupPollId)) !== [1, 1, 1, 1]) {
+                    $pollCleanupIssues[] = 'Hromadný přesun ankety do Koše nezachoval možnosti, hlasy nebo sessions.';
+                }
+                postUrl($baseUrl . BASE_URL . '/admin/trash.php', $trashPoll + ['action' => 'restore'], $adminSession['cookie'], 0);
+                $isTrashed->execute([$cleanupPollId]);
+                if ((int)$isTrashed->fetchColumn() !== 0 || array_values($pollCounts($cleanupPollId)) !== [1, 1, 1, 1]) {
+                    $pollCleanupIssues[] = 'Obnovení ankety nezachovalo hlasování.';
+                }
+                postUrl($baseUrl . BASE_URL . '/admin/bulk.php', $cleanupPost + ['csrf_token' => $adminSession['csrf']], $adminSession['cookie'], 0);
+                $cleanupResponse = postUrl($baseUrl . BASE_URL . '/admin/trash.php',
+                    $trashPoll + ['action' => 'purge', 'confirm_permanent_delete' => '1'], $adminSession['cookie'], 0);
+            }
             if (httpIntegrationStatusCode($cleanupResponse) !== 302 || array_sum($pollCounts($cleanupPollId)) !== 0) {
                 $pollCleanupIssues[] = $purgeMode . ' mazání ankety neuklidilo všechny hlasy/sessions/možnosti';
             }
@@ -9698,7 +9717,7 @@ try {
         $adminSession['cookie'],
         0
     );
-    $galleryBulkDeleteExistsStmt = $pdo->prepare('SELECT COUNT(*) FROM cms_gallery_albums WHERE id = ?');
+    $galleryBulkDeleteExistsStmt = $pdo->prepare('SELECT IF(deleted_at IS NULL, 1, 0) FROM cms_gallery_albums WHERE id = ?');
     $galleryBulkDeleteExistsStmt->execute([$galleryBulkDeleteAlbumId]);
     $galleryBulkDeleteLogCountAfterMissingConfirm = (int)$pdo->query("SELECT COUNT(*) FROM cms_log WHERE action = 'gallery_album_bulk_delete'")->fetchColumn();
     if (httpIntegrationStatusCode($galleryBulkDeleteMissingConfirmResponse) !== 302
@@ -9722,12 +9741,13 @@ try {
         0
     );
     $galleryBulkDeleteExistsStmt->execute([$galleryBulkDeleteAlbumId]);
+    $galleryAlbumActive = $galleryBulkDeleteExistsStmt->fetchColumn();
     $galleryBulkDeleteLogCountAfterConfirmed = (int)$pdo->query("SELECT COUNT(*) FROM cms_log WHERE action = 'gallery_album_bulk_delete'")->fetchColumn();
     if (httpIntegrationStatusCode($galleryBulkDeleteConfirmedResponse) !== 302
         || !responseHasLocationHeader($galleryBulkDeleteConfirmedResponse['headers'], $galleryBulkRedirect, $baseUrl)
-        || (int)$galleryBulkDeleteExistsStmt->fetchColumn() !== 0
+        || $galleryAlbumActive === false || (int)$galleryAlbumActive !== 0
         || $galleryBulkDeleteLogCountAfterConfirmed !== $galleryBulkDeleteLogCountBefore + 1) {
-        $galleryBulkErrorPreventionIssues[] = 'potvrzený bulk delete alb galerie neproběhl s očekávaným PRG stavem nebo audit logem';
+        $galleryBulkErrorPreventionIssues[] = 'potvrzený přesun alba do Koše nezachoval řádek, návrat na seznam nebo auditní záznam';
     }
     httpIntegrationRefreshAdminSessionCsrf($baseUrl, $adminSession, $galleryBulkErrorPreventionIssues, 'potvrzená hromadná akce galerie');
     httpIntegrationPrintResult('gallery_bulk_error_prevention_http', $galleryBulkErrorPreventionIssues, $failures);

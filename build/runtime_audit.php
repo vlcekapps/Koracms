@@ -9618,9 +9618,11 @@ $foundationChecks = [
         && str_contains($fileDownloadHelperSource, "koraLog('warning', 'stored file response failed'")
         && str_contains($adminGalleryExportZipSource, 'function galleryExportLogMissingFile')
         && str_contains($adminGalleryExportZipSource, "koraLog('warning', 'gallery export source file missing'")
-        && str_contains($adminBulkSource, 'function adminBulkLogFileDeleteFailure')
+        && !str_contains($adminBulkSource, 'unlink(')
+        && str_contains($presentationSource, "presentationLogFileDeleteFailure('download_purge'")
         && str_contains($adminBulkSource, "koraLog('warning', 'admin bulk operation failed'")
-        && substr_count($adminBulkSource, 'deleteGalleryPhotoFile((string)$photo[\'filename\']);') === 2
+        && !str_contains($adminBulkSource, 'deleteGalleryPhotoFile(')
+        && str_contains($adminBulkSource, 'galleryTrashAlbumContents(')
         && str_contains($presentationSource, "presentationLogFileDeleteFailure('gallery_photo', \$path)")
         && str_contains($mediaLibrarySource, 'function mediaRunFilesystemOperation')
         && str_contains($mediaLibrarySource, 'path_hash')
@@ -15084,10 +15086,10 @@ foreach ([
         $editorialValidationIssues[] = 'food import is missing variants or order settings fragment: ' . $foodImportFragment;
     }
 }
-foreach ([$adminBulkSource, $foodTrashSource] as $foodCleanupSource) {
-    if (!str_contains($foodCleanupSource, 'cms_food_item_variants')) {
-        $editorialValidationIssues[] = 'food cleanup is missing item variant deletion';
-    }
+if (!str_contains($foodTrashSource, 'DELETE FROM cms_food_item_variants')
+    || !str_contains($foodTrashSource, 'DELETE FROM cms_food_order_items')
+    || str_contains($adminBulkSource, 'DELETE FROM cms_food_')) {
+    $editorialValidationIssues[] = 'Food orders and variants must survive bulk trash and be cleaned on permanent deletion only';
 }
 foreach ([
     'food-menu-item__variants',
@@ -24012,7 +24014,7 @@ foreach (['inTransaction()', 'FOR UPDATE', 'pollLockForWrite(', 'pollLockedOptio
 }
 foreach ([
     'admin/polls_save.php' => 'pollLockForWrite(',
-    'admin/bulk.php' => 'pollDeletePermanently(',
+    'admin/bulk.php' => 'adminBulkUsesTrash($module)',
     'admin/trash.php' => 'pollDeletePermanently(',
     'composer.json' => 'php build/rc_poll_mysql_selftest.php',
     'polls/index.php' => "'save' => 'Hlas se nepodařilo uložit.",
@@ -24045,7 +24047,11 @@ foreach ([
     'gallery/image.php' => 'galleryPhotoStoredPath(',
     'admin/import.php' => 'galleryStoredFilename(',
     'admin/gallery_export_zip.php' => 'galleryArchiveSegment(',
-    'admin/bulk.php' => 'deleteGalleryPhotoFile(',
+    'admin/bulk.php' => 'galleryTrashAlbumContents(',
+    'admin/trash.php' => 'deleteGalleryPhotoFile($purgedGalleryFile)',
+    'admin/gallery_photo_delete.php' => 'confirm_gallery_photo_delete_',
+    'admin/gallery_album_delete.php' => 'galleryTrashAlbumContents(',
+    'lib/gallery.php' => 'WHERE album_id = ? AND deleted_at IS NULL ORDER BY sort_order, id',
     'lib/presentation.php' => 'galleryPhotoStoredPath(',
     'build/http_integration.php' => 'rc2GalleryFileHttpChecks(',
     'build/rc_media_security_selftest.php' => 'OUTSIDE-GALLERY-SENTINEL',
@@ -24426,7 +24432,7 @@ foreach ([
     'admin/board_form.php' => ["boardIsPubliclyReachable(\$storedDocument, (string)\$pdo->query('SELECT NOW()')->fetchColumn())"],
     'admin/approve.php' => ["shouldSendBoardPublicationNotice(\$previousBoardDocument, \$updatedBoardDocument, (string)\$pdo->query('SELECT NOW()')->fetchColumn())"],
     'admin/trash.php' => ["shouldSendBoardPublicationNotice(\$previousBoardDocument, \$updatedBoardDocument, (string)\$pdo->query('SELECT NOW()')->fetchColumn())"],
-    'admin/bulk.php' => ["shouldSendBoardPublicationNotice(\$previousDocument, \$updatedDocument, (string)\$pdo->query('SELECT NOW()')->fetchColumn())", "boardIsPubliclyReachable(\$previousBoardDocuments[\$documentId], (string)\$pdo->query('SELECT NOW()')->fetchColumn())"],
+    'admin/bulk.php' => ["\$now = (string)\$pdo->query('SELECT NOW()')->fetchColumn()", 'shouldSendBoardPublicationNotice($previous, $published, $now)', 'boardIsPubliclyReachable($previous, $now)'],
     'build/rc_board_clock_selftest.php' => ['Database midnight ignores PHP timezone', 'First publication uses database clock', 'Edit cannot resend a publication notice', 'Pacific/Kiritimati'],
     'composer.json' => ['rc_board_clock_selftest.php'],
     'build/rc_pdo_fetch_selftest.php' => ['rc_board_clock_selftest.php'],
@@ -24519,6 +24525,50 @@ if ($faqIntegrityIssues === []) {
 } else {
     $failures++;
     foreach ($faqIntegrityIssues as $issue) {
+        echo '- ' . $issue . "\n";
+    }
+}
+
+echo "=== rc2_bulk_trash_contract ===\n";
+$bulkTrashIssues = [];
+foreach ([
+    'admin/approve.php' => ['FOR UPDATE', "recordBoardPublicationEvent(\$pdo, \$updatedBoardDocument, 'published', currentUserId(), true)"],
+    'admin/bulk.php' => ['adminBulkUsesTrash($module)', 'count($rows) !== count($ids)', 'ORDER BY id FOR UPDATE',
+        "status = 'published', is_published = 1", "'hide' =>", "'is_published = 0'", "recordBoardPublicationEvent(\$pdo, \$previous, 'deleted', currentUserId(), true)"],
+    'admin/page_delete.php' => ['verifyCsrf()', "requireHttpMethods(['POST'])", 'confirm_page_delete_', 'internalRedirectTarget(', 'rowCount()', 'FOR UPDATE'],
+    'admin/polls_delete.php' => ['verifyCsrf()', "requireHttpMethods(['POST'])", 'confirm_poll_delete_', 'internalRedirectTarget(', 'rowCount()'],
+    'admin/layout.php' => ['function adminRenderTrashForm(', 'adminFieldAttributes($field', 'adminRenderFieldError($field', "['admin_content_status']"],
+    'lib/ui.php' => ['adminBulkUsesTrash($module)', 'currentUserHasCapability(adminContentApprovalCapability($module))', 'Přesunout vybrané do Koše'],
+    'admin/trash.php' => ['deleteUnusedDownloadFiles($pdo, $purgedDownload)', 'všechny objednávky tohoto lístku', 'všechny hlasy této ankety'],
+    'downloads/file.php' => ['downloadStoredFilename(', 'downloadStoredFilePath('],
+    'admin/download_save.php' => ['downloadUnusedPaths(', 'AND deleted_at IS NULL', 'FOR UPDATE'],
+    'admin/import.php' => ['downloadStoredFilename($reference, $image)', '$invalidDownloadReferences'],
+    'build/rc_bulk_trash_http.php' => ['Invalid bulk or trash ARIA target', 'Bulk trash lost food order', 'Board trash failed to roll back', 'Restored public file unavailable'],
+    'build/http_integration.php' => ['rcBulkTrashHttpChecks(', 'Obnovení ankety nezachovalo hlasování'],
+    'docs/accessibility/a11y-impact-decisions.md' => ['rc_bulk_trash_http.php'],
+] as $file => $fragments) {
+    $source = (string)file_get_contents(dirname(__DIR__) . '/' . $file);
+    foreach ($fragments as $fragment) {
+        if (!str_contains($source, $fragment)) {
+            $bulkTrashIssues[] = $file . ': missing bulk trash protection: ' . $fragment;
+        }
+    }
+    if (in_array($file, ['admin/bulk.php', 'admin/approve.php'], true)) {
+        $commit = strpos($source, '$pdo->commit()');
+        $send = strpos($source, 'sendBoardNoticeAfterCommit(');
+        if ($commit === false || $send === false || $send < $commit || str_contains($source, 'notifyBoardSubscribers(')) {
+            $bulkTrashIssues[] = $file . ': Board notifications must follow the committed event';
+        }
+    }
+}
+if (str_contains($adminBulkSource, 'pollDeletePermanently(') || str_contains($adminBulkSource, 'DELETE FROM cms_board_publication_events')) {
+    $bulkTrashIssues[] = 'Bulk trash must not erase poll votes or Board history';
+}
+if ($bulkTrashIssues === []) {
+    echo "OK\n";
+} else {
+    $failures++;
+    foreach ($bulkTrashIssues as $issue) {
         echo '- ' . $issue . "\n";
     }
 }

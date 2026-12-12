@@ -22,7 +22,7 @@ if ($albumId === null) {
     $redirectToAlbumPhotos(null);
 }
 
-$albumStmt = $pdo->prepare("SELECT * FROM cms_gallery_albums WHERE id = ?");
+$albumStmt = $pdo->prepare("SELECT * FROM cms_gallery_albums WHERE id = ? AND deleted_at IS NULL");
 $albumStmt->execute([$albumId]);
 $album = $albumStmt->fetch() ?: null;
 if ($album === null) {
@@ -60,7 +60,7 @@ if ($mode === 'edit') {
         $redirectToAlbumPhotos($albumId);
     }
 
-    $photoStmt = $pdo->prepare("SELECT * FROM cms_gallery_photos WHERE id = ? AND album_id = ?");
+    $photoStmt = $pdo->prepare("SELECT * FROM cms_gallery_photos WHERE id = ? AND album_id = ? AND deleted_at IS NULL");
     $photoStmt->execute([$id, $albumId]);
     $existingPhoto = $photoStmt->fetch();
     if (!$existingPhoto) {
@@ -97,7 +97,7 @@ if ($mode === 'edit') {
          SET title = ?, slug = ?, alt_text = ?, caption = ?, description = ?, credit = ?,
              license_label = ?, license_url = ?, taken_at = ?, location_label = ?,
              sort_order = ?, is_published = ?
-         WHERE id = ?"
+         WHERE id = ? AND deleted_at IS NULL"
     )->execute([
         $title,
         $resolvedSlug,

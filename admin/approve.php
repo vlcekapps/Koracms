@@ -34,34 +34,46 @@ if ($id !== null && isset($moduleConfig[$module])) {
     }
 
     $pdo = db_connect();
-    $previousBoardDocument = null;
-    if ($module === 'board') {
-        $previousStmt = $pdo->prepare("SELECT * FROM cms_board WHERE id = ?");
-        $previousStmt->execute([$id]);
-        $previousBoardDocument = $previousStmt->fetch() ?: null;
-    }
-    $visibility = $config['has_published'] ? ', is_published = 1' : '';
-    $approve = $pdo->prepare(
-        "UPDATE {$config['table']} SET status = 'published'{$visibility}
-         WHERE id = ? AND deleted_at IS NULL AND status = 'pending'"
-    );
-    $approve->execute([$id]);
-    if ($approve->rowCount() !== 1) {
-        $_SESSION['admin_content_error'] = 'Položka už nečeká na schválení nebo není dostupná. Stav se nezměnil.';
+    try {
+        $pdo->beginTransaction();
+        $previousBoardDocument = null;
+        if ($module === 'board') {
+            $previousStmt = $pdo->prepare("SELECT * FROM cms_board WHERE id = ? AND deleted_at IS NULL AND status = 'pending' FOR UPDATE");
+            $previousStmt->execute([$id]);
+            $previousBoardDocument = $previousStmt->fetch() ?: null;
+        }
+        $visibility = $config['has_published'] ? ', is_published = 1' : '';
+        $approve = $pdo->prepare(
+            "UPDATE {$config['table']} SET status = 'published'{$visibility}
+             WHERE id = ? AND deleted_at IS NULL AND status = 'pending'"
+        );
+        $approve->execute([$id]);
+        if ($approve->rowCount() !== 1) {
+            $pdo->rollBack();
+            $_SESSION['admin_content_error'] = 'Položka už nečeká na schválení nebo není dostupná. Stav se nezměnil.';
+            header('Location: ' . $redirect);
+            exit;
+        }
+        $notice = null;
+        if ($previousBoardDocument !== null) {
+            $updatedBoardDocument = array_replace($previousBoardDocument, ['status' => 'published', 'is_published' => 1]);
+            if (shouldSendBoardPublicationNotice($previousBoardDocument, $updatedBoardDocument, (string)$pdo->query('SELECT NOW()')->fetchColumn())) {
+                recordBoardPublicationEvent($pdo, $updatedBoardDocument, 'published', currentUserId(), true);
+                $notice = $updatedBoardDocument;
+            }
+        }
+        $pdo->commit();
+    } catch (Throwable $exception) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        koraLog('warning', 'approval failed', ['module' => $module, 'id' => $id, 'exception' => $exception]);
+        $_SESSION['admin_content_error'] = 'Schválení se nepodařilo uložit. Zkontrolujte položku a zkuste to znovu.';
         header('Location: ' . $redirect);
         exit;
     }
-    if ($module === 'board' && is_array($previousBoardDocument)) {
-        $updatedStmt = $pdo->prepare("SELECT * FROM cms_board WHERE id = ?");
-        $updatedStmt->execute([$id]);
-        $updatedBoardDocument = $updatedStmt->fetch() ?: null;
-        if ($updatedBoardDocument && shouldSendBoardPublicationNotice($previousBoardDocument, $updatedBoardDocument, (string)$pdo->query('SELECT NOW()')->fetchColumn())) {
-            recordBoardPublicationEvent($pdo, $updatedBoardDocument, 'published', currentUserId());
-            $sentNotifications = notifyBoardSubscribers($pdo, $updatedBoardDocument);
-            if ($sentNotifications > 0) {
-                logAction('board_notify', "id={$id} sent={$sentNotifications}");
-            }
-        }
+    if ($notice !== null) {
+        sendBoardNoticeAfterCommit($pdo, $notice);
     }
     logAction('approve', "module={$module} id={$id}");
 }

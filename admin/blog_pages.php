@@ -415,7 +415,9 @@ adminHeader('Pořadí stránek blogu');
             <strong><?= h((string)$item['title']) ?></strong>
             <?php if ($item['type'] === 'page'): ?>
               <br><small class="table-meta">Statická stránka · <?= h((string)$row['slug']) ?></small>
-              <?php if ((int)$row['is_published'] !== 1): ?>
+              <?php if ((string)$row['status'] === 'draft'): ?>
+                <br><small class="table-meta">Koncept</small>
+              <?php elseif ((int)$row['is_published'] !== 1): ?>
                 <br><small class="table-meta">Nezveřejněná stránka</small>
               <?php elseif ((string)$row['status'] !== 'published'): ?>
                 <br><small class="table-meta">Čeká na schválení</small>

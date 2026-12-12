@@ -53,7 +53,7 @@ $galleryDir = dirname(__DIR__) . '/uploads/gallery/';
 $entries = [];
 $albumNames = [];
 foreach ($albumIds as $aid) {
-    $albumStmt = $pdo->prepare("SELECT id, name, slug FROM cms_gallery_albums WHERE id = ?");
+    $albumStmt = $pdo->prepare("SELECT id, name, slug FROM cms_gallery_albums WHERE id = ? AND deleted_at IS NULL");
     $albumStmt->execute([$aid]);
     $album = $albumStmt->fetch();
     if (!$album) {

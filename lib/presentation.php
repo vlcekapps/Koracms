@@ -2161,7 +2161,7 @@ function podcastEpisodeExcerpt(array $episode, int $limit = 220): string
  */
 function downloadImageUrl(array $download): string
 {
-    $filename = trim((string)($download['image_file'] ?? ''));
+    $filename = downloadStoredFilename((string)($download['image_file'] ?? ''), true);
     if ($filename === '') {
         return '';
     }
@@ -3163,6 +3163,74 @@ function uploadPodcastAudioFile(array $file, string $existingFilename = ''): arr
     ]);
 }
 
+function downloadStoredFilename(string $filename, bool $image = false): string
+{
+    return catalogStoredFilename($filename, $image ? ['jpg', 'jpeg', 'png', 'gif', 'webp'] : downloadAllowedFileExtensions());
+}
+
+function downloadStoredFilePath(string $filename, bool $image = false): string
+{
+    return catalogStoredFilePath(downloadStoredFilename($filename, $image), $image, dirname(__DIR__) . '/uploads/downloads');
+}
+
+/**
+ * Check every proposed removal after updating the row. A restored, imported
+ * or trashed entry may still own the file or a generated image variant.
+ * @param list<string> $paths
+ * @return list<string>
+ */
+function downloadUnusedPaths(PDO $pdo, array $paths): array
+{
+    $unused = [];
+    foreach (array_unique($paths) as $path) {
+        $image = basename(dirname($path)) === 'images';
+        $name = basename($path);
+        $resolved = downloadStoredFilePath($name, $image);
+        if ($resolved === '' || $resolved !== realpath($path)) {
+            continue;
+        }
+        $owners = [$name];
+        if ($image && strtolower(pathinfo($name, PATHINFO_EXTENSION)) === 'webp') {
+            foreach (['jpg', 'jpeg', 'gif', 'png'] as $extension) {
+                $owners[] = pathinfo($name, PATHINFO_FILENAME) . '.' . $extension;
+            }
+        }
+        $column = $image ? 'image_file' : 'filename';
+        $placeholders = implode(',', array_fill(0, count($owners), '?'));
+        $usage = $pdo->prepare("SELECT 1 FROM cms_downloads WHERE {$column} IN ({$placeholders}) LIMIT 1");
+        $usage->execute($owners);
+        if ($usage->fetchColumn() === false) {
+            $unused[] = $resolved;
+        }
+    }
+    return $unused;
+}
+
+/** @param array<string,mixed> $download */
+function deleteUnusedDownloadFiles(PDO $pdo, array $download): void
+{
+    $paths = [];
+    foreach (['filename' => false, 'image_file' => true] as $column => $image) {
+        $filename = downloadStoredFilename((string)($download[$column] ?? ''), $image);
+        if ($filename !== '') {
+            $path = dirname(__DIR__) . '/uploads/downloads/' . ($image ? 'images/' : '') . $filename;
+            $paths[] = $path;
+            if ($image) {
+                $paths[] = presentationWebpVariantPath($path);
+            }
+        }
+    }
+    try {
+        foreach (downloadUnusedPaths($pdo, $paths) as $path) {
+            if (!koraUploadRunFilesystemOperation(static fn (): bool => unlink($path))) {
+                presentationLogFileDeleteFailure('download_purge', $path);
+            }
+        }
+    } catch (Throwable $exception) {
+        koraLog('warning', 'download file cleanup failed', ['exception' => $exception]);
+    }
+}
+
 function deleteDownloadImageFile(string $filename): void
 {
     $filename = basename($filename);
@@ -3327,7 +3395,9 @@ function uploadDownloadImage(array $file, string $existingFilename = '', ?string
  */
 function downloadPrepareFileMutation(array $existing, array $file, array $image, bool $deleteFile, bool $deleteImage, string $externalUrl): array
 {
-    if (($deleteFile || trim((string)($existing['filename'] ?? '')) === '')
+    $existing['filename'] = downloadStoredFilename((string)($existing['filename'] ?? ''));
+    $existing['image_file'] = downloadStoredFilename((string)($existing['image_file'] ?? ''), true);
+    if (($deleteFile || $existing['filename'] === '')
         && !koraUploadHasFile($file) && $externalUrl === '') {
         return ['ok' => false, 'error' => 'source'];
     }
@@ -3470,7 +3540,7 @@ function hydrateDownloadPresentation(array $download): array
         : 'Externí zdroj otevřen ' . $download['external_click_count'] . '×';
     $download['has_external_url'] = $download['external_url'] !== '';
     $download['has_project_url'] = $download['project_url'] !== '';
-    $download['filename'] = trim((string)($download['filename'] ?? ''));
+    $download['filename'] = downloadStoredFilename((string)($download['filename'] ?? ''));
     $download['original_name'] = trim((string)($download['original_name'] ?? ''));
     $download['has_file'] = $download['filename'] !== '';
     $download['has_requirements'] = $download['requirements'] !== '';
@@ -5352,6 +5422,12 @@ function boardAttachmentMimeMap(): array
 function boardStoredFilename(string $filename, bool $image = false): string
 {
     $extensions = $image ? ['jpg', 'jpeg', 'png', 'gif', 'webp'] : array_values(boardAttachmentMimeMap());
+    return catalogStoredFilename($filename, $extensions);
+}
+
+/** @param array<int,string> $extensions */
+function catalogStoredFilename(string $filename, array $extensions): string
+{
     if ($filename === '' || strlen($filename) > 255 || $filename[0] === '.'
         || trim($filename, " .\t\r\n") !== $filename
         || preg_match('/[\x00-\x1f\x7f<>:"\/\\\\|?*]/', $filename) === 1
@@ -5366,11 +5442,15 @@ function boardStoredFilename(string $filename, bool $image = false): string
 
 function boardStoredFilePath(string $filename, bool $image = false, ?string $boardDirectory = null): string
 {
-    $filename = boardStoredFilename($filename, $image);
+    return catalogStoredFilePath(boardStoredFilename($filename, $image), $image, $boardDirectory ?? dirname(__DIR__) . '/uploads/board');
+}
+
+function catalogStoredFilePath(string $filename, bool $image, string $rootDirectory): string
+{
     if ($filename === '') {
         return '';
     }
-    $root = realpath($boardDirectory ?? dirname(__DIR__) . '/uploads/board');
+    $root = realpath($rootDirectory);
     if ($root === false) {
         return '';
     }
@@ -7285,6 +7365,21 @@ function removeBoardSubscription(PDO $pdo, string $token): bool
 function shouldSendBoardPublicationNotice(array $oldDocument, array $newDocument, ?string $now = null): bool
 {
     return !boardIsPubliclyReachable($oldDocument, $now) && boardIsPubliclyReachable($newDocument, $now);
+}
+
+/** @param array<string, mixed> $document */
+function sendBoardNoticeAfterCommit(PDO $pdo, array $document): void
+{
+    $documentId = (int)$document['id'];
+    try {
+        $sent = notifyBoardSubscribers($pdo, $document);
+        if ($sent > 0) {
+            logAction('board_notify', "id={$documentId} sent={$sent}");
+        }
+    } catch (Throwable $exception) {
+        koraLog('warning', 'board notification failed after commit', ['board_id' => $documentId, 'exception' => $exception]);
+        $_SESSION['admin_content_error'] = 'Změna vývěsky byla uložena, ale odeslání upozornění se nepodařilo dokončit.';
+    }
 }
 
 /**

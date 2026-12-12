@@ -37,7 +37,7 @@ $album = [
     'default_license_url' => '',
 ];
 if ($id !== null) {
-    $stmt = $pdo->prepare("SELECT * FROM cms_gallery_albums WHERE id = ?");
+    $stmt = $pdo->prepare("SELECT * FROM cms_gallery_albums WHERE id = ? AND deleted_at IS NULL");
     $stmt->execute([$id]);
     $row = $stmt->fetch();
     if ($row) {
@@ -48,7 +48,7 @@ if ($id !== null) {
     }
 }
 
-$allAlbums = $pdo->query("SELECT id, name, slug, parent_id FROM cms_gallery_albums ORDER BY name")->fetchAll();
+$allAlbums = $pdo->query("SELECT id, name, slug, parent_id FROM cms_gallery_albums WHERE deleted_at IS NULL ORDER BY name")->fetchAll();
 $forbidden = [];
 if ($id !== null) {
     $forbidden = [$id];
@@ -67,7 +67,7 @@ if ($id !== null) {
 $photos = [];
 if ($id !== null) {
     $stmt = $pdo->prepare(
-        "SELECT id, filename, title, slug FROM cms_gallery_photos WHERE album_id = ? ORDER BY sort_order, id"
+        "SELECT id, filename, title, slug FROM cms_gallery_photos WHERE album_id = ? AND deleted_at IS NULL ORDER BY sort_order, id"
     );
     $stmt->execute([$id]);
     $photos = array_map(

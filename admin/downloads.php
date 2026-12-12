@@ -12,16 +12,16 @@ $deleteErrorMessage = match ($deleteError) {
     'invalid' => 'Položku ke stažení nejde smazat, protože už není dostupná.',
     default => '',
 };
-$q = trim((string)($_GET['q'] ?? ''));
-$statusFilter = trim((string)($_GET['status'] ?? 'all'));
+$q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$statusFilter = is_string($_GET['status'] ?? null) ? trim($_GET['status']) : 'all';
 $categoryFilter = inputInt('get', 'kat');
-$rawTypeFilter = trim((string)($_GET['typ'] ?? 'all'));
+$rawTypeFilter = is_string($_GET['typ'] ?? null) ? trim($_GET['typ']) : 'all';
 $typeFilter = $rawTypeFilter;
-$sourceFilter = trim((string)($_GET['source'] ?? 'all'));
-$platformFilter = trim((string)($_GET['platform'] ?? ''));
-$featuredFilter = trim((string)($_GET['featured'] ?? 'all'));
+$sourceFilter = is_string($_GET['source'] ?? null) ? trim($_GET['source']) : 'all';
+$platformFilter = is_string($_GET['platform'] ?? null) ? trim($_GET['platform']) : '';
+$featuredFilter = is_string($_GET['featured'] ?? null) ? trim($_GET['featured']) : 'all';
 
-$allowedStatusFilters = ['all', 'pending', 'published', 'hidden'];
+$allowedStatusFilters = ['all', 'draft', 'pending', 'published', 'hidden'];
 $allowedSourceFilters = ['all', 'local', 'external', 'hybrid'];
 $allowedFeaturedFilters = ['all', 'featured', 'regular'];
 if (!in_array($statusFilter, $allowedStatusFilters, true)) {
@@ -65,7 +65,9 @@ if ($q !== '') {
     }
 }
 
-if ($statusFilter === 'pending') {
+if ($statusFilter === 'draft') {
+    $whereParts[] = "d.status = 'draft'";
+} elseif ($statusFilter === 'pending') {
     $whereParts[] = "COALESCE(d.status,'published') = 'pending'";
 } elseif ($statusFilter === 'published') {
     $whereParts[] = "COALESCE(d.status,'published') = 'published' AND d.is_published = 1";
@@ -103,7 +105,15 @@ if ($featuredFilter === 'featured') {
 }
 
 $whereSql = 'WHERE ' . implode(' AND ', $whereParts);
-$currentListUrl = BASE_URL . '/admin/downloads.php' . (!empty($_SERVER['QUERY_STRING']) ? '?' . $_SERVER['QUERY_STRING'] : '');
+$currentListUrl = appendUrlQuery(BASE_URL . '/admin/downloads.php', [
+    'q' => $q,
+    'status' => $statusFilter !== 'all' ? $statusFilter : null,
+    'typ' => $typeFilter !== 'all' ? $typeFilter : null,
+    'kat' => $categoryFilter,
+    'source' => $sourceFilter !== 'all' ? $sourceFilter : null,
+    'platform' => $platformFilter,
+    'featured' => $featuredFilter !== 'all' ? $featuredFilter : null,
+]);
 
 $stmt = $pdo->prepare(
     "SELECT d.id, d.title, d.slug, d.download_type, d.dl_category_id, COALESCE(c.name, '') AS category_name,
@@ -132,7 +142,9 @@ adminHeader('Ke stažení');
 <?php if ($deleteErrorMessage !== ''): ?><p id="download-delete-error" class="error" role="alert" aria-atomic="true"><?= h($deleteErrorMessage) ?></p><?php endif; ?>
 <p><a href="download_form.php" class="btn">+ Přidat položku</a></p>
 
-<form method="get" class="button-row button-row--baseline admin-stack-sm">
+<form method="get">
+  <fieldset class="admin-filter-fieldset button-row button-row--baseline admin-stack-sm">
+    <legend class="sr-only">Filtrování položek ke stažení</legend>
   <div>
     <label for="q">Hledat</label>
     <input type="search" id="q" name="q" placeholder="Název, popis, platforma, požadavky…"
@@ -143,6 +155,7 @@ adminHeader('Ke stažení');
     <select id="status" name="status">
       <option value="all"<?= $statusFilter === 'all' ? ' selected' : '' ?>>Vše</option>
       <option value="published"<?= $statusFilter === 'published' ? ' selected' : '' ?>>Publikované</option>
+      <option value="draft"<?= $statusFilter === 'draft' ? ' selected' : '' ?>>Koncepty</option>
       <option value="pending"<?= $statusFilter === 'pending' ? ' selected' : '' ?>>Čekající</option>
       <option value="hidden"<?= $statusFilter === 'hidden' ? ' selected' : '' ?>>Skryté</option>
     </select>
@@ -197,6 +210,7 @@ adminHeader('Ke stažení');
   <?php if ($q !== '' || $statusFilter !== 'all' || $categoryFilter !== null || $typeFilter !== 'all' || $sourceFilter !== 'all' || $platformFilter !== '' || $featuredFilter !== 'all'): ?>
     <a href="downloads.php" class="btn">Zrušit filtr</a>
   <?php endif; ?>
+  </fieldset>
 </form>
 
 <?php if (empty($items)): ?>
@@ -298,7 +312,9 @@ adminHeader('Ke stažení');
         </td>
         <td><?= $download['author_name'] ? h((string)$download['author_name']) : '<em>–</em>' ?></td>
         <td>
-          <?php if ($download['status'] === 'pending'): ?>
+          <?php if ($download['status'] === 'draft'): ?>
+            <strong>Koncept</strong>
+          <?php elseif ($download['status'] === 'pending'): ?>
             <strong class="status-badge status-badge--pending">Čeká na schválení</strong>
           <?php elseif ((int)$download['is_published'] === 1): ?>
             Publikováno

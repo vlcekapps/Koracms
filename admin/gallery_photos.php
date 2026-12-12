@@ -2,6 +2,7 @@
 require_once __DIR__ . '/layout.php';
 requireCapability('content_manage_shared', 'Přístup odepřen. Pro správu galerie nemáte potřebné oprávnění.');
 
+requireModuleEnabled('gallery');
 $albumId = inputInt('get', 'album_id');
 if ($albumId === null) {
     header('Location: ' . BASE_URL . '/admin/gallery_albums.php');
@@ -9,7 +10,7 @@ if ($albumId === null) {
 }
 
 $pdo = db_connect();
-$albumStmt = $pdo->prepare("SELECT * FROM cms_gallery_albums WHERE id = ?");
+$albumStmt = $pdo->prepare("SELECT * FROM cms_gallery_albums WHERE id = ? AND deleted_at IS NULL");
 $albumStmt->execute([$albumId]);
 $album = $albumStmt->fetch();
 if (!$album) {
@@ -18,7 +19,7 @@ if (!$album) {
 }
 $album = hydrateGalleryAlbumPresentation($album);
 
-$q = trim($_GET['q'] ?? '');
+$q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
 $statusFilter = in_array($_GET['status'] ?? '', ['all', 'pending', 'published', 'hidden'], true)
     ? (string)$_GET['status']
     : 'all';
@@ -80,7 +81,9 @@ $reorderDisabledReason = 'Rychlé přesuny fungují při řazení podle pořadí
 
 <p><a href="<?= BASE_URL ?>/admin/gallery_photo_form.php?album_id=<?= (int)$album['id'] ?>" class="btn">+ Přidat fotografie</a></p>
 
-<form method="get" class="button-row button-row--baseline admin-stack-sm">
+<form method="get">
+  <fieldset class="admin-filter-fieldset button-row button-row--baseline admin-stack-sm">
+    <legend class="sr-only">Filtrování fotografií v albu</legend>
   <input type="hidden" name="album_id" value="<?= (int)$album['id'] ?>">
   <div>
     <label for="q" class="visually-hidden">Hledat ve fotografiích</label>
@@ -114,6 +117,7 @@ $reorderDisabledReason = 'Rychlé přesuny fungují při řazení podle pořadí
   <?php if ($q !== '' || $statusFilter !== 'all' || $metadataFilter !== 'all' || $sortFilter !== 'position'): ?>
     <a href="<?= BASE_URL ?>/admin/gallery_photos.php?album_id=<?= (int)$album['id'] ?>" class="btn">Zrušit filtr</a>
   <?php endif; ?>
+  </fieldset>
 </form>
 
 <?php if (empty($photos)): ?>
@@ -126,7 +130,7 @@ $reorderDisabledReason = 'Rychlé přesuny fungují při řazení podle pořadí
     <?php endif; ?>
   </p>
 <?php else: ?>
-  <?= bulkActions('gallery_photos', BASE_URL . '/admin/gallery_photos.php?album_id=' . (int)$album['id'], 'Hromadné akce s fotografiemi', 'fotografie') ?>
+  <?= bulkActions('gallery_photos', $currentUrl, 'Hromadné akce s fotografiemi', 'fotografie') ?>
   <div class="table-responsive">
   <table>
     <caption>Fotografie v albu „<?= h($album['name']) ?>”</caption>
@@ -194,17 +198,11 @@ $reorderDisabledReason = 'Rychlé přesuny fungují při řazení podle pořadí
                 <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
                 <input type="hidden" name="module" value="gallery_photos">
                 <input type="hidden" name="id" value="<?= (int)$photo['id'] ?>">
-                <input type="hidden" name="redirect" value="<?= h(BASE_URL) ?>/admin/gallery_photos.php?album_id=<?= (int)$album['id'] ?>">
+                <input type="hidden" name="redirect" value="<?= h($currentUrl) ?>">
                 <button type="submit" class="btn btn-success">Schválit</button>
               </form>
             <?php endif; ?>
-            <form method="post" action="<?= BASE_URL ?>/admin/gallery_photo_delete.php"
-                  data-confirm="Smazat tuto fotografii?">
-              <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
-              <input type="hidden" name="id" value="<?= (int)$photo['id'] ?>">
-              <input type="hidden" name="album_id" value="<?= (int)$album['id'] ?>">
-              <button type="submit" class="btn btn-danger">Smazat</button>
-            </form>
+            <?php adminRenderTrashForm('gallery_photo', (int)$photo['id'], (string)$photo['label'], $currentUrl); ?>
           </td>
         </tr>
       <?php endforeach; ?>
