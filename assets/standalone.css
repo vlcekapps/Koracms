@@ -11,6 +11,7 @@
 }
 
 .standalone-page--maintenance {
+  max-width: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -133,8 +134,12 @@
 }
 
 .maintenance-box {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
   max-width: 30rem;
-  padding: 2rem 3rem;
+  padding: clamp(1rem, 5vw, 2rem);
+  overflow-wrap: anywhere;
   text-align: center;
   background: #fff;
   border-radius: 8px;
@@ -144,4 +149,21 @@
 .maintenance-box h1 {
   margin-top: 0;
   font-size: 1.6rem;
+}
+
+.maintenance-box p {
+  white-space: pre-line;
+}
+
+.standalone-page--transcript {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.standalone-page--transcript :is(img, video, audio, iframe, pre) {
+  max-width: 100%;
+}
+
+.standalone-page--transcript pre {
+  white-space: pre-wrap;
 }

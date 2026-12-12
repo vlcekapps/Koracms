@@ -5,6 +5,7 @@ require_once __DIR__ . '/../db.php';
 $isHeadRequest = requireReadOnlyHttpMethod();
 session_write_close();
 header_remove('Set-Cookie');
+checkMaintenanceMode('text');
 if (!isModuleEnabled('appmarket')) {
     sendFileDownloadNotFound('Soubor nebyl nalezen.', $isHeadRequest);
 }

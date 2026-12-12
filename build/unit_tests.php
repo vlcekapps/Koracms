@@ -1637,6 +1637,15 @@ assert_equals(
     'media with alt and rights metadata is complete'
 );
 
+test_section('RSS XML');
+$xmlSample = 'Čaj "Earl Grey" & <jazz> ]]>' . chr(1) . chr(255);
+$xmlEscaped = feedXml($xmlSample);
+$xmlDocument = new DOMDocument();
+assert_true($xmlDocument->loadXML('<item title="' . $xmlEscaped . '">' . $xmlEscaped . '</item>', LIBXML_NONET), 'RSS text and attribute parse');
+$xmlExpected = 'Čaj "Earl Grey" & <jazz> ]]>' . "\u{FFFD}\u{FFFD}";
+assert_equals($xmlExpected, $xmlDocument->documentElement?->getAttribute('title'), 'RSS attribute keeps quotes');
+assert_equals($xmlExpected, $xmlDocument->documentElement?->textContent, 'RSS text keeps CDATA terminator and replaces invalid characters');
+
 test_section('blog cache invalidation');
 foreach (['_CMS_BLOGS_CACHE', '_CMS_BLOG_MEMBERSHIPS_ENABLED_CACHE', '_CMS_BLOG_MEMBERSHIP_CACHE', '_CMS_BLOG_MEMBERSHIP_BLOG_MAP_CACHE'] as $cacheKey) {
     $GLOBALS[$cacheKey] = ['stale'];

@@ -2,6 +2,7 @@
 require_once __DIR__ . '/db.php';
 
 $isHeadRequest = requireReadOnlyHttpMethod();
+checkMaintenanceMode('text');
 sendReadOnlyContentHeaders('application/xml; charset=UTF-8', $isHeadRequest);
 
 $pdo = db_connect();
@@ -492,7 +493,7 @@ if (isModuleEnabled('food')) {
         $foodCards = $pdo->query(
             "SELECT id, slug, COALESCE(updated_at, created_at, valid_from) AS sitemap_lastmod
              FROM cms_food_cards
-             WHERE status = 'published' AND is_published = 1
+             WHERE " . foodCardPublicVisibilitySql() . "
              ORDER BY COALESCE(valid_from, created_at) DESC, id DESC"
         )->fetchAll();
         foreach ($foodCards as $foodCard) {

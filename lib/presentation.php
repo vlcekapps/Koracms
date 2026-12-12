@@ -2447,6 +2447,11 @@ function normalizePodcastPersonUrl(string $value): string
     return normalizeHttpExternalUrl($value);
 }
 
+function feedXml(string $value): string
+{
+    return htmlspecialchars($value, ENT_QUOTES | ENT_XML1 | ENT_SUBSTITUTE | ENT_DISALLOWED, 'UTF-8');
+}
+
 /**
  * @param array<string, mixed> $person
  */
@@ -2470,11 +2475,11 @@ function podcastPersonFeedTag(array $person, string $indent = ''): string
     }
     $attributeHtml = '';
     foreach ($attributes as $attribute => $value) {
-        $attributeHtml .= ' ' . $attribute . '="' . htmlspecialchars($value, ENT_XML1, 'UTF-8') . '"';
+        $attributeHtml .= ' ' . $attribute . '="' . feedXml($value) . '"';
     }
 
     return $indent . '<podcast:person' . $attributeHtml . '>'
-        . htmlspecialchars($name, ENT_XML1, 'UTF-8') . '</podcast:person>';
+        . feedXml($name) . '</podcast:person>';
 }
 
 /**

@@ -14,6 +14,15 @@ Záznam je povinný u nového nebo podstatně změněného formuláře, dialogu,
 
 ## Rozhodnutí
 
+### 2026-12-12: Údržba webu, přístup k RSS a samostatný přepis
+
+- Datum a rozsah: RC2-94 až RC2-100. Nastavení údržby, systémová stránka, App Market, RSS, mapa webu, kapitoly a přepis podcastu.
+- Dotčená kritéria: `1.3.1`, `1.4.10`, `2.4.1`, `2.4.2`, `2.4.4`, `2.4.7`, `3.3.2`, `4.1.2`.
+- Rozhodnutí: obě pole nastavení mají nápovědu. Zpráva pro návštěvníky má neprázdný výchozí text, zachová řádky a dovolí zalomení dlouhého slova. Přepis poskytuje přeskočení na obsah, nadpis a návrat s názvem epizody. Náhledy, strojové výstupy a stav údržby nemění ovládání veřejných formulářů. Bez zvýšení stavu v hlavní matici.
+- Automatizovaný důkaz: `build/rc_maintenance_http.php` kontroluje nápovědu a zprávy pro jednotlivé role. `build/http_integration.php` ověřuje vazby nadpisu, cíl přeskočení, stylopis, návrat na epizodu a nedostupnost skrytého přepisu. Testy RSS načítají výsledné XML, test Koše ověřuje přítomnost cílů v mapě webu.
+- Ověření v prohlížeči 12. 12. 2026: na lokální stránce údržby první Tab vybral odkaz „Přeskočit na obsah“, Enter přesunul fokus na hlavní oblast `#obsah`. Při šířce 320 CSS px byl fokus viditelný a výchozí zpráva nevyžadovala vodorovný posuv.
+- Zbývající ruční ověření: NVDA ve Firefoxu, dlouhá vlastní zpráva, přepis a zvětšení 200–400 % podle protokolu. Vlastní přepis a alternativy vložených médií jsou odpovědností autora.
+
 ### 2026-12-12: Viditelnost alb, popisy fotografií a dostupné cíle
 
 - Datum a rozsah: Galerie, náhledy, widgety, výběr obsahu, dynamické karty, vyhledávání a obnova nastavení v požadavku. RC2-88 až RC2-93.

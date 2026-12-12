@@ -2,14 +2,20 @@
 require_once __DIR__ . '/db.php';
 
 $isHeadRequest = requireReadOnlyHttpMethod();
+checkMaintenanceMode('text');
 
 $siteName = getSetting('site_name', 'Kora CMS');
 $siteDesc = getSetting('site_description', '');
 $pdo = db_connect();
 
-$feedBlogSlug = trim((string)($_GET['blog'] ?? ''));
-$feedCategoryInput = trim((string)($_GET['category'] ?? ''));
-$feedTagInput = trim((string)($_GET['tag'] ?? ''));
+foreach (['blog', 'category', 'tag'] as $parameter) {
+    if (isset($_GET[$parameter]) && !is_string($_GET[$parameter])) {
+        sendReadOnlyNotFoundResponse('Požadovaný RSS kanál nebyl nalezen.', $isHeadRequest);
+    }
+}
+$feedBlogSlug = trim($_GET['blog'] ?? '');
+$feedCategoryInput = trim($_GET['category'] ?? '');
+$feedTagInput = trim($_GET['tag'] ?? '');
 $feedCategorySlug = blogCategorySlug($feedCategoryInput);
 $feedTagSlug = blogTagSlug($feedTagInput);
 $feedBlog = null;
@@ -26,6 +32,9 @@ if ($hasInvalidTaxonomyInput) {
 }
 
 if ($feedBlogSlug !== '') {
+    if (!isModuleEnabled('blog')) {
+        sendReadOnlyNotFoundResponse('Blog nebyl nalezen.', $isHeadRequest);
+    }
     $feedBlog = getBlogBySlug($feedBlogSlug);
     if (!$feedBlog) {
         $legacyBlog = getBlogByLegacySlug($feedBlogSlug);
@@ -129,11 +138,11 @@ if ($isHeadRequest) {
 echo '<?xml version="1.0" encoding="UTF-8"?>';
 ?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
 <channel>
-  <title><?= h($channelTitle) ?></title>
-  <link><?= h($channelLink) ?></link>
-  <description><?= h($channelDescription) ?></description>
+  <title><?= feedXml($channelTitle) ?></title>
+  <link><?= feedXml($channelLink) ?></link>
+  <description><?= feedXml($channelDescription) ?></description>
   <language>cs</language>
-  <atom:link href="<?= h($selfUrl) ?>" rel="self" type="application/rss+xml"/>
+  <atom:link href="<?= feedXml($selfUrl) ?>" rel="self" type="application/rss+xml"/>
 
 <?php if (isModuleEnabled('blog')): ?>
 <?php
@@ -182,13 +191,13 @@ $articles = $articleStmt->fetchAll();
 ?>
 <?php foreach ($articles as $article): ?>
   <item>
-    <title><?= htmlspecialchars((string)$article['title'], ENT_XML1 | ENT_QUOTES, 'UTF-8') ?></title>
-    <link><?= h(articlePublicUrl($article)) ?></link>
-    <guid isPermaLink="true"><?= h(articlePublicUrl($article)) ?></guid>
+    <title><?= feedXml((string)$article['title']) ?></title>
+    <link><?= feedXml(articlePublicUrl($article)) ?></link>
+    <guid isPermaLink="true"><?= feedXml(articlePublicUrl($article)) ?></guid>
     <pubDate><?= date('r', strtotime((string)($article['publish_at'] ?? $article['created_at']))) ?></pubDate>
     <?php $articleDescription = trim((string)($article['perex'] ?? '')) !== '' ? (string)$article['perex'] : articleExcerpt((string)($article['content'] ?? ''), 300); ?>
     <?php if ($articleDescription !== ''): ?>
-    <description><?= htmlspecialchars($articleDescription, ENT_XML1 | ENT_QUOTES, 'UTF-8') ?></description>
+    <description><?= feedXml($articleDescription) ?></description>
     <?php endif; ?>
   </item>
 <?php endforeach; ?>
@@ -208,11 +217,11 @@ $articles = $articleStmt->fetchAll();
     ?>
 <?php foreach ($newsItems as $newsItem): ?>
   <item>
-    <title><?= htmlspecialchars(newsTitleCandidate((string)($newsItem['title'] ?? ''), (string)($newsItem['content'] ?? '')), ENT_XML1 | ENT_QUOTES, 'UTF-8') ?></title>
-    <link><?= h(newsPublicUrl($newsItem)) ?></link>
-    <guid isPermaLink="true"><?= h(newsPublicUrl($newsItem)) ?></guid>
+    <title><?= feedXml(newsTitleCandidate((string)($newsItem['title'] ?? ''), (string)($newsItem['content'] ?? ''))) ?></title>
+    <link><?= feedXml(newsPublicUrl($newsItem)) ?></link>
+    <guid isPermaLink="true"><?= feedXml(newsPublicUrl($newsItem)) ?></guid>
     <pubDate><?= date('r', strtotime((string)$newsItem['created_at'])) ?></pubDate>
-    <description><?= htmlspecialchars(newsExcerpt((string)$newsItem['content'], 300), ENT_XML1 | ENT_QUOTES, 'UTF-8') ?></description>
+    <description><?= feedXml(newsExcerpt((string)$newsItem['content'], 300)) ?></description>
   </item>
 <?php endforeach; ?>
 <?php endif; ?>

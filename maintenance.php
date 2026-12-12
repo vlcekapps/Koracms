@@ -8,14 +8,17 @@ if (!function_exists('getSetting')) {
 }
 
 $_siteName = getSetting('site_name', 'Kora CMS');
-$_msg      = getSetting(
-    'maintenance_text',
-    'Právě probíhá údržba webu. Brzy budeme zpět, děkujeme za trpělivost.'
-);
+$_msg = trim(getSetting('maintenance_text', ''));
+if ($_msg === '') {
+    $_msg = 'Zkuste to prosím později. Děkujeme za trpělivost.';
+}
 
 if (!headers_sent()) {
-    http_response_code(503);
-    header('Retry-After: 3600');
+    sendMaintenanceHeaders();
+    header('Content-Type: text/html; charset=UTF-8');
+}
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') {
+    exit;
 }
 ?><!DOCTYPE html>
 <html lang="cs">
@@ -27,7 +30,7 @@ if (!headers_sent()) {
 </head>
 <body class="standalone-page standalone-page--maintenance">
 <a href="#obsah" class="skip-link">Přeskočit na obsah</a>
-<main id="obsah" class="maintenance-box">
+<main id="obsah" class="maintenance-box" tabindex="-1">
   <h1>Probíhá údržba</h1>
   <p><?= h($_msg) ?></p>
 </main>

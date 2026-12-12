@@ -210,7 +210,7 @@ GA4 Measurement ID zadejte v administraci: **Obecná nastavení → Google Analy
 
 ### Režim údržby
 
-V administraci: **Obecná nastavení → Provoz webu → Zapnout režim údržby**. Návštěvníci uvidí stránku s vlastním textem a HTTP kódem 503. Přihlášení administrátoři vidí web normálně.
+V administraci: **Obecná nastavení → Provoz webu → Zapnout režim údržby**. Návštěvníci včetně přihlášených zákazníků uvidí stránku se zprávou a HTTP kódem 503. Výjimku mají jen přihlášení uživatelé s přístupem do administrace. Jejich náhled se neukládá do mezipaměti.
 
 ### Cron token
 
@@ -795,7 +795,7 @@ Vytvoření nebo obnova důvěryhodné baseline vyžaduje kontrolu aktuálního 
 
 ### Režim údržby
 
-V administraci: **Obecná nastavení → Provoz webu**. Zapne stránku údržby s HTTP 503 pro návštěvníky. Přihlášení administrátoři vidí web normálně.
+Při [zapnuté údržbě](#režim-údržby) vracejí také RSS, mapa webu a služby App Marketu stav `503` s `Retry-After: 3600`. Aktualizační a publikační API vrací chybu `maintenance` v JSON. Automatické publikování zopakujte po vypnutí údržby. Údržba CMS nezastavuje cron ani provozní kontroly a nenahrazuje odstávku na úrovni hostingu.
 
 ### Health check
 

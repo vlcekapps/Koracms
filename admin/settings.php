@@ -401,10 +401,11 @@ adminHeader('Nastavení webu');
         Zapnout režim údržby
       </label>
     </div>
-    <small id="maintenance-mode-help" class="field-help">Přihlášení administrátoři vidí web normálně.</small>
+    <small id="maintenance-mode-help" class="field-help">Web uvidí jen přihlášení uživatelé s přístupem do administrace. Pro ostatní se dočasně pozastaví i RSS, mapa webu a služby App Marketu.</small>
     <label for="maintenance_text">Zpráva pro návštěvníky</label>
     <textarea id="maintenance_text" name="maintenance_text"
-              rows="2"><?= h($formState['maintenance_text']) ?></textarea>
+              rows="2" aria-describedby="maintenance-text-help"><?= h($formState['maintenance_text']) ?></textarea>
+    <small id="maintenance-text-help" class="field-help">Ponecháte-li pole prázdné, zobrazí se výchozí zpráva. Každý nový řádek se zachová.</small>
 
     <?php if (isModuleEnabled('chat')): ?>
     <label for="chat_retention_days">Mazat vyřízené chat zprávy po kolika dnech</label>

@@ -1,8 +1,8 @@
 <?php
 
 require_once __DIR__ . '/../db.php';
-checkMaintenanceMode();
 $isHeadRequest = requireReadOnlyHttpMethod();
+checkMaintenanceMode('json');
 
 if (!isModuleEnabled('podcast')) {
     sendReadOnlyNotFoundResponse('Kapitoly nejsou dostupné.', $isHeadRequest);
@@ -15,7 +15,7 @@ if ($episodeId === null || $episodeId < 1) {
 
 $pdo = db_connect();
 $episodeStmt = $pdo->prepare(
-    "SELECT p.*, s.status AS show_status, s.is_published AS show_is_published
+    "SELECT p.*, s.status AS show_status, s.is_published AS show_is_published, s.deleted_at AS show_deleted_at
      FROM cms_podcasts p
      INNER JOIN cms_podcast_shows s ON s.id = p.show_id
      WHERE p.id = ? LIMIT 1"
@@ -49,10 +49,10 @@ if (!is_string($json)) {
     sendReadOnlyNotFoundResponse('Kapitoly nebyly nalezeny.', $isHeadRequest);
 }
 $etag = '"' . hash('sha256', $json) . '"';
-header('Cache-Control: public, max-age=300');
+header('Cache-Control: public, no-cache, must-revalidate');
 header('ETag: ' . $etag);
 header('Last-Modified: ' . storedFileHttpDate($updatedTimestamp));
-if (storedFileRequestValidatorsMatch($etag, $updatedTimestamp)) {
+if (storedFileRequestValidatorsMatch($etag, null)) {
     http_response_code(304);
     exit;
 }

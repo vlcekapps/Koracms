@@ -5,6 +5,7 @@ require_once __DIR__ . '/../db.php';
 $isHeadRequest = requireReadOnlyHttpMethod();
 session_write_close();
 header_remove('Set-Cookie');
+checkMaintenanceMode('json');
 if (!isModuleEnabled('appmarket')) {
     appmarketSendJson(404, ['error' => 'appmarket_disabled'], false, $isHeadRequest);
 }

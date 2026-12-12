@@ -144,6 +144,9 @@ function rcBulkTrashHttpChecks(PDO $pdo, string $baseUrl, array $session): array
                     return;
                 }
                 $path = $module === 'food' ? foodCardPublicPath(['slug' => $slug]) : downloadPublicPath(['slug' => $slug]);
+                $sitemap = fetchUrl($root . '/sitemap.php', '', 0);
+                $check(httpIntegrationStatusCode($sitemap) === 200 && str_contains($sitemap['body'], $path . '</loc>') === $visible,
+                    $module . ': sitemap ignored trash state, expected visible=' . (int)$visible);
                 $response = fetchUrl($root . '/search.php?q=' . $slug, '', 0);
                 $check(httpIntegrationStatusCode($response) === 200 && str_contains($response['body'], 'href="' . $path . '"') === $visible,
                     $module . ': search ignored trash state, expected visible=' . (int)$visible);

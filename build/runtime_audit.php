@@ -10231,8 +10231,15 @@ foreach ([
     }
 }
 if (!str_contains($maintenanceSource, '<a href="#obsah" class="skip-link">')
-    || !str_contains($maintenanceSource, '<main id="obsah" class="maintenance-box">')) {
+    || !str_contains($maintenanceSource, '<main id="obsah" class="maintenance-box" tabindex="-1">')) {
     $standalonePageIssues[] = 'maintenance.php is missing skip link or main content target';
+}
+if (!str_contains($uiSource, "isLoggedIn() && currentUserHasCapability('admin_access')")
+    || !str_contains($maintenanceSource, 'sendMaintenanceHeaders();')
+    || !str_contains($feedSource, "checkMaintenanceMode('text');")
+    || !str_contains($podcastFeedSource, "checkMaintenanceMode('text');")
+    || !str_contains($podcastFeedSource, 'sendNoStoreNoIndexHeaders();')) {
+    $standalonePageIssues[] = 'Maintenance or private feed preview protection is missing';
 }
 if ($standalonePageIssues === []) {
     echo "OK\n";

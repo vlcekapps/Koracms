@@ -1,5 +1,21 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Údržba, RSS a přepisy, 2026-12-12
+
+Výchozí revize `acda03a0`. Rozsah: režim údržby a nastavení, App Market, mapa webu, blog, podcasty, Food a Ke stažení. Bez změny datového modelu, instalace, migrace, exportu, URL a verze.
+
+| ID | Priorita | Nález | Oprava a důkaz |
+|---|---|---|---|
+| RC2-94 | P1 | Výjimka z údržby se vztahovala i na veřejné zákaznické účty. | Nutný je přístup do administrace. Redakční náhled má zákaz ukládání a indexace. HTTP test s přihlášeným zákazníkem, správcem a anonymním návštěvníkem. |
+| RC2-95 | P1 | RSS, mapa webu a služby App Marketu během údržby pokračovaly v běžném provozu. | Kontrola před vyřízením požadavku, 503 se lhůtou pro opakování, pro API odpověď v JSON. Test zahrnuje i HEAD, zakázaný POST, sociální náhled, nápovědu a prázdnou zprávu. |
+| RC2-96 | P1 | RSS neveřejného pořadu mělo hlavičky pro veřejnou mezipaměť. | Přístup jen pro správu sdíleného obsahu, bez ukládání a bez podmíněného vracení 304. HTTP test skryje pořad a ověří oba druhy přístupu. |
+| RC2-97 | P2 | Uvozovky v atributech, konec CDATA v popisu a řídicí znaky mohly porušit XML. Změny ve stejné sekundě mohly zachovat stejný identifikátor kanálu. | Oba RSS výstupy používají společné kódování. Podcast ověřuje obsah, nikoli jen čas. Test přes DOM v jednotkové i HTTP sadě. |
+| RC2-98 | P2 | Cílené RSS neodmítalo vypnutý blog a mapa webu mohla nabízet lístky v Koši. | Neplatné filtry a nedostupný blog vracejí 404, obecný kanál zůstává funkční. Mapa kontroluje stejnou viditelnost jako Food. Test Koše i obnovy zahrnuje také Ke stažení. |
+| RC2-99 | P2 | Samostatný přepis neměl přeskočení na obsah ani snadnou cestu na epizodu. | Pojmenovaná hlavní oblast, viditelný fokus, odkaz na epizodu a zalamování. HTTP test ověřuje cíle a skrytí pořadu. |
+| RC2-100 | P2 | Kapitoly nabízely pětiminutovou mezipaměť bez ověření dostupnosti a při údržbě odpovídaly HTML. | Vynucené ověření před použitím uložené odpovědi. HTTP test kontroluje skrytí pořadu i odpověď 503 ve formátu JSON. |
+
+Důkazy: `build/rc_maintenance_http.php`, `build/rc_bulk_trash_http.php`, `build/http_integration.php`, `build/unit_tests.php` a `build/runtime_audit.php`. Ruční ověření je v [protokolu přístupnosti](accessibility/manual-test-protocol.md). Provozní endpointy a odhlášení zůstávají dostupné. Údržba není ochranou statických souborů obsluhovaných přímo hostingem.
+
 ## Veřejná dostupnost a alternativní texty, 2026-12-12
 
 Výchozí revize `537e58d6`. Rozsah: Galerie včetně souborů, veřejné vyhledávání, výběr obsahu, widgety, mapa webu a dynamické karty modulů. Bez změny schématu, instalace, migrace, exportu, URL a verze.

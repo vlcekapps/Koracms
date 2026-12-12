@@ -359,22 +359,46 @@ function faviconTag(): string
 
 /**
  * Pokud je zapnut režim údržby, zobrazí stránku údržby a ukončí skript.
- * Přihlášení administrátoři nejsou omezeni.
+ * Redakce může web zkontrolovat, veřejný účet údržbu neobchází.
  */
-function checkMaintenanceMode(): void
+function checkMaintenanceMode(string $format = 'html'): void
 {
     if (getSetting('maintenance_mode', '0') !== '1') {
         return;
     }
-    if (isLoggedIn()) {
+    if (isLoggedIn() && currentUserHasCapability('admin_access')) {
+        // I soubory a kanály, které později nastavují vlastní cache, jsou nyní jen náhled.
+        sendNoStoreNoIndexHeaders();
+        header_register_callback('sendNoStoreNoIndexHeaders');
         return;
     }
-    $script = $_SERVER['SCRIPT_FILENAME'] ?? '';
-    if (str_ends_with($script, DIRECTORY_SEPARATOR . 'maintenance.php')) {
-        return;
+    if ($format === 'html') {
+        require dirname(__DIR__) . '/maintenance.php';
+        exit;
     }
-    include dirname(__DIR__) . '/maintenance.php';
+
+    sendMaintenanceHeaders();
+    $isHead = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD';
+    if ($format === 'json') {
+        sendOperationalJsonHeaders();
+        if (!$isHead) {
+            echo jsonResponsePayload(['error' => 'maintenance'], false);
+        }
+    } else {
+        sendContentTypeNoSniffHeaders('text/plain; charset=UTF-8');
+        if (!$isHead) {
+            echo 'Probíhá údržba webu. Zkuste to prosím později.';
+        }
+    }
     exit;
+}
+
+function sendMaintenanceHeaders(): void
+{
+    http_response_code(503);
+    header('Retry-After: 3600');
+    sendNoStoreNoIndexHeaders();
+    sendNoSniffHeader();
 }
 
 /**

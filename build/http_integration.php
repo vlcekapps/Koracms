@@ -16,6 +16,7 @@ require_once __DIR__ . '/../cron.php';
 require_once __DIR__ . '/http_test_helpers.php';
 require_once __DIR__ . '/rc_publication_http.php';
 require_once __DIR__ . '/rc_session_security_http.php';
+require_once __DIR__ . '/rc_maintenance_http.php';
 require_once __DIR__ . '/rc2_modules_http.php';
 require_once __DIR__ . '/rc_reservations_audit_http.php';
 require_once __DIR__ . '/rc_food_media_usage_http.php';
@@ -749,6 +750,7 @@ try {
     ], 'kora-http-settings-admin');
 
     httpIntegrationPrintResult('rc2_trash_integrity_http', rc2TrashHttpChecks($pdo, $baseUrl, $adminSession), $failures);
+    httpIntegrationPrintResult('rc2_maintenance_http', rcMaintenanceHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_gallery_file_boundaries_http', rc2GalleryFileHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_recipe_integrity_http', rc2RecipeIntegrityHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_reservations_audit_http', rcReservationAuditHttpChecks($pdo, $baseUrl, $adminSession), $failures);
@@ -1975,8 +1977,69 @@ try {
     );
     if (httpIntegrationStatusCode($podcastTranscriptResponse) !== 200
         || !httpIntegrationHeaderContains($podcastTranscriptResponse, 'Content-Type', 'text/html; charset=UTF-8')
+        || !str_contains($podcastTranscriptResponse['body'], 'href="#obsah"')
+        || !str_contains($podcastTranscriptResponse['body'], 'id="obsah" tabindex="-1" aria-labelledby="podcast-transcript-heading"')
+        || !str_contains($podcastTranscriptResponse['body'], 'id="podcast-transcript-heading"')
+        || !str_contains($podcastTranscriptResponse['body'], 'assets/standalone.css')
+        || !str_contains($podcastTranscriptResponse['body'], 'href="' . h(podcastEpisodePublicPath([
+            'show_slug' => $podcastEpisodeValidationShowSlug, 'slug' => 'http-externi-epizoda',
+        ])) . '">Přejít na epizodu')
         || !str_contains($podcastTranscriptResponse['body'], 'Veřejný HTTP přepis epizody.')) {
         $podcastFeedIntegrityIssues[] = 'veřejný endpoint přepisu nevrátil HTML přepis veřejné epizody';
+    }
+    $rssTestUrl = $baseUrl . BASE_URL . '/podcast/feed.php?slug=' . rawurlencode($podcastEpisodeValidationShowSlug);
+    $transcriptTestUrl = $baseUrl . BASE_URL . '/podcast/transcript.php?id=' . $podcastFeedEpisodeId;
+    $rssValidator = 'If-None-Match: ' . httpIntegrationHeaderValue($podcastFeedIntegrityResponse, 'ETag');
+    $textValidator = 'If-None-Match: ' . httpIntegrationHeaderValue($podcastTranscriptResponse, 'ETag');
+    foreach ([$rssTestUrl => $rssValidator, $transcriptTestUrl => $textValidator] as $url => $validator) {
+        $unchanged = fetchUrlWithHeaders($url, [$validator], '', 0);
+        if (httpIntegrationStatusCode($unchanged) !== 304 || $unchanged['body'] !== '') {
+            $podcastFeedIntegrityIssues[] = 'nezměněný kanál nebo přepis nevrátil 304: ' . $url;
+        }
+    }
+    $rssCategory = 'Hudba "Test" & Jazz';
+    $rssHtml = '<p>Ukázka ]]> &amp; text</p>';
+    $rssTestShow = $pdo->prepare('UPDATE cms_podcast_shows SET category = ?, is_published = ?, updated_at = updated_at WHERE id = ?');
+    $rssTestEpisode = $pdo->prepare('UPDATE cms_podcasts SET description = ?, updated_at = updated_at WHERE id = ?');
+    try {
+        $rssTestShow->execute([$rssCategory, 1, $podcastEpisodeValidationShowId]);
+        $rssTestEpisode->execute([$rssHtml . chr(1), $podcastFeedEpisodeId]);
+        $changed = fetchUrlWithHeaders($rssTestUrl, [$rssValidator], '', 0);
+        $xml = new DOMDocument();
+        if (httpIntegrationStatusCode($changed) !== 200 || $changed['body'] === '' || !$xml->loadXML($changed['body'], LIBXML_NONET)) {
+            $podcastFeedIntegrityIssues[] = 'změněné RSS nevrátilo aktuální a platné XML';
+        } else {
+            if ($xml->getElementsByTagNameNS('http://www.itunes.com/dtds/podcast-1.0.dtd', 'category')->item(0)?->getAttribute('text') !== $rssCategory) {
+                $podcastFeedIntegrityIssues[] = 'RSS nezachovalo uvozovky v kategorii';
+            }
+            $encodedEpisode = null;
+            foreach ($xml->getElementsByTagName('item') as $rssItem) {
+                if ($rssItem->getElementsByTagName('guid')->item(0)?->textContent === $podcastFeedGuid) {
+                    $encodedEpisode = $rssItem->getElementsByTagNameNS('http://purl.org/rss/1.0/modules/content/', 'encoded')->item(0)?->textContent;
+                    break;
+                }
+            }
+            if ($encodedEpisode !== $rssHtml . "\u{FFFD}") {
+                $podcastFeedIntegrityIssues[] = 'RSS nezachovalo obsah upravené epizody';
+            }
+        }
+        $rssTestShow->execute([$rssCategory, 0, $podcastEpisodeValidationShowId]);
+        foreach ([$rssTestUrl, $transcriptTestUrl, $baseUrl . BASE_URL . '/podcast/chapters.php?id=' . $podcastFeedEpisodeId] as $url) {
+            $hidden = fetchUrlWithHeaders($url, ['If-None-Match: *'], '', 0);
+            if (httpIntegrationStatusCode($hidden) !== 404 || !httpIntegrationHeaderContains($hidden, 'Cache-Control', 'no-store')) {
+                $podcastFeedIntegrityIssues[] = 'skrytý pořad nevrátil 404 bez ukládání: ' . $url;
+            }
+        }
+        $private = fetchUrlWithHeaders($rssTestUrl, [$rssValidator], $adminSession['cookie'], 0);
+        if (httpIntegrationStatusCode($private) !== 200 || !httpIntegrationHeaderContains($private, 'Cache-Control', 'no-store')
+            || !httpIntegrationHeaderContains($private, 'X-Robots-Tag', 'noindex')
+            || !str_contains($private['body'], $podcastFeedGuid)
+            || httpIntegrationHeaderValue($private, 'ETag') !== '') {
+            $podcastFeedIntegrityIssues[] = 'náhled RSS neveřejného pořadu musí zůstat soukromý';
+        }
+    } finally {
+        $rssTestShow->execute(['HTTP technologie', 1, $podcastEpisodeValidationShowId]);
+        $rssTestEpisode->execute(['<p>Test RSS enclosure.</p>', $podcastFeedEpisodeId]);
     }
     if (!httpIntegrationReadOnlyMethodGuardOk(postRawUrl(
         $baseUrl . BASE_URL . '/podcast/transcript.php?id=' . $podcastFeedEpisodeId,
@@ -1995,6 +2058,7 @@ try {
     $podcastChaptersPayload = json_decode($podcastChaptersResponse['body'], true);
     if (httpIntegrationStatusCode($podcastChaptersResponse) !== 200
         || !httpIntegrationHeaderContains($podcastChaptersResponse, 'Content-Type', 'application/json+chapters')
+        || !httpIntegrationHeaderContains($podcastChaptersResponse, 'Cache-Control', 'must-revalidate')
         || !is_array($podcastChaptersPayload)
         || ($podcastChaptersPayload['chapters'][0]['title'] ?? '') !== 'Úvod testovací epizody') {
         $podcastFeedIntegrityIssues[] = 'veřejný endpoint kapitol nevrátil standardní JSON kapitoly';

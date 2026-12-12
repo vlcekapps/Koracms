@@ -72,6 +72,12 @@ Tyto odkazy jsou součástí WCAG 2.2 `3.2.6 Consistent Help` evidence. Pokud no
 
 ---
 
+## Jak ověřit údržbu webu
+
+V **Obecných nastaveních → Provoz webu** můžete vyplnit zprávu pro návštěvníky. Nové řádky zůstanou zachované, při prázdném poli se zobrazí výchozí zpráva. Po zapnutí údržby otevřete web také v anonymním okně. Zprávu má vidět jak anonymní návštěvník, tak přihlášený zákazník. Účet s přístupem do administrace dál uvidí náhled webu.
+
+Během údržby jsou pro veřejnost dočasně nedostupné i mapa webu, oba druhy RSS a služby App Marketu včetně aktualizací a publikování. Odpověď 503 doporučuje opakovat požadavek za hodinu. Nejde o časovač vypnutí údržby. Po dokončení prací ji vypněte a v anonymním okně ověřte web i kanály. Cron se tímto přepínačem nezastaví.
+
 ## Hromadné akce a obnova z Koše
 
 U stránek, událostí, dokumentů Vývěsky, položek Ke stažení, jídelních lístků, anket, Galerie, FAQ a Novinek můžete odebraný obsah obnovit z Koše. Neplatí to pro všechny akce v CMS. Například odstranění kategorií blogu zůstává trvalé.
@@ -289,6 +295,8 @@ Přehledy pořadů a epizod rozlišují stavy `Koncept`, `Čeká na schválení`
 U uložené epizody je dostupná akce `Spravovat kapitoly`. Začátek kapitoly lze zadat jako počet sekund, `MM:SS` nebo `H:MM:SS`; název je povinný a související odkaz i obrázek jsou volitelné veřejné `http://`/`https://` adresy. Kapitoly se automaticky řadí podle času, zobrazují se na veřejném detailu epizody a podcastovým aplikacím se poskytují přes Podcasting 2.0 JSON endpoint.
 
 Vyplněný přepis epizody zůstává viditelný na detailu a RSS feed na něj navíc odkazuje značkou `podcast:transcript`. Samostatný HTML přepis i JSON kapitol podporují jen `GET`/`HEAD`, kontrolují veřejnost epizody a pořadu a používají cache validátory; koncept ani skrytý obsah přes ně nelze načíst.
+
+Na samostatném přepisu lze přeskočit na hlavní obsah a přejít na konkrétní epizodu. Před opětovným použitím uloženého RSS, kapitol a přepisu má klient ověřit jejich aktuálnost. Náhled RSS nezveřejněného pořadu je pouze pro přihlášenou redakci s oprávněním ke správě sdíleného obsahu. Náhled se neukládá do mezipaměti. Dostupnost pořadu pro odběratele ověřte bez přihlášení.
 
 U pořadu lze přes `Spravovat tvůrce pořadu` evidovat moderátory, producenty a další stálé členy týmu. U epizody slouží `Spravovat hosty a tvůrce` pro hosty i osoby, které se podílely jen na daném dílu. Každá osoba má jméno, normalizovanou roli, skupinu `Účinkující` nebo `Tvůrčí tým`, volitelný veřejný profil, obrázek a pořadí.
 

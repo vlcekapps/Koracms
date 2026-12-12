@@ -223,6 +223,13 @@ Nový scénář z 2026-09-05, zatím ručně neprovedený. Kritéria: `1.3.1`, `
 4. Ověřte nedostupný bridge a bezpečně simulované selhání API. Návrh zůstane zachovaný; po nejednoznačném výsledku se má oznámit pokyn nejdřív zkontrolovat repozitář a existující issue připojit, ne slepě opakovat odeslání. Potvrzení vypnutého bridge se testuje vývojářským požadavkem, ne zapojením cizího produkčního účtu.
 5. Až při výslovně schváleném testu externí služby potvrďte platný návrh. Ověřte shodný obsah a štítky na GitHubu, jediný odkaz/historii v CMS a případný webhook. Výsledek, konfiguraci, datum, prohlížeč a NVDA verzi zapište zvlášť; izolovaný automatický test tento reálný průchod nenahrazuje. Vizuální focus, zoom a kontrast ověří vidící tester.
 
+### Údržba webu a přepisy epizod (RC2-94 až RC2-100)
+
+1. Na testovací instalaci projděte ve Firefoxu s NVDA a klávesnicí nastavení údržby. Ověřte popis výjimky pro redakci i nápovědu k prázdné zprávě. Zkuste prázdný text, dva řádky a dlouhý nerozdělený řetězec.
+2. Otevřete web anonymně a s účtem zákazníka. V obou případech musí být srozumitelný důvod odstávky. Ověřte první Tab, viditelný odkaz na obsah a přesun na hlavní oblast po Enteru. Při šířce 320 CSS px a zvětšení 200–400 % musí být celý text dosažitelný bez vodorovného posouvání.
+3. Vypněte údržbu. Otevřete samostatný přepis z RSS. Ověřte název stránky, nadpis se jménem epizody, hlavní oblast a funkci přeskočení. Následující odkaz musí přečíst název epizody, mít viditelný fokus a vést na správnou epizodu.
+4. Zopakujte kontrolu s dlouhým přepisem, českou diakritikou a dlouhými slovy. Poznamenejte zvlášť problémy šablony a problémy v autorském obsahu.
+
 ### Galerie a dostupnost odkazů (RC2-88 až RC2-93)
 
 Ruční průchod dosud neproveden. Na testovacím webu použijte Firefox s NVDA, klávesnici a zvětšení 200 % a 400 %.

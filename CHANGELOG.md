@@ -11,6 +11,9 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- Při údržbě zůstane web dostupný jen účtům s přístupem do administrace. Zákaznický účet už údržbu neobchází. RSS, mapa webu i služby App Marketu oznamují dočasnou nedostupnost. Prázdná zpráva se nahradí výchozím textem.
+- Neveřejný náhled RSS podcastu se neukládá do mezipaměti. Veřejné RSS podcastu, kapitoly a přepis vyžadují před dalším použitím ověření aktuálnosti. Kanály správně zapisují uvozovky a zvláštní znaky v XML. Samostatný přepis má odkaz na epizodu a umožňuje přeskočit na obsah.
+- RSS vypnutého blogu už neposkytuje cílený kanál a mapa webu vynechává jídelní lístky v Koši.
 - Galerie vyžaduje veřejné album i všechny jeho předky. Skrytá větev se nenabízí ve vyhledávání, výběru obsahu, mapě webu, widgetu ani vložené galerii. Kontrola platí také pro přímé adresy fotografií a miniatur. Administrace vysvětluje zděděné skrytí.
 - Widget, galerie v článku i výběr fotografie v editoru respektují zadaný alternativní text. Obálka alba už v odkazu neopakuje jeho název a prázdné album uvádí „0 fotek“.
 - Nastavení widgetu Galerie rozlišuje neveřejná, odstraněná a nedostupná alba. Chybějící nebo neplatná volba nezmění původní omezení na všechny fotografie.
