@@ -196,7 +196,9 @@ define('KORA_STORAGE_DIR', '/cesta/mimo/webroot/kora_storage');
 
 Přímé vytvoření issue z odpovědi Form Builderu vyžaduje kontrolu cílového repozitáře, obsahu, štítků a případného webhooku a potvrzení na serveru. Při odmítnutí nebo chybě API zůstane upravený návrh zachovaný, potvrzení se neopakuje automaticky. Po nejistém výsledku nejdřív zkontrolujte GitHub, aby opakováním nevznikla duplicita. Podrobnosti a odložený ruční test jsou v ACR dokumentaci.
 
-Propojení formulářových odpovědí s GitHub Issues vyžaduje fine-grained token s oprávněním `Issues: Read and write`:
+Připojení existující adresy issue nevyžaduje GitHub token. Při zapnutém webhooku `github_issue_linked` se před uložením vyžaduje také potvrzení předání dat odpovědi. Změna cíle vyžaduje novou kontrolu. Uloženou vazbu nelze druhým odesláním přepsat.
+
+Pouze přímé vytvoření issue přes API vyžaduje fine-grained token s oprávněním `Issues: Read and write`:
 
 ```php
 define('GITHUB_ISSUES_TOKEN', 'ghp_...');

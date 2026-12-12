@@ -2894,6 +2894,54 @@ assert_equals('https://github.com/vlcekapps/Koracms/issues/123', $parsedIssue['u
 $parsedIssueWithFragment = githubIssueParseUrl('https://github.com/vlcekapps/Koracms/issues/123#issuecomment-1');
 assert_equals('https://github.com/vlcekapps/Koracms/issues/123', $parsedIssueWithFragment['url'] ?? '', 'issue URL with fragment parsed');
 assert_equals(null, githubIssueParseUrl('https://example.com/vlcekapps/Koracms/issues/123'), 'non-GitHub issue URL rejected');
+$createdIssueResponse = ['html_url' => 'https://github.com/vlcekapps/Koracms/issues/123', 'number' => 123];
+assert_equals($parsedIssue, githubIssueFromCreateResponse(201, 'vlcekapps/koracms', $createdIssueResponse), 'created issue matches requested repository');
+assert_equals(null, githubIssueFromCreateResponse(200, 'vlcekapps/Koracms', $createdIssueResponse), 'creation requires 201');
+assert_equals(null, githubIssueFromCreateResponse(201, 'owner/other', $createdIssueResponse), 'creation in unexpected repository rejected');
+assert_equals(null, githubIssueFromCreateResponse(201, 'vlcekapps/Koracms', ['number' => 124] + $createdIssueResponse), 'conflicting issue number rejected');
+assert_equals(null, githubIssueFromCreateResponse(201, 'vlcekapps/Koracms', null), 'missing issue response rejected');
+assert_equals($parsedIssue, githubIssueParseUrl('https://github.com/vlcekapps/Koracms/issues/00123/?source=email#note'), 'issue URL drops tracking and normalizes its number');
+foreach (['owner/repo/issues/0', 'owner/repo/issues/2147483648', 'owner/repo/issues/123/extra',
+    'owner/../issues/123', './repo/issues/123', str_repeat('r', 251) . '/repo/issues/1'] as $badIssuePath) {
+    assert_equals(null, githubIssueParseUrl('https://github.com/' . $badIssuePath), 'reject invalid issue path or database overflow');
+}
+
+test_section('GitHub issue webhook review and data minimization');
+$issueHookForm = [
+    'id' => 12, 'title' => 'Podpora', 'slug' => 'podpora', 'webhook_enabled' => 1,
+    'webhook_url' => 'https://example.invalid/private', 'webhook_events' => 'github_issue_created,github_issue_linked',
+];
+$issueHookReview = githubIssueWebhookReview($issueHookForm, 'github_issue_linked', 17);
+assert_true($issueHookReview !== '' && !str_contains($issueHookReview, 'private'), 'review does not expose the webhook URL');
+assert_false($issueHookReview === githubIssueWebhookReview($issueHookForm, 'github_issue_created', 17), 'review bound to event');
+assert_false($issueHookReview === githubIssueWebhookReview($issueHookForm, 'github_issue_linked', 18), 'review bound to submission');
+assert_false($issueHookReview === githubIssueWebhookReview(array_replace($issueHookForm, ['webhook_url' => 'https://example.invalid/other']), 'github_issue_linked', 17), 'review bound to actual destination');
+assert_equals('', githubIssueWebhookReview(array_replace($issueHookForm, ['webhook_enabled' => 0]), 'github_issue_linked', 17), 'no webhook review for local links');
+assert_equals('', githubIssueWebhookReview($issueHookForm, 'reply_sent', 17), 'unselected event ignored');
+$issueHookSubmission = [
+    'id' => 17, 'reference_code' => 'REPORT-17', 'internal_note' => 'Pouze redakce', 'ip_hash' => 'private-hash',
+    'github_issue_repository' => 'owner/repo', 'github_issue_number' => 1, 'github_issue_url' => 'https://github.com/owner/repo/issues/1',
+];
+assert_false(formSubmissionHasGitHubIssueData([]), 'no link fields does not block creation');
+assert_true(formSubmissionHasGitHubIssueData(['github_issue_number' => 1]), 'incomplete link prevents overwrite');
+assert_false(formSubmissionHasGitHubIssue(['github_issue_number' => 2] + $issueHookSubmission), 'inconsistent link number is not usable');
+assert_false(formSubmissionHasGitHubIssue(['github_issue_repository' => 'other/repo'] + $issueHookSubmission), 'inconsistent repository is not usable');
+assert_equals('owner/repo#1', formSubmissionGitHubIssueLabel($issueHookSubmission), 'stored link uses validated label');
+assert_equals('https://github.com/owner/repo/issues/1', formSubmissionGitHubIssue(['github_issue_url' => 'https://github.com/owner/repo/issues/1?source=old'] + $issueHookSubmission)['url'] ?? '', 'stored link is canonicalized on read');
+foreach (['github_issue_created', 'github_issue_linked'] as $issueHookEvent) {
+    $issuePayload = formWebhookPayload(
+        $issueHookForm,
+        $issueHookEvent,
+        $issueHookSubmission,
+        ['text' => ['field_type' => 'text', 'label' => 'Popis']],
+        ['text' => 'Hlášení']
+    );
+    assert_false(array_key_exists('internal_note', $issuePayload['submission']), 'issue webhook omits notes');
+    assert_false(array_key_exists('ip_hash', $issuePayload['submission']), 'issue webhook omits IP hash');
+    assert_equals('Hlášení', $issuePayload['fields']['text']['value'], 'issue webhook retains submitted data');
+    assert_equals('owner/repo#1', $issuePayload['submission']['github_issue']['label'], 'issue webhook retains issue identity');
+}
+assert_equals('Pouze redakce', formWebhookPayload($issueHookForm, 'workflow_updated', $issueHookSubmission)['submission']['internal_note'], 'other webhook contracts unchanged');
 
 test_section('GitHub issue draft and confirmation');
 $issueDraft = ['repository' => 'owner/repo', 'title' => 'Český návrh "issue"', 'body' => "První řádek\nDruhý <řádek>", 'labels' => 'bug, review'];

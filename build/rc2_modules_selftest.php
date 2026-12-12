@@ -179,14 +179,22 @@ function githubIssueCreate(string $repository, string $title, string $body, arra
 }
 function formSubmissionHistoryCreate(PDO $pdo, int $id, ?int $actorId, string $event, string $message): void
 {
+    if (!empty($GLOBALS['issueHistoryFailure'])) {
+        throw new RuntimeException('Simulated history failure');
+    }
     $GLOBALS['issueEffects'][] = ['history', $id, $event];
 }
-function dispatchFormWebhook(array $form, string $event, array $submission, array $fields, array $data, array $extra = []): void
+function dispatchFormWebhook(array $form, string $event, array $submission, array $fields, array $data, array $extra = []): bool
 {
+    same(db_connect()->inTransaction(), false, 'Webhook follows commit');
     $GLOBALS['issueEffects'][] = ['webhook', $event, $submission['id']];
+    return empty($GLOBALS['issueWebhookFailure']);
 }
 function koraLog(string $level, string $message, array $context = []): void
 {
+    if (!empty($GLOBALS['issueHistoryFailure']) && $message === 'GitHub issue link not committed') {
+        return;
+    }
     throw new RuntimeException('Unexpected production failure: ' . $message);
 }
 function saveRevision(PDO $pdo, string $type, int $id, array $old, array $new): void
@@ -487,12 +495,31 @@ try {
     runFile('admin/gallery_photo_save.php');
     same($testDb->query('SELECT title FROM cms_gallery_photos WHERE id=1')->fetchColumn(), 'Original', 'Stale editor leaves trashed photo intact');
     foreach (['githubIssueDraftValues', 'githubIssueDraftErrorFields', 'githubIssueDraftStore', 'githubIssueDraftPull',
-        'normalizeGitHubRepository', 'formSubmissionHasGitHubIssue'] as $function) {
+        'normalizeGitHubRepository', 'githubIssueParseUrl', 'githubIssueWebhookReview', 'githubIssueSubmissionLock',
+        'formSubmissionHasGitHubIssueData', 'githubIssueSaveLink', 'githubIssueLinkDraftStore', 'githubIssueLinkDraftPull'] as $function) {
         loadFunction('lib/github.php', $function);
     }
+    loadFunction('lib/webhooks.php', 'formWebhookEventDefinitions');
+    loadFunction('lib/webhooks.php', 'formWebhookEventList');
+    $testDb->sqliteCreateFunction('DATABASE', static fn (): string => 'fixture');
+    $testDb->sqliteCreateFunction('CONCAT', static fn (...$parts): string => implode('', $parts));
+    $testDb->sqliteCreateFunction('SHA2', static fn (string $key, int $bits): string => hash('sha256', $key));
+    $testDb->sqliteCreateFunction('GET_LOCK', static function (string $key, int $timeout): int {
+        if (isset($GLOBALS['issueLock'])) {
+            return 0;
+        }
+        $GLOBALS['issueLock'] = $key;
+        return 1;
+    });
+    $testDb->sqliteCreateFunction('RELEASE_LOCK', static function (string $key): int {
+        same($GLOBALS['issueLock'], $key, 'Unlock only the acquired submission');
+        unset($GLOBALS['issueLock']);
+        return 1;
+    });
     $testDb->sqliteCreateFunction('NOW', static fn (): string => '2026-09-05 12:00:00');
-    $testDb->exec('CREATE TABLE cms_forms (id INTEGER PRIMARY KEY, title TEXT, slug TEXT)');
-    $testDb->exec("INSERT INTO cms_forms VALUES (1, 'Issue test', 'issue-test')");
+    $testDb->exec('CREATE TABLE cms_forms (id INTEGER PRIMARY KEY, title TEXT, slug TEXT, webhook_enabled INTEGER, webhook_url TEXT, webhook_events TEXT)');
+    $testDb->exec("INSERT INTO cms_forms VALUES (1, 'Issue test', 'issue-test', 1, 'https://example.test/secret', 'github_issue_created,github_issue_linked')");
+    $issueForm = $testDb->query('SELECT * FROM cms_forms')->fetch();
     $testDb->exec('CREATE TABLE cms_form_submissions (id INTEGER PRIMARY KEY, form_id INTEGER, data TEXT,
         github_issue_repository TEXT, github_issue_number INTEGER, github_issue_url TEXT, updated_at TEXT)');
     $testDb->exec("INSERT INTO cms_form_submissions VALUES (17, 1, '{}', '', NULL, '', NULL)");
@@ -501,6 +528,7 @@ try {
     $issueBridgeReady = true;
     $issueApiResult = ['ok' => true, 'status' => 201, 'repository' => 'owner/repo', 'number' => 123, 'url' => 'https://github.com/owner/repo/issues/123'];
     $post = ['csrf_token' => 'test-csrf', 'id' => '17', 'redirect' => '/admin/form_submission.php?id=17',
+        'issue_webhook_review' => githubIssueWebhookReview($issueForm, 'github_issue_created', 17),
         'issue_action' => 'create', 'repository' => 'owner/repo', 'title' => 'Můj návrh', 'body' => "Text\nissue", 'labels' => 'bug, review'];
     $issueEffects = [];
     $before = $testDb->query('SELECT * FROM cms_form_submissions')->fetchAll();
@@ -545,6 +573,51 @@ try {
     $issueEffects = [];
     same(str_contains(runFile('admin/form_submission_issue.php'), 'issue=exists'), true, 'Repeat POST cannot create an already linked issue');
     same($issueEffects, [], 'Repeat POST has no effects');
+
+    $linkPost = ['csrf_token' => 'test-csrf', 'id' => '17', 'issue_action' => 'link',
+        'existing_issue_url' => 'https://github.com/owner/repo/issues/99#note',
+        'issue_webhook_review' => githubIssueWebhookReview($issueForm, 'github_issue_linked', 17)];
+    $linkConfirmed = $linkPost + ['confirm_form_submission_issue_link_17' => '1'];
+    $_POST = $linkConfirmed;
+    same(str_contains(runFile('admin/form_submission_issue.php'), 'issue=exists'), true, 'Link cannot replace a created issue');
+    same($issueEffects, [], 'No repeat webhook');
+    $testDb->exec("UPDATE cms_form_submissions SET github_issue_repository='', github_issue_number=NULL, github_issue_url='', updated_at=NULL");
+    foreach ([[], ['confirm_form_submission_issue_link_18' => '1'], ['confirm_form_submission_issue_link_17' => ['1']]] as $confirmation) {
+        $_POST = $linkPost + $confirmation;
+        same(str_contains(runFile('admin/form_submission_issue.php'), 'issue=link_confirm_required'), true, 'Link webhook needs exact confirmation');
+        same(githubIssueLinkDraftPull(17), $linkPost['existing_issue_url'], 'Preserve address only');
+        same(githubIssueLinkDraftPull(17), '', 'Link draft read once');
+    }
+    $_POST = array_replace($linkConfirmed, ['issue_webhook_review' => $post['issue_webhook_review']]);
+    same(str_contains(runFile('admin/form_submission_issue.php'), 'issue=link_review_changed'), true, 'Creation review cannot confirm link');
+    $_POST = array_replace($confirmed, ['issue_webhook_review' => 'obsolete']);
+    same(str_contains(runFile('admin/form_submission_issue.php'), 'issue=review_changed'), true, 'Changed destination blocks creation');
+    $issueLock = 'busy';
+    $_POST = $confirmed;
+    same(str_contains(runFile('admin/form_submission_issue.php'), 'issue=busy'), true, 'Busy creation never calls API');
+    $_POST = $linkConfirmed;
+    same(str_contains(runFile('admin/form_submission_issue.php'), 'issue=link_busy'), true, 'Busy link waits for review');
+    same($issueLock, 'busy', 'Competing request does not release another lock');
+    unset($issueLock);
+    $issueHistoryFailure = true;
+    same(str_contains(runFile('admin/form_submission_issue.php'), 'issue=link_failed'), true, 'History failure rolls back link');
+    same($issueEffects, [], 'Rejected links cannot dispatch or write history');
+    same($testDb->query('SELECT * FROM cms_form_submissions')->fetchAll(), $before, 'Rejected links leave submission intact');
+    $_POST = $confirmed;
+    same(str_contains(runFile('admin/form_submission_issue.php'), 'issue=created_unlinked'), true, 'API success is distinguished from local failure');
+    same(githubIssueLinkDraftPull(17), $issueApiResult['url'], 'Recover created issue without repeating API call');
+    same(array_column($issueEffects, 0), ['api'], 'Failed persistence has no webhook');
+    $issueHistoryFailure = false;
+    $issueEffects = [];
+    $issueWebhookFailure = true;
+    $_POST = $linkConfirmed;
+    same(str_contains(runFile('admin/form_submission_issue.php'), 'issue=webhook_failed'), true, 'Webhook failure is separate from stored link');
+    same(array_column($issueEffects, 0), ['history', 'log', 'webhook'], 'Link does not call GitHub');
+    same($issueEffects[2][1], 'github_issue_linked', 'Link uses correct event');
+    same($testDb->query('SELECT github_issue_url FROM cms_form_submissions')->fetchColumn(), 'https://github.com/owner/repo/issues/99', 'Canonical URL committed before webhook');
+    same(str_contains(runFile('admin/form_submission_issue.php'), 'issue=exists'), true, 'Webhook failure cannot cause re-send');
+    same(count($issueEffects), 3, 'Link replay has no effects');
+    same(isset($issueLock), false, 'Lock released after all actions');
 
     echo 'RC2 module regressions OK: ' . $checks . " checks\n";
 } catch (\Throwable $error) {

@@ -75,9 +75,9 @@ if ($assignedFilter === 'mine' && currentUserId() !== null) {
     $where .= ' AND s.assigned_user_id IS NULL';
 }
 if ($githubFilter === 'linked') {
-    $where .= " AND COALESCE(s.github_issue_url, '') <> ''";
+    $where .= " AND (s.github_issue_url <> '' OR s.github_issue_repository <> '' OR s.github_issue_number IS NOT NULL)";
 } elseif ($githubFilter === 'unlinked') {
-    $where .= " AND COALESCE(s.github_issue_url, '') = ''";
+    $where .= " AND s.github_issue_url = '' AND s.github_issue_repository = '' AND s.github_issue_number IS NULL";
 }
 if ($query !== '') {
     $where .= " AND (
@@ -509,8 +509,11 @@ adminHeader('Odpovědi formuláře – ' . mb_strimwidth((string)$form['title'],
           <td><?= h($assigneeLabel) ?></td>
           <td><strong><?= h(formSubmissionStatusLabel((string)($submission['status'] ?? 'new'))) ?></strong></td>
           <td>
-            <?php if (formSubmissionHasGitHubIssue($submission)): ?>
-              <a href="<?= h((string)$submission['github_issue_url']) ?>" target="_blank" rel="noopener noreferrer"><?= h(formSubmissionGitHubIssueLabel($submission)) ?><?= newWindowLinkSrOnlySuffix() ?></a>
+            <?php $linkedIssue = formSubmissionGitHubIssue($submission); ?>
+            <?php if ($linkedIssue !== null): ?>
+              <a href="<?= h($linkedIssue['url']) ?>" target="_blank" rel="noopener noreferrer"><?= h($linkedIssue['label']) ?><?= newWindowLinkSrOnlySuffix() ?></a>
+            <?php elseif (formSubmissionHasGitHubIssueData($submission)): ?>
+              Neplatná vazba na GitHub issue
             <?php else: ?>
               –
             <?php endif; ?>

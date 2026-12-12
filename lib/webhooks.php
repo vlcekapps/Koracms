@@ -198,17 +198,7 @@ function formWebhookPayload(
         ];
     }
 
-    $githubIssue = null;
-    if (formSubmissionHasGitHubIssue($submission)) {
-        $githubIssue = [
-            'repository' => trim((string)($submission['github_issue_repository'] ?? '')),
-            'number' => (int)($submission['github_issue_number'] ?? 0),
-            'url' => trim((string)($submission['github_issue_url'] ?? '')),
-            'label' => formSubmissionGitHubIssueLabel($submission),
-        ];
-    }
-
-    return [
+    $payload = [
         'event' => $event,
         'event_label' => formWebhookEventLabel($event),
         'triggered_at' => gmdate('c'),
@@ -237,12 +227,16 @@ function formWebhookPayload(
             'updated_at' => (string)($submission['updated_at'] ?? ($submission['created_at'] ?? '')),
             'ip_hash' => trim((string)($submission['ip_hash'] ?? '')),
             'assignee' => formWebhookAssigneePayload($submission),
-            'github_issue' => $githubIssue,
+            'github_issue' => formSubmissionGitHubIssue($submission),
             'admin_url' => siteUrl('/admin/form_submission.php?id=' . (int)($submission['id'] ?? 0) . '&form_id=' . (int)($form['id'] ?? 0)),
         ],
         'fields' => $displayValues,
         'context' => $context,
     ];
+    if (in_array($event, ['github_issue_created', 'github_issue_linked'], true)) {
+        unset($payload['submission']['internal_note'], $payload['submission']['ip_hash']);
+    }
+    return $payload;
 }
 
 function formWebhookSignature(string $secret, string $payload): string

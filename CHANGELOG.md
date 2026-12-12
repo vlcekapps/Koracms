@@ -10,7 +10,8 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 - **Digitální obchod**: nový volitelný katalog virtuálních produktů s kategoriemi, chráněnými soubory mimo webroot, košíkem a nákupem bez registrace nebo se stávajícím účtem. Dvoukroková rekapitulace chrání konečnou cenu a nový souhlas s digitálním dodáním. Bankovní převod používá platební výzvu s QR (alt `qr kód k platbě`); po ověřené úhradě vzniká neměnná faktura a soukromý odkaz ke stažení. Volitelná Fio kontrola páruje přesný účet, částku, měnu, VS a unikátní pohyb, e-maily mají omezené opakování. Online odstoupení před dodáním má dvoukrokové potvrzení a trvalý doklad bez předstírání refundace. Podpora nastavení neplátce/plátce a obou variant OSS a zahraničních zemí v CZK vyžaduje explicitní sazby a daňové ověření; CMS nenahrazuje právní ani účetní kontrolu. Instalace, migrace, bezpečný katalogový import/export, testy a modulový ACR jsou součástí změny; objednávky a bankovní klíče se do JSON exportu nepřenášejí.
 
 ### Opraveno
-
+- **Formuláře**: připojení existujícího GitHub issue už nepřepíše uložený odkaz. Při nesouladu adresy, repozitáře a čísla se místo odkazu zobrazí upozornění. Po chybě zůstane adresa k opravě a administrace rozliší neuloženou vazbu od nedoručeného webhooku.
+- **Soukromí**: před odesláním dat webhooku při propojení s GitHubem správce potvrdí kontrolu cíle. Tyto dvě události už do webhooku nepřidávají interní poznámku ani hash IP.
 - **Vývojové kontroly**: test souběžného přístupu už nečeká na zámek obsazený právě běžícím databázovým auditem.
 
 - **Ověření ve více kartách**: otevření dalšího veřejného formuláře už nepřepisuje příklad z první karty. Vlastní šablony s matematickou otázkou potřebují nové skryté pole `captcha_id`; viz [příručka správce](docs/admin-guide.md#ověřovací-otázky-ve-veřejných-formulářích).

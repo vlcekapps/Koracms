@@ -213,6 +213,16 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 3. S pomocí vývojáře připravte starší koncept s `__chk_confirm_newsletter_send_1: "1"` nebo jiným původním potvrzením. Obnova nesmí převzít souhlas ani přepsat odesílanou hodnotu checkboxu přímým starším klíčem; musí vyžadovat čerstvou kontrolu i při existujícím zaškrtnutí. Ověřte také vlastní název označený `data-autosave-confirmation` a potvrzení připojené atributem `form`; samostatné formuláře na stejné stránce nesmí změnit stav.
 4. Po obnově bez nového potvrzení vyvolejte pouze bezpečné serverové odmítnutí, například prázdné nebo nepotvrzené odeslání testovacího newsletteru. Musí se oznámit field-level chyba a nesmí vzniknout rozesílka ani historie. Zopakujte obnovu po návratu z přihlášení; ověřte zachovaný obsah, nepřevzaté potvrzení a možnost jej vědomě zaškrtnout znovu.
 
+### Připojení existujícího GitHub issue (2026-12-12)
+
+Ruční ověření čeká na provedení. Pracujte na testovací instalaci se smyšlenou odpovědí a kontrolovaným příjemcem webhooku. Projděte klávesnicí, s NVDA ve Firefoxu a při zvětšení 200 a 400 %.
+
+1. Bez webhooku najděte v detailu odpovědi formulář „Připojit existující issue“. Zadejte chybnou adresu. Ověřte oznámení chyby, vazbu nápovědy na pole a možnost opravit původní hodnotu. Nevyžaduje se souhlas s přenosem dat.
+2. Zapněte událost `github_issue_linked`. Ověřte, že jde přečíst příjemce a rozsah předávaných dat. Odešlete platnou adresu bez potvrzení. Musí zůstat adresa, nikoli souhlas; přechod na checkbox musí zpřístupnit i pokyn k nápravě.
+3. V jiné kartě změňte cíl a původní formulář potvrďte. Očekávejte pokyn k nové kontrole, nikoli předání dat. Po novém potvrzení ověřte jednu vazbu a jeden záznam historie. Stará karta nesmí odkaz přepsat.
+4. U návrhu ověřte, že čtečka u tlačítka pro otevření na GitHubu přečte upozornění na předání údajů v adrese. Kopírování nesmí otevírat novou kartu. Při simulované nedostupnosti webhooku odlište uloženou vazbu od neúspěšného doručení.
+5. U testovací odpovědi s nesouladem čísla a adresy ověřte v přehledu i v detailu text „Neplatná vazba na GitHub issue“. V seznamu odkazů čtečky se chybný cíl nesmí objevit. V detailu musí být čitelný pokyn k prověření historie.
+
 ### Přímé vytvoření GitHub issue
 
 Nový scénář z 2026-09-05, zatím ručně neprovedený. Kritéria: `1.3.1`, `3.3.1`, `3.3.3`, `3.3.4`, `4.1.2`. Použijte výhradně vlastní testovací repozitář a smyšlená data; skutečné zveřejnění a případný webhook musí tester předem vědomě schválit.

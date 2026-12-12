@@ -16140,7 +16140,9 @@ if (!str_contains($formSubmissionDetailSource, 'formWebhookWantsEvent($formMeta,
 }
 foreach ([
     '$issueFieldErrors = $issueHasFlash ? $issueFlash[\'error_fields\'] : match ($issueStatus)',
-    '$existingIssueFieldErrors = isset($_GET[\'issue\']) && $_GET[\'issue\'] === \'invalid_link\'',
+    '$existingIssueFieldErrors = match ($issueStatus)',
+    "'invalid_link' => ['existing_issue_url']",
+    "'link_confirm_required' => [\$linkConfirmField]",
     '\'github_issue_repository\' => \'Zadejte repozitář ve formátu owner/repo',
     '\'github_issue_title\' => \'Doplňte název issue',
     '\'github_issue_body\' => \'Doplňte text issue',
@@ -16186,7 +16188,15 @@ if (!is_int($issueValidationPosition) || !is_int($issueApiPosition) || $issueVal
 foreach ([
     'githubIssueDraftPull($submissionId)',
     "'confirm_form_submission_issue_create_' . \$submissionId",
-    "formWebhookWantsEvent(\$formMeta, 'github_issue_created')",
+    "githubIssueWebhookReview(\$formMeta, 'github_issue_created', \$submissionId)",
+    "githubIssueWebhookReview(\$formMeta, 'github_issue_linked', \$submissionId)",
+    'webhook události <code>github_issue_linked</code>',
+    'id="github-link-form"',
+    'id="github-issue-open" aria-describedby="github-issue-open-help"',
+    'id="github-issue-open-help"',
+    'adminFieldAttributes($linkConfirmField, $existingIssueFieldErrors',
+    'adminRenderFieldError($linkConfirmField, $existingIssueFieldErrors',
+    'value="<?= h($existingIssueUrl) ?>"',
     'webhook události <code>github_issue_created</code>',
     've veřejném repozitáři bude veřejně dostupný',
     'zda issue už nevzniklo',
@@ -16197,6 +16207,24 @@ foreach ([
     if (!str_contains($formSubmissionDetailSource, $issueReviewGuardrail)) {
         $adminFieldErrorIssues[] = 'GitHub issue review is missing guardrail: ' . $issueReviewGuardrail;
     }
+}
+foreach ([
+    "requireCapability('settings_manage'",
+    'verifyCsrf();',
+    'internalRedirectTarget(',
+    "'confirm_form_submission_issue_link_' . \$submissionId",
+    "(\$_POST[\$linkConfirmField] ?? null) !== '1'",
+    'githubIssueSubmissionLock($pdo, $submissionId, true)',
+    'githubIssueSubmissionLock($pdo, $submissionId, false)',
+    'githubIssueSaveLink($pdo, $submissionId, $issue, $created)',
+    'githubIssueLinkDraftStore(',
+] as $issueLinkGuardrail) {
+    if (!str_contains($formSubmissionIssueSource, $issueLinkGuardrail)) {
+        $adminFieldErrorIssues[] = 'GitHub issue linking is missing guardrail: ' . $issueLinkGuardrail;
+    }
+}
+if (str_contains($formSubmissionIssueSource, 'issue_message') || str_contains($formSubmissionDetailSource, 'issue_message')) {
+    $adminFieldErrorIssues[] = 'GitHub errors must not be transported via query strings';
 }
 foreach ([
     'role="alert">Vyplňte repozitář, název i text GitHub issue.</p>',

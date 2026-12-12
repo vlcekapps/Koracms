@@ -166,8 +166,8 @@ $githubIssueDraftRepository = githubIssueBridgeRepository();
 $githubIssueDraftLabels = githubIssueLabelsCsv(githubIssueLabelsFromSubmission($submission));
 $githubIssueDraftTitle = githubIssueDefaultTitle($formMeta, $submission, $fieldsByName, $submissionData);
 $githubIssueDraftBody = githubIssueDefaultBody($formMeta, $submission, $fieldsByName, $submissionData);
-$hasGitHubIssue = formSubmissionHasGitHubIssue($submission);
-$githubIssueLinkLabel = formSubmissionGitHubIssueLabel($submission);
+$linkedIssue = formSubmissionGitHubIssue($submission);
+$invalidIssueLink = $linkedIssue === null && formSubmissionHasGitHubIssueData($submission);
 $currentAdminUserId = currentUserId();
 $canManageFormIntegrations = currentUserHasCapability('settings_manage');
 $replyStatus = trim((string)($_GET['reply'] ?? ''));
@@ -189,15 +189,15 @@ if ($replyHasFlash) {
     $replyMessage = (string)$replyFlash['message'];
 }
 $replyHasFormError = in_array($replyStatus, ['invalid', 'confirm_required', 'failed'], true);
-$issueStatus = trim((string)($_GET['issue'] ?? ''));
+$issueStatus = is_string($_GET['issue'] ?? null) ? trim($_GET['issue']) : '';
 $issueConfirmField = 'confirm_form_submission_issue_create_' . $submissionId;
 $issueConfirmId = 'confirm-form-submission-issue-create-' . $submissionId;
 $issueReviewId = 'form-submission-issue-review-' . $submissionId;
 $issueConfirmErrorId = $issueConfirmId . '-error';
 $issueFormErrorId = 'github-issue-form-error';
-$issueHasFormError = in_array($issueStatus, ['invalid', 'confirm_required', 'not_ready', 'failed', 'invalid_action'], true);
-$issueFlash = $canManageFormIntegrations ? githubIssueDraftPull($submissionId) : [];
-$issueHasFlash = $issueHasFormError && $issueFlash !== [];
+$issueHasFormError = in_array($issueStatus, ['invalid', 'confirm_required', 'not_ready', 'failed', 'invalid_action', 'busy', 'review_changed'], true);
+$issueFlash = $canManageFormIntegrations && ($issueHasFormError || $issueStatus === 'created_unlinked') ? githubIssueDraftPull($submissionId) : [];
+$issueHasFlash = $issueFlash !== [];
 $issueFieldErrors = $issueHasFlash ? $issueFlash['error_fields'] : match ($issueStatus) {
     'invalid' => ['github_issue_repository', 'github_issue_title', 'github_issue_body'],
     'confirm_required' => [$issueConfirmField],
@@ -209,10 +209,19 @@ if ($issueHasFlash) {
     $githubIssueDraftBody = $issueFlash['draft']['body'];
     $githubIssueDraftLabels = $issueFlash['draft']['labels'];
 }
-$issueWebhookEnabled = formWebhookWantsEvent($formMeta, 'github_issue_created');
-$existingIssueFieldErrors = isset($_GET['issue']) && $_GET['issue'] === 'invalid_link'
-    ? ['existing_issue_url']
-    : [];
+$issueCreateReview = githubIssueWebhookReview($formMeta, 'github_issue_created', $submissionId);
+$issueLinkReview = githubIssueWebhookReview($formMeta, 'github_issue_linked', $submissionId);
+$issueWebhookHost = (string)parse_url($formMeta['webhook_url'], PHP_URL_HOST);
+$linkConfirmField = 'confirm_form_submission_issue_link_' . $submissionId;
+$linkConfirmId = 'confirm-form-submission-issue-link-' . $submissionId;
+$linkConfirmErrorId = $linkConfirmId . '-error';
+$linkHasFormError = in_array($issueStatus, ['invalid_link', 'link_confirm_required', 'link_review_changed', 'link_failed', 'link_busy', 'created_unlinked'], true);
+$existingIssueUrl = $canManageFormIntegrations && $linkHasFormError ? githubIssueLinkDraftPull($submissionId) : '';
+$existingIssueFieldErrors = match ($issueStatus) {
+    'invalid_link' => ['existing_issue_url'],
+    'link_confirm_required' => [$linkConfirmField],
+    default => [],
+};
 $replyFieldErrorMessages = [
     'reply_subject' => 'Zadejte předmět odpovědi, aby příjemce poznal, k jakému hlášení se vracíte.',
     'reply_message' => 'Doplňte text odpovědi. Nestačí prázdná zpráva.',
@@ -223,6 +232,7 @@ $issueFieldErrorMessages = [
     'github_issue_title' => 'Doplňte název issue, aby šlo problém na GitHubu rychle rozpoznat.',
     'github_issue_body' => 'Doplňte text issue s popisem problému, očekávaným chováním nebo dalším krokem.',
     'existing_issue_url' => 'Zadejte úplnou adresu issue ve tvaru https://github.com/owner/repo/issues/123.',
+    $linkConfirmField => 'Potvrďte kontrolu adresy a odeslání údajů externí službě.',
     $issueConfirmField => 'Před přímým odesláním potvrďte kontrolu repozitáře, názvu, textu, štítků a uvedených externích účinků.',
 ];
 $deleteError = trim((string)($_GET['delete_error'] ?? ''));
@@ -271,15 +281,30 @@ adminHeader('Detail odpovědi formuláře');
 <?php elseif ($issueStatus === 'invalid_action'): ?>
   <p id="<?= h($issueFormErrorId) ?>" class="error" role="alert" aria-atomic="true">Neplatná akce GitHub bridge. Vraťte se k návrhu a použijte tlačítko pro vytvoření nebo připojení issue.</p>
 <?php elseif (isset($_GET['issue']) && $_GET['issue'] === 'invalid_link'): ?>
-  <p class="error" role="alert" aria-atomic="true">Zadejte platnou adresu existujícího GitHub issue. U pole je doplněná konkrétní nápověda.</p>
+  <p id="github-link-error" class="error" role="alert" aria-atomic="true">Zadejte platnou adresu existujícího GitHub issue. U pole je doplněná konkrétní nápověda.</p>
+<?php elseif ($issueStatus === 'link_confirm_required'): ?>
+  <p id="github-link-error" class="error" role="alert" aria-atomic="true">Issue nebylo připojeno. Potvrďte kontrolu údajů pro externí službu.</p>
+<?php elseif ($issueStatus === 'link_review_changed'): ?>
+  <p id="github-link-error" class="error" role="alert" aria-atomic="true">Nastavení webhooku se změnilo. Před připojením issue zkontrolujte aktuální údaje.</p>
+<?php elseif ($issueStatus === 'review_changed'): ?>
+  <p id="<?= h($issueFormErrorId) ?>" class="error" role="alert" aria-atomic="true">Nastavení webhooku se změnilo. Zkontrolujte návrh a nové podmínky odeslání.</p>
+<?php elseif ($issueStatus === 'link_busy' || $issueStatus === 'busy'): ?>
+  <p id="<?= $issueStatus === 'busy' ? h($issueFormErrorId) : 'github-link-error' ?>" class="error" role="alert" aria-atomic="true">Toto hlášení už někdo zpracovává. Před dalším pokusem ověřte, zda již není připojené issue.</p>
+<?php elseif ($issueStatus === 'link_failed'): ?>
+  <p id="github-link-error" class="error" role="alert" aria-atomic="true">Připojení issue se nepodařilo uložit. Zkontrolujte adresu a zkuste to znovu.</p>
+<?php elseif ($issueStatus === 'created_unlinked'): ?>
+  <p id="github-link-error" class="error" role="alert" aria-atomic="true">
+    Issue na GitHubu vzniklo, ale uložení odkazu se nepodařilo potvrdit. Nevytvářejte další issue.
+    <?php if ($existingIssueUrl !== ''): ?>Adresa: <?= h($existingIssueUrl) ?>.<?php endif; ?>
+    Zkontrolujte vazbu v hlášení a případně použijte formulář pro připojení existujícího issue.
+  </p>
+<?php elseif ($issueStatus === 'webhook_failed'): ?>
+  <p class="error" role="alert" aria-atomic="true">Odkaz na issue je uložený, doručení webhooku se nepodařilo potvrdit. Akci neopakujte, zkontrolujte externí službu.</p>
 <?php elseif (isset($_GET['issue']) && $_GET['issue'] === 'not_ready'): ?>
   <p id="<?= h($issueFormErrorId) ?>" class="error" role="alert" aria-atomic="true">Přímé vytvoření GitHub issue teď není dostupné. Zkontrolujte nastavení mostu a přístupový token. Návrh zůstal zachovaný; odeslání je nutné znovu potvrdit.</p>
 <?php elseif (isset($_GET['issue']) && $_GET['issue'] === 'failed'): ?>
   <p id="<?= h($issueFormErrorId) ?>" class="error" role="alert" aria-atomic="true">
     Vytvoření GitHub issue se nepodařilo potvrdit. Návrh zůstal zachovaný. Před dalším pokusem zkontrolujte repozitář na GitHubu, zda issue už nevzniklo, a případně připojte jeho adresu níže. Zabráníte tak duplicitě po přerušení spojení.
-    <?php if (trim((string)($_GET['issue_message'] ?? '')) !== ''): ?>
-      Důvod: <?= h((string)$_GET['issue_message']) ?>.
-    <?php endif; ?>
   </p>
 <?php elseif (isset($_GET['issue']) && $_GET['issue'] === 'missing'): ?>
   <p class="error" role="alert">Požadované hlášení se nepodařilo najít.</p>
@@ -345,8 +370,10 @@ adminHeader('Detail odpovědi formuláře');
     <tr>
       <th scope="row">GitHub issue</th>
       <td>
-        <?php if ($hasGitHubIssue): ?>
-          <a href="<?= h((string)$submission['github_issue_url']) ?>" target="_blank" rel="noopener noreferrer"><?= h($githubIssueLinkLabel) ?><?= newWindowLinkSrOnlySuffix() ?></a>
+        <?php if ($linkedIssue !== null): ?>
+          <a href="<?= h($linkedIssue['url']) ?>" target="_blank" rel="noopener noreferrer"><?= h($linkedIssue['label']) ?><?= newWindowLinkSrOnlySuffix() ?></a>
+        <?php elseif ($invalidIssueLink): ?>
+          Neplatná vazba na GitHub issue
         <?php else: ?>
           –
         <?php endif; ?>
@@ -473,8 +500,10 @@ adminHeader('Detail odpovědi formuláře');
 
 <?php if ($canManageFormIntegrations): ?>
 <h2>GitHub issue</h2>
-<?php if ($hasGitHubIssue): ?>
-  <p>Toto hlášení už má připojené issue <a href="<?= h((string)$submission['github_issue_url']) ?>" target="_blank" rel="noopener noreferrer"><?= h($githubIssueLinkLabel) ?><?= newWindowLinkSrOnlySuffix() ?></a>.</p>
+<?php if ($linkedIssue !== null): ?>
+  <p>Toto hlášení už má připojené issue <a href="<?= h($linkedIssue['url']) ?>" target="_blank" rel="noopener noreferrer"><?= h($linkedIssue['label']) ?><?= newWindowLinkSrOnlySuffix() ?></a>.</p>
+<?php elseif ($invalidIssueLink): ?>
+  <p class="error">Údaje o propojení s GitHubem jsou neúplné nebo si neodpovídají. Nechte správce prověřit vazbu podle historie hlášení. Nevytvářejte další issue.</p>
 <?php else: ?>
   <p class="field-help form-submission-help--spaced">
     Z tohoto hlášení si můžete připravit GitHub issue. Návrh lze otevřít ručně na GitHubu, zkopírovat do schránky
@@ -493,6 +522,7 @@ adminHeader('Detail odpovědi formuláře');
     <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
     <fieldset>
       <legend>Připravit issue</legend>
+      <input type="hidden" name="issue_webhook_review" value="<?= h($issueCreateReview) ?>">
 
       <div class="form-submission-field">
         <label for="github-issue-repository">Repozitář</label>
@@ -547,8 +577,9 @@ adminHeader('Detail odpovědi formuláře');
           Zkontrolujte repozitář, název, text a štítky v polích výše. Přímé vytvoření odešle tento obsah na GitHub;
           ve veřejném repozitáři bude veřejně dostupný. Odstraňte osobní údaje a tajné informace, které se nemají sdílet.
           CMS uloží odkaz a záznam do historie, ale neumí odvolat odeslání ani případná oznámení GitHubu.
-          <?php if ($issueWebhookEnabled): ?>
-            Po vytvoření se navíc odešle webhook události <code>github_issue_created</code> s daty odpovědi formuláře do nastavené externí služby.
+          <?php if ($issueCreateReview !== ''): ?>
+            Po vytvoření se navíc odešle webhook události <code>github_issue_created</code> na server
+            <strong><?= h($issueWebhookHost) ?></strong>. Obsahuje i původní odpovědi včetně kontaktních údajů a údajů o přílohách, bez ohledu na úpravy návrhu.
           <?php endif; ?>
         </p>
         <label for="<?= h($issueConfirmId) ?>" class="checkbox-label">
@@ -558,31 +589,45 @@ adminHeader('Detail odpovědi formuláře');
         <?php adminRenderFieldError($issueConfirmField, $issueFieldErrors, [], $issueFieldErrorMessages[$issueConfirmField], $issueConfirmErrorId); ?>
       </fieldset>
 
+      <p id="github-issue-open-help" class="field-help">Otevřením návrhu předáte GitHubu název, text a štítky v adrese nové karty. Údaje mohou zůstat v historii prohlížeče. Pokud je nechcete předat, návrh pouze zkopírujte.</p>
       <div class="button-row">
         <?php if (githubIssueBridgeReady()): ?>
           <button type="submit" name="issue_action" value="create" class="btn btn-primary">Vytvořit GitHub issue</button>
         <?php endif; ?>
-        <button type="button" class="btn" id="github-issue-open">Otevřít návrh na GitHubu</button>
+        <button type="button" class="btn" id="github-issue-open" aria-describedby="github-issue-open-help">Otevřít návrh na GitHubu</button>
         <button type="button" class="btn" id="github-issue-copy">Zkopírovat jako GitHub issue</button>
       </div>
       <p id="github-issue-copy-status" class="field-help form-submission-help--top" aria-live="polite"></p>
     </fieldset>
   </form>
 
-  <form method="post" action="<?= BASE_URL ?>/admin/form_submission_issue.php" class="form-submission-actions">
+  <form method="post" action="<?= BASE_URL ?>/admin/form_submission_issue.php" id="github-link-form" class="form-submission-actions" novalidate<?= $linkHasFormError ? ' aria-describedby="github-link-error"' : '' ?>>
     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
     <input type="hidden" name="id" value="<?= (int)$submission['id'] ?>">
     <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
     <fieldset>
       <legend>Připojit existující issue</legend>
+      <input type="hidden" name="issue_webhook_review" value="<?= h($issueLinkReview) ?>">
       <label for="existing-issue-url">Adresa existující GitHub issue</label>
       <input type="url"
              id="existing-issue-url"
-             name="existing_issue_url"
+             name="existing_issue_url" required maxlength="2048"
+             value="<?= h($existingIssueUrl) ?>"
              placeholder="https://github.com/owner/repo/issues/123"
              class="form-submission-control form-submission-control--md"<?= adminFieldAttributes('existing_issue_url', $existingIssueFieldErrors, [], ['existing-issue-url-help'], 'existing-issue-url-error') ?>>
-      <small id="existing-issue-url-help" class="field-help">To se hodí hlavně tehdy, když si issue otevřete ručně přes tlačítko výše a potom ho chcete k hlášení uložit zpět.</small>
+      <small id="existing-issue-url-help" class="field-help">Vložte adresu existujícího issue. CMS uloží odkaz k hlášení, na GitHubu nic nevytváří ani nemění. Uloženou vazbu nelze přepsat.</small>
       <?php adminRenderFieldError('existing_issue_url', $existingIssueFieldErrors, [], $issueFieldErrorMessages['existing_issue_url'], 'existing-issue-url-error'); ?>
+      <?php if ($issueLinkReview !== ''): ?>
+        <p id="github-link-review" class="field-help">
+          Po připojení se odešle webhook události <code>github_issue_linked</code> na server <strong><?= h($issueWebhookHost) ?></strong>.
+          Předá odkaz, údaje hlášení i původní odpovědi včetně kontaktních údajů a údajů o přílohách. Odeslání nelze odvolat.
+        </p>
+        <label for="<?= h($linkConfirmId) ?>" class="checkbox-label">
+          <input type="checkbox" id="<?= h($linkConfirmId) ?>" name="<?= h($linkConfirmField) ?>" value="1" required<?= adminFieldAttributes($linkConfirmField, $existingIssueFieldErrors, [], ['github-link-review'], $linkConfirmErrorId) ?>>
+          Zkontroloval jsem adresu issue a potvrzuji odeslání údajů externí službě
+        </label>
+        <?php adminRenderFieldError($linkConfirmField, $existingIssueFieldErrors, [], $issueFieldErrorMessages[$linkConfirmField], $linkConfirmErrorId); ?>
+      <?php endif; ?>
       <div class="button-row form-submission-actions--compact">
         <button type="submit" name="issue_action" value="link" class="btn">Připojit issue</button>
       </div>
@@ -610,7 +655,7 @@ adminHeader('Detail odpovědi formuláře');
 
       openButton?.addEventListener('click', () => {
           const draft = getDraft();
-          if (!repositoryPattern.test(draft.repository)) {
+          if (!repositoryPattern.test(draft.repository) || draft.repository.length > 255 || draft.repository.split('/').some(part => part === '.' || part === '..')) {
               copyStatus.textContent = 'Nejdřív zadejte repozitář ve formátu owner/repo.';
               repositoryInput?.focus();
               return;

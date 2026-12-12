@@ -215,6 +215,16 @@ Z detailu odpovědi lze:
 - otevřít připravený návrh na GitHubu
 - ručně napojit existující issue URL
 
+**Otevřít, nebo zkopírovat?** Otevření návrhu už předá název, tělo a štítky GitHubu v adrese nové karty. Ta může zůstat v historii prohlížeče. Pokud chcete návrh nejdřív zpracovat mimo GitHub, použijte kopírování do schránky.
+
+**Připojit existující issue.** Správce s oprávněním `settings_manage` zadá např. `https://github.com/vlastnik/projekt/issues/123`. CMS ověří tvar adresy, ne existenci issue. Uloží ji bez parametrů a fragmentu. Bez webhooku pro `github_issue_linked` jde pouze o místní zápis, i bez GitHub tokenu. Při chybě lze adresu opravit, potvrzení se neobnovuje.
+
+**Co odchází webhookem?** Události `github_issue_linked` a `github_issue_created` předávají data původní odpovědi, včetně vyplněných kontaktů a údajů o přílohách, i když je odstraníte z návrhu issue. Interní poznámka a hash IP se u těchto dvou událostí neposílají. Před potvrzením zkontrolujte cíl a obsah odpovědi. Po změně cíle nebo zapnutí webhooku v jiné kartě je potřeba nová kontrola.
+
+**Po chybě:** Pokud issue vzniklo, ale vazbu se nepodařilo uložit, zkontrolujte nabídnutou adresu a připojte ji místo dalšího vytváření. Pokud je odkaz již uložen a selhalo jen doručení webhooku, ověřte příjem v cílové službě. Další odeslání nepřepíše vazbu ani nezopakuje webhook.
+
+**Neplatná vazba na GitHub issue** ve filtru **S GitHub issue** znamená, že některý údaj chybí nebo adresa neodpovídá uloženému repozitáři a číslu. CMS místo odkazu ukáže upozornění. Správce by měl porovnat historii hlášení s repozitářem, nikoli vytvářet další issue.
+
 ### Webhooky
 
 Formulář může po odeslání, změně workflow, odpovědi odesílateli nebo po vytvoření/napojení GitHub issue poslat JSON payload na vlastní endpoint.

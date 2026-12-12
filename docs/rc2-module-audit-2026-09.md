@@ -1,5 +1,17 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Formuláře a propojení s GitHubem, 2026-12-12
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-114 | P1 | Ruční připojení issue mohlo odeslat odpověď webhookem bez potvrzení. | Samostatná kontrola při aktivní události, ověření aktuálního cíle při obou akcích, po chybě obnova adresy bez souhlasu. |
+| RC2-115 | P1 | Druhý zápis mohl přepsat vazbu, dvě karty mohly založit dvě issue. | Společný databázový zámek pro obě akce nad jednou odpovědí. Podmíněný zápis a uložení historie v jedné transakci. |
+| RC2-116 | P1 | Webhook přenášel interní poznámku a hash IP, detail chyby API se dostával do adresy návratu. | Omezený obsah obou událostí GitHubu, návrat jen se stavem, oddělené pokyny po selhání uložení a doručení. |
+| RC2-117 | P2 | Volné ověření adresy a výsledku vytvoření mohlo uložit chybný cíl. | Kontrola cesty, čísla a repozitáře, odpověď 201 bez následování přesměrování API. |
+| RC2-118 | P2 | Přehled a detail používaly uloženou adresu bez porovnání s popisem odkazu. | Ověření také při čtení a sestavování webhooku. HTTP test s odlišným číslem ověřuje textové varování bez odkazu a bez možnosti vazbu přepsat. |
+
+Ověření: jednotkové testy a lokální HTTP scénář se dvěma spojeními, bez odesílání uživatelských dat mimo test. Zámek neřeší ztracenou odpověď vzdálené služby ani ukončení procesu po založení issue. Postup ruční obnovy a zbývající riziko popisují příručka a ACR.
+
 ## Izolace testu zámku, 2026-12-12
 
 **RC2-113, P2.** Při souběhu s HTTP testy nebo běhovým auditem mohl samotný test zámku po dvou sekundách chybně selhat. Oba jeho pomocné procesy používají stejný dočasný adresář vyhrazený jednomu testu. Test ověřuje umístění zámku i čekání druhého procesu až do uvolnění. Skutečné databázové sady dál sdílejí původní zámek projektu.

@@ -8996,6 +8996,7 @@ try {
                 }
                 $pdo->prepare("UPDATE cms_forms SET webhook_enabled = 1, webhook_url = 'https://example.com/hook', webhook_events = 'github_issue_created' WHERE id = ?")
                     ->execute([$issuePresetFormId]);
+                $issueReviewPage = fetchUrl($issueDetailUrl, $adminSession['cookie'], 0);
                 $issueRowBeforeStmt = $pdo->prepare('SELECT * FROM cms_form_submissions WHERE id = ?');
                 $issueRowBeforeStmt->execute([$issuePresetSubmissionId]);
                 $issueRowBefore = $issueRowBeforeStmt->fetch();
@@ -9004,6 +9005,7 @@ try {
                 $issueHistoryBefore = (int)$issueHistoryCountStmt->fetchColumn();
                 $issueLogBefore = (int)$pdo->query("SELECT COUNT(*) FROM cms_log WHERE action IN ('form_submission_github_issue_create', 'form_submission_github_issue_link')")->fetchColumn();
                 $issuePostFields = [
+                    'issue_webhook_review' => extractHiddenInputValue($issueReviewPage['body'], 'issue_webhook_review'),
                     'csrf_token' => extractHiddenInputValue($issueCleanDetail['body'], 'csrf_token'),
                     'id' => (string)$issuePresetSubmissionId,
                     'redirect' => BASE_URL . '/admin/form_submission.php?id=' . $issuePresetSubmissionId,
@@ -9018,6 +9020,7 @@ try {
                     'malformed_confirmation' => ['fields' => [$issueConfirmName => ['1']], 'status' => 'confirm_required', 'invalid' => [$issueConfirmId]],
                     'other_submission_confirmation' => ['fields' => ['confirm_form_submission_issue_create_0' => '1'], 'status' => 'confirm_required', 'invalid' => [$issueConfirmId]],
                     'invalid_title' => ['fields' => ['title' => ' ', $issueConfirmName => '1'], 'status' => 'invalid', 'invalid' => ['github-issue-title']],
+                    'stale_review' => ['fields' => [$issueConfirmName => '1', 'issue_webhook_review' => 'old'], 'status' => 'review_changed', 'invalid' => []],
                     'confirmed_disabled_bridge' => ['fields' => [$issueConfirmName => '1'], 'status' => 'not_ready', 'invalid' => []],
                 ] as $issueCase => $issueScenario) {
                     $issuePost = array_replace($issuePostFields, $issueScenario['fields']);
@@ -9072,17 +9075,117 @@ try {
                         $formPresetIssues[] = 'GitHub issue ' . $issueCase . ': odmítnutí změnilo data, historii nebo audit log';
                     }
                 }
+                // Only exercise rejected webhook requests. The successful link below is local only.
+                $pdo->prepare("UPDATE cms_forms SET webhook_url = 'https://example.invalid/private-hook', webhook_events = 'github_issue_linked' WHERE id = ?")
+                    ->execute([$issuePresetFormId]);
+                $linkConfirmId = 'confirm-form-submission-issue-link-' . $issuePresetSubmissionId;
+                $linkConfirmName = 'confirm_form_submission_issue_link_' . $issuePresetSubmissionId;
+                $linkUrl = 'https://github.com/owner/repo/issues/123#issuecomment-1';
+                $linkPage = fetchUrl($issueDetailUrl, $adminSession['cookie'], 0);
+                $linkReview = githubIssueWebhookReview([
+                    'webhook_enabled' => 1, 'webhook_url' => 'https://example.invalid/private-hook', 'webhook_events' => 'github_issue_linked',
+                ], 'github_issue_linked', $issuePresetSubmissionId);
+                if ($linkReview === '' || !str_contains($linkPage['body'], 'value="' . $linkReview . '"')
+                    || !str_contains($linkPage['body'], 'github_issue_linked')
+                    || !str_contains($linkPage['body'], 'example.invalid')
+                    || str_contains($linkPage['body'], 'private-hook')
+                    || !httpIntegrationInputHasAttributes($linkPage['body'], $linkConfirmId, ['aria-describedby' => 'github-link-review'])) {
+                    $formPresetIssues[] = 'GitHub link: kontrola účinků neuvádí bezpečně cíl a souhlas';
+                }
+                foreach ([
+                    'invalid_link' => ['existing_issue_url' => 'neplatná "adresa" <test>', $linkConfirmName => '1'],
+                    'link_confirm_required' => [],
+                    'link_review_changed' => ['issue_webhook_review' => 'old', $linkConfirmName => '1'],
+                ] as $expectedStatus => $changes) {
+                    $linkFields = $changes + [
+                        'csrf_token' => extractHiddenInputValue($linkPage['body'], 'csrf_token'),
+                        'issue_action' => 'link', 'id' => (string)$issuePresetSubmissionId,
+                        'redirect' => $issuePostFields['redirect'], 'existing_issue_url' => $linkUrl,
+                        'issue_webhook_review' => $linkReview,
+                    ];
+                    $linkResult = postUrl($issueCreateUrl, $linkFields, $adminSession['cookie'], 0);
+                    $location = responseLocationHeaderValue($linkResult['headers']);
+                    $linkPage = fetchUrl($issueDetailUrl . '&issue=' . $expectedStatus, $adminSession['cookie'], 0);
+                    $linkHtml = $linkPage['body'];
+                    if (httpIntegrationStatusCode($linkResult) !== 302 || !str_contains($location, 'issue=' . $expectedStatus)
+                        || str_contains($location, 'existing_issue_url') || httpIntegrationStatusCode($linkPage) !== 200
+                        || !httpIntegrationElementHasAttributes($linkHtml, 'form', 'github-link-form', ['aria-describedby' => 'github-link-error'])
+                        || !httpIntegrationElementHasAttributes($linkHtml, 'p', 'github-link-error', ['role' => 'alert', 'aria-atomic' => 'true'])
+                        || !httpIntegrationInputHasAttributes($linkHtml, 'existing-issue-url', ['value' => h($linkFields['existing_issue_url'])])
+                        || httpIntegrationCheckboxIsChecked($linkHtml, $linkConfirmId)
+                        || httpIntegrationFieldHasAriaInvalid($linkHtml, 'existing-issue-url') !== ($expectedStatus === 'invalid_link')
+                        || httpIntegrationFieldHasAriaInvalid($linkHtml, $linkConfirmId) !== ($expectedStatus === 'link_confirm_required')
+                        || ($expectedStatus === 'link_confirm_required' && (!str_contains($linkHtml, 'id="' . $linkConfirmId . '-error"')
+                            || !str_contains($linkHtml, 'aria-describedby="github-link-review ' . $linkConfirmId . '-error"')))) {
+                        $formPresetIssues[] = 'GitHub link: chybná obnova URL, souhlasu nebo přístupné chyby ' . $expectedStatus;
+                    }
+                }
+                $issueRowBeforeStmt->execute([$issuePresetSubmissionId]);
+                $issueHistoryCountStmt->execute([$issuePresetSubmissionId]);
+                if ($issueRowBeforeStmt->fetch() !== $issueRowBefore || (int)$issueHistoryCountStmt->fetchColumn() !== $issueHistoryBefore) {
+                    $formPresetIssues[] = 'GitHub link: odmítnuté připojení změnilo data nebo historii';
+                }
             } finally {
                 saveSetting('github_issues_enabled', $issueBridgeEnabledBefore);
                 $pdo->prepare("UPDATE cms_forms SET webhook_enabled = 0, webhook_url = '', webhook_events = '' WHERE id = ?")
                     ->execute([$issuePresetFormId]);
             }
 
+            $localLinkFields = [
+                'id' => (string)$issuePresetSubmissionId, 'issue_action' => 'link', 'redirect' => $issuePostFields['redirect'],
+                'existing_issue_url' => $linkUrl,
+            ];
+            foreach (['link_busy', 'linked', 'exists'] as $expectedStatus) {
+                $linkPage = fetchUrl($issueDetailUrl, $adminSession['cookie'], 0);
+                $localLinkFields['csrf_token'] = extractHiddenInputValue($linkPage['body'], 'csrf_token');
+                if (str_contains($linkPage['body'], 'name="' . $linkConfirmName . '"')) {
+                    $formPresetIssues[] = 'GitHub link: čistě místní připojení nesmí vyžadovat souhlas s webhookem';
+                }
+                $probeLock = $expectedStatus === 'link_busy' && githubIssueSubmissionLock($pdo, $issuePresetSubmissionId, true);
+                try {
+                    $linkResult = postUrl($issueCreateUrl, $localLinkFields, $adminSession['cookie'], 0);
+                } finally {
+                    if ($probeLock) {
+                        githubIssueSubmissionLock($pdo, $issuePresetSubmissionId, false);
+                    }
+                }
+                if (httpIntegrationStatusCode($linkResult) !== 302
+                    || !str_contains(responseLocationHeaderValue($linkResult['headers']), 'issue=' . $expectedStatus)) {
+                    $formPresetIssues[] = 'GitHub link: chybná ochrana před souběhem či přepsáním: ' . $expectedStatus;
+                }
+                if ($expectedStatus === 'linked') {
+                    $localLinkFields['existing_issue_url'] = 'https://github.com/owner/repo/issues/456';
+                }
+            }
+            $issueRowBeforeStmt->execute([$issuePresetSubmissionId]);
+            $issueHistoryCountStmt->execute([$issuePresetSubmissionId]);
+            if (($issueRowBeforeStmt->fetch()['github_issue_url'] ?? '') !== 'https://github.com/owner/repo/issues/123'
+                || (int)$issueHistoryCountStmt->fetchColumn() !== $issueHistoryBefore + 1) {
+                $formPresetIssues[] = 'GitHub link: očekáván jeden kanonický odkaz a jedna událost';
+            }
+
+            $issueListUrl = $baseUrl . BASE_URL . '/admin/form_submissions.php?id=' . (int)$issueRowBefore['form_id'] . '&github=linked';
+            $issueNumberUpdate = $pdo->prepare('UPDATE cms_form_submissions SET github_issue_number = ? WHERE id = ?');
+            $issueNumberUpdate->execute([456, $issuePresetSubmissionId]);
+            try {
+                foreach ([$issueDetailUrl, $issueListUrl] as $issueReadUrl) {
+                    $issueRead = fetchUrl($issueReadUrl, $adminSession['cookie'], 0);
+                    if (httpIntegrationStatusCode($issueRead) !== 200
+                        || !str_contains($issueRead['body'], 'Neplatná vazba na GitHub issue')
+                        || str_contains($issueRead['body'], 'href="https://github.com/owner/repo/issues/123"')
+                        || str_contains($issueRead['body'], 'id="github-link-form"')) {
+                        $formPresetIssues[] = 'GitHub link: nekonzistentní vazba nesmí nabízet aktivní odkaz ani přepsání';
+                    }
+                }
+            } finally {
+                $issueNumberUpdate->execute([123, $issuePresetSubmissionId]);
+            }
             $formReplyDetailUrl = $baseUrl . BASE_URL . '/admin/form_submission.php?id=' . $issuePresetSubmissionId;
             $formReplyDetail = fetchUrl($formReplyDetailUrl, $adminSession['cookie'], 0);
             $formReplyCsrf = extractHiddenInputValue($formReplyDetail['body'], 'csrf_token');
             if (httpIntegrationStatusCode($formReplyDetail) !== 200
                 || $formReplyCsrf === ''
+                || !str_contains($formReplyDetail['body'], 'href="https://github.com/owner/repo/issues/123"')
                 || !str_contains($formReplyDetail['body'], 'name="confirm_form_submission_reply_send_' . $issuePresetSubmissionId . '"')
                 || !str_contains($formReplyDetail['body'], 'id="form-submission-reply-review-' . $issuePresetSubmissionId . '"')
                 || !str_contains($formReplyDetail['body'], 'odpověď se uloží do interní historie')) {

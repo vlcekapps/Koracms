@@ -98,7 +98,8 @@ function normalizeGitHubRepository(string $value): string
     $value = preg_replace('#^https?://github\.com/#i', '', $value);
     $value = trim((string)$value, " \t\n\r\0\x0B/");
 
-    if (!preg_match('/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/', $value)) {
+    if (strlen($value) > 255 || !preg_match('/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/D', $value)
+        || array_intersect(explode('/', $value), ['.', '..']) !== []) {
         return '';
     }
 
@@ -352,37 +353,131 @@ function githubIssueParseUrl(string $url): ?array
         return null;
     }
 
-    if (!preg_match('~^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/issues/([0-9]+)(?:[/?#].*)?$~i', $normalizedUrl, $matches)) {
+    if (strlen($normalizedUrl) > 2048
+        || !preg_match('~^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/issues/([0-9]+)/?(?:[?#][^\r\n]*)?$~iD', $normalizedUrl, $matches)) {
+        return null;
+    }
+    $repository = normalizeGitHubRepository($matches[1]);
+    $number = filter_var(ltrim($matches[2], '0'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]]);
+    if ($repository === '' || $number === false) {
         return null;
     }
 
     return [
-        'repository' => $matches[1] . '/' . $matches[2],
-        'number' => (int)$matches[3],
-        'url' => 'https://github.com/' . $matches[1] . '/' . $matches[2] . '/issues/' . $matches[3],
+        'repository' => $repository,
+        'number' => (int)$number,
+        'url' => 'https://github.com/' . $repository . '/issues/' . $number,
     ];
 }
 
 /**
- * @param array<string, mixed> $submission
+ * Use configured intent for review even if DNS is temporarily unavailable.
+ * The dispatcher still validates the destination immediately before sending.
+ * @param array<string,mixed> $form
  */
-function formSubmissionHasGitHubIssue(array $submission): bool
+function githubIssueWebhookReview(array $form, string $event, int $submissionId): string
 {
-    return trim((string)($submission['github_issue_url'] ?? '')) !== ''
-        && (int)($submission['github_issue_number'] ?? 0) > 0
-        && normalizeGitHubRepository((string)($submission['github_issue_repository'] ?? '')) !== '';
+    $url = trim((string)($form['webhook_url'] ?? ''));
+    if ((int)($form['webhook_enabled'] ?? 0) !== 1 || $url === ''
+        || !in_array($event, formWebhookEventList($form['webhook_events'] ?? ''), true)) {
+        return '';
+    }
+    return hash('sha256', $submissionId . ':' . $event . ':' . $url);
+}
+
+function githubIssueLinkDraftStore(int $submissionId, string $url): void
+{
+    $_SESSION['github_issue_links'][$submissionId] = mb_substr($url, 0, 2048, 'UTF-8');
+}
+
+function githubIssueLinkDraftPull(int $submissionId): string
+{
+    $value = $_SESSION['github_issue_links'][$submissionId] ?? '';
+    unset($_SESSION['github_issue_links'][$submissionId]);
+    if (empty($_SESSION['github_issue_links'])) {
+        unset($_SESSION['github_issue_links']);
+    }
+    return is_string($value) ? $value : '';
+}
+
+// Serialize both actions on one submission, without a transaction during the remote call.
+function githubIssueSubmissionLock(PDO $pdo, int $submissionId, bool $acquire): bool
+{
+    $key = "SHA2(CONCAT(DATABASE(), ':kora:issue:', ?), 256)";
+    $stmt = $pdo->prepare($acquire ? "SELECT GET_LOCK($key, 0)" : "SELECT RELEASE_LOCK($key)");
+    $stmt->execute([$submissionId]);
+    return (int)$stmt->fetchColumn() === 1;
+}
+
+/**
+ * @param array{repository:string,number:int,url:string} $issue
+ */
+function githubIssueSaveLink(PDO $pdo, int $submissionId, array $issue, bool $created): bool
+{
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare(
+            "UPDATE cms_form_submissions
+             SET github_issue_repository = ?, github_issue_number = ?, github_issue_url = ?, updated_at = NOW()
+             WHERE id = ? AND github_issue_url = '' AND github_issue_repository = '' AND github_issue_number IS NULL"
+        );
+        $stmt->execute([$issue['repository'], $issue['number'], $issue['url'], $submissionId]);
+        if ($stmt->rowCount() !== 1) {
+            $pdo->rollBack();
+            return false;
+        }
+        formSubmissionHistoryCreate(
+            $pdo,
+            $submissionId,
+            currentUserId(),
+            $created ? 'github_issue_create' : 'github_issue_link',
+            ($created ? 'Bylo vytvořeno GitHub issue ' : 'K hlášení bylo připojeno existující GitHub issue ')
+                . $issue['repository'] . '#' . $issue['number'] . '.'
+        );
+        $pdo->commit();
+        return true;
+    } catch (\Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
 }
 
 /**
  * @param array<string, mixed> $submission
  */
+function formSubmissionHasGitHubIssueData(array $submission): bool
+{
+    return ($submission['github_issue_url'] ?? '') !== ''
+        || isset($submission['github_issue_number'])
+        || ($submission['github_issue_repository'] ?? '') !== '';
+}
+
+/**
+ * @param array<string, mixed> $submission
+ * @return array{repository:string,number:int,url:string,label:string}|null
+ */
+function formSubmissionGitHubIssue(array $submission): ?array
+{
+    $issue = githubIssueParseUrl((string)($submission['github_issue_url'] ?? ''));
+    if ($issue === null || (string)$issue['number'] !== (string)($submission['github_issue_number'] ?? '')
+        || strcasecmp($issue['repository'], normalizeGitHubRepository((string)($submission['github_issue_repository'] ?? ''))) !== 0) {
+        return null;
+    }
+    return $issue + ['label' => $issue['repository'] . '#' . $issue['number']];
+}
+
+/** @param array<string, mixed> $submission */
+function formSubmissionHasGitHubIssue(array $submission): bool
+{
+    return formSubmissionGitHubIssue($submission) !== null;
+}
+
+/** @param array<string, mixed> $submission */
 function formSubmissionGitHubIssueLabel(array $submission): string
 {
-    if (!formSubmissionHasGitHubIssue($submission)) {
-        return 'Nepřipojeno';
-    }
-
-    return normalizeGitHubRepository((string)$submission['github_issue_repository']) . '#' . (int)$submission['github_issue_number'];
+    return formSubmissionGitHubIssue($submission)['label'] ?? 'Nepřipojeno';
 }
 
 /**
@@ -397,6 +492,20 @@ function githubApiResponseStatus(array $headers): int
     }
 
     return 0;
+}
+
+/** @return array{repository:string,number:int,url:string}|null */
+function githubIssueFromCreateResponse(int $status, string $repository, mixed $data): ?array
+{
+    if ($status !== 201 || !is_array($data) || !is_string($data['html_url'] ?? null)) {
+        return null;
+    }
+    $issue = githubIssueParseUrl($data['html_url']);
+    if ($issue === null || strcasecmp($issue['repository'], $repository) !== 0
+        || $issue['number'] !== ($data['number'] ?? null)) {
+        return null;
+    }
+    return $issue;
 }
 
 /**
@@ -443,6 +552,8 @@ function githubIssueCreate(string $repository, string $title, string $body, arra
             ]),
             'content' => $payload,
             'ignore_errors' => true,
+            'follow_location' => 0,
+            'max_redirects' => 0,
             'timeout' => 10,
         ],
     ]);
@@ -453,7 +564,8 @@ function githubIssueCreate(string $repository, string $title, string $body, arra
     $status = githubApiResponseStatus($headers);
     $data = is_string($response) && $response !== '' ? json_decode($response, true) : [];
 
-    if ($status < 200 || $status >= 300 || !is_array($data) || empty($data['html_url']) || empty($data['number'])) {
+    $issue = githubIssueFromCreateResponse($status, $normalizedRepository, $data);
+    if ($issue === null) {
         $error = '';
         if (is_array($data) && isset($data['message']) && is_string($data['message'])) {
             $error = trim($data['message']);
@@ -472,8 +584,8 @@ function githubIssueCreate(string $repository, string $title, string $body, arra
     return [
         'ok' => true,
         'status' => $status,
-        'repository' => $normalizedRepository,
-        'number' => (int)$data['number'],
-        'url' => (string)$data['html_url'],
+        'repository' => $issue['repository'],
+        'number' => $issue['number'],
+        'url' => $issue['url'],
     ];
 }
