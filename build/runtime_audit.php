@@ -17019,7 +17019,9 @@ foreach ([
         'source' => $faqOverviewSource,
         'fragments' => [
             'button-row button-row--start',
-            'button-row button-row--baseline admin-stack-sm',
+            '<form method="get" class="admin-stack-sm">',
+            '<fieldset class="admin-filter-fieldset button-row button-row--baseline">',
+            '<legend class="sr-only">Filtrování otázek FAQ</legend>',
             'class="admin-search-input"',
             'class="table-meta"',
         ],
@@ -24474,6 +24476,49 @@ if ($newsIntegrityIssues === []) {
 } else {
     $failures++;
     foreach ($newsIntegrityIssues as $issue) {
+        echo '- ' . $issue . "\n";
+    }
+}
+
+echo "=== rc2_faq_and_approval_integrity ===\n";
+$faqIntegrityIssues = [];
+foreach ([
+    'admin/approve.php' => ["requireHttpMethods(['POST'])", 'verifyCsrf()', 'adminContentModuleKey($module)',
+        'requireCapability(adminContentApprovalCapability($module)', "deleted_at IS NULL AND status = 'pending'", '$approve->rowCount()'],
+    'admin/bulk.php' => ["requireHttpMethods(['POST'])", 'verifyCsrf()', 'adminContentModuleKey($module)',
+        'requireCapability(adminContentApprovalCapability($module))', 'AND author_id = ?', 'deleted_at = NOW()', 'FOR UPDATE'],
+    'admin/faq_save.php' => ['FOR UPDATE', 'AND deleted_at IS NULL', 'faqRevisionSnapshot($savedData, $categoryNames), true)',
+        'faqPublicPath($savedData), 301, true)', '$pdo->commit()', '$pdo->rollBack()'],
+    'admin/faq_form.php' => ['id="faq-answer-label"', '<textarea id="answer"', 'quill.clipboard.convert(',
+        "setAttribute('aria-labelledby', 'faq-answer-label')", "'aria-required', 'aria-invalid', 'aria-describedby'", 'disabled aria-describedby="form-error"'],
+    'admin/faq_cats.php' => ['faqCategoryParentAllowed(', 'FOR UPDATE', 'faqCategoryPath($updatedCategory), 301, true)', "adminRenderFieldError('parent_id'"],
+    'admin/faq_cat_delete.php' => ['$pdo->beginTransaction()', 'FOR UPDATE', '$pdo->rollBack()', '$pdo->commit()'],
+    'admin/faq.php' => ['confirm_faq_delete_', 'adminRenderFieldError($confirmField', 'value="draft"'],
+    'admin/faq_delete.php' => ['verifyCsrf()', "requireHttpMethods(['POST'])", "['confirm_faq_delete_' . \$id]", "!== '1'", '$stmt->rowCount()'],
+    'admin/trash.php' => ['DELETE FROM cms_faq_feedback WHERE faq_id = ?', 'deleteRedirectsTargetingPath($pdo, $path, true)'],
+    'build/rc_news_integrity_http.php' => ['Author allowed bulk news status change', 'Mixed author selection changed news'],
+    'build/rc_faq_integrity_http.php' => ['FAQ rollback failed', 'FAQ cyclic parent accepted', 'FAQ purge left feedback', 'Missing or duplicate FAQ ARIA target'],
+    'build/http_integration.php' => ['rcFaqIntegrityHttpChecks('],
+    'docs/accessibility/a11y-impact-decisions.md' => ['rc_faq_integrity_http.php'],
+] as $file => $fragments) {
+    $source = (string)file_get_contents(dirname(__DIR__) . '/' . $file);
+    foreach ($fragments as $fragment) {
+        if (!str_contains($source, $fragment)) {
+            $faqIntegrityIssues[] = $file . ' missing FAQ or approval protection: ' . $fragment;
+        }
+    }
+}
+foreach (['admin/review_queue.php', 'lib/messages.php'] as $file) {
+    $source = (string)file_get_contents(dirname(__DIR__) . '/' . $file);
+    if (preg_match_all("~WHERE (?:[a-z]\\.)?status = 'pending' AND (?:[a-z]\\.)?deleted_at IS NULL~", $source) < 10) {
+        $faqIntegrityIssues[] = $file . ' does not consistently exclude trash from pending content';
+    }
+}
+if ($faqIntegrityIssues === []) {
+    echo "OK\n";
+} else {
+    $failures++;
+    foreach ($faqIntegrityIssues as $issue) {
         echo '- ' . $issue . "\n";
     }
 }

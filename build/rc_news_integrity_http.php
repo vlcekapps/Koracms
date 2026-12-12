@@ -165,7 +165,25 @@ function rcNewsIntegrityHttpChecks(PDO $pdo, string $baseUrl, array $adminSessio
         $pdo->prepare("UPDATE cms_news SET status = 'draft' WHERE id = ?")->execute([$ownId]);
         $response = $send('news_save.php', $ownFields);
         $check(httpIntegrationStatusCode($response) === 302 && $read($ownId)['status'] === 'pending', 'Author bypassed news approval');
+        $authorList = $aria($get('/admin/news.php?q=' . $prefix)['body']);
+        $check($authorList->query('//form[@id="bulk-form"]//button[@value="publish" or @value="hide"]')->length === 0, 'Author offered unauthorized news publication');
+        $selection = ['module' => 'news', 'ids' => [$ownId, $id], 'confirm_bulk_delete' => '1'];
+        $before = $snapshot();
+        foreach (['publish', 'hide'] as $action) {
+            $denied = $send('bulk.php', $selection + ['action' => $action]);
+            $check(httpIntegrationStatusCode($denied) === 403 && $snapshot() === $before, 'Author allowed bulk news status change');
+        }
+        $denied = $send('bulk.php', $selection + ['action' => 'delete']);
+        $check(httpIntegrationStatusCode($denied) === 302 && $snapshot() === $before, 'Mixed author selection changed news');
+        $ownTrash = $send('bulk.php', ['module' => 'news', 'action' => 'delete', 'ids' => [$ownId], 'confirm_bulk_delete' => '1']);
+        $check(httpIntegrationStatusCode($ownTrash) === 302 && !empty($read($ownId)['deleted_at']), 'Own bulk deletion bypassed news trash');
         $cookie = $adminSession['cookie'];
+        $before = $snapshot();
+        $send('approve.php', ['module' => 'news', 'id' => $ownId]);
+        $check($snapshot() === $before, 'Approval changed trashed news');
+        $send('trash.php', ['module' => 'news', 'id' => $ownId, 'action' => 'restore']);
+        $send('approve.php', ['module' => 'news', 'id' => $ownId]);
+        $check($read($ownId)['status'] === 'published' && $read($ownId)['deleted_at'] === null, 'Confirmed editor approval of restored news failed');
         $before = $snapshot();
         foreach ([[], ['confirm_news_delete_' . $id => 'yes'], ['confirm_news_delete_' . $ids[1] => '1']] as $confirmation) {
             $denied = $send('news_delete.php', ['id' => (string)$id] + $confirmation);

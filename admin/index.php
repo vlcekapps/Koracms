@@ -98,7 +98,7 @@ if (
 $overviewRows = [];
 
 if ($canManageBlog && isModuleEnabled('blog')) {
-    $blogScopeSql = $canManageAllBlog ? 'SELECT COUNT(*) FROM cms_articles' : 'SELECT COUNT(*) FROM cms_articles WHERE author_id = ?';
+    $blogScopeSql = $canManageAllBlog ? 'SELECT COUNT(*) FROM cms_articles WHERE deleted_at IS NULL' : 'SELECT COUNT(*) FROM cms_articles WHERE deleted_at IS NULL AND author_id = ?';
     $blogScopeParams = $canManageAllBlog ? [] : [currentUserId()];
     $blogCount = $safeCount($pdo, $blogScopeSql, $blogScopeParams);
     if ($blogCount !== null) {
@@ -127,17 +127,17 @@ if ($canManageNews && isModuleEnabled('news')) {
 
 if ($canManageSharedContent) {
     $sharedOverview = [
-        ['module' => null, 'table' => 'cms_pages', 'label' => 'Stránky', 'url' => 'pages.php'],
-        ['module' => 'events', 'table' => 'cms_events', 'label' => 'Události', 'url' => 'events.php'],
-        ['module' => 'podcast', 'table' => 'cms_podcasts', 'label' => 'Podcasty', 'url' => 'podcast_shows.php'],
+        ['module' => null, 'table' => 'cms_pages', 'label' => 'Stránky', 'url' => 'pages.php', 'where' => 'deleted_at IS NULL'],
+        ['module' => 'events', 'table' => 'cms_events', 'label' => 'Události', 'url' => 'events.php', 'where' => 'deleted_at IS NULL'],
+        ['module' => 'podcast', 'table' => 'cms_podcasts', 'label' => 'Podcasty', 'url' => 'podcast_shows.php', 'where' => 'deleted_at IS NULL'],
         ['module' => 'places', 'table' => 'cms_places', 'label' => 'Místa', 'url' => 'places.php', 'where' => 'deleted_at IS NULL'],
-        ['module' => 'downloads', 'table' => 'cms_downloads', 'label' => 'Ke stažení', 'url' => 'downloads.php'],
-        ['module' => 'food', 'table' => 'cms_food_cards', 'label' => 'Lístky', 'url' => 'food.php'],
-        ['module' => 'faq', 'table' => 'cms_faqs', 'label' => 'Znalostní báze', 'url' => 'faq.php'],
+        ['module' => 'downloads', 'table' => 'cms_downloads', 'label' => 'Ke stažení', 'url' => 'downloads.php', 'where' => 'deleted_at IS NULL'],
+        ['module' => 'food', 'table' => 'cms_food_cards', 'label' => 'Lístky', 'url' => 'food.php', 'where' => 'deleted_at IS NULL'],
+        ['module' => 'faq', 'table' => 'cms_faqs', 'label' => 'Znalostní báze', 'url' => 'faq.php', 'where' => 'deleted_at IS NULL'],
         ['module' => 'forms', 'table' => 'cms_forms', 'label' => 'Formuláře', 'url' => 'forms.php'],
-        ['module' => 'board', 'table' => 'cms_board', 'label' => 'Úřední deska', 'url' => 'board.php'],
-        ['module' => 'gallery', 'table' => 'cms_gallery_albums', 'label' => 'Galerie', 'url' => 'gallery_albums.php'],
-        ['module' => 'polls', 'table' => 'cms_polls', 'label' => 'Ankety', 'url' => 'polls.php'],
+        ['module' => 'board', 'table' => 'cms_board', 'label' => 'Úřední deska', 'url' => 'board.php', 'where' => 'deleted_at IS NULL'],
+        ['module' => 'gallery', 'table' => 'cms_gallery_albums', 'label' => 'Galerie', 'url' => 'gallery_albums.php', 'where' => 'deleted_at IS NULL'],
+        ['module' => 'polls', 'table' => 'cms_polls', 'label' => 'Ankety', 'url' => 'polls.php', 'where' => 'deleted_at IS NULL'],
     ];
 
     foreach ($sharedOverview as $item) {
@@ -233,14 +233,14 @@ $pendingReviewTotal = array_sum(array_column($pendingReviewItems, 'count'));
 $contentSummaries = [];
 if ($canManageBlog && isModuleEnabled('blog')) {
     $blogTotal = $canManageAllBlog
-        ? $safeCount($pdo, 'SELECT COUNT(*) FROM cms_articles')
-        : $safeCount($pdo, 'SELECT COUNT(*) FROM cms_articles WHERE author_id = ?', [currentUserId()]);
+        ? $safeCount($pdo, 'SELECT COUNT(*) FROM cms_articles WHERE deleted_at IS NULL')
+        : $safeCount($pdo, 'SELECT COUNT(*) FROM cms_articles WHERE deleted_at IS NULL AND author_id = ?', [currentUserId()]);
     $blogPublished = $canManageAllBlog
-        ? $safeCount($pdo, "SELECT COUNT(*) FROM cms_articles WHERE status = 'published'")
-        : $safeCount($pdo, "SELECT COUNT(*) FROM cms_articles WHERE author_id = ? AND status = 'published'", [currentUserId()]);
+        ? $safeCount($pdo, "SELECT COUNT(*) FROM cms_articles WHERE deleted_at IS NULL AND status = 'published'")
+        : $safeCount($pdo, "SELECT COUNT(*) FROM cms_articles WHERE deleted_at IS NULL AND author_id = ? AND status = 'published'", [currentUserId()]);
     $blogPending = $canManageAllBlog
-        ? $safeCount($pdo, "SELECT COUNT(*) FROM cms_articles WHERE status = 'pending'")
-        : $safeCount($pdo, "SELECT COUNT(*) FROM cms_articles WHERE author_id = ? AND status = 'pending'", [currentUserId()]);
+        ? $safeCount($pdo, "SELECT COUNT(*) FROM cms_articles WHERE deleted_at IS NULL AND status = 'pending'")
+        : $safeCount($pdo, "SELECT COUNT(*) FROM cms_articles WHERE deleted_at IS NULL AND author_id = ? AND status = 'pending'", [currentUserId()]);
 
     if ($blogTotal !== null && $blogPublished !== null && $blogPending !== null) {
         $contentSummaries[] = [
@@ -497,7 +497,7 @@ if ($showContentSecondaryBlocks && $canManageBlog && isModuleEnabled('blog')) {
         $scheduledArticles = $pdo->query(
             "SELECT id, title, slug, publish_at
              FROM cms_articles
-             WHERE status = 'published' AND publish_at IS NOT NULL AND publish_at > NOW(){$scopeWhere}
+             WHERE deleted_at IS NULL AND status = 'published' AND publish_at IS NOT NULL AND publish_at > NOW(){$scopeWhere}
              ORDER BY publish_at ASC
              LIMIT 10"
         )->fetchAll();

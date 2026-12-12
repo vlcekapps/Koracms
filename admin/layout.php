@@ -573,6 +573,10 @@ function adminHeader(string $pageTitle): void
        . '<main id="obsah">' . "\n"
        . '  <div id="a11y-live" role="status" aria-live="polite" aria-atomic="true" class="sr-only"></div>' . "\n"
        . '  <h1>' . $pageTitle . '</h1>' . "\n";
+    if (isset($_SESSION['admin_content_error'])) {
+        echo '<p class="error" role="alert" aria-atomic="true">' . h($_SESSION['admin_content_error']) . '</p>';
+        unset($_SESSION['admin_content_error']);
+    }
 }
 
 function adminFooter(): void
@@ -644,7 +648,7 @@ function adminFooter(): void
        . 'var el=form.querySelector(\'[name="\'+CSS.escape(k)+\'"]\');'
        . 'if(el&&isConfirmationField(el))return;'
        . 'if(el&&el.multiple){var values=Array.isArray(d[k])?d[k]:[d[k]];Array.from(el.options).forEach(function(option){option.selected=values.includes(option.value);});}'
-       . 'else if(el)el.value=d[k];'
+       . 'else if(el){el.value=d[k];if(el.hasAttribute("data-editor-restore"))el.dispatchEvent(new Event("kora:restore"));}'
        . '});'
        . 'editorFields().forEach(function(pair){'
        . 'pair.editor.innerHTML=pair.field.value;'

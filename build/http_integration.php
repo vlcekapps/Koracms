@@ -25,6 +25,7 @@ require_once __DIR__ . '/rc_place_integrity_http.php';
 require_once __DIR__ . '/rc_content_picker_http.php';
 require_once __DIR__ . '/rc_food_card_integrity_http.php';
 require_once __DIR__ . '/rc_news_integrity_http.php';
+require_once __DIR__ . '/rc_faq_integrity_http.php';
 require_once __DIR__ . '/rc_board_integrity_http.php';
 require_once __DIR__ . '/shop_http.php';
 
@@ -757,6 +758,7 @@ try {
     httpIntegrationPrintResult('rc2_content_picker_http', rcContentPickerHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_food_card_integrity_http', rcFoodCardIntegrityHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_news_integrity_http', rcNewsIntegrityHttpChecks($pdo, $baseUrl, $adminSession), $failures);
+    httpIntegrationPrintResult('rc2_faq_integrity_http', rcFaqIntegrityHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_board_newsletter_integrity_http', rcBoardIntegrityHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('digital_shop_http', shopHttpChecks($pdo, $baseUrl, $adminSession), $failures);
 
@@ -15428,16 +15430,16 @@ try {
             0
         );
         $faqExistsAfterConfirmedBulk = (int)$pdo
-            ->query('SELECT COUNT(*) FROM cms_faqs WHERE id = ' . (int)$faqId)
+            ->query('SELECT COUNT(*) FROM cms_faqs WHERE deleted_at IS NOT NULL AND id = ' . (int)$faqId)
             ->fetchColumn();
         $faqBulkDeleteLogCountAfterConfirmed = (int)$pdo
             ->query("SELECT COUNT(*) FROM cms_log WHERE action = 'faq_bulk_delete'")
             ->fetchColumn();
         if (httpIntegrationStatusCode($faqBulkDeleteConfirmedResponse) !== 302
             || !responseHasLocationHeader($faqBulkDeleteConfirmedResponse['headers'], BASE_URL . '/admin/faq.php', $baseUrl)
-            || $faqExistsAfterConfirmedBulk !== 0
+            || $faqExistsAfterConfirmedBulk !== 1
             || $faqBulkDeleteLogCountAfterConfirmed !== $faqBulkDeleteLogCountBefore + 1) {
-            $genericBulkDeleteIssues[] = 'generic bulk delete FAQ s potvrzením neprošel, nesmazal otázku nebo nezapsal audit log';
+            $genericBulkDeleteIssues[] = 'generic bulk delete FAQ s potvrzením nepřesunul otázku do Koše nebo nezapsal audit log';
         }
     }
 

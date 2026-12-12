@@ -47,7 +47,7 @@ if (in_array($scope, ['all', 'content'], true)) {
              FROM cms_articles a
              LEFT JOIN cms_users u ON u.id = a.author_id
              LEFT JOIN cms_blogs b ON b.id = a.blog_id
-             WHERE a.status = 'pending'
+             WHERE a.status = 'pending' AND a.deleted_at IS NULL
              ORDER BY a.created_at DESC
              LIMIT 20"
         )->fetchAll();
@@ -105,7 +105,7 @@ if (in_array($scope, ['all', 'content'], true)) {
                 'edit_builder' => static fn (array $row): string => 'page_form.php?id=' . (int)$row['id'],
                 'sql' => "SELECT id, title, slug, created_at
                           FROM cms_pages
-                          WHERE status = 'pending'
+                          WHERE status = 'pending' AND deleted_at IS NULL
                           ORDER BY created_at DESC
                           LIMIT 10",
                 'row_builder' => static fn (array $row): array => [
@@ -125,7 +125,7 @@ if (in_array($scope, ['all', 'content'], true)) {
                                  c.name AS category_name
                           FROM cms_faqs f
                           LEFT JOIN cms_faq_categories c ON c.id = f.category_id
-                          WHERE f.status = 'pending'
+                          WHERE f.status = 'pending' AND f.deleted_at IS NULL
                           ORDER BY f.sort_order, f.id
                           LIMIT 10",
                 'row_builder' => static fn (array $row): array => [
@@ -147,7 +147,7 @@ if (in_array($scope, ['all', 'content'], true)) {
                                  COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),''), u.email) AS author_name
                           FROM cms_board b
                           LEFT JOIN cms_users u ON u.id = b.author_id
-                          WHERE b.status = 'pending'
+                          WHERE b.status = 'pending' AND b.deleted_at IS NULL
                           ORDER BY b.posted_date DESC, b.created_at DESC
                           LIMIT 10",
                 'row_builder' => static fn (array $row): array => [
@@ -167,7 +167,7 @@ if (in_array($scope, ['all', 'content'], true)) {
                                  COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),''), u.email) AS author_name
                           FROM cms_downloads d
                           LEFT JOIN cms_users u ON u.id = d.author_id
-                          WHERE d.status = 'pending'
+                          WHERE d.status = 'pending' AND d.deleted_at IS NULL
                           ORDER BY d.created_at DESC
                           LIMIT 10",
                 'row_builder' => static fn (array $row): array => [
@@ -185,7 +185,7 @@ if (in_array($scope, ['all', 'content'], true)) {
                 'edit_builder' => static fn (array $row): string => 'event_form.php?id=' . (int)$row['id'],
                 'sql' => "SELECT id, title, location, event_date, created_at
                           FROM cms_events
-                          WHERE status = 'pending'
+                          WHERE status = 'pending' AND deleted_at IS NULL
                           ORDER BY event_date DESC, created_at DESC
                           LIMIT 10",
                 'row_builder' => static fn (array $row): array => [
@@ -222,7 +222,7 @@ if (in_array($scope, ['all', 'content'], true)) {
                 'sql' => "SELECT p.id, p.title, p.show_id, p.created_at, s.title AS show_title
                           FROM cms_podcasts p
                           LEFT JOIN cms_podcast_shows s ON s.id = p.show_id
-                          WHERE p.status = 'pending'
+                          WHERE p.status = 'pending' AND p.deleted_at IS NULL
                           ORDER BY p.created_at DESC
                           LIMIT 10",
                 'row_builder' => static fn (array $row): array => [
@@ -242,7 +242,7 @@ if (in_array($scope, ['all', 'content'], true)) {
                                  COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),''), u.email) AS author_name
                           FROM cms_food_cards c
                           LEFT JOIN cms_users u ON u.id = c.author_id
-                          WHERE c.status = 'pending'
+                          WHERE c.status = 'pending' AND c.deleted_at IS NULL
                           ORDER BY c.created_at DESC
                           LIMIT 10",
                 'row_builder' => static fn (array $row): array => [
@@ -399,7 +399,7 @@ adminHeader('Ke schválení');
                   <input type="hidden" name="module" value="<?= h($row['approval_module']) ?>">
                   <input type="hidden" name="id" value="<?= (int)$row['id'] ?>">
                   <input type="hidden" name="redirect" value="<?= h($redirectPath) ?>">
-                  <button type="submit" class="btn btn-success">Schválit</button>
+                  <button type="submit" class="btn btn-success">Schválit<span class="sr-only">: <?= h($row['module_label']) ?>, <?= h($row['title']) ?></span></button>
                 </form>
                 <a href="<?= h($row['manage_url']) ?>">Otevřít seznam</a>
               </td>

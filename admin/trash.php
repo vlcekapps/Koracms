@@ -221,6 +221,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         } catch (Throwable $e) {
                             koraLog('warning', 'poll permanent deletion failed', ['poll_id' => $itemId, 'exception' => $e]);
                         }
+                    } elseif ($module === 'faq' || $module === 'news') {
+                        $contentStmt = $pdo->prepare("SELECT id, slug FROM {$cfg['table']} WHERE id = ?");
+                        $contentStmt->execute([$itemId]);
+                        $trashedContent = $contentStmt->fetch();
+                        $path = $module === 'faq' ? faqPublicPath($trashedContent) : newsPublicPath($trashedContent);
+                        deleteRedirectsTargetingPath($pdo, $path, true);
+                        $pdo->prepare('DELETE FROM cms_revisions WHERE entity_type = ? AND entity_id = ?')->execute([$module, $itemId]);
+                        if ($module === 'faq') {
+                            $pdo->prepare('DELETE FROM cms_faq_feedback WHERE faq_id = ?')->execute([$itemId]);
+                        } else {
+                            $pdo->prepare("DELETE FROM cms_content_locks WHERE entity_type = 'news' AND entity_id = ?")->execute([$itemId]);
+                        }
                     } elseif ($module === 'events') {
                         $imageStmt = $pdo->prepare('SELECT image_file FROM cms_events WHERE id = ?');
                         $imageStmt->execute([$itemId]);

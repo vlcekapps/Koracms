@@ -1488,15 +1488,26 @@ function faqCategoryBreadcrumbs(array $catById, int $categoryId): array
 {
     $crumbs = [];
     $current = $categoryId;
-    $safety = 0;
-
-    while ($current > 0 && isset($catById[$current]) && $safety < 20) {
-        $crumbs[] = $catById[$current];
+    while ($current > 0 && isset($catById[$current]) && !isset($crumbs[$current])) {
+        $crumbs[$current] = $catById[$current];
         $current = (int)($catById[$current]['parent_id'] ?? 0);
-        $safety++;
     }
 
-    return array_reverse($crumbs);
+    return array_values(array_reverse($crumbs));
+}
+
+/** @param array<int, int|null> $parents */
+function faqCategoryParentAllowed(array $parents, ?int $categoryId, ?int $parentId): bool
+{
+    $visited = [];
+    while ($parentId !== null) {
+        if ($parentId === $categoryId || isset($visited[$parentId]) || !array_key_exists($parentId, $parents)) {
+            return false;
+        }
+        $visited[$parentId] = true;
+        $parentId = $parents[$parentId];
+    }
+    return true;
 }
 
 /**
@@ -1505,23 +1516,23 @@ function faqCategoryBreadcrumbs(array $catById, int $categoryId): array
  */
 function faqCategoryDescendantIds(array $catTree, int $categoryId): array
 {
-    $allowedCatIds = [$categoryId];
+    $seen = [$categoryId => true];
     $queue = [$categoryId];
 
-    while ($queue !== []) {
-        $parentId = array_shift($queue);
+    for ($i = 0; isset($queue[$i]); $i++) {
+        $parentId = $queue[$i];
         foreach ($catTree[$parentId] ?? [] as $child) {
             $childId = (int)($child['id'] ?? 0);
-            if ($childId <= 0) {
+            if ($childId <= 0 || isset($seen[$childId])) {
                 continue;
             }
 
-            $allowedCatIds[] = $childId;
+            $seen[$childId] = true;
             $queue[] = $childId;
         }
     }
 
-    return array_values(array_unique($allowedCatIds));
+    return $queue;
 }
 
 function faqCountLabel(int $count): string
@@ -1874,7 +1885,7 @@ function faqPublicVisibilitySql(string $alias = ''): string
 
 /**
  * @param array<string, mixed> $faq
- * @param list<string> $categoryNames
+ * @param array<int, string> $categoryNames
  * @return array<string, mixed>
  */
 function faqRevisionSnapshot(array $faq, array $categoryNames = []): array
@@ -8432,7 +8443,7 @@ function uniqueDownloadCategorySlug(PDO $pdo, string $candidate, ?int $excludeId
 
 function uniqueFaqCategorySlug(PDO $pdo, string $candidate, ?int $excludeId = null): string
 {
-    $baseSlug = faqCategorySlug($candidate);
+    $baseSlug = rtrim(substr(faqCategorySlug($candidate), 0, 150), '-');
     if ($baseSlug === '') {
         $baseSlug = 'kategorie';
     }
@@ -8446,7 +8457,7 @@ function uniqueFaqCategorySlug(PDO $pdo, string $candidate, ?int $excludeId = nu
         if (!$stmt->fetch()) {
             return $slug;
         }
-        $slug = $baseSlug . '-' . $suffix;
+        $slug = rtrim(substr($baseSlug, 0, 149 - strlen((string)$suffix)), '-') . '-' . $suffix;
         $suffix++;
     }
 }
@@ -8651,7 +8662,7 @@ function uniquePodcastEpisodeSlug(PDO $pdo, int $showId, string $candidate, ?int
 
 function uniqueFaqSlug(PDO $pdo, string $candidate, ?int $excludeId = null): string
 {
-    $baseSlug = faqSlug($candidate);
+    $baseSlug = rtrim(substr(faqSlug($candidate), 0, 255), '-');
     if ($baseSlug === '') {
         $baseSlug = 'otazka';
     }
@@ -8665,7 +8676,7 @@ function uniqueFaqSlug(PDO $pdo, string $candidate, ?int $excludeId = null): str
         if (!$stmt->fetch()) {
             return $slug;
         }
-        $slug = $baseSlug . '-' . $suffix;
+        $slug = rtrim(substr($baseSlug, 0, 254 - strlen((string)$suffix)), '-') . '-' . $suffix;
         $suffix++;
     }
 }

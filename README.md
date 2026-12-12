@@ -58,6 +58,8 @@ Vývěska používá pro souborový přístup, evidenci a rozhodování o upozor
 
 ---
 
+Znalostní báze ukládá změny otázky, revize a přesměrování v jedné transakci. Hromadné mazání FAQ a Novinek je vratné přes Koš. Pro schválení musí položka stále čekat na schválení a nesmí být v Koši. Podrobnosti uvádí [příručka administrace](docs/admin-guide.md#znalostní-báze--faq-workflow).
+
 ## Proč Kora CMS?
 
 Název Kora je krátký, dobře zapamatovatelný a záměrně českému uchu blízký. Evokuje kůru stromu: pevnou ochrannou vrstvu, která drží živý obsah pohromadě, ale nepřekáží růstu. Stejně má Kora CMS chránit a uspořádat obsah webu, zůstat stabilní, čitelný a přístupný, a přitom nevnucovat zbytečně složitý framework tam, kde stačí poctivě napsané PHP.

@@ -14,6 +14,14 @@ Záznam je povinný u nového nebo podstatně změněného formuláře, dialogu,
 
 ## Rozhodnutí
 
+### 2026-12-12: FAQ, hromadný Koš a schvalování obsahu
+
+- Datum a rozsah: editor, kategorie a přehled FAQ, hromadné akce FAQ a Novinek, schvalovací fronta a přehledy administrace. Registr RC2-72 až RC2-78.
+- Dotčená kritéria: `1.3.1`, `2.1.1`, `2.4.6`, `2.5.3`, `3.3.1`, `3.3.2`, `3.3.3`, `3.3.4`, `3.3.7`, `4.1.2`, `4.1.3`.
+- Rozhodnutí: otázky mají textový stav, pojmenované filtrování, konkrétní názvy akcí a potvrzení svázané s otázkou. Výběr se nemaže nevratně. Chyba zachová hodnoty, nikoli souhlas; nedostupná otázka zobrazí pouze odeslané texty s vysvětlením a zakázaným uložením. Pole odpovědi je dostupné i bez JS. Po inicializaci vizuálního editoru přebírá název, povinnost a popis chyby editovatelná oblast. Neaktuální schválení má textové upozornění. Bez zvýšení stavu v hlavní matici.
+- Automatizovaný důkaz: `build/rc_faq_integrity_http.php`, `build/rc_news_integrity_http.php`, `build/http_integration.php`, `build/unit_tests.php` a `rc2_faq_and_approval_integrity` v runtime auditu. HTTP/DOM kontroluje skutečné cíle ARIA, prázdnou odpověď, textovou zálohu, zachování hodnot, neobnovené potvrzení, dostupné akce podle role, Koš a návrat po chybě. `build/rc_editor_autosave_selftest.js` spouští skutečné skripty s náhradou Quillu i bez něj. Ověřuje přenos popisku a chyb a obnovu obsahu i prázdné odpovědi v zobrazeném poli.
+- Ruční ověření nebo zbývající riziko: NVDA ve Firefoxu, ovládání Quillu a jeho lišty klávesnicí, návrat po chybě, zoom a reflow zůstávají k průchodu. Automatické testy nedokládají úplnou shodu s WCAG.
+
 ### 2026-12-12: RC audit Novinek, spolehlivé uložení a potvrzený Koš
 
 - Datum a rozsah: `admin/news_save.php`, `admin/news_form.php`, přehled a samostatný přesun Novinek do Koše, snapshot revizí. Registr: `docs/rc2-module-audit-2026-09.md`, RC2-67 až RC2-71. Schéma, veřejné URL ani `VERSION` se nemění.

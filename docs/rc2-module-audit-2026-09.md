@@ -1,5 +1,23 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## FAQ a společné schvalování, 2026-12-12
+
+Výchozí revize `3a95476c`. Rozsah: správa FAQ, schvalování obsahu, výběr v Novinkách a FAQ, související přehledy. Stávající schéma v instalaci a migraci obsahuje potřebné stavy i Koš. Bez změny schématu, exportu, veřejných adres a verze.
+
+| ID | Priorita | Nález | Oprava a důkaz |
+|---|---|---|---|
+| RC2-72 | P1 | Hromadná publikace a skrytí Novinek nekontrolovaly schvalovací roli a nebyly omezeny na vlastní obsah autora. | Sdílená kontrola oprávnění a zapnutí cílového modulu; omezený účet nemá tlačítka. HTTP pod autorem kontroluje odmítnutí obou změn, smíšený výběr i vlastní Koš. |
+| RC2-73 | P2 | Schvalovací fronta a počty zahrnovaly smazané položky; staré schválení mohlo změnit koncept nebo Koš. | Počty a fronta filtrují Koš. Podmíněný zápis vyžaduje čekající stav, kontroluje výsledek před logem i notifikacemi. Regrese FAQ a Novinek ověřují i obnovu a řádné schválení. |
+| RC2-74 | P2 | Hromadné smazání FAQ a Novinek obcházelo Koš; trvalé smazání ponechávalo revize, přímá přesměrování a u FAQ hodnocení. | Zamknutí a validace celého výběru, vratný přesun, úklid v transakci při trvalém odstranění. Ostatní moduly nemění způsob odstranění. |
+| RC2-75 | P2 | Revize FAQ předbíhaly zápis, přesměrování mohlo chybět a neaktuální editor načítal Koš. | Zámek kategorie a otázky, striktní zápis revize i přesměrování, návrat rozepsaných hodnot. HTTP vyvolá cílené chyby MySQL a porovná stav před a po pokusu. |
+| RC2-76 | P2 | Administrace nerozlišovala koncept, hromadná publikace nemusela zapnout viditelnost a jednotlivé mazání spoléhalo na JS. | Filtr, textový stav, zapnutí viditelnosti při publikaci, potvrzení vázané na ID a kontrola výsledku zápisu. Ověření HTTP a DOM. |
+| RC2-77 | P2 | Kategorie šlo připojit pod potomka; veřejný průchod mohl běžet bez konce. Mazání odpojovalo vazby po částech, chyby editace vracely dřívější hodnoty místo prázdných polí. | Validace uzamčené hierarchie, průchod jen jednou na ID, transakce při změně adresy i mazání, návrat prázdných polí a nuly. Unit test cyklů, HTTP chyby vazeb a přesměrování. |
+| RC2-78 | P2 | Vizuální editor FAQ vykresloval odpověď přímo do stránky, popisek směřoval na skryté pole. I vyplněné pole mohlo být označeno jako chybné. | Escapovaný zdroj v textarea, volitelné načtení přes převodník Quillu, název a popis chyby na aktivním poli. HTTP/DOM a test skutečných skriptů s náhradou Quillu včetně synchronizace obnoveného konceptu, nikoli ruční průchod čtečkou. |
+
+Ověření na PHP 8.3.37: `composer ci:module-ready` skončil s kódem 0. Prošly kontroly syntaxe, stylu, statická analýza, schéma, ACR, kontrola balíčku, všech 1 650 jednotkových testů, izolované RC testy, provozní audit i celá HTTP integrace. Prošly i nové kontroly `rc2_faq_and_approval_integrity`, `rc2_faq_integrity_http` a rozšířená `rc2_news_integrity_http`. Samostatně prošel PHP lint všech 23 změněných PHP souborů a `git diff --check`.
+
+Omezení: scénáře používají vlastní data a cílené selhání zápisu. Netestují všechny možné souběhy, skutečné doručení e-mailu ani každou kombinaci šablony a čtečky. Poštovní server nebyl z místního prostředí dostupný (`smtp_connectivity = SKIP`). Viz [rozhodnutí ACR](accessibility/a11y-impact-decisions.md).
+
 ## Audit Novinek, 2026-12-12
 
 Výchozí revize `64c816c9`, čistá `main` synchronizovaná s `origin/main`. Cílený blok prochází ukládání, editor, stavový přehled a jednotlivý Koš Novinek; nejde o nové úplné řádkové ověření všech modulů. Nové tabulky nejsou potřebné: existující transakce, revize, redirecty a session flash stačí, takže `install.php`, `migrate.php`, schéma ani `VERSION` se nemění. Nevzniká release.

@@ -648,6 +648,27 @@ function canManageOwnNewsOnly(): bool
     return currentUserHasCapability('news_manage_own') && !currentUserHasCapability('news_manage_all');
 }
 
+// Shared action endpoints have no single module in the route registry.
+function adminContentModuleKey(string $entity): ?string
+{
+    return match ($entity) {
+        'articles', 'blog_categories' => 'blog',
+        'gallery_albums', 'gallery_photos' => 'gallery',
+        'podcasts', 'podcast_shows' => 'podcast',
+        'pages' => null,
+        default => $entity,
+    };
+}
+
+function adminContentApprovalCapability(string $entity): string
+{
+    return match ($entity) {
+        'articles' => 'blog_approve',
+        'news' => 'news_approve',
+        default => 'content_approve_shared',
+    };
+}
+
 function canAccessReviewQueue(): bool
 {
     return currentUserHasCapability('blog_approve')

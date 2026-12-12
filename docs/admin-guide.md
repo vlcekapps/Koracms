@@ -1328,6 +1328,14 @@ JSON export/import přenáší konfiguraci rezervačních kategorií, zdrojů, o
 
 ## Znalostní báze – FAQ workflow
 
+### Bezpečné úpravy a Koš
+
+Koncept najdete přes filtr **Stav → Koncept**. Zaškrtnutí „Zveřejnit na webu“ samo o sobě nepublikuje koncept. Je-li slug prázdný, vytvoří se z otázky. Při chybě zůstávají zadané hodnoty v editoru. Pokud někdo mezitím otázku odstranil, zkopírujte si rozepsanou odpověď z formuláře. Ukládání je v takovém případě vypnuté. Když se vizuální editor nenačte, odpověď lze upravit v textovém poli.
+
+Kategorie nesmí být podřízena sama sobě ani vlastnímu potomku. Volbou kořenové kategorie lze rozpojit i starší chybnou vazbu. Smazání kategorie zachová otázky i podkategorie, ale odpojí jejich vazbu včetně otázek v Koši.
+
+U jednotlivé otázky potvrďte přesun přímo u jejího názvu. Při hromadné akci zkontrolujte výběr a potvrďte přesun do Koše. U FAQ a Novinek se neplatný nebo již nedostupný výběr neprovede ani zčásti. Obnova z Koše zachová historii a u FAQ i hodnocení. Teprve potvrzené trvalé smazání odstraní tyto údaje i přesměrování mířící na danou adresu.
+
 ### Co se nastavuje u otázky
 
 V editoru FAQ položky se nově nastavuje:
@@ -1375,6 +1383,8 @@ Zpětná vazba na odpověď je neveřejná redakční pomůcka. CMS ukládá hla
 ---
 
 ## Novinky – rychlé zprávy, plánované skrytí a SEO
+
+Autor smí hromadně přesunout do Koše vlastní novinky. Hromadné publikování a skrývání vyžaduje oprávnění ke schvalování. Společná schvalovací fronta nepočítá obsah v Koši. Pokud se stav od načtení seznamu změnil, schválení už nečekající položky se neprovede a zobrazí se vysvětlení.
 
 ### Co se nastavuje u novinky
 

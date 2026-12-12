@@ -202,6 +202,15 @@ assert_equals('/admin/index.php', adminLoginRedirectTarget('//evil.example/phish
 assert_equals('/admin/index.php', adminLoginRedirectTarget("/admin/widgets.php\x00evil", '/admin/index.php'), 'admin login redirect rejects control characters');
 
 test_section('adminRouteModuleRequirement()');
+assert_equals('blog', adminContentModuleKey('articles'), 'Approval of articles checks the blog module');
+assert_equals('blog', adminContentModuleKey('blog_categories'), 'Bulk categories use the blog module');
+assert_equals('gallery', adminContentModuleKey('gallery_photos'), 'Bulk photos use the gallery module');
+assert_equals('podcast', adminContentModuleKey('podcast_shows'), 'Approval of podcast shows checks the podcast module');
+assert_equals(null, adminContentModuleKey('pages'), 'Global pages do not require a separate pages module');
+assert_equals('faq', adminContentModuleKey('faq'), 'Approval of FAQ requires FAQ enabled');
+assert_false(roleHasCapability('author', adminContentApprovalCapability('news')), 'Author cannot bulk approve news');
+assert_true(roleHasCapability('editor', adminContentApprovalCapability('news')), 'Editor can approve news');
+assert_equals('content_approve_shared', adminContentApprovalCapability('faq'), 'FAQ approval requires shared approval');
 
 foreach (adminRouteModuleRequirements() as $moduleKey => $requirement) {
     foreach ($requirement['files'] as $file) {
@@ -1120,6 +1129,14 @@ assert_equals(
     ], 1),
     'FAQ category descendant helper returns selected category and valid children'
 );
+assert_equals([1, 2, 3], faqCategoryDescendantIds([1 => [['id' => 2], ['id' => 2]], 2 => [['id' => 1], ['id' => 3]]], 1), 'FAQ category traversal terminates on repeated and cyclic nodes');
+assert_equals([2, 1], array_column(faqCategoryBreadcrumbs([1 => ['id' => 1, 'parent_id' => 2], 2 => ['id' => 2, 'parent_id' => 1]], 1), 'id'), 'FAQ cyclic breadcrumbs show each node once');
+assert_true(faqCategoryParentAllowed([1 => null, 2 => 1], null, 2), 'FAQ accepts a valid parent chain');
+assert_true(faqCategoryParentAllowed([1 => 2, 2 => 1], 2, null), 'FAQ allows a cycle to be repaired at the root');
+assert_false(faqCategoryParentAllowed([1 => null, 2 => 1, 3 => 2], 1, 3), 'FAQ rejects a descendant as parent');
+assert_false(faqCategoryParentAllowed([1 => 2, 2 => 1], null, 2), 'FAQ rejects attachment to an existing cycle');
+assert_false(faqCategoryParentAllowed([1 => null], 1, 1), 'FAQ rejects self parenting');
+assert_false(faqCategoryParentAllowed([1 => null], null, 3), 'FAQ rejects missing parent');
 assert_equals('1 otázka', faqCountLabel(1), 'FAQ count label handles singular');
 assert_equals('3 otázky', faqCountLabel(3), 'FAQ count label handles Czech plural 2-4');
 assert_equals('12 otázek', faqCountLabel(12), 'FAQ count label handles Czech plural exception');

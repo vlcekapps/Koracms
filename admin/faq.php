@@ -4,11 +4,11 @@ requireCapability('content_manage_shared', 'Přístup odepřen. Pro správu FAQ 
 requireModuleEnabled('faq');
 
 $pdo = db_connect();
-$q = trim($_GET['q'] ?? '');
-$statusFilter = trim($_GET['status'] ?? 'all');
+$q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$statusFilter = is_string($_GET['status'] ?? null) ? trim($_GET['status']) : 'all';
 $categoryFilter = inputInt('get', 'kat');
-$feedbackFilter = trim((string)($_GET['feedback'] ?? 'all'));
-$allowedStatusFilters = ['all', 'pending', 'published', 'hidden'];
+$feedbackFilter = is_string($_GET['feedback'] ?? null) ? trim($_GET['feedback']) : 'all';
+$allowedStatusFilters = ['all', 'draft', 'pending', 'published', 'hidden'];
 if (!in_array($statusFilter, $allowedStatusFilters, true)) {
     $statusFilter = 'all';
 }
@@ -32,8 +32,9 @@ if ($q !== '') {
     }
 }
 
-if ($statusFilter === 'pending') {
-    $whereParts[] = "COALESCE(f.status,'published') = 'pending'";
+if (in_array($statusFilter, ['draft', 'pending'], true)) {
+    $whereParts[] = 'f.status = ?';
+    $params[] = $statusFilter;
 } elseif ($statusFilter === 'published') {
     $whereParts[] = "COALESCE(f.status,'published') = 'published' AND f.is_published = 1";
 } elseif ($statusFilter === 'hidden') {
@@ -76,15 +77,27 @@ $faqs = array_map(
 );
 
 $canApproveFaq = currentUserHasCapability('content_approve_shared');
+$deleteError = $_GET['delete_error'] ?? '';
+$deleteErrorId = inputInt('get', 'delete_error_id');
+$deleteErrorMessage = match ($deleteError) {
+    'confirm_required' => 'Otázka nebyla smazána. Potvrďte přesun vybrané otázky do Koše.',
+    'invalid' => 'Otázka už není dostupná. Nebyla provedena nová změna.',
+    'save' => 'Otázku se nepodařilo přesunout do Koše. Zkontrolujte seznam a zkuste akci znovu.',
+    default => '',
+};
 
 adminHeader('Znalostní báze');
 ?>
+<?php if ($deleteErrorMessage !== ''): ?><p class="error" role="alert" aria-atomic="true"><?= h($deleteErrorMessage) ?></p><?php endif; ?>
+<?php if (($_GET['msg'] ?? '') === 'deleted'): ?><p class="success" role="status">Otázka byla přesunuta do Koše.</p><?php endif; ?>
 <p class="button-row button-row--start">
   <a href="faq_form.php" class="btn">+ Přidat otázku</a>
   <a href="faq_cats.php">Kategorie FAQ</a>
 </p>
 
-<form method="get" class="button-row button-row--baseline admin-stack-sm">
+<form method="get" class="admin-stack-sm">
+  <fieldset class="admin-filter-fieldset button-row button-row--baseline">
+  <legend class="sr-only">Filtrování otázek FAQ</legend>
   <div>
     <label for="q" class="visually-hidden">Hledat ve FAQ</label>
     <input type="search" id="q" name="q" placeholder="Hledat ve FAQ…"
@@ -94,6 +107,7 @@ adminHeader('Znalostní báze');
     <label for="status">Stav</label>
     <select id="status" name="status">
       <option value="all"<?= $statusFilter === 'all' ? ' selected' : '' ?>>Vše</option>
+      <option value="draft"<?= $statusFilter === 'draft' ? ' selected' : '' ?>>Koncept</option>
       <option value="published"<?= $statusFilter === 'published' ? ' selected' : '' ?>>Publikováno</option>
       <option value="pending"<?= $statusFilter === 'pending' ? ' selected' : '' ?>>Čekající</option>
       <option value="hidden"<?= $statusFilter === 'hidden' ? ' selected' : '' ?>>Skryté</option>
@@ -121,6 +135,7 @@ adminHeader('Znalostní báze');
   <?php if ($q !== '' || $statusFilter !== 'all' || $categoryFilter !== null || $feedbackFilter !== 'all'): ?>
     <a href="faq.php" class="btn">Zrušit filtr</a>
   <?php endif; ?>
+  </fieldset>
 </form>
 
 <?php if (empty($faqs)): ?>
@@ -132,7 +147,7 @@ adminHeader('Znalostní báze');
     <?php endif; ?>
   </p>
 <?php else: ?>
-  <?= bulkActions('faq', BASE_URL . '/admin/faq.php', 'Hromadné akce se znalostní bází', 'položka') ?>
+  <?= bulkActions('faq', BASE_URL . '/admin/faq.php', 'Hromadné akce se znalostní bází', 'položka', $canApproveFaq) ?>
   <table>
     <caption>Přehled otázek FAQ</caption>
     <thead>
@@ -168,6 +183,8 @@ adminHeader('Znalostní báze');
         <td>
           <?php if ($faq['status'] === 'pending'): ?>
             <strong class="status-badge status-badge--pending">Čeká na schválení</strong>
+          <?php elseif ($faq['status'] === 'draft'): ?>
+            Koncept
           <?php elseif ((int)$faq['is_published'] === 1): ?>
             Publikováno
           <?php else: ?>
@@ -175,7 +192,7 @@ adminHeader('Znalostní báze');
           <?php endif; ?>
         </td>
         <td class="actions">
-          <a href="faq_form.php?id=<?= (int)$faq['id'] ?>" class="btn">Upravit</a>
+          <a href="faq_form.php?id=<?= (int)$faq['id'] ?>" class="btn">Upravit<span class="sr-only">: <?= h($faq['question']) ?></span></a>
           <?php if ($faq['is_publicly_visible']): ?>
             <a href="<?= h(faqPublicPath($faq)) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
           <?php endif; ?>
@@ -185,14 +202,26 @@ adminHeader('Znalostní báze');
               <input type="hidden" name="module" value="faq">
               <input type="hidden" name="id" value="<?= (int)$faq['id'] ?>">
               <input type="hidden" name="redirect" value="<?= h(BASE_URL) ?>/admin/faq.php">
-              <button type="submit" class="btn btn-success">Schválit</button>
+              <button type="submit" class="btn btn-success">Schválit<span class="sr-only">: <?= h($faq['question']) ?></span></button>
             </form>
           <?php endif; ?>
-          <form action="faq_delete.php" method="post">
+          <?php
+            $confirmField = 'confirm_faq_delete_' . (int)$faq['id'];
+        $deleteFields = $deleteError === 'confirm_required' && $deleteErrorId === (int)$faq['id'] ? [$confirmField] : [];
+        ?>
+          <form action="faq_delete.php" method="post" novalidate>
             <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
             <input type="hidden" name="id" value="<?= (int)$faq['id'] ?>">
-            <button type="submit" class="btn btn-danger"
-                    data-confirm="Smazat otázku?">Smazat</button>
+            <fieldset class="admin-inline-fieldset">
+              <legend class="sr-only">Přesun do Koše: <?= h($faq['question']) ?></legend>
+              <label for="<?= h($confirmField) ?>" class="admin-checkbox-label">
+                <input type="checkbox" id="<?= h($confirmField) ?>" name="<?= h($confirmField) ?>" value="1" required
+                       <?= adminFieldAttributes($confirmField, $deleteFields) ?>>
+                Potvrzuji přesun do Koše<span class="sr-only">: <?= h($faq['question']) ?></span>
+              </label>
+              <?php adminRenderFieldError($confirmField, $deleteFields, [], 'Zaškrtněte potvrzení u otázky, kterou chcete přesunout do Koše.'); ?>
+              <button type="submit" class="btn btn-danger">Přesunout do Koše<span class="sr-only">: <?= h($faq['question']) ?></span></button>
+            </fieldset>
           </form>
         </td>
       </tr>

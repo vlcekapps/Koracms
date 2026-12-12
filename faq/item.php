@@ -75,14 +75,7 @@ if ($faqCatId > 0) {
     foreach ($allCats as $c) {
         $catsById[(int)$c['id']] = $c;
     }
-    $current = $faqCatId;
-    $safety = 0;
-    while ($current > 0 && isset($catsById[$current]) && $safety < 20) {
-        $faqBreadcrumbs[] = $catsById[$current];
-        $current = (int)($catsById[$current]['parent_id'] ?? 0);
-        $safety++;
-    }
-    $faqBreadcrumbs = array_reverse($faqBreadcrumbs);
+    $faqBreadcrumbs = faqCategoryBreadcrumbs($catsById, $faqCatId);
 }
 
 if ($slug === '' && !empty($faq['slug']) && $_SERVER['REQUEST_METHOD'] !== 'POST') {

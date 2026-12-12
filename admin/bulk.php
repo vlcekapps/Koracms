@@ -6,12 +6,23 @@
  */
 require_once __DIR__ . '/../db.php';
 requireLogin(BASE_URL . '/admin/login.php');
+requireHttpMethods(['POST']);
 verifyCsrf();
 
-$module   = trim($_POST['module'] ?? '');
-$action   = trim($_POST['action'] ?? '');
-$ids      = array_values(array_filter(array_map('intval', (array)($_POST['ids'] ?? []))));
-$redirect = internalRedirectTarget(trim($_POST['redirect'] ?? ''), BASE_URL . '/admin/index.php');
+$module = is_string($_POST['module'] ?? null) ? trim($_POST['module']) : '';
+$action = is_string($_POST['action'] ?? null) ? trim($_POST['action']) : '';
+$redirect = internalRedirectTarget(is_string($_POST['redirect'] ?? null) ? trim($_POST['redirect']) : '', BASE_URL . '/admin/index.php');
+$ids = [];
+foreach (is_array($_POST['ids'] ?? null) ? $_POST['ids'] : [] as $rawId) {
+    $itemId = filter_var($rawId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if ($itemId === false) {
+        $_SESSION['admin_content_error'] = 'Výběr obsahuje neplatnou položku. Vyberte položky znovu.';
+        header('Location: ' . $redirect);
+        exit;
+    }
+    $ids[$itemId] = $itemId;
+}
+$ids = array_values($ids);
 
 if ($ids === [] || $action === '' || $module === '') {
     header('Location: ' . $redirect);
@@ -242,9 +253,16 @@ if ($moduleConfig === null) {
     exit;
 }
 
-if (!currentUserHasCapability($moduleConfig['capability'])) {
-    header('Location: ' . $redirect);
-    exit;
+requireCapability($moduleConfig['capability']);
+$moduleKey = adminContentModuleKey($module);
+if ($moduleKey !== null) {
+    requireModuleEnabled($moduleKey);
+}
+if ($action === 'publish' || $action === 'hide') {
+    if (in_array($module, ['polls', 'blog_categories'], true)) {
+        adminForbidden('Tento typ obsahu nepodporuje hromadnou změnu publikace.');
+    }
+    requireCapability(adminContentApprovalCapability($module));
 }
 
 $galleryAlbumsBulkConfirmed = isset($_POST['confirm_gallery_albums_bulk_action'])
@@ -261,7 +279,46 @@ if ($action === 'delete' && $module !== 'gallery_albums' && !$genericBulkDeleteC
     exit;
 }
 
-if ($action === 'delete') {
+if (in_array($module, ['news', 'faq'], true) && in_array($action, ['delete', 'publish', 'hide'], true)) {
+    $table = $moduleConfig['table'];
+    $ph = implode(',', array_fill(0, count($ids), '?'));
+    $where = "id IN ({$ph}) AND deleted_at IS NULL";
+    $params = $ids;
+    if ($module === 'news' && canManageOwnNewsOnly()) {
+        $where .= ' AND author_id = ?';
+        $params[] = currentUserId();
+    }
+    try {
+        $pdo->beginTransaction();
+        $selection = $pdo->prepare("SELECT id FROM {$table} WHERE {$where} FOR UPDATE");
+        $selection->execute($params);
+        if (count($selection->fetchAll(PDO::FETCH_COLUMN)) !== count($ids)) {
+            $pdo->rollBack();
+            $_SESSION['admin_content_error'] = 'Některá položka už není dostupná. Nic se nezměnilo. Vyberte položky znovu.';
+            header('Location: ' . $redirect);
+            exit;
+        }
+        $change = match ($action) {
+            'delete' => 'deleted_at = NOW()',
+            'publish' => $module === 'faq' ? "status = 'published', is_published = 1" : "status = 'published'",
+            'hide' => $module === 'faq' ? 'is_published = 0' : "status = 'pending'",
+        };
+        $update = $pdo->prepare("UPDATE {$table} SET {$change} WHERE {$where}");
+        $update->execute($params);
+        $pdo->commit();
+    } catch (Throwable $exception) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        adminBulkLogFailure($action, ['module' => $module, 'exception' => $exception]);
+        $_SESSION['admin_content_error'] = 'Hromadnou akci se nepodařilo dokončit. Zkontrolujte seznam a zkuste to znovu.';
+        header('Location: ' . $redirect);
+        exit;
+    }
+    if ($update->rowCount() > 0) {
+        logAction($module . '_bulk_' . $action, 'ids=' . implode(',', $ids) . ($action === 'delete' ? ' soft=true' : ''));
+    }
+} elseif ($action === 'delete') {
     $ownCheck = $moduleConfig['own_check'];
     $table = $moduleConfig['table'];
 
@@ -309,7 +366,7 @@ if ($action === 'delete') {
     // Ověříme, zda tabulka má sloupec status
     try {
         if ($module === 'board') {
-            $pdo->prepare("UPDATE {$table} SET status = 'published', is_published = 1 WHERE id IN ({$ph})")->execute($ids);
+            $pdo->prepare("UPDATE {$table} SET status = 'published', is_published = 1 WHERE id IN ({$ph}) AND deleted_at IS NULL")->execute($ids);
             $updatedStmt = $pdo->prepare("SELECT * FROM cms_board WHERE id IN ({$ph})");
             $updatedStmt->execute($ids);
             foreach ($updatedStmt->fetchAll() as $updatedDocument) {
@@ -324,7 +381,7 @@ if ($action === 'delete') {
                 }
             }
         } else {
-            $pdo->prepare("UPDATE {$table} SET status = 'published' WHERE id IN ({$ph})")->execute($ids);
+            $pdo->prepare("UPDATE {$table} SET status = 'published' WHERE id IN ({$ph}) AND deleted_at IS NULL")->execute($ids);
         }
         logAction($moduleConfig['log_prefix'] . '_bulk_publish', 'ids=' . implode(',', $ids));
     } catch (\PDOException $e) {
@@ -347,7 +404,7 @@ if ($action === 'delete') {
     }
 
     try {
-        $pdo->prepare("UPDATE {$table} SET status = 'pending' WHERE id IN ({$ph})")->execute($ids);
+        $pdo->prepare("UPDATE {$table} SET status = 'pending' WHERE id IN ({$ph}) AND deleted_at IS NULL")->execute($ids);
         if ($module === 'board') {
             $updatedStmt = $pdo->prepare("SELECT * FROM cms_board WHERE id IN ({$ph})");
             $updatedStmt->execute($ids);

@@ -116,7 +116,7 @@ adminHeader('Novinky');
     <?php endif; ?>
   </p>
 <?php else: ?>
-  <?= bulkActions('news', $currentListUrl, 'Hromadné akce s novinkami', 'novinka') ?>
+  <?= bulkActions('news', $currentListUrl, 'Hromadné akce s novinkami', 'novinka', $canApproveNews) ?>
   <table>
     <caption>Přehled novinek</caption>
     <thead>

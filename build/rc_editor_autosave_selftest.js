@@ -76,6 +76,7 @@ function environment(fields, editorBindings, options = {}) {
     const unrelatedConfirmation = choice('confirm_standalone_action', true);
     const unrelatedForm = { elements: [unrelatedConfirmation], querySelector() { return null; } };
     const context = {
+        Event,
         document: {
             querySelectorAll(selector) {
                 assert.equal(selector, 'form[method="post"]', 'only the chosen form may provide editor fields');
@@ -147,6 +148,52 @@ assert.equal(excerpt.value, 'Short FAQ excerpt');
 assert.equal(faqDraft.answer, '<p>New FAQ answer</p>', 'hidden WYSIWYG backing field must be captured');
 faq.api.restore({ answer: '' });
 assert.equal(faq.containers[0].editor.innerHTML, '');
+
+// FAQ uses its own Quill binding, not the legacy next-sibling convention.
+const faqSource = require('node:fs').readFileSync(path.join(__dirname, '../admin/faq_form.php'), 'utf8');
+const faqScript = faqSource.match(/<script nonce="[^"]+">\s*(\(function \(\) \{\s*const textarea = document\.getElementById\('answer'\);[\s\S]*?)<\/script>/);
+assert.ok(faqScript, 'FAQ editor script is present');
+const faqAnswer = field('answer', '<p>Initial</p>');
+const faqAttributes = new Map([['aria-required', 'true'], ['aria-invalid', 'true'], ['aria-describedby', 'faq-answer-help answer-error']]);
+const answerListeners = new Map();
+Object.assign(faqAnswer, {
+    hasAttribute: key => faqAttributes.has(key),
+    getAttribute: key => faqAttributes.get(key),
+    setAttribute: (key, value) => faqAttributes.set(key, value),
+    addEventListener: (key, handler) => answerListeners.set(key, handler),
+    dispatchEvent: event => answerListeners.get(event.type)?.()
+});
+let visual;
+class TestQuill {
+    constructor() {
+        visual = this;
+        this.clipboard = { convert: ({ html }) => html };
+        this.root = { setAttribute(key, value) { this[key] = value; } };
+    }
+    setContents(html, mode) { assert.equal(mode, 'silent'); this.root.innerHTML = html; }
+    on(name, callback) { assert.equal(name, 'text-change'); this.edit = callback; }
+}
+const faqContext = {
+    document: { getElementById: id => id === 'answer' ? faqAnswer : { addEventListener() {} } },
+    Event, window: {}
+};
+vm.runInNewContext(faqScript[1], faqContext);
+assert.ok(!faqAnswer.hidden, 'missing Quill leaves the fallback available');
+faqContext.Quill = faqContext.window.Quill = TestQuill;
+vm.runInNewContext(faqScript[1], faqContext);
+assert.equal(visual.root['aria-labelledby'], 'faq-answer-label');
+assert.equal(visual.root['aria-describedby'], 'faq-answer-help answer-error');
+assert.equal(visual.root['aria-invalid'], 'true');
+assert.equal(visual.root['aria-required'], 'true');
+const faqCurrent = environment([excerpt, faqAnswer], []);
+visual.root.innerHTML = '<p>Edited answer</p>';
+visual.edit();
+assert.equal(faqCurrent.api.gather().answer, visual.root.innerHTML);
+for (const recovered of ['<p>Recovered FAQ</p>', '']) {
+    faqCurrent.api.restore({ answer: recovered });
+    assert.equal(visual.root.innerHTML, recovered, 'FAQ restore updates the visible editor');
+    assert.equal(faqCurrent.api.gather().answer, recovered);
+}
 
 const intro = field('excerpt', 'Event introduction');
 const description = field('description', 'Old description');

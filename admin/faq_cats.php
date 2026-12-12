@@ -11,7 +11,7 @@ $fieldErrorMessages = [];
 $editId = inputInt('get', 'edit');
 $deleteConfirmError = trim((string)($_GET['delete_error'] ?? '')) === 'confirm_required';
 $deleteErrorId = inputInt('get', 'delete_error_id');
-$formState = [
+$emptyForm = [
     'name' => '',
     'slug' => '',
     'description' => '',
@@ -20,6 +20,7 @@ $formState = [
     'sort_order' => '0',
     'parent_id' => '',
 ];
+$formState = $emptyForm;
 
 /**
  * @param array<int, list<array<string, mixed>>> $tree
@@ -47,117 +48,114 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verifyCsrf();
     $updateId = inputInt('post', 'update_id');
     $parentId = inputInt('post', 'parent_id');
+    $textField = static fn (string $key): string => is_string($_POST[$key] ?? null) ? trim($_POST[$key]) : '';
     $formState = [
-        'name' => trim((string)($_POST['name'] ?? '')),
-        'slug' => trim((string)($_POST['slug'] ?? '')),
-        'description' => trim((string)($_POST['description'] ?? '')),
-        'meta_title' => trim((string)($_POST['meta_title'] ?? '')),
-        'meta_description' => trim((string)($_POST['meta_description'] ?? '')),
-        'sort_order' => (string)max(0, (int)($_POST['sort_order'] ?? 0)),
+        'name' => $textField('name'),
+        'slug' => $textField('slug'),
+        'description' => $textField('description'),
+        'meta_title' => $textField('meta_title'),
+        'meta_description' => $textField('meta_description'),
+        'sort_order' => (string)max(0, (int)$textField('sort_order')),
         'parent_id' => $parentId !== null ? (string)$parentId : '',
     ];
     $editId = $updateId;
 
-    if ($parentId !== null) {
-        $parentStmt = $pdo->prepare("SELECT id FROM cms_faq_categories WHERE id = ?");
-        $parentStmt->execute([$parentId]);
-        if (!$parentStmt->fetch() || ($updateId !== null && $parentId === $updateId)) {
-            $parentId = null;
-            $formState['parent_id'] = '';
-        }
-    }
-
-    if ($formState['name'] === '') {
+    $submittedSlug = faqCategorySlug($formState['slug'] !== '' ? $formState['slug'] : $formState['name']);
+    if ($updateId === null && array_key_exists('update_id', $_POST)) {
+        $error = 'Upravovaná kategorie neexistuje.';
+    } elseif ($formState['name'] === '') {
         $error = 'Kategorii FAQ nejde uložit bez názvu. U pole Název je konkrétní nápověda.';
         $fieldErrors[] = 'name';
         $fieldErrorMessages['name'] = 'Doplňte krátký název kategorie, například Účet a přihlášení.';
+    } elseif (mb_strlen($formState['name'], 'UTF-8') > 255) {
+        $error = 'Název kategorie FAQ je příliš dlouhý.';
+        $fieldErrors[] = 'name';
+        $fieldErrorMessages['name'] = 'Zkraťte název nejvýše na 255 znaků.';
     } elseif (mb_strlen($formState['meta_title'], 'UTF-8') > 160) {
         $error = 'Meta title kategorie FAQ je příliš dlouhý. U pole Meta title je konkrétní nápověda.';
         $fieldErrors[] = 'meta_title';
         $fieldErrorMessages['meta_title'] = 'Zkraťte meta title nejvýše na 160 znaků, nebo pole nechte prázdné.';
+    } elseif ($submittedSlug === '' || ($formState['slug'] !== '' && strlen($submittedSlug) > 150)) {
+        $error = 'Slug veřejné FAQ kategorie není možné vytvořit. U pole Slug je konkrétní nápověda.';
+        $fieldErrors[] = 'slug';
+        $fieldErrorMessages['slug'] = 'Použijte alespoň jedno písmeno nebo číslo. Vhodný slug může vypadat třeba ucet-prihlaseni.';
+        if (strlen($submittedSlug) > 150) {
+            $fieldErrorMessages['slug'] = 'Zkraťte slug na 150 znaků nebo jej nechte prázdný.';
+        }
     } else {
-        $submittedSlug = faqCategorySlug($formState['slug'] !== '' ? $formState['slug'] : $formState['name']);
-        if ($submittedSlug === '') {
-            $error = 'Slug veřejné FAQ kategorie není možné vytvořit. U pole Slug je konkrétní nápověda.';
-            $fieldErrors[] = 'slug';
-            $fieldErrorMessages['slug'] = 'Použijte alespoň jedno písmeno nebo číslo. Vhodný slug může vypadat třeba ucet-prihlaseni.';
-        } else {
+        try {
+            $pdo->beginTransaction();
+            // Validate against one locked hierarchy, including simultaneous reparenting.
+            $parents = [];
+            $existingCategory = null;
+            foreach ($pdo->query('SELECT id, parent_id, slug FROM cms_faq_categories ORDER BY id FOR UPDATE') as $row) {
+                $rowId = (int)$row['id'];
+                $parents[$rowId] = $row['parent_id'] === null ? null : (int)$row['parent_id'];
+                if ($rowId === $updateId) {
+                    $existingCategory = $row;
+                }
+            }
             $uniqueSlug = uniqueFaqCategorySlug($pdo, $submittedSlug, $updateId);
-            if ($formState['slug'] !== '' && $uniqueSlug !== $submittedSlug) {
+            if ($updateId !== null && !$existingCategory) {
+                $error = 'Upravovaná kategorie neexistuje.';
+            } elseif (($parentId === null && ($_POST['parent_id'] ?? '') !== '')
+                || !faqCategoryParentAllowed($parents, $updateId, $parentId)) {
+                $error = 'Nadřazená kategorie není dostupná nebo by vznikl kruh.';
+                $fieldErrors[] = 'parent_id';
+                $fieldErrorMessages['parent_id'] = 'Vyberte jinou nadřazenou kategorii mimo vlastní větev nebo kořenovou kategorii.';
+            } elseif ($formState['slug'] !== '' && $uniqueSlug !== $submittedSlug) {
                 $error = 'Slug veřejné FAQ kategorie už používá jiná kategorie. U pole Slug je konkrétní nápověda.';
                 $fieldErrors[] = 'slug';
                 $fieldErrorMessages['slug'] = 'Zadejte jiný unikátní slug, nebo pole nechte prázdné a CMS ho vytvoří z názvu.';
-            } elseif ($updateId !== null) {
-                $existingStmt = $pdo->prepare("SELECT * FROM cms_faq_categories WHERE id = ?");
-                $existingStmt->execute([$updateId]);
-                $existingCategory = $existingStmt->fetch() ?: null;
-                if (!$existingCategory) {
-                    $error = 'Upravovaná kategorie neexistuje.';
+            }
+            if ($error !== '') {
+                $pdo->rollBack();
+            } else {
+                $values = [$formState['name'], $uniqueSlug, $formState['description'], $formState['meta_title'],
+                    $formState['meta_description'], (int)$formState['sort_order'], $parentId];
+                if ($existingCategory !== null) {
+                    $pdo->prepare(
+                        'UPDATE cms_faq_categories SET name = ?, slug = ?, description = ?, meta_title = ?, meta_description = ?,
+                         sort_order = ?, parent_id = ?, updated_at = NOW() WHERE id = ?'
+                    )->execute([...$values, $updateId]);
+                    $updatedCategory = ['id' => $updateId, 'slug' => $uniqueSlug];
+                    upsertPathRedirect($pdo, faqCategoryPath($existingCategory), faqCategoryPath($updatedCategory), 301, true);
                 } else {
                     $pdo->prepare(
-                        "UPDATE cms_faq_categories
-                         SET name = ?, slug = ?, description = ?, meta_title = ?, meta_description = ?,
-                             sort_order = ?, parent_id = ?, updated_at = NOW()
-                         WHERE id = ?"
-                    )->execute([
-                        $formState['name'],
-                        $uniqueSlug,
-                        $formState['description'],
-                        $formState['meta_title'],
-                        $formState['meta_description'],
-                        (int)$formState['sort_order'],
-                        $parentId,
-                        $updateId,
-                    ]);
-
-                    $updatedCategory = ['id' => $updateId, 'slug' => $uniqueSlug];
-                    if (faqCategoryPath($existingCategory) !== faqCategoryPath($updatedCategory)) {
-                        upsertPathRedirect($pdo, faqCategoryPath($existingCategory), faqCategoryPath($updatedCategory));
-                    }
-
-                    logAction('faq_cat_edit', "id={$updateId} name={$formState['name']} slug={$uniqueSlug}");
-                    $success = true;
-                    $editId = null;
+                        'INSERT INTO cms_faq_categories (name, slug, description, meta_title, meta_description, sort_order, parent_id)
+                         VALUES (?, ?, ?, ?, ?, ?, ?)'
+                    )->execute($values);
                 }
-            } else {
-                $pdo->prepare(
-                    "INSERT INTO cms_faq_categories
-                     (name, slug, description, meta_title, meta_description, sort_order, parent_id, created_at, updated_at)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, NOW(), NOW())"
-                )->execute([
-                    $formState['name'],
-                    $uniqueSlug,
-                    $formState['description'],
-                    $formState['meta_title'],
-                    $formState['meta_description'],
-                    (int)$formState['sort_order'],
-                    $parentId,
-                ]);
-
-                logAction('faq_cat_add', "name={$formState['name']} slug={$uniqueSlug}");
+                $savedCategoryId = $updateId ?? (int)$pdo->lastInsertId();
+                $pdo->commit();
                 $success = true;
-                $formState = [
-                    'name' => '',
-                    'slug' => '',
-                    'description' => '',
-                    'meta_title' => '',
-                    'meta_description' => '',
-                    'sort_order' => '0',
-                    'parent_id' => '',
-                ];
             }
+        } catch (Throwable $exception) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            koraLog('warning', 'faq category save failed', ['id' => $updateId, 'exception' => $exception]);
+            $error = 'Kategorii se nepodařilo uložit. Zkontrolujte údaje a zkuste uložení znovu.';
+        }
+        if ($success && isset($savedCategoryId)) {
+            logAction($updateId === null ? 'faq_cat_add' : 'faq_cat_edit', 'id=' . $savedCategoryId);
+            $editId = null;
+            $formState = $emptyForm;
         }
     }
 }
 
 $successMessage = $success ? 'Kategorie uložena.' : '';
-if (trim((string)($_GET['deleted'] ?? '')) === '1') {
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['deleted'] ?? '') === '1') {
     $successMessage = 'Kategorie FAQ byla smazána.';
 }
-if ($deleteConfirmError) {
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && $deleteConfirmError) {
     $error = 'Kategorii FAQ nejde smazat bez potvrzení kontroly dopadu. U pole Potvrzení smazání je konkrétní nápověda.';
 }
-$createFormHasError = $error !== '' && $editId === null && !$deleteConfirmError;
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['delete_error'] ?? '') === 'failed') {
+    $error = 'Kategorii se nepodařilo smazat. Zkontrolujte seznam a zkuste akci znovu.';
+}
+$createFormHasError = $error !== '' && $editId === null && $_SERVER['REQUEST_METHOD'] === 'POST';
 
 $categories = $pdo->query(
     "SELECT c.id, c.name, c.slug, c.description, c.meta_title, c.meta_description,
@@ -165,7 +163,7 @@ $categories = $pdo->query(
             COUNT(DISTINCT f.id) AS faq_count,
             COUNT(DISTINCT child.id) AS child_count
      FROM cms_faq_categories c
-     LEFT JOIN cms_faqs f ON f.category_id = c.id AND f.deleted_at IS NULL
+     LEFT JOIN cms_faqs f ON f.category_id = c.id
      LEFT JOIN cms_faq_categories child ON child.parent_id = c.id
      GROUP BY c.id, c.name, c.slug, c.description, c.meta_title, c.meta_description,
               c.sort_order, c.parent_id, c.updated_at
@@ -174,6 +172,11 @@ $categories = $pdo->query(
 
 $categoryTree = [];
 foreach ($categories as $cat) {
+    if ($_SERVER['REQUEST_METHOD'] === 'GET' && $editId === (int)$cat['id']) {
+        foreach (array_keys($emptyForm) as $field) {
+            $formState[$field] = (string)($cat[$field] ?? '');
+        }
+    }
     $pid = $cat['parent_id'] !== null ? (int)$cat['parent_id'] : 0;
     $categoryTree[$pid][] = $cat;
 }
@@ -206,10 +209,11 @@ adminHeader('Kategorie znalostní báze');
       </div>
       <div class="form-group">
         <label for="parent_id">Nadřazená kategorie</label>
-        <select id="parent_id" name="parent_id">
+        <select id="parent_id" name="parent_id" <?= adminFieldAttributes('parent_id', $editId === null ? $fieldErrors : []) ?>>
           <option value="">Kořenová kategorie</option>
           <?= renderFaqCategoryOptions($categoryTree, 0, 0, null, $editId === null && $formState['parent_id'] !== '' ? (int)$formState['parent_id'] : null) ?>
         </select>
+        <?php adminRenderFieldError('parent_id', $editId === null ? $fieldErrors : [], [], $fieldErrorMessages['parent_id'] ?? ''); ?>
       </div>
       <div class="form-group">
         <label for="sort_order">Pořadí</label>
@@ -270,8 +274,8 @@ adminHeader('Kategorie znalostní báze');
         ?>
       <tr>
         <?php if ($editId === $categoryId): ?>
-          <td colspan="5">
-            <?php $categoryEditHasErrors = $fieldErrors !== [] && !$deleteConfirmError; ?>
+          <td colspan="4">
+            <?php $categoryEditHasErrors = $error !== '' && $_SERVER['REQUEST_METHOD'] === 'POST'; ?>
             <form method="post" novalidate<?= $categoryEditHasErrors ? ' aria-describedby="form-error"' : '' ?>>
               <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
               <input type="hidden" name="update_id" value="<?= $categoryId ?>">
@@ -281,43 +285,45 @@ adminHeader('Kategorie znalostní báze');
                   <div class="form-group">
                     <label for="name-<?= (int)$category['id'] ?>">Název <span aria-hidden="true">*</span></label>
                     <input type="text" id="name-<?= (int)$category['id'] ?>" name="name" class="admin-input-auto" required aria-required="true" maxlength="255"
-                           value="<?= h($formState['name'] !== '' ? $formState['name'] : (string)$category['name']) ?>"
+                           value="<?= h($formState['name']) ?>"
                            <?= adminFieldAttributes('name', $editId === (int)$category['id'] ? $fieldErrors : [], [], [], 'name-error-' . (int)$category['id']) ?>>
                     <?php adminRenderFieldError('name', $editId === (int)$category['id'] ? $fieldErrors : [], [], $fieldErrorMessages['name'] ?? '', 'name-error-' . (int)$category['id']); ?>
                   </div>
                   <div class="form-group">
                     <label for="slug-<?= (int)$category['id'] ?>">Slug</label>
                     <input type="text" id="slug-<?= (int)$category['id'] ?>" name="slug" class="admin-input-auto" maxlength="150" pattern="[a-z0-9\-]+"
-                           value="<?= h($formState['slug'] !== '' ? $formState['slug'] : (string)$category['slug']) ?>"
+                           value="<?= h($formState['slug']) ?>"
                            <?= adminFieldAttributes('slug', $editId === (int)$category['id'] ? $fieldErrors : [], [], [], 'slug-error-' . (int)$category['id']) ?>>
                     <?php adminRenderFieldError('slug', $editId === (int)$category['id'] ? $fieldErrors : [], [], $fieldErrorMessages['slug'] ?? '', 'slug-error-' . (int)$category['id']); ?>
                   </div>
                   <div class="form-group">
                     <label for="parent-<?= (int)$category['id'] ?>">Nadřazená kategorie</label>
-                    <select id="parent-<?= (int)$category['id'] ?>" name="parent_id">
+                    <select id="parent-<?= $categoryId ?>" name="parent_id"
+                            <?= adminFieldAttributes('parent_id', $fieldErrors, [], [], 'parent-error-' . $categoryId) ?>>
                       <option value="">Kořenová kategorie</option>
-                      <?= renderFaqCategoryOptions($categoryTree, 0, 0, (int)$category['id'], $formState['parent_id'] !== '' ? (int)$formState['parent_id'] : ($category['parent_id'] !== null ? (int)$category['parent_id'] : null)) ?>
+                      <?= renderFaqCategoryOptions($categoryTree, 0, 0, $categoryId, (int)$formState['parent_id']) ?>
                     </select>
+                    <?php adminRenderFieldError('parent_id', $fieldErrors, [], $fieldErrorMessages['parent_id'] ?? '', 'parent-error-' . $categoryId); ?>
                   </div>
                   <div class="form-group">
                     <label for="sort-<?= (int)$category['id'] ?>">Pořadí</label>
                     <input type="number" id="sort-<?= (int)$category['id'] ?>" name="sort_order" class="admin-input-auto" min="0"
-                           value="<?= h($formState['sort_order'] !== '0' ? $formState['sort_order'] : (string)$category['sort_order']) ?>">
+                           value="<?= h($formState['sort_order']) ?>">
                   </div>
                 </div>
                 <label for="description-<?= (int)$category['id'] ?>">Popis</label>
-                <textarea id="description-<?= (int)$category['id'] ?>" name="description" rows="4"><?= h($formState['description'] !== '' ? $formState['description'] : (string)($category['description'] ?? '')) ?></textarea>
+                <textarea id="description-<?= (int)$category['id'] ?>" name="description" rows="4"><?= h($formState['description']) ?></textarea>
                 <div class="form-grid">
                   <div class="form-group">
                     <label for="meta-title-<?= (int)$category['id'] ?>">Meta title</label>
                     <input type="text" id="meta-title-<?= (int)$category['id'] ?>" name="meta_title" class="admin-input-auto" maxlength="160"
-                           value="<?= h($formState['meta_title'] !== '' ? $formState['meta_title'] : (string)($category['meta_title'] ?? '')) ?>"
+                           value="<?= h($formState['meta_title']) ?>"
                            <?= adminFieldAttributes('meta_title', $editId === (int)$category['id'] ? $fieldErrors : [], [], [], 'meta-title-error-' . (int)$category['id']) ?>>
                     <?php adminRenderFieldError('meta_title', $editId === (int)$category['id'] ? $fieldErrors : [], [], $fieldErrorMessages['meta_title'] ?? '', 'meta-title-error-' . (int)$category['id']); ?>
                   </div>
                   <div class="form-group">
                     <label for="meta-description-<?= (int)$category['id'] ?>">Meta description</label>
-                    <textarea id="meta-description-<?= (int)$category['id'] ?>" name="meta_description" rows="3"><?= h($formState['meta_description'] !== '' ? $formState['meta_description'] : (string)($category['meta_description'] ?? '')) ?></textarea>
+                    <textarea id="meta-description-<?= (int)$category['id'] ?>" name="meta_description" rows="3"><?= h($formState['meta_description']) ?></textarea>
                   </div>
                 </div>
                 <div class="button-row button-row--baseline button-row--start">
@@ -348,7 +354,7 @@ adminHeader('Kategorie znalostní báze');
             <fieldset class="admin-inline-fieldset">
               <legend class="sr-only">Smazání FAQ kategorie <?= h((string)$category['name']) ?></legend>
               <p id="<?= h($deleteReviewId) ?>" class="field-help field-help--flush">
-                Smazání odebere kategorii z <?= (int)$category['faq_count'] ?> otázek a <?= (int)$category['child_count'] ?> podkategorií přesune na kořen. Otázky i podkategorie zůstanou zachované bez této kategorie.
+                Smazání odebere kategorii z <?= (int)$category['faq_count'] ?> otázek a <?= (int)$category['child_count'] ?> podkategorií přesune na kořen. Počet zahrnuje i otázky v Koši. Otázky i podkategorie zůstanou zachované bez této kategorie.
               </p>
               <label for="<?= h($deleteConfirmId) ?>" class="admin-checkbox-label">
                 <input

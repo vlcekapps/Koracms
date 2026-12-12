@@ -3,142 +3,129 @@
 require_once __DIR__ . '/layout.php';
 requireCapability('content_manage_shared', 'Přístup odepřen. Pro správu FAQ nemáte potřebné oprávnění.');
 requireModuleEnabled('faq');
+requireHttpMethods(['POST']);
 verifyCsrf();
 
 $pdo = db_connect();
 $id = inputInt('post', 'id');
-$question = trim($_POST['question'] ?? '');
-$submittedSlug = trim($_POST['slug'] ?? '');
-$excerpt = trim($_POST['excerpt'] ?? '');
-$metaTitle = trim((string)($_POST['meta_title'] ?? ''));
-$metaDescription = trim((string)($_POST['meta_description'] ?? ''));
-$answer = $_POST['answer'] ?? '';
+$textField = static fn (string $key): string => is_string($_POST[$key] ?? null) ? trim($_POST[$key]) : '';
+$question = $textField('question');
+$submittedSlug = $textField('slug');
+$excerpt = $textField('excerpt');
+$metaTitle = $textField('meta_title');
+$metaDescription = $textField('meta_description');
+$answer = is_string($_POST['answer'] ?? null) ? $_POST['answer'] : '';
 $categoryId = inputInt('post', 'category_id');
-$isPublished = isset($_POST['is_published']) ? 1 : 0;
+$isPublished = ($_POST['is_published'] ?? '') === '1' ? 1 : 0;
 
 $redirectToForm = static function (string $errorCode) use ($id): void {
     adminEditorFormFlashStore('faq', $id, $_POST);
-    header('Location: faq_form.php?err=' . rawurlencode($errorCode) . ($id ? '&id=' . $id : ''));
+    header('Location: ' . BASE_URL . '/admin/faq_form.php?err=' . rawurlencode($errorCode) . ($id ? '&id=' . $id : ''));
     exit;
 };
 
-if ($question === '' || trim($answer) === '') {
+if ($id === null && array_key_exists('id', $_POST)) {
+    $redirectToForm('missing');
+}
+if ($question === '' || trim($answer) === '' || trim($answer) === '<p><br></p>') {
     $redirectToForm('required');
 }
-
-$existingFaq = null;
-if ($id !== null) {
-    $existingStmt = $pdo->prepare("SELECT id, status FROM cms_faqs WHERE id = ? AND deleted_at IS NULL");
-    $existingStmt->execute([$id]);
-    $existingFaq = $existingStmt->fetch() ?: null;
-    if (!$existingFaq) {
-        header('Location: ' . BASE_URL . '/admin/faq.php');
-        exit;
-    }
+if (mb_strlen($question, 'UTF-8') > 500) {
+    $redirectToForm('question_length');
 }
-
+if (mb_strlen($metaTitle, 'UTF-8') > 160) {
+    $redirectToForm('meta_length');
+}
+if ($categoryId === null && ($_POST['category_id'] ?? '') !== '') {
+    $redirectToForm('category');
+}
 $slug = faqSlug($submittedSlug !== '' ? $submittedSlug : $question);
-if ($slug === '') {
+if ($slug === '' || ($submittedSlug !== '' && strlen($slug) > 255)) {
     $redirectToForm('slug');
 }
 
-$uniqueSlug = uniqueFaqSlug($pdo, $slug, $id);
-if ($submittedSlug !== '' && $uniqueSlug !== $slug) {
-    $redirectToForm('slug');
+$wasNew = $id === null;
+try {
+    $pdo->beginTransaction();
+    $categoryNames = [];
+    if ($categoryId !== null) {
+        $category = $pdo->prepare('SELECT name FROM cms_faq_categories WHERE id = ? FOR UPDATE');
+        $category->execute([$categoryId]);
+        $name = $category->fetchColumn();
+        if ($name === false) {
+            $pdo->rollBack();
+            $redirectToForm('category');
+        }
+        $categoryNames[$categoryId] = (string)$name;
+    }
+    $oldData = null;
+    if ($id !== null) {
+        $existing = $pdo->prepare('SELECT * FROM cms_faqs WHERE id = ? AND deleted_at IS NULL FOR UPDATE');
+        $existing->execute([$id]);
+        $oldData = $existing->fetch() ?: null;
+        if ($oldData === null) {
+            $pdo->rollBack();
+            $redirectToForm('missing');
+        }
+        $oldCategoryId = (int)($oldData['category_id'] ?? 0);
+        if ($oldCategoryId > 0 && !isset($categoryNames[$oldCategoryId])) {
+            $oldCategory = $pdo->prepare('SELECT name FROM cms_faq_categories WHERE id = ?');
+            $oldCategory->execute([$oldCategoryId]);
+            $categoryNames[$oldCategoryId] = (string)$oldCategory->fetchColumn();
+        }
+    }
+
+    $uniqueSlug = uniqueFaqSlug($pdo, $slug, $id);
+    if ($submittedSlug !== '' && $uniqueSlug !== $slug) {
+        $pdo->rollBack();
+        $redirectToForm('slug');
+    }
+    $status = $textField('article_status');
+    if (!in_array($status, ['draft', 'pending', 'published'], true)) {
+        $status = $oldData['status'] ?? 'draft';
+    }
+    if (!currentUserHasCapability('content_approve_shared')) {
+        if ($status === 'published' && ($oldData['status'] ?? '') !== 'published') {
+            $status = 'pending';
+        }
+        $isPublished = min($isPublished, (int)($oldData['is_published'] ?? 0));
+    }
+    $values = [$question, $uniqueSlug, $excerpt, $answer, $categoryId, $metaTitle, $metaDescription, $isPublished, $status];
+    if ($id !== null) {
+        $createdAtClause = $status === 'published' && $oldData['status'] !== 'published' ? ', created_at = NOW()' : '';
+        $pdo->prepare(
+            "UPDATE cms_faqs SET question = ?, slug = ?, excerpt = ?, answer = ?, category_id = ?, meta_title = ?,
+             meta_description = ?, is_published = ?, status = ?, updated_at = NOW(){$createdAtClause}
+             WHERE id = ? AND deleted_at IS NULL"
+        )->execute([...$values, $id]);
+        $existing->execute([$id]);
+        $savedData = $existing->fetch();
+        saveRevision($pdo, 'faq', $id, faqRevisionSnapshot($oldData, $categoryNames), faqRevisionSnapshot($savedData, $categoryNames), true);
+        upsertPathRedirect($pdo, faqPublicPath($oldData), faqPublicPath($savedData), 301, true);
+    } else {
+        $pdo->prepare(
+            'INSERT INTO cms_faqs (question, slug, excerpt, answer, category_id, meta_title, meta_description, is_published, status)
+             VALUES (?,?,?,?,?,?,?,?,?)'
+        )->execute($values);
+        $id = (int)$pdo->lastInsertId();
+    }
+    $pdo->commit();
+} catch (Throwable $exception) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    koraLog('warning', 'faq save failed', ['id' => $id, 'exception' => $exception]);
+    $isSlugConflict = $exception instanceof PDOException && (int)($exception->errorInfo[1] ?? 0) === 1062;
+    $redirectToForm($isSlugConflict ? 'slug' : 'save');
 }
-$slug = $uniqueSlug;
 
-$faqCategoryNames = [];
-foreach ($pdo->query("SELECT id, name FROM cms_faq_categories ORDER BY sort_order, name")->fetchAll() as $faqCategoryRow) {
-    $faqCategoryNames[(int)$faqCategoryRow['id']] = (string)$faqCategoryRow['name'];
-}
-
-if ($existingFaq) {
-    $oldStmt = $pdo->prepare("SELECT * FROM cms_faqs WHERE id = ? AND deleted_at IS NULL");
-    $oldStmt->execute([$id]);
-    $oldData = $oldStmt->fetch();
-
-    $requestedStatus = trim($_POST['article_status'] ?? '');
-    if (!in_array($requestedStatus, ['draft', 'pending', 'published'], true)) {
-        $requestedStatus = $oldData['status'] ?? 'published';
-    }
-    if ($requestedStatus === 'published' && !currentUserHasCapability('content_approve_shared')) {
-        $requestedStatus = (($oldData['status'] ?? '') === 'published') ? 'published' : 'pending';
-    }
-
-    if ($oldData) {
-        saveRevision(
-            $pdo,
-            'faq',
-            $id,
-            faqRevisionSnapshot($oldData, $faqCategoryNames),
-            faqRevisionSnapshot([
-                'question' => $question,
-                'slug' => $slug,
-                'excerpt' => $excerpt,
-                'answer' => $answer,
-                'category_id' => $categoryId,
-                'meta_title' => $metaTitle,
-                'meta_description' => $metaDescription,
-                'is_published' => $isPublished,
-                'status' => $requestedStatus,
-            ], $faqCategoryNames)
-        );
-    }
-
-    $oldPath = $oldData ? faqPublicPath($oldData) : '';
-
-    // Při první publikaci aktualizovat created_at
-    $publishingNow = $requestedStatus === 'published' && ($oldData['status'] ?? '') !== 'published';
-    $createdAtClause = $publishingNow ? ', created_at = NOW()' : '';
-
-    $pdo->prepare(
-        "UPDATE cms_faqs
-         SET question = ?, slug = ?, excerpt = ?, answer = ?, category_id = ?, meta_title = ?, meta_description = ?,
-             is_published = ?, status = ?, updated_at = NOW(){$createdAtClause}
-         WHERE id = ?"
-    )->execute([
-        $question,
-        $slug,
-        $excerpt,
-        $answer,
-        $categoryId,
-        $metaTitle,
-        $metaDescription,
-        $isPublished,
-        $requestedStatus,
-        $id,
-    ]);
-    upsertPathRedirect($pdo, $oldPath, faqPublicPath(['id' => $id, 'slug' => $slug]));
-    logAction('faq_edit', "id={$id} question={$question} slug={$slug}");
-} else {
-    $requestedStatus = trim($_POST['article_status'] ?? '');
-    if (!in_array($requestedStatus, ['draft', 'pending', 'published'], true)) {
-        $requestedStatus = 'draft';
-    }
-    if ($requestedStatus === 'published' && !currentUserHasCapability('content_approve_shared')) {
-        $requestedStatus = 'pending';
-    }
-    $status = $requestedStatus;
-    $visible = currentUserHasCapability('content_approve_shared') ? $isPublished : 0;
-    $pdo->prepare(
-        "INSERT INTO cms_faqs (question, slug, excerpt, answer, category_id, meta_title, meta_description, is_published, status)
-         VALUES (?,?,?,?,?,?,?,?,?)"
-    )->execute([
-        $question,
-        $slug,
-        $excerpt,
-        $answer,
-        $categoryId,
-        $metaTitle,
-        $metaDescription,
-        $visible,
-        $status,
-    ]);
-    $id = (int)$pdo->lastInsertId();
-    logAction('faq_add', "id={$id} question={$question} slug={$slug} status={$status}");
-    if ($status === 'pending') {
+adminEditorFormFlashTake('faq', $wasNew ? null : $id);
+logAction($wasNew ? 'faq_add' : 'faq_edit', "id={$id} slug={$uniqueSlug} status={$status}");
+if ($wasNew && $status === 'pending') {
+    try {
         notifyPendingContent('Znalostní báze', $question, '/admin/faq.php');
+    } catch (Throwable $exception) {
+        koraLog('warning', 'faq pending notification failed', ['id' => $id, 'exception' => $exception]);
     }
 }
 
