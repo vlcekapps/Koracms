@@ -108,6 +108,7 @@
       "php build/rc_media_security_selftest.php",
       "php build/rc2_modules_selftest.php",
       "node build/rc_clipboard_selftest.js",
+      "node build/rc_command_selftest.js",
       "php build/rc_pdo_fetch_selftest.php"
     ],
     "test:rc-runtime": [

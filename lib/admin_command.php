@@ -294,9 +294,33 @@ function adminCommandSuffix(array $row): string
 }
 
 /**
+ * Scope for article suggestions, saved shortcuts and dashboard queries (alias a).
+ * A blog without an explicit team remains open to all authors.
+ * @return array{sql:string,params:list<int>}
+ */
+function adminEditableArticleScope(): array
+{
+    $scope = 'a.deleted_at IS NULL';
+    if (currentUserHasCapability('blog_manage_all')) {
+        return ['sql' => $scope, 'params' => []];
+    }
+    $authorId = adminCommandCurrentUserId();
+    if ($authorId <= 0 || !currentUserHasCapability('blog_manage_own')) {
+        return ['sql' => '1 = 0', 'params' => []];
+    }
+    return [
+        'sql' => $scope . ' AND a.author_id = ?
+            AND EXISTS (SELECT 1 FROM cms_blogs b WHERE b.id = a.blog_id)
+            AND (NOT EXISTS (SELECT 1 FROM cms_blog_members team WHERE team.blog_id = a.blog_id)
+                OR EXISTS (SELECT 1 FROM cms_blog_members m WHERE m.blog_id = a.blog_id AND m.user_id = a.author_id))',
+        'params' => [$authorId],
+    ];
+}
+
+/**
  * @return list<array<string,mixed>>
  */
-function adminCommandSearchContent(PDO $pdo, string $query, int $limit): array
+function adminCommandSearchContent(PDO $pdo, string $query, int $limit, bool &$partial = false): array
 {
     $query = trim($query);
     if (mb_strlen($query, 'UTF-8') < 2) {
@@ -304,46 +328,47 @@ function adminCommandSearchContent(PDO $pdo, string $query, int $limit): array
     }
 
     $items = [];
-    $like = '%' . $query . '%';
+    $like = siteSearchLikePattern($query);
+    $articleScope = adminEditableArticleScope();
 
     $sources = [
         'blog' => [
             'enabled' => adminCommandCanUseItem('blog_manage_own', 'blog'),
-            'sql' => currentUserHasCapability('blog_manage_all')
-                ? "SELECT id, title, status, created_at FROM cms_articles WHERE deleted_at IS NULL AND (title LIKE ? OR slug LIKE ? OR perex LIKE ? OR content LIKE ?) ORDER BY updated_at DESC, id DESC LIMIT ?"
-                : "SELECT id, title, status, created_at FROM cms_articles WHERE deleted_at IS NULL AND author_id = ? AND (title LIKE ? OR slug LIKE ? OR perex LIKE ? OR content LIKE ?) ORDER BY updated_at DESC, id DESC LIMIT ?",
-            'params' => currentUserHasCapability('blog_manage_all') ? [$like, $like, $like, $like] : [adminCommandCurrentUserId(), $like, $like, $like, $like],
+            'sql' => "SELECT id, title, status, created_at FROM cms_articles a WHERE " . $articleScope['sql']
+                . " AND (title LIKE ? ESCAPE '!' OR slug LIKE ? ESCAPE '!' OR perex LIKE ? ESCAPE '!' OR content LIKE ? ESCAPE '!')
+                    ORDER BY updated_at DESC, id DESC LIMIT ?",
+            'params' => [...$articleScope['params'], $like, $like, $like, $like],
         ],
         'page' => [
             'enabled' => adminCommandCanUseItem('content_manage_shared'),
-            'sql' => "SELECT id, title, status, blog_id, created_at FROM cms_pages WHERE deleted_at IS NULL AND (title LIKE ? OR slug LIKE ? OR content LIKE ?) ORDER BY updated_at DESC, id DESC LIMIT ?",
+            'sql' => "SELECT id, title, status, blog_id, created_at FROM cms_pages WHERE deleted_at IS NULL AND (title LIKE ? ESCAPE '!' OR slug LIKE ? ESCAPE '!' OR content LIKE ? ESCAPE '!') ORDER BY updated_at DESC, id DESC LIMIT ?",
             'params' => [$like, $like, $like],
         ],
         'news' => [
             'enabled' => adminCommandCanUseItem('news_manage_own', 'news'),
             'sql' => currentUserHasCapability('news_manage_all')
-                ? "SELECT id, title, status, created_at FROM cms_news WHERE deleted_at IS NULL AND (title LIKE ? OR slug LIKE ? OR content LIKE ?) ORDER BY updated_at DESC, id DESC LIMIT ?"
-                : "SELECT id, title, status, created_at FROM cms_news WHERE deleted_at IS NULL AND author_id = ? AND (title LIKE ? OR slug LIKE ? OR content LIKE ?) ORDER BY updated_at DESC, id DESC LIMIT ?",
+                ? "SELECT id, title, status, created_at FROM cms_news WHERE deleted_at IS NULL AND (title LIKE ? ESCAPE '!' OR slug LIKE ? ESCAPE '!' OR content LIKE ? ESCAPE '!') ORDER BY updated_at DESC, id DESC LIMIT ?"
+                : "SELECT id, title, status, created_at FROM cms_news WHERE deleted_at IS NULL AND author_id = ? AND (title LIKE ? ESCAPE '!' OR slug LIKE ? ESCAPE '!' OR content LIKE ? ESCAPE '!') ORDER BY updated_at DESC, id DESC LIMIT ?",
             'params' => currentUserHasCapability('news_manage_all') ? [$like, $like, $like] : [adminCommandCurrentUserId(), $like, $like, $like],
         ],
         'event' => [
             'enabled' => adminCommandCanUseItem('content_manage_shared', 'events'),
-            'sql' => "SELECT id, title, status, created_at FROM cms_events WHERE deleted_at IS NULL AND (title LIKE ? OR slug LIKE ? OR description LIKE ? OR location LIKE ?) ORDER BY updated_at DESC, id DESC LIMIT ?",
+            'sql' => "SELECT id, title, status, created_at FROM cms_events WHERE deleted_at IS NULL AND (title LIKE ? ESCAPE '!' OR slug LIKE ? ESCAPE '!' OR description LIKE ? ESCAPE '!' OR location LIKE ? ESCAPE '!') ORDER BY updated_at DESC, id DESC LIMIT ?",
             'params' => [$like, $like, $like, $like],
         ],
         'form' => [
             'enabled' => adminCommandCanUseItem('content_manage_shared', 'forms'),
-            'sql' => "SELECT id, title, created_at FROM cms_forms WHERE title LIKE ? OR slug LIKE ? OR description LIKE ? ORDER BY updated_at DESC, id DESC LIMIT ?",
+            'sql' => "SELECT id, title, created_at FROM cms_forms WHERE title LIKE ? ESCAPE '!' OR slug LIKE ? ESCAPE '!' OR description LIKE ? ESCAPE '!' ORDER BY updated_at DESC, id DESC LIMIT ?",
             'params' => [$like, $like, $like],
         ],
         'media' => [
             'enabled' => adminCommandCanUseItem('content_manage_shared'),
-            'sql' => "SELECT id, COALESCE(NULLIF(original_name, ''), filename) AS title, created_at FROM cms_media WHERE filename LIKE ? OR original_name LIKE ? OR alt_text LIKE ? OR caption LIKE ? OR credit LIKE ? ORDER BY created_at DESC, id DESC LIMIT ?",
+            'sql' => "SELECT id, COALESCE(NULLIF(original_name, ''), filename) AS title, created_at FROM cms_media WHERE filename LIKE ? ESCAPE '!' OR original_name LIKE ? ESCAPE '!' OR alt_text LIKE ? ESCAPE '!' OR caption LIKE ? ESCAPE '!' OR credit LIKE ? ESCAPE '!' ORDER BY created_at DESC, id DESC LIMIT ?",
             'params' => [$like, $like, $like, $like, $like],
         ],
         'recipe' => [
             'enabled' => adminCommandCanUseItem('content_manage_shared', 'recipes'),
-            'sql' => "SELECT id, title, status, created_at FROM cms_recipes WHERE deleted_at IS NULL AND (title LIKE ? OR slug LIKE ? OR summary LIKE ? OR notes LIKE ?) ORDER BY updated_at DESC, id DESC LIMIT ?",
+            'sql' => "SELECT id, title, status, created_at FROM cms_recipes WHERE deleted_at IS NULL AND (title LIKE ? ESCAPE '!' OR slug LIKE ? ESCAPE '!' OR summary LIKE ? ESCAPE '!' OR notes LIKE ? ESCAPE '!') ORDER BY updated_at DESC, id DESC LIMIT ?",
             'params' => [$like, $like, $like, $like],
         ],
     ];
@@ -362,6 +387,7 @@ function adminCommandSearchContent(PDO $pdo, string $query, int $limit): array
                 }
             }
         } catch (\PDOException $e) {
+            $partial = true;
             koraLog('warning', 'admin command search source failed', ['source' => $entityType, 'exception' => $e]);
         }
     }
@@ -423,12 +449,13 @@ function adminCommandDecoratePinned(array $items, array $pinnedLookup): array
 /**
  * @return list<array<string,mixed>>
  */
-function adminCommandSearch(PDO $pdo, string $query, int $limit = 20): array
+function adminCommandSearch(PDO $pdo, string $query, int $limit = 20, bool &$partial = false): array
 {
+    $partial = false;
     $limit = max(1, min(50, $limit));
     $baseItems = adminCommandFilterItems(adminCommandBaseRegistry(), $query, $limit);
     $remaining = max(0, $limit - count($baseItems));
-    $contentItems = $remaining > 0 ? adminCommandSearchContent($pdo, $query, $remaining) : [];
+    $contentItems = $remaining > 0 ? adminCommandSearchContent($pdo, $query, $remaining, $partial) : [];
 
     return adminCommandDecoratePinned(
         adminCommandDedupeItems([...$baseItems, ...$contentItems]),
@@ -447,13 +474,12 @@ function adminCommandResolveContentItem(PDO $pdo, string $itemKey): ?array
 
     $entityType = $matches[1];
     $id = (int)$matches[2];
+    $articleScope = adminEditableArticleScope();
     $sources = [
         'blog' => [
             'enabled' => adminCommandCanUseItem('blog_manage_own', 'blog'),
-            'sql' => currentUserHasCapability('blog_manage_all')
-                ? 'SELECT id, title, status, created_at FROM cms_articles WHERE id = ? AND deleted_at IS NULL'
-                : 'SELECT id, title, status, created_at FROM cms_articles WHERE id = ? AND author_id = ? AND deleted_at IS NULL',
-            'params' => currentUserHasCapability('blog_manage_all') ? [$id] : [$id, adminCommandCurrentUserId()],
+            'sql' => 'SELECT id, title, status, created_at FROM cms_articles a WHERE a.id = ? AND ' . $articleScope['sql'],
+            'params' => [$id, ...$articleScope['params']],
         ],
         'page' => ['enabled' => adminCommandCanUseItem('content_manage_shared'), 'sql' => 'SELECT id, title, status, blog_id, created_at FROM cms_pages WHERE id = ? AND deleted_at IS NULL'],
         'news' => [

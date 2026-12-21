@@ -1024,6 +1024,10 @@ body.theme-public textarea.form-control {
   max-width: none;
 }
 
+.search-shell {
+  overflow-wrap: anywhere;
+}
+
 .search-form-row {
   display: flex;
   gap: 0.75rem;

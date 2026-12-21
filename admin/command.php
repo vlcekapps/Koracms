@@ -4,8 +4,10 @@ require_once __DIR__ . '/layout.php';
 requireLogin(BASE_URL . '/admin/login.php');
 
 $pdo = db_connect();
-$query = trim((string)($_GET['q'] ?? ''));
-$results = adminCommandSearch($pdo, $query, 40);
+$input = siteSearchInput($_GET['q'] ?? '', true);
+$query = $input['query'];
+$partial = false;
+$results = $input['error'] === '' ? adminCommandSearch($pdo, $query, 40, $partial) : [];
 $pinnedItems = adminCommandPinnedItems($pdo, adminCommandCurrentUserId());
 $currentUrl = BASE_URL . '/admin/command.php' . ($query !== '' ? '?q=' . rawurlencode($query) : '');
 
@@ -16,9 +18,17 @@ adminHeader('Hledání v administraci');
 
 <form action="<?= h(BASE_URL . '/admin/command.php') ?>" method="get" role="search" aria-labelledby="admin-command-page-heading" class="admin-command-page-search">
   <h2 id="admin-command-page-heading" class="sr-only">Hledat v administraci</h2>
-  <label for="admin-command-page-q">Hledaný výraz</label>
-  <input type="search" id="admin-command-page-q" name="q" value="<?= h($query) ?>" class="admin-search-input" placeholder="Například článek, média, nastavení nebo rezervace">
-  <button type="submit" class="btn">Hledat</button>
+  <fieldset class="admin-filter-fieldset">
+    <legend class="sr-only">Vyhledávání</legend>
+    <label for="admin-command-page-q">Hledaný výraz</label>
+    <input type="search" id="admin-command-page-q" name="q" value="<?= h($query) ?>" class="admin-search-input" maxlength="200" placeholder="Například článek, média, nastavení nebo rezervace"
+           aria-describedby="command-page-help<?= $input['error'] !== '' ? ' command-page-error' : '' ?>"<?= $input['error'] !== '' ? ' aria-invalid="true"' : '' ?>>
+    <button type="submit" class="btn">Hledat</button>
+    <p id="command-page-help" class="field-help">Pro hledání v obsahu zadejte alespoň 2 znaky, nejvýše 200. Prázdné pole zobrazí doporučené položky.</p>
+    <?php if ($input['error'] !== ''): ?>
+      <p class="field-error" id="command-page-error" role="alert"><?= h($input['error']) ?></p>
+    <?php endif; ?>
+  </fieldset>
 </form>
 
 <?php if ($pinnedItems !== []): ?>
@@ -35,7 +45,7 @@ adminHeader('Hledání v administraci');
           <input type="hidden" name="item_type" value="<?= h((string)$item['type']) ?>">
           <input type="hidden" name="item_key" value="<?= h((string)$item['key']) ?>">
           <input type="hidden" name="redirect" value="<?= h($currentUrl) ?>">
-          <button type="submit" class="btn btn-muted">Odepnout</button>
+          <button type="submit" class="btn btn-muted">Odepnout<span class="sr-only"> zkratku <?= h((string)$item['label']) ?></span></button>
         </form>
       </li>
     <?php endforeach; ?>
@@ -43,11 +53,15 @@ adminHeader('Hledání v administraci');
 </section>
 <?php endif; ?>
 
+<?php if ($input['error'] === ''): ?>
 <section class="admin-section-spaced" aria-labelledby="admin-command-results-heading">
   <h2 id="admin-command-results-heading"><?= $query !== '' ? 'Výsledky hledání' : 'Doporučené položky' ?></h2>
-  <?php if ($results === []): ?>
+  <?php if ($partial): ?>
+    <p role="status">Některé části administrace se nepodařilo prohledat. Zkuste hledání později.</p>
+  <?php endif; ?>
+  <?php if ($results === [] && !$partial): ?>
     <p role="status">Nic odpovídajícího se nenašlo.</p>
-  <?php else: ?>
+  <?php elseif ($results !== []): ?>
     <ul class="admin-command-results">
       <?php foreach ($results as $item): ?>
         <li class="admin-command-result">
@@ -65,7 +79,7 @@ adminHeader('Hledání v administraci');
               <input type="hidden" name="item_type" value="<?= h((string)$item['type']) ?>">
               <input type="hidden" name="item_key" value="<?= h((string)$item['key']) ?>">
               <input type="hidden" name="redirect" value="<?= h($currentUrl) ?>">
-              <button type="submit" class="btn"><?= !empty($item['pinned']) ? 'Odepnout' : 'Připnout' ?></button>
+              <button type="submit" class="btn"><?= !empty($item['pinned']) ? 'Odepnout' : 'Připnout' ?><span class="sr-only"> zkratku <?= h((string)$item['label']) ?></span></button>
             </form>
           <?php endif; ?>
         </li>
@@ -74,4 +88,5 @@ adminHeader('Hledání v administraci');
   <?php endif; ?>
 </section>
 
+<?php endif; ?>
 <?php adminFooter(); ?>

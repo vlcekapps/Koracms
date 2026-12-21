@@ -84,7 +84,7 @@ function rcFaqIntegrityHttpChecks(PDO $pdo, string $baseUrl, array $adminSession
         $id = (int)($rows('SELECT id FROM cms_faqs WHERE slug = ?', [$prefix])[0]['id'] ?? 0);
         $check(httpIntegrationStatusCode($created) === 302 && $id > 0, 'FAQ draft creation failed');
         $list = $dom($get('faq.php?status=draft&q=' . $prefix));
-        $check($list->query('//form[@method="get"]/fieldset[legend]')->length === 1
+        $check($list->query('//main//form[@method="get"]/fieldset[legend[normalize-space(.)="Filtrování otázek FAQ"]]')->length === 1
             && $list->query('//tbody/tr/td[5][normalize-space(.)="Koncept"]')->length === 1, 'FAQ draft presented as published or filter unnamed');
         $fields = ['id' => $id, 'slug' => $prefix . '-new', 'answer' => '<p>Rozepsaná odpověď</p>'] + $fields;
         $before = $snapshot($id);

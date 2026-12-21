@@ -1,5 +1,16 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Hledání, paleta a zkratky, 2026-12-21
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-119 | P1 | Po opakované změně zkratek mohl editor i obnova zámku pracovat s již neplatným tokenem. | Zachování serverové rotace, synchronizace odpovídajících skrytých polí a odmítnutí opožděné odpovědi. |
+| RC2-120 | P1 | Paleta, uložené zkratky a dashboard kontrolovaly vlastnictví článku, ne aktuální členství v týmu. | Stejná podmínka pro hledání, ověření zkratky, počty i plánované položky. Bez změny přístupu k blogům bez týmu. |
+| RC2-121 | P2 | Enter mohl otevřít předchozí výsledek. Po připnutí zmizelo aktivní tlačítko i oznámení. | Odeslání aktuálního dotazu, ukončení starého hledání, přepnutí pojmenovaného tlačítka na místě, zpráva i po běžném POSTu. |
+| RC2-122 | P2 | Zástupné znaky měnily význam dotazu. Neplatný dotaz nebo výpadek zdroje vypadal jako nulový výsledek. | Doslovné hledání speciálních znaků, společná validace a nápověda, rozlišení neúplného výpisu. |
+
+Důkazy: `site_search_input_http`, `admin_command_center_http`, `admin_command_blog_team_http`, `build/rc_command_selftest.js`, jednotkové testy a běhové kontroly. Bez změny schématu. Scénář v ACR vyžaduje samostatný ruční průchod.
+
 ## Formuláře a propojení s GitHubem, 2026-12-12
 
 | ID | Priorita | Nález | Oprava |

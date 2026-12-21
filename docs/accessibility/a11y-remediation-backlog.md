@@ -21,6 +21,10 @@ Poznámka 2026-10-03: RC2-16 až RC2-19 Receptů jsou opravené v kódu: souběh
 
 Audit 2026-09-05 opravil potvrzené P1 problémy: autosave mohl zaměnit perex a tělo, odmítnuté změny médií/podcastů mohly smazat originály nebo předčasně změnit jejich veřejnost. Opravená je také ztráta hodnot po odmítnutí editorů a chybné hlášení schránky. Stav každého nálezu a automatizované důkazy jsou v [RC registru](../rc-audit-2026-09.md), zejména RC-10/11/18/19/20/25/26/27/30/40. Změna platnosti přihlášení a 2FA (RC-02/03, WCAG 2.2.1) byla výslovně schválena; před aktualizací je nutné uložit rozepsaný obsah, protože staré relace vyžadují nové přihlášení. Otevřenou podmínkou RC zůstává ruční průchod obnovy editorů, chybových stavů a opakovaného přihlášení s NVDA/Firefox a klávesnicí. Zelené automatické testy samy o sobě neuzavírají globální WCAG/ACR kritéria.
 
+## Hledání a osobní zkratky, 2026-12-21
+
+- P2, ruční ověření po změně dialogu: zopakovat průchod RC2-119 až RC2-122 s NVDA, klávesnicí a zvětšením. Ověřit zejména návrat fokusu po Escape, odezvu po změně zkratky, srozumitelnost chyby dotazu a uložení rozepsaného článku po obnově zámku. Původní ruční výsledky pro paletu nepokrývají novou verzi.
+
 ## GitHub bridge: návazný blok 2026-09-05
 
 - Opraveno: přímé vytvoření issue nyní vyžaduje serverové potvrzení kontroly obsahu a externích účinků; validační chyba, nedostupný bridge i chyba API zachovají návrh a přesné field-level chyby. Unit, runtime, HTTP a izolovaný test produkčního handleru jsou automatizované důkazy. Základní potvrzení a zachování návrhu už nejsou otevřenou implementační položkou.

@@ -3787,6 +3787,54 @@ try {
         'cms_user_name' => 'HTTP Command Admin',
         'cms_user_role' => 'admin',
     ], 'kora-http-admin-command-' . bin2hex(random_bytes(4)));
+    $siteSearchIssues = [];
+    foreach (['q=', 'q=%C5%BE', 'q%5B%5D=text', 'q=' . str_repeat('x', 201)] as $badSearch) {
+        $invalidSearch = fetchUrl($baseUrl . BASE_URL . '/search.php?' . $badSearch, '', 0);
+        if (httpIntegrationStatusCode($invalidSearch) !== 200
+            || !httpIntegrationInputHasAttributes($invalidSearch['body'], 'q', [
+                'aria-invalid' => 'true', 'aria-describedby' => 'search-help search-error',
+            ])
+            || !str_contains($invalidSearch['body'], 'id="search-error"')
+            || str_contains($invalidSearch['body'], 'id="search-results-title"')) {
+            $siteSearchIssues[] = 'neplatný výraz musí mít chybu u pole, nikoli prázdné výsledky';
+        }
+    }
+    $searchMarker = 'KoraTest' . bin2hex(random_bytes(5));
+    $literalQuery = $searchMarker . '_10%!';
+    $searchPageInsert = $pdo->prepare(
+        'INSERT INTO cms_pages (title, slug, content, status, is_published, show_in_nav) VALUES (?, ?, ?, ?, ?, 0)'
+    );
+    foreach ([$literalQuery, $searchMarker . 'X10xx!', $literalQuery . ' Koncept'] as $index => $searchTitle) {
+        $searchPageInsert->execute([$searchTitle, strtolower($searchMarker) . '-' . $index, 'Test', $index === 2 ? 'draft' : 'published', $index === 2 ? 0 : 1]);
+        $createdPageIds[] = (int)$pdo->lastInsertId();
+    }
+    $searchQueryUrl = '?q=' . rawurlencode($literalQuery);
+    $literalPage = fetchUrl($baseUrl . BASE_URL . '/search.php' . $searchQueryUrl, '', 0);
+    if (httpIntegrationStatusCode($literalPage) !== 200
+        || !str_contains($literalPage['body'], '>' . $literalQuery . '</a>')
+        || str_contains($literalPage['body'], $searchMarker . 'X10xx!')
+        || str_contains($literalPage['body'], $literalQuery . ' Koncept')
+        || str_contains($literalPage['body'], 'nepodařilo prohledat')) {
+        $siteSearchIssues[] = 'veřejný dotaz musí vyhledat doslovné znaky a nesmí vrátit koncept ani nesouvisející stránku';
+    }
+    $adminLiteral = fetchUrl($baseUrl . BASE_URL . '/admin/command_search.php' . $searchQueryUrl, $adminCommandSession['cookie'], 0);
+    $adminLiteralData = json_decode($adminLiteral['body'], true);
+    $literalLabels = array_column($adminLiteralData['results'] ?? [], 'label');
+    if (httpIntegrationStatusCode($adminLiteral) !== 200 || ($adminLiteralData['partial'] ?? true)
+        || !in_array($literalQuery, $literalLabels, true) || !in_array($literalQuery . ' Koncept', $literalLabels, true)
+        || in_array($searchMarker . 'X10xx!', $literalLabels, true)) {
+        $siteSearchIssues[] = 'administrace musí najít přesnou shodu včetně vlastního konceptu';
+    }
+    $adminBadQuery = fetchUrl($baseUrl . BASE_URL . '/admin/command_search.php?q%5B%5D=x', $adminCommandSession['cookie'], 0);
+    $adminBadPage = fetchUrl($baseUrl . BASE_URL . '/admin/command.php?q%5B%5D=x', $adminCommandSession['cookie'], 0);
+    if (httpIntegrationStatusCode($adminBadQuery) !== 422 || (json_decode($adminBadQuery['body'], true)['results'] ?? null) !== []
+        || !httpIntegrationInputHasAttributes($adminBadPage['body'], 'admin-command-page-q', [
+            'aria-invalid' => 'true', 'aria-describedby' => 'command-page-help command-page-error',
+        ]) || !str_contains($adminBadPage['body'], 'id="command-page-error"')) {
+        $siteSearchIssues[] = 'neplatný dotaz nemá vracet doporučené akce';
+    }
+    httpIntegrationPrintResult('site_search_input_http', $siteSearchIssues, $failures);
+
     $adminCommandPage = fetchUrl($baseUrl . BASE_URL . '/admin/command.php?q=blog', $adminCommandSession['cookie'], 0);
     if (httpIntegrationStatusCode($adminCommandPage) !== 200) {
         $adminCommandIssues[] = 'fallback stránka command centra nevrátila 200';
@@ -3794,6 +3842,7 @@ try {
     foreach ([
         'role="search" aria-labelledby="admin-command-page-heading"',
         'Články blogu',
+        '<span class="sr-only"> zkratku Články blogu</span>',
         'Připnout',
     ] as $adminCommandPageNeedle) {
         if (!str_contains($adminCommandPage['body'], $adminCommandPageNeedle)) {
@@ -3888,6 +3937,10 @@ try {
             0
         );
         $adminCommandUnpinPayload = json_decode($adminCommandUnpinResponse['body'], true);
+        if ($adminCommandUnpinCsrf === $adminCommandCsrf || empty($adminCommandUnpinPayload['csrf_token'])
+            || $adminCommandUnpinPayload['csrf_token'] === $adminCommandUnpinCsrf) {
+            $adminCommandIssues[] = 'pin a unpin musí ponechat zapnutou rotaci CSRF a vrátit nový token';
+        }
         if (httpIntegrationStatusCode($adminCommandUnpinResponse) !== 200 || !is_array($adminCommandUnpinPayload) || empty($adminCommandUnpinPayload['success'])) {
             $adminCommandIssues[] = 'unpin endpoint command centra neodepnul validní položku';
         }
@@ -10252,6 +10305,40 @@ try {
         'cms_user_name' => 'HTTP Team Manager',
         'cms_user_role' => 'author',
     ], 'kora-http-blog-access-manager-' . $blogAccessToken);
+    $commandScopeIssues = [];
+    $commandScopeQuery = 'KoraScope' . $blogAccessToken;
+    $commandScopeInsert = $pdo->prepare(
+        "INSERT INTO cms_articles (title, slug, blog_id, author_id, content, status, publish_at)
+         VALUES (?, ?, ?, ?, 'HTTP test', 'published', DATE_ADD(NOW(), INTERVAL 2 DAY))"
+    );
+    foreach (['own' => $blogAccessTargetId, 'former' => $blogAccessForeignId] as $scopeName => $scopeBlogId) {
+        $commandScopeInsert->execute([$commandScopeQuery . ' ' . $scopeName, strtolower($commandScopeQuery) . '-' . $scopeName, $scopeBlogId, $blogAccessManagerId]);
+        $scopeArticleId = (int)$pdo->lastInsertId();
+        $createdArticles[] = $scopeArticleId;
+        $pdo->prepare("INSERT INTO cms_admin_shortcuts (user_id, item_type, item_key) VALUES (?, 'content', ?)")
+            ->execute([$blogAccessManagerId, 'blog:' . $scopeArticleId]);
+    }
+    $scopeCookie = $blogAccessManagerSession['cookie'];
+    $scopeJson = fetchUrl($baseUrl . BASE_URL . '/admin/command_search.php?q=' . $commandScopeQuery, $scopeCookie, 0);
+    $scopeData = json_decode($scopeJson['body'], true);
+    if (httpIntegrationStatusCode($scopeJson) !== 200 || array_column($scopeData['results'] ?? [], 'label') !== [$commandScopeQuery . ' own']) {
+        $commandScopeIssues[] = 'paleta musí vrátit jen vlastní články v přístupných týmech';
+    }
+    foreach (['command.php?q=' . $commandScopeQuery, 'index.php'] as $scopeRoute) {
+        $scopePage = fetchUrl($baseUrl . BASE_URL . '/admin/' . $scopeRoute, $scopeCookie, 0);
+        if (httpIntegrationStatusCode($scopePage) !== 200 || !str_contains($scopePage['body'], $commandScopeQuery . ' own')
+            || str_contains($scopePage['body'], $commandScopeQuery . ' former')) {
+            $commandScopeIssues[] = 'zkratky a plánované články musí respektovat aktuální tým: ' . $scopeRoute;
+        }
+    }
+    $scopePin = postUrl($baseUrl . BASE_URL . '/admin/shortcut.php', [
+        'csrf_token' => (string)($scopeData['csrf_token'] ?? ''),
+        'action' => 'pin', 'json' => '1', 'item_type' => 'content', 'item_key' => 'blog:' . $scopeArticleId,
+    ], $scopeCookie, 0);
+    if (httpIntegrationStatusCode($scopePin) !== 422 || str_contains($scopePin['body'], $commandScopeQuery . ' former')) {
+        $commandScopeIssues[] = 'dříve přístupný článek nejde znovu připnout mimo tým';
+    }
+    httpIntegrationPrintResult('admin_command_blog_team_http', $commandScopeIssues, $failures);
     $fetchBlogAccessMemberMap = static function (PDO $pdo, int $blogId): array {
         $stmt = $pdo->prepare(
             "SELECT user_id, member_role

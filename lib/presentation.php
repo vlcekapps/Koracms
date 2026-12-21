@@ -1570,6 +1570,29 @@ function authorSlug(string $value): string
     return slugify(trim($value));
 }
 
+/** @return array{query:string,error:string} */
+function siteSearchInput(mixed $value, bool $admin = false): array
+{
+    if (!is_string($value) || !mb_check_encoding($value, 'UTF-8')) {
+        return ['query' => '', 'error' => 'Zadejte hledaný výraz jako jeden text.'];
+    }
+
+    $query = (string)preg_replace('/^\s+|\s+$/u', '', $value);
+    $length = mb_strlen($query, 'UTF-8');
+    $error = match (true) {
+        !$admin && $length < 2 => 'Zadejte alespoň 2 znaky.',
+        $length > 200 => 'Zkraťte hledaný výraz na nejvýše 200 znaků.',
+        default => '',
+    };
+    return ['query' => $query, 'error' => $error];
+}
+
+// Use with LIKE ? ESCAPE '!' so the pattern does not depend on MySQL's backslash mode.
+function siteSearchLikePattern(string $query): string
+{
+    return '%' . strtr($query, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
+}
+
 function normalizePlainText(string $text): string
 {
     $plain = html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8');

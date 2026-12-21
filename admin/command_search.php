@@ -13,7 +13,13 @@ if ($requestMethod === 'HEAD') {
 }
 
 $pdo = db_connect();
-$query = trim((string)($_GET['q'] ?? ''));
+$input = siteSearchInput($_GET['q'] ?? '', true);
+if ($input['error'] !== '') {
+    sendJsonResponse(['message' => $input['error'], 'results' => []], 422);
+    exit;
+}
+$query = $input['query'];
+$partial = false;
 $limit = filter_var($_GET['limit'] ?? 20, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 50]]);
 $results = array_map(
     static function (array $item): array {
@@ -29,11 +35,12 @@ $results = array_map(
             'pin_available' => !empty($item['pin_available']),
         ];
     },
-    adminCommandSearch($pdo, $query, $limit !== false ? (int)$limit : 20)
+    adminCommandSearch($pdo, $query, $limit !== false ? (int)$limit : 20, $partial)
 );
 
 sendJsonResponse([
     'query' => $query,
     'results' => $results,
+    'partial' => $partial,
     'csrf_token' => csrfToken(),
 ]);

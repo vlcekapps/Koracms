@@ -4,6 +4,10 @@ Stav: modulová příloha k hlavnímu WCAG/ACR draftu pro Kora CMS.
 
 Tento dokument hodnotí Blog jako součást produktu Kora CMS podle WCAG 2.2 Level AA. Nejde o právní certifikaci. Cílem je prakticky popsat pokryté obrazovky, automatické důkazy, ruční scénáře a místa, kde odpovědnost přechází z CMS na autora obsahu.
 
+## Doplnění RC2: paleta v editoru článku (21. 12. 2026)
+
+Opakované připnutí a odepnutí zkratky už nenechává editor a obnovu zámku se starým CSRF tokenem. Při změně členství se po novém načtení nenabízejí články mimo přístup autora. Automatické důkazy: `build/rc_command_selftest.js`, `admin_command_center_http` a `admin_command_blog_team_http`. Ruční návrat z palety a uložení článku s NVDA zůstává v protokolu RC2-119 až RC2-122.
+
 ## Doplnění RC2: komentáře a stránkování (12. 12. 2026)
 
 Jméno je veřejné, e-mail slouží pouze k následné práci s komentářem. CMS předává veřejné šabloně schválené komentáře bez kontaktu. Vlastní předvyplněný formulář má soukromou odpověď bez ukládání. Výchozí šablona propojuje veřejnost jména a účel e-mailu s příslušnými poli, a to i při chybě. Za text napsaný do samotného komentáře nebo jména odpovídá jeho autor. Vlastní motiv musí zachovat tyto vazby i srozumitelnou navigaci.

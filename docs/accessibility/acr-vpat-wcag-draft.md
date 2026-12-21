@@ -7,7 +7,7 @@ Stav: interní draft podle VPAT 2.5Rev WCAG edition. Tento dokument není právn
 - Product: Kora CMS
 - Version evaluated: 5.0.0-rc.1
 - Report type: WCAG 2.2 A/AA product accessibility conformance draft
-- Report date: 2026-12-12
+- Report date: 2026-12-21
 - Evaluation methods: source inspection, automated guardrails, runtime audits, HTTP integration scenarios, theme view audit, the 55-criterion and change-aware `accessibility_conformance_audit.php`, its negative selftest, author-content checklist and manual protocol prepared in `manual-test-protocol.md`
 - Standards: WCAG 2.2 Level A and AA
 - Source references: W3C WCAG 2 Overview, W3C WCAG 2.2 Quick Reference, W3C WCAG-EM and ITI VPAT 2.5Rev WCAG edition.
@@ -186,9 +186,13 @@ Additional `3.3.3` and `3.3.4` ACR evidence, 2026-07-13: individual outbound rep
 
 Process evidence, 2026-07-10: a retrospective found that earlier podcast expansion commits added accessibility-sensitive forms and ordinary automated tests without a contemporaneous ACR impact record. `build/accessibility_conformance_audit.php` now validates all 55 A/AA rows, matrix/ACR status parity, partial-status traceability, report metadata and change impact. Its negative selftest reproduces a podcast form change with automated evidence but no accessibility review and requires the change to fail. A no-status-change decision must be recorded in `a11y-impact-decisions.md`.
 
+## Doplnění důkazů 2026-12-21: vyhledávání a osobní zkratky
+
+Widget i stránka vyhledávání popisují požadovanou délku, formulář odlišuje chybu od prázdného výsledku. V administraci mají tlačítka připnutí a odepnutí v názvu i cíl. Po změně zkratky zůstává stejný ovládací prvek a stavová zpráva. Automatické důkazy zahrnují i pozdní odpovědi a návrat k editoru. Datum označuje aktualizaci důkazů, nikoli novou certifikaci. Čitelnost při zvětšení, pořadí fokusu a skutečná oznámení NVDA vyžadují ruční opakování. Stavy kritérií se nemění.
+
 ## Doplnění důkazů 2026-12-12: připojení issue
 
-Datum reportu odpovídá aktualizaci automatických důkazů. Ruční průchod s NVDA a Firefoxem podle protokolu zatím neproběhl.
+Ruční průchod s NVDA a Firefoxem podle protokolu zatím neproběhl.
 
 Form Builder nově před připojením existujícího issue rozlišuje místní uložení a odeslání dat webhooku. Kontrola příjemce, explicitní potvrzení externího kroku, zachování adresy po chybě a samostatná hlášení pro výsledek jednotlivých kroků doplňují důkazy k chybám a prevenci omylů. HTTP test a izolovaný test zápisu nepokrývají skutečný provoz externí služby ani čtení hlášení odečítačem. Stav `3.3.4` zůstává `Partially Supports`.
 

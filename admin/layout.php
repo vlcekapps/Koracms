@@ -191,11 +191,7 @@ function adminRenderContentLockRefreshScript(string $entityType, ?int $entityId)
        . '(function(){'
        . 'var csrfToken=' . $csrfTokenJson . ';'
        . 'var sessionWarningShown=false;'
-       . 'function syncCsrfToken(token){'
-       . 'if(typeof token!=="string"||token==="")return;'
-       . 'csrfToken=token;'
-       . 'document.querySelectorAll(\'input[name="csrf_token"]\').forEach(function(input){input.value=token;});'
-       . '}'
+       . 'var palette=document.getElementById("admin-command-dialog");'
        . 'function notifySessionExpired(){'
        . 'if(sessionWarningShown)return;'
        . 'sessionWarningShown=true;'
@@ -204,12 +200,18 @@ function adminRenderContentLockRefreshScript(string $entityType, ?int $entityId)
        . '}'
        . 'var lockInterval=setInterval(function(){'
        . 'var fd=new FormData();'
-       . 'fd.append("csrf_token",csrfToken);'
+       . 'var sentToken=palette&&palette.dataset.csrfToken||csrfToken;'
+       . 'fd.append("csrf_token",sentToken);'
        . 'fd.append("entity_type",' . $entityTypeJson . ');'
        . 'fd.append("entity_id",' . $entityIdJson . ');'
        . 'fetch(' . $endpointJson . ',{method:"POST",body:fd,credentials:"same-origin"})'
        . '.then(function(response){if(response.status===401){notifySessionExpired();return null;}return response.ok?response.json():null;})'
-       . '.then(function(payload){if(payload&&payload.csrf_token)syncCsrfToken(payload.csrf_token);})'
+       . '.then(function(payload){'
+       . 'if(!payload||!payload.csrf_token)return;'
+       . 'if(window.koraSyncAdminCsrfToken){window.koraSyncAdminCsrfToken(payload.csrf_token,sentToken);return;}'
+       . 'csrfToken=payload.csrf_token;'
+       . 'document.querySelectorAll(\'input[type="hidden"][name="csrf_token"]\').forEach(function(field){if(field.value===sentToken)field.value=csrfToken;});'
+       . '})'
        . '.catch(function(){});'
        . '},60000);'
        . 'window.addEventListener("beforeunload",function(){clearInterval(lockInterval);});'
@@ -556,12 +558,13 @@ function adminHeader(string $pageTitle): void
 
     echo '  <form action="' . h(BASE_URL . '/admin/command.php') . '" method="get" class="admin-command-nav-search" role="search" aria-labelledby="admin-command-nav-heading">' . "\n"
        . '    <h3 id="admin-command-nav-heading">Hledání v administraci</h3>' . "\n"
+       . '    <fieldset class="admin-filter-fieldset"><legend class="sr-only">Vyhledávání</legend>' . "\n"
        . '    <label for="admin-command-nav-q" class="sr-only">Hledat v administraci</label>' . "\n"
-       . '    <input type="search" id="admin-command-nav-q" name="q" placeholder="Hledat v administraci" autocomplete="off">' . "\n"
+       . '    <input type="search" id="admin-command-nav-q" name="q" maxlength="200" placeholder="Hledat v administraci" autocomplete="off">' . "\n"
        . '    <div class="admin-command-nav-actions">' . "\n"
        . '      <button type="submit" class="btn btn-muted">Hledat</button>' . "\n"
        . '      <button type="button" class="btn btn-muted" id="admin-command-open" aria-haspopup="dialog" aria-controls="admin-command-dialog" aria-expanded="false">Paleta <span class="admin-command-shortcut" aria-hidden="true">Ctrl+K</span></button>' . "\n"
-       . '    </div>' . "\n"
+       . '    </div></fieldset>' . "\n"
        . '  </form>' . "\n";
 
     echo '  <ul>' . "\n";
@@ -593,9 +596,11 @@ function adminHeader(string $pageTitle): void
        . '  </div>' . "\n"
        . '  <form action="' . h(BASE_URL . '/admin/command.php') . '" method="get" class="admin-command-dialog__search" role="search" aria-labelledby="admin-command-dialog-search-heading">' . "\n"
        . '    <h3 id="admin-command-dialog-search-heading" class="sr-only">Hledat v command centru</h3>' . "\n"
+       . '    <fieldset class="admin-filter-fieldset"><legend class="sr-only">Vyhledávání</legend>' . "\n"
        . '    <label for="admin-command-dialog-q">Hledaný výraz</label>' . "\n"
-       . '    <input type="search" id="admin-command-dialog-q" name="q" autocomplete="off" placeholder="Například článek, média nebo nastavení">' . "\n"
+       . '    <input type="search" id="admin-command-dialog-q" name="q" maxlength="200" aria-describedby="admin-command-dialog-help" autocomplete="off" placeholder="Například článek, média nebo nastavení">' . "\n"
        . '    <button type="submit" class="btn">Otevřít výsledky</button>' . "\n"
+       . '    <small id="admin-command-dialog-help" class="field-help">Pro hledání v obsahu zadejte alespoň 2 znaky. Enter otevře stránku výsledků.</small></fieldset>' . "\n"
        . '  </form>' . "\n"
        . '  <p id="admin-command-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>' . "\n"
        . '  <ul id="admin-command-results" class="admin-command-dialog__results" aria-labelledby="admin-command-dialog-title"></ul>' . "\n"

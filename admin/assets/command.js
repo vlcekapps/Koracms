@@ -12,6 +12,7 @@
   var lastFocused = null;
   var searchTimer = null;
   var activeRequest = null;
+  var pendingPin = false;
 
   if (!dialog || !overlay || !openButton || !closeButton || !input || !form || !resultsList || !status) {
     return;
@@ -21,14 +22,22 @@
     if (!target || target === document.body) {
       return false;
     }
-    return target.matches('input, textarea, select, [contenteditable="true"]');
+    return target.isContentEditable || target.matches('input, textarea, select');
   }
 
-  function setCsrfToken(token) {
-    if (typeof token === 'string' && token !== '') {
-      dialog.dataset.csrfToken = token;
+  // An older search or lock refresh must not undo a token rotation from a POST.
+  function syncCsrfToken(token, expected) {
+    if (typeof token !== 'string' || !token || !expected || dialog.dataset.csrfToken !== expected || token === expected) {
+      return;
     }
+    dialog.dataset.csrfToken = token;
+    document.querySelectorAll('input[type="hidden"][name="csrf_token"]').forEach(function (field) {
+      if (field.value === expected) {
+        field.value = token;
+      }
+    });
   }
+  window.koraSyncAdminCsrfToken = syncCsrfToken;
 
   function clearResults(message) {
     resultsList.innerHTML = '';
@@ -38,12 +47,22 @@
     resultsList.appendChild(item);
   }
 
-  function renderResults(items) {
+  function updatePinButton(button, pinned) {
+    button.dataset.commandShortcutAction = pinned ? 'unpin' : 'pin';
+    button.textContent = pinned ? 'Odepnout' : 'Připnout';
+    button.setAttribute('aria-label', button.textContent + ' zkratku ' + button.dataset.commandLabel);
+  }
+
+  function renderResults(items, partial) {
     resultsList.innerHTML = '';
+    var warning = 'Některé části administrace se nepodařilo prohledat. Zkuste hledání později.';
     if (!items.length) {
-      clearResults('Žádné výsledky.');
-      status.textContent = 'Žádné výsledky.';
+      status.textContent = partial ? warning : 'Žádné výsledky.';
+      clearResults(status.textContent);
       return;
+    }
+    if (partial) {
+      clearResults(warning);
     }
 
     items.forEach(function (item) {
@@ -77,26 +96,38 @@
         var button = document.createElement('button');
         button.type = 'button';
         button.className = 'btn btn-muted admin-command-result__pin';
-        button.dataset.commandShortcutAction = item.pinned ? 'unpin' : 'pin';
+        button.dataset.commandLabel = link.textContent;
         button.dataset.commandItemType = item.type || '';
         button.dataset.commandItemKey = item.key || '';
-        button.textContent = item.pinned ? 'Odepnout' : 'Připnout';
+        updatePinButton(button, item.pinned);
         row.appendChild(button);
       }
 
       resultsList.appendChild(row);
     });
 
-    status.textContent = items.length === 1 ? 'Nalezen 1 výsledek.' : 'Nalezeno ' + items.length + ' výsledků.';
+    status.textContent = 'Počet zobrazených výsledků: ' + items.length + '.' + (partial ? ' ' + warning : '');
+  }
+
+  function cancelSearch() {
+    window.clearTimeout(searchTimer);
+    if (activeRequest) {
+      activeRequest.abort();
+      activeRequest = null;
+    }
+    resultsList.removeAttribute('aria-busy');
   }
 
   function runSearch() {
-    var query = input.value.trim();
-    if (activeRequest) {
-      activeRequest.abort();
+    cancelSearch();
+    if (dialog.hidden || pendingPin) {
+      return;
     }
-    activeRequest = new AbortController();
-    status.textContent = 'Hledám v administraci.';
+    var query = input.value.trim();
+    var request = new AbortController();
+    var initialToken = dialog.dataset.csrfToken;
+    activeRequest = request;
+    resultsList.setAttribute('aria-busy', 'true');
 
     var url = new URL(dialog.dataset.searchUrl || '', window.location.origin);
     url.searchParams.set('q', query);
@@ -105,27 +136,37 @@
     fetch(url.toString(), {
       credentials: 'same-origin',
       headers: {'Accept': 'application/json'},
-      signal: activeRequest.signal
+      signal: request.signal
     }).then(function (response) {
       if (!response.ok) {
         throw new Error('search failed');
       }
       return response.json();
     }).then(function (payload) {
-      setCsrfToken(payload.csrf_token);
-      renderResults(Array.isArray(payload.results) ? payload.results : []);
-    }).catch(function (error) {
-      if (error.name === 'AbortError') {
+      if (activeRequest !== request || dialog.hidden) {
         return;
       }
+      activeRequest = null;
+      resultsList.removeAttribute('aria-busy');
+      syncCsrfToken(payload.csrf_token, initialToken);
+      renderResults(Array.isArray(payload.results) ? payload.results : [], payload.partial);
+    }).catch(function (error) {
+      if (activeRequest !== request || dialog.hidden || error.name === 'AbortError') {
+        return;
+      }
+      activeRequest = null;
+      resultsList.removeAttribute('aria-busy');
       clearResults('Hledání se nepodařilo. Zkuste běžnou stránku výsledků.');
       status.textContent = 'Hledání se nepodařilo.';
     });
   }
 
   function scheduleSearch() {
-    window.clearTimeout(searchTimer);
-    searchTimer = window.setTimeout(runSearch, 220);
+    cancelSearch();
+    resultsList.innerHTML = '';
+    status.classList.add('sr-only');
+    status.textContent = '';
+    searchTimer = window.setTimeout(runSearch, 350);
   }
 
   function getFocusable() {
@@ -136,7 +177,13 @@
   }
 
   function openDialog(seed) {
+    if (!dialog.hidden) {
+      input.focus();
+      return;
+    }
     lastFocused = document.activeElement;
+    status.classList.add('sr-only');
+    resultsList.innerHTML = '';
     overlay.hidden = false;
     dialog.hidden = false;
     openButton.setAttribute('aria-expanded', 'true');
@@ -155,17 +202,15 @@
     openButton.setAttribute('aria-expanded', 'false');
     document.body.classList.remove('admin-command-open');
     status.textContent = '';
-    if (activeRequest) {
-      activeRequest.abort();
-      activeRequest = null;
-    }
+    cancelSearch();
     if (lastFocused && typeof lastFocused.focus === 'function') {
       lastFocused.focus();
     }
   }
 
   openButton.addEventListener('click', function () {
-    openDialog('');
+    var navInput = document.getElementById('admin-command-nav-q');
+    openDialog(navInput ? navInput.value : '');
   });
 
   closeButton.addEventListener('click', closeDialog);
@@ -173,26 +218,23 @@
 
   input.addEventListener('input', scheduleSearch);
 
-  form.addEventListener('submit', function (event) {
-    var firstLink = resultsList.querySelector('.admin-command-result__link');
-    if (firstLink && input.value.trim() !== '') {
-      event.preventDefault();
-      window.location.href = firstLink.href;
-    }
-  });
-
   resultsList.addEventListener('click', function (event) {
     var button = event.target.closest('[data-command-shortcut-action]');
-    if (!button) {
+    if (!button || pendingPin) {
       return;
     }
+    pendingPin = true;
+    var pinning = button.dataset.commandShortcutAction === 'pin';
     var formData = new FormData();
     formData.append('csrf_token', dialog.dataset.csrfToken || '');
     formData.append('json', '1');
     formData.append('action', button.dataset.commandShortcutAction || '');
     formData.append('item_type', button.dataset.commandItemType || '');
     formData.append('item_key', button.dataset.commandItemKey || '');
-    button.disabled = true;
+    status.classList.add('sr-only');
+    status.textContent = '';
+    var pinButtons = resultsList.querySelectorAll('[data-command-shortcut-action]');
+    pinButtons.forEach(function (item) { item.setAttribute('aria-disabled', 'true'); });
 
     fetch(dialog.dataset.shortcutUrl || '', {
       method: 'POST',
@@ -207,15 +249,25 @@
         return payload;
       });
     }).then(function (payload) {
-      setCsrfToken(payload.csrf_token);
-      status.textContent = payload.message || 'Zkratka upravena.';
-      runSearch();
+      syncCsrfToken(payload.csrf_token, dialog.dataset.csrfToken);
+      updatePinButton(button, pinning);
+      if (!dialog.hidden && resultsList.contains(button)) {
+        status.textContent = payload.message || 'Zkratka upravena.';
+      }
     }).catch(function (payload) {
       if (payload && payload.csrf_token) {
-        setCsrfToken(payload.csrf_token);
+        syncCsrfToken(payload.csrf_token, dialog.dataset.csrfToken);
       }
-      status.textContent = payload && payload.message ? payload.message : 'Zkratku se nepodařilo upravit.';
-      button.disabled = false;
+      if (!dialog.hidden && resultsList.contains(button)) {
+        status.textContent = payload && payload.success === false ? payload.message : 'Zkratku se nepodařilo upravit. Zkontrolujte přihlášení.';
+        status.classList.remove('sr-only');
+      }
+    }).finally(function () {
+      pendingPin = false;
+      pinButtons.forEach(function (item) { item.removeAttribute('aria-disabled'); });
+      if (!dialog.hidden && !resultsList.contains(button)) {
+        runSearch();
+      }
     });
   });
 

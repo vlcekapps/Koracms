@@ -123,7 +123,7 @@ function rcNewsIntegrityHttpChecks(PDO $pdo, string $baseUrl, array $adminSessio
         $xpath = $aria($list['body']);
         $check($xpath->query('//option[@value="draft" and @selected]')->length === 1
             && $xpath->query('//tbody/tr/td[5][normalize-space(.)="Koncept"]')->length === 2, 'News list mislabels drafts or ignores draft filter');
-        $check($xpath->query('//form[@method="get"]/fieldset[legend]')->length === 1, 'News filter is missing its named fieldset');
+        $check($xpath->query('//main//form[@method="get"]/fieldset[legend[normalize-space(.)="Filtrování novinek"]]')->length === 1, 'News filter is missing its named fieldset');
 
         $newFields = $fields;
         unset($newFields['id']);

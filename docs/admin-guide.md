@@ -132,7 +132,17 @@ U stránek, událostí, dokumentů Vývěsky, položek Ke stažení, jídelních
 
 **Publikovat** zapne i viditelnost, ale neruší plánované termíny. **Skrýt** není odeslání ke schválení. V Novinkách se publikovaný text vrátí do konceptu. U Vývěsky se změna ukládá spolu s evidencí zveřejnění a upozornění se odesílá až po uložení nově veřejného dokumentu. Ankety se hromadně nepublikují.
 
+## Hledání pro návštěvníky
+
+Ve widgetu a na stránce vyhledávání zadejte 2 až 200 znaků. Například `10%` hledá i znak procenta, `soubor_1` i podtržítko. Při chybném zadání stránka napoví, jak dotaz opravit. Výpis omezuje počet výsledků z každého zdroje, proto může pomoci konkrétnější dotaz. Upozornění na neúplné hledání znamená, že se některý zdroj nepodařilo načíst. Správce jej dohledá v provozním logu podle `search source query failed`.
+
 ## Command centrum administrace
+
+Tlačítko **Paleta** převezme text z pole v navigaci. Prázdný dotaz nabídne doporučené položky, od dvou znaků se hledá také v obsahu. Enter v poli otevře celou stránku výsledků pro právě zadaný výraz. Pokud chcete otevřít konkrétní výsledek, přejděte na jeho odkaz tabulátorem. Escape vrátí fokus na původní prvek.
+
+Po připnutí zůstane fokus na témže tlačítku, které nyní nabízí odepnutí. Odečítač u tlačítka dostane i název položky. Lze pokračovat v úpravách článku bez obnovení stránky. Na běžné stránce výsledků a na dashboardu se po návratu zobrazí zpráva o výsledku akce.
+
+Autor s oprávněním jen pro vlastní články uvidí v hledání, zkratkách, počtech a plánovaných článcích pouze své články z přístupných blogů. Po odebrání z výslovně určeného týmu se stará zkratka přestane nabízet, ale nesmaže se. Blogy bez vymezeného týmu zůstávají přístupné podle role.
 
 Na každé administrační stránce je v hlavní navigaci pole **Hledat v administraci**. Po odeslání otevře běžnou stránku výsledků, takže funguje i bez JavaScriptu. Klávesová zkratka `Ctrl+K` otevře command paletu jako přístupný dialog s vlastním nadpisem, stavem `aria-expanded`, focus trapem, klávesou `Esc` pro zavření a nerušivým live regionem, který oznamuje až stav výsledků, ne každý napsaný znak.
 

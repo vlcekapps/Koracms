@@ -97,9 +97,12 @@ if (
 
 $overviewRows = [];
 
-if ($canManageBlog && isModuleEnabled('blog')) {
-    $blogScopeSql = $canManageAllBlog ? 'SELECT COUNT(*) FROM cms_articles WHERE deleted_at IS NULL' : 'SELECT COUNT(*) FROM cms_articles WHERE deleted_at IS NULL AND author_id = ?';
-    $blogScopeParams = $canManageAllBlog ? [] : [currentUserId()];
+$showBlog = $canManageBlog && isModuleEnabled('blog');
+$articleScope = adminEditableArticleScope();
+$blogScopeSql = 'SELECT COUNT(*) FROM cms_articles a WHERE ' . $articleScope['sql'];
+$blogScopeParams = $articleScope['params'];
+$blogCount = null;
+if ($showBlog) {
     $blogCount = $safeCount($pdo, $blogScopeSql, $blogScopeParams);
     if ($blogCount !== null) {
         $overviewRows[] = [
@@ -231,16 +234,10 @@ $pendingReviewItems = canAccessReviewQueue() ? pendingReviewSummary($pdo) : [];
 $pendingReviewTotal = array_sum(array_column($pendingReviewItems, 'count'));
 
 $contentSummaries = [];
-if ($canManageBlog && isModuleEnabled('blog')) {
-    $blogTotal = $canManageAllBlog
-        ? $safeCount($pdo, 'SELECT COUNT(*) FROM cms_articles WHERE deleted_at IS NULL')
-        : $safeCount($pdo, 'SELECT COUNT(*) FROM cms_articles WHERE deleted_at IS NULL AND author_id = ?', [currentUserId()]);
-    $blogPublished = $canManageAllBlog
-        ? $safeCount($pdo, "SELECT COUNT(*) FROM cms_articles WHERE deleted_at IS NULL AND status = 'published'")
-        : $safeCount($pdo, "SELECT COUNT(*) FROM cms_articles WHERE deleted_at IS NULL AND author_id = ? AND status = 'published'", [currentUserId()]);
-    $blogPending = $canManageAllBlog
-        ? $safeCount($pdo, "SELECT COUNT(*) FROM cms_articles WHERE deleted_at IS NULL AND status = 'pending'")
-        : $safeCount($pdo, "SELECT COUNT(*) FROM cms_articles WHERE deleted_at IS NULL AND author_id = ? AND status = 'pending'", [currentUserId()]);
+if ($showBlog) {
+    $blogTotal = $blogCount;
+    $blogPublished = $safeCount($pdo, $blogScopeSql . " AND a.status = 'published'", $blogScopeParams);
+    $blogPending = $safeCount($pdo, $blogScopeSql . " AND a.status = 'pending'", $blogScopeParams);
 
     if ($blogTotal !== null && $blogPublished !== null && $blogPending !== null) {
         $contentSummaries[] = [
@@ -491,17 +488,17 @@ if ($showOperationalOverview && $canViewStatistics && isModuleEnabled('statistic
 }
 
 $scheduledContent = [];
-if ($showContentSecondaryBlocks && $canManageBlog && isModuleEnabled('blog')) {
+if ($showContentSecondaryBlocks && $showBlog) {
     try {
-        $scopeWhere = $canManageAllBlog ? '' : ' AND author_id = ' . (int)currentUserId();
-        $scheduledArticles = $pdo->query(
+        $scheduledArticles = $pdo->prepare(
             "SELECT id, title, slug, publish_at
-             FROM cms_articles
-             WHERE deleted_at IS NULL AND status = 'published' AND publish_at IS NOT NULL AND publish_at > NOW(){$scopeWhere}
+             FROM cms_articles a
+             WHERE {$articleScope['sql']} AND a.status = 'published' AND publish_at IS NOT NULL AND publish_at > NOW()
              ORDER BY publish_at ASC
              LIMIT 10"
-        )->fetchAll();
-        foreach ($scheduledArticles as $row) {
+        );
+        $scheduledArticles->execute($blogScopeParams);
+        foreach ($scheduledArticles->fetchAll() as $row) {
             $scheduledContent[] = $row;
         }
     } catch (\PDOException $e) {

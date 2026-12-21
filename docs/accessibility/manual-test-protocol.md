@@ -213,6 +213,16 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 3. S pomocí vývojáře připravte starší koncept s `__chk_confirm_newsletter_send_1: "1"` nebo jiným původním potvrzením. Obnova nesmí převzít souhlas ani přepsat odesílanou hodnotu checkboxu přímým starším klíčem; musí vyžadovat čerstvou kontrolu i při existujícím zaškrtnutí. Ověřte také vlastní název označený `data-autosave-confirmation` a potvrzení připojené atributem `form`; samostatné formuláře na stejné stránce nesmí změnit stav.
 4. Po obnově bez nového potvrzení vyvolejte pouze bezpečné serverové odmítnutí, například prázdné nebo nepotvrzené odeslání testovacího newsletteru. Musí se oznámit field-level chyba a nesmí vzniknout rozesílka ani historie. Zopakujte obnovu po návratu z přihlášení; ověřte zachovaný obsah, nepřevzaté potvrzení a možnost jej vědomě zaškrtnout znovu.
 
+### Vyhledávání a zkratky (RC2-119 až RC2-122)
+
+21. 12. 2026, čeká na ruční ověření. Opakujte ve Firefoxu s NVDA a samostatně klávesnicí, při 200 a 400 % a šířce 320 CSS px.
+
+1. Z widgetu i na stránce vyhledávání ověřte pojmenování pole, délku dotazu a opravu krátkého vstupu. Otevřete také `/search.php?q=a` přímo. Zkontrolujte, že zazní konkrétní chyba, nikoli zpráva o nenalezeném obsahu.
+2. Vyhledejte výraz s procentem, dlouhý titulek a dotaz bez shody. Na úzké obrazovce musí zůstat celý text čitelný bez bočního rolování.
+3. V administraci napište dotaz do navigace a otevřete paletu tlačítkem. Rychle jej změňte. Enter v poli otevře seznam pro poslední výraz, ne první odkaz staršího dotazu. Při běžném psaní nemá zaznívat hlášení po každém písmenu.
+4. V editoru testovacího článku otevřete paletu přes Ctrl+K mimo vstupní pole. Ověřte Tab a Shift+Tab v dialogu, název cíle na tlačítku, připnutí i odepnutí, oznámení výsledku a zachování fokusu. Escape má vrátit fokus na původní prvek. Vyčkejte na obnovení zámku a uložte článek bez ztráty změn.
+5. Bez JavaScriptu ověřte hledání i akce se zkratkami na běžné stránce. U samostatného testovacího autora porovnejte nabídku vlastních článků před odebráním a po odebrání z týmu blogu, který má i jiného člena.
+
 ### Připojení existujícího GitHub issue (2026-12-12)
 
 Ruční ověření čeká na provedení. Pracujte na testovací instalaci se smyšlenou odpovědí a kontrolovaným příjemcem webhooku. Projděte klávesnicí, s NVDA ve Firefoxu a při zvětšení 200 a 400 %.

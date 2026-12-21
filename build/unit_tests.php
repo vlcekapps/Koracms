@@ -341,6 +341,30 @@ assert_equals('bookings_manage', moduleAdminCapability('reservations'), 'reserva
 assert_equals('appmarket_manage', moduleAdminCapability('appmarket'), 'Appmarket admin capability comes from module manifest');
 assert_equals('admin_access', moduleAdminCapability('unknown_module'), 'unknown module admin capability falls back safely');
 
+test_section('public and admin search input');
+assert_equals('Žů', siteSearchInput(" \tŽů\u{00a0}")['query'], 'trim surrounding whitespace including NBSP');
+foreach (['', " \n ", 'ž', ['text'], "\xFF", str_repeat('ž', 201)] as $invalidSearch) {
+    assert_true(siteSearchInput($invalidSearch)['error'] !== '', 'invalid public search has actionable error');
+}
+assert_equals('', siteSearchInput('žů')['error'], 'two Czech characters accepted');
+assert_equals('', siteSearchInput(str_repeat('ž', 200))['error'], 'maximum query accepted');
+assert_equals('', siteSearchInput('', true)['error'], 'empty admin query displays recommendations');
+assert_equals('', siteSearchInput('a', true)['error'], 'one-letter admin query still searches the registry');
+assert_true(siteSearchInput(['q'], true)['error'] !== '', 'malformed admin query does not request suggestions');
+assert_equals('%10!%!!a!_b\\c%', siteSearchLikePattern('10%!a_b\\c'), 'LIKE escapes special input, not backslashes');
+(static function (): void {
+    $q = 'galerie';
+    $searchError = '';
+    $results = [];
+    foreach ([true, false] as $searchPartial) {
+        ob_start();
+        require dirname(__DIR__) . '/themes/default/views/search.php';
+        $html = (string)ob_get_clean();
+        assert_equals($searchPartial, str_contains($html, 'nepodařilo prohledat'), 'incomplete search is announced');
+        assert_equals(!$searchPartial, str_contains($html, 'Žádné výsledky'), 'only completed searches can report no matches');
+    }
+})();
+
 test_section('admin command helpers');
 
 $commandArticleItem = adminCommandItem(

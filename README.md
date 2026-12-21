@@ -448,7 +448,13 @@ Administrace používá capability model – uživatelé vidí jen to, co potře
 
 Fronta **Ke schválení** sjednocuje čekající obsah, komentáře a rezervace na jednom místě.
 
+### Hledání na webu
+
+Widget i stránka `/search.php` používají dotaz o délce 2 až 200 znaků. Znaky `%` a `_` se hledají jako součást textu. Pokud některá část webu není dostupná, stránka na neúplné výsledky upozorní. Počet se vztahuje k zobrazeným položkám, nikoli ke všem shodám v databázi.
+
 ### Command centrum a osobní zkratky
+
+Enter v poli palety otevře běžný seznam pro aktuální dotaz. Na konkrétní odkaz přejděte tabulátorem a aktivujte jej Enterem. Připnutí a odepnutí zkratky nevyžaduje obnovení rozepsaného editoru.
 
 Administrace má globální hledání dostupné v hlavním admin layoutu. Pole **Hledat v administraci** funguje i bez JavaScriptu jako běžná stránka výsledků, klávesová zkratka `Ctrl+K` otevře přístupnou command paletu. Výsledky zahrnují administrační obrazovky, bezpečné navigační rychlé akce a editovatelný obsah napříč zapnutými moduly. Každý výsledek respektuje roli, capability a stav modulu, takže uživatel vidí jen položky, ke kterým má přístup.
 

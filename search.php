@@ -4,18 +4,21 @@ require_once __DIR__ . '/db.php';
 checkMaintenanceMode();
 
 $siteName = getSetting('site_name', 'Kora CMS');
-$q        = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$searchInput = array_key_exists('q', $_GET) ? siteSearchInput($_GET['q']) : ['query' => '', 'error' => ''];
+$q = $searchInput['query'];
+$searchPartial = false;
 $results  = [];
 
-function searchLogSourceError(string $source, \Throwable $e): void
+function searchLogSourceError(string $source, \Throwable $e, bool &$partial): void
 {
+    $partial = true;
     koraLog('warning', 'search source query failed', ['source' => $source, 'exception' => $e]);
 }
 
-if ($q !== '' && mb_strlen($q) >= 2) {
+if ($q !== '' && $searchInput['error'] === '') {
     rateLimit('search', 30, 60);
     $pdo  = db_connect();
-    $like = '%' . $q . '%';
+    $like = siteSearchLikePattern($q);
 
     // Pomocná funkce: fulltextový dotaz s fallback na LIKE
     $ftSearch = static function (
@@ -30,13 +33,13 @@ if ($q !== '' && mb_strlen($q) >= 2) {
         int $limit
     ): array {
         // Zkusíme FULLTEXT (NATURAL LANGUAGE MODE, min 3 znaky v MySQL)
-        if (mb_strlen($query) >= 3) {
+        if (mb_strlen($query) >= 3 && strpbrk($query, '%_!\\') === false) {
             try {
                 $sql = "{$selectSql}, MATCH({$ftColumns}) AGAINST(? IN NATURAL LANGUAGE MODE) AS _relevance"
                      . " {$fromWhere} AND MATCH({$ftColumns}) AGAINST(? IN NATURAL LANGUAGE MODE)"
                      . " ORDER BY _relevance DESC LIMIT {$limit}";
                 $stmt = $pdo->prepare($sql);
-                $stmt->execute(array_merge($extraParams, [$query, $query]));
+                $stmt->execute(array_merge([$query], $extraParams, [$query]));
                 $rows = $stmt->fetchAll();
                 if (!empty($rows)) {
                     return $rows;
@@ -48,7 +51,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
 
         // Fallback: LIKE
         $likeColumns = array_map('trim', explode(',', $ftColumns));
-        $likeConds = implode(' OR ', array_map(fn (string $col) => "{$col} LIKE ?", $likeColumns));
+        $likeConds = implode(' OR ', array_map(fn (string $col) => "{$col} LIKE ? ESCAPE '!'", $likeColumns));
         $sql = $selectSql . " {$fromWhere} AND ({$likeConds}) ORDER BY {$orderBy} LIMIT {$limit}";
         $stmt = $pdo->prepare($sql);
         $stmt->execute(array_merge($extraParams, array_fill(0, count($likeColumns), $like)));
@@ -71,7 +74,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
                 $results[] = $row;
             }
         } catch (\PDOException $e) {
-            searchLogSourceError('blog', $e);
+            searchLogSourceError('blog', $e, $searchPartial);
         }
     }
 
@@ -91,7 +94,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
                 $results[] = $row;
             }
         } catch (\PDOException $e) {
-            searchLogSourceError('news', $e);
+            searchLogSourceError('news', $e, $searchPartial);
         }
     }
 
@@ -115,7 +118,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
             $results[] = $row;
         }
     } catch (\PDOException $e) {
-        searchLogSourceError('pages', $e);
+        searchLogSourceError('pages', $e, $searchPartial);
     }
 
     if (isModuleEnabled('events')) {
@@ -134,7 +137,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
                 $results[] = $row;
             }
         } catch (\PDOException $e) {
-            searchLogSourceError('events', $e);
+            searchLogSourceError('events', $e, $searchPartial);
         }
     }
 
@@ -145,7 +148,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
                         COALESCE(updated_at, created_at) AS created_at, 'podcast_show' AS type
                  FROM cms_podcast_shows
                  WHERE " . podcastShowPublicVisibilitySql() . "
-                   AND (title LIKE ? OR description LIKE ? OR author LIKE ? OR category LIKE ?)
+                   AND (title LIKE ? ESCAPE '!' OR description LIKE ? ESCAPE '!' OR author LIKE ? ESCAPE '!' OR category LIKE ? ESCAPE '!')
                  ORDER BY updated_at DESC, title ASC LIMIT 5"
             );
             $stmt->execute([$like, $like, $like, $like]);
@@ -153,7 +156,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
                 $results[] = $row;
             }
         } catch (\PDOException $e) {
-            searchLogSourceError('podcast_shows', $e);
+            searchLogSourceError('podcast_shows', $e, $searchPartial);
         }
 
         try {
@@ -164,7 +167,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
                  FROM cms_podcasts p
                  INNER JOIN cms_podcast_shows s ON s.id = p.show_id
                  WHERE " . podcastEpisodePublicVisibilitySql('p', 's') . "
-                   AND (p.title LIKE ? OR p.description LIKE ? OR s.title LIKE ?)
+                   AND (p.title LIKE ? ESCAPE '!' OR p.description LIKE ? ESCAPE '!' OR s.title LIKE ? ESCAPE '!')
                  ORDER BY COALESCE(p.publish_at, p.created_at) DESC LIMIT 8"
             );
             $stmt->execute([$like, $like, $like]);
@@ -172,7 +175,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
                 $results[] = $row;
             }
         } catch (\PDOException $e) {
-            searchLogSourceError('podcast_episodes', $e);
+            searchLogSourceError('podcast_episodes', $e, $searchPartial);
         }
     }
 
@@ -193,7 +196,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
                 $results[] = $row;
             }
         } catch (\PDOException $e) {
-            searchLogSourceError('faq', $e);
+            searchLogSourceError('faq', $e, $searchPartial);
         }
     }
 
@@ -206,7 +209,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
                         'gallery_album' AS type
                  FROM cms_gallery_albums a
                  WHERE " . galleryAlbumPublicVisibilitySql('a') . "
-                   AND (a.name LIKE ? OR a.slug LIKE ? OR a.description LIKE ?)
+                   AND (a.name LIKE ? ESCAPE '!' OR a.slug LIKE ? ESCAPE '!' OR a.description LIKE ? ESCAPE '!')
                  ORDER BY a.updated_at DESC, a.name ASC
                  LIMIT 8"
             );
@@ -215,7 +218,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
                 $results[] = $row;
             }
         } catch (\PDOException $e) {
-            searchLogSourceError('gallery_albums', $e);
+            searchLogSourceError('gallery_albums', $e, $searchPartial);
         }
 
         try {
@@ -226,7 +229,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
                  INNER JOIN cms_gallery_albums a ON a.id = p.album_id
                  WHERE " . galleryPhotoPublicVisibilitySql('p', 'a') . "
                    AND p.title <> ''
-                   AND (p.title LIKE ? OR p.slug LIKE ? OR a.name LIKE ?)
+                   AND (p.title LIKE ? ESCAPE '!' OR p.slug LIKE ? ESCAPE '!' OR a.name LIKE ? ESCAPE '!')
                  ORDER BY p.created_at DESC, p.id DESC
                  LIMIT 8"
             );
@@ -235,7 +238,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
                 $results[] = $row;
             }
         } catch (\PDOException $e) {
-            searchLogSourceError('gallery_photos', $e);
+            searchLogSourceError('gallery_photos', $e, $searchPartial);
         }
     }
 
@@ -256,7 +259,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
                 $results[] = $row;
             }
         } catch (\PDOException $e) {
-            searchLogSourceError('food', $e);
+            searchLogSourceError('food', $e, $searchPartial);
         }
     }
 
@@ -279,7 +282,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
                 $results[] = $row;
             }
         } catch (\PDOException $e) {
-            searchLogSourceError('recipes', $e);
+            searchLogSourceError('recipes', $e, $searchPartial);
         }
     }
 
@@ -300,7 +303,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
                 $results[] = $row;
             }
         } catch (\PDOException $e) {
-            searchLogSourceError('board', $e);
+            searchLogSourceError('board', $e, $searchPartial);
         }
     }
 
@@ -321,7 +324,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
                 $results[] = $row;
             }
         } catch (\PDOException $e) {
-            searchLogSourceError('downloads', $e);
+            searchLogSourceError('downloads', $e, $searchPartial);
         }
     }
 
@@ -350,7 +353,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
                 $results[] = $row;
             }
         } catch (\PDOException $e) {
-            searchLogSourceError('appmarket', $e);
+            searchLogSourceError('appmarket', $e, $searchPartial);
         }
     }
 
@@ -371,7 +374,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
                 $results[] = $row;
             }
         } catch (\PDOException $e) {
-            searchLogSourceError('places', $e);
+            searchLogSourceError('places', $e, $searchPartial);
         }
     }
 
@@ -392,7 +395,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
                 $results[] = $row;
             }
         } catch (\PDOException $e) {
-            searchLogSourceError('polls', $e);
+            searchLogSourceError('polls', $e, $searchPartial);
         }
     }
 
@@ -405,7 +408,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
                  FROM cms_res_resources r
                  LEFT JOIN cms_res_categories c ON c.id = r.category_id
                  WHERE r.is_active = 1
-                   AND (r.name LIKE ? OR r.slug LIKE ? OR r.description LIKE ? OR c.name LIKE ?)
+                   AND (r.name LIKE ? ESCAPE '!' OR r.slug LIKE ? ESCAPE '!' OR r.description LIKE ? ESCAPE '!' OR c.name LIKE ? ESCAPE '!')
                  ORDER BY r.name
                  LIMIT 10"
             );
@@ -414,7 +417,7 @@ if ($q !== '' && mb_strlen($q) >= 2) {
                 $results[] = $row;
             }
         } catch (\PDOException $e) {
-            searchLogSourceError('reservations', $e);
+            searchLogSourceError('reservations', $e, $searchPartial);
         }
     }
 }
@@ -475,6 +478,8 @@ renderPublicPage([
     'view' => 'search',
     'view_data' => [
         'q' => $q,
+        'searchError' => $searchInput['error'],
+        'searchPartial' => $searchPartial,
         'results' => $results,
         'resultCountLabel' => $resultCountLabel,
     ],

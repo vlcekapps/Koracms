@@ -9,10 +9,10 @@ $requestMethod = requireHttpMethods(['POST']);
 verifyCsrf();
 
 $pdo = db_connect();
-$action = trim((string)($_POST['action'] ?? ''));
-$itemType = trim((string)($_POST['item_type'] ?? ''));
-$itemKey = trim((string)($_POST['item_key'] ?? ''));
-$wantsJson = (string)($_POST['json'] ?? '') === '1'
+$action = is_string($_POST['action'] ?? null) ? trim($_POST['action']) : '';
+$itemType = is_string($_POST['item_type'] ?? null) ? trim($_POST['item_type']) : '';
+$itemKey = is_string($_POST['item_key'] ?? null) ? trim($_POST['item_key']) : '';
+$wantsJson = ($_POST['json'] ?? '') === '1'
     || str_contains(strtolower((string)($_SERVER['HTTP_ACCEPT'] ?? '')), 'application/json');
 
 $success = false;
@@ -32,7 +32,9 @@ if ($action === 'pin') {
     $message = $success ? 'Zkratka byla odepnuta.' : 'Zkratka už nebyla připnutá.';
 }
 
-logAction('admin_shortcut_' . ($action === 'unpin' ? 'unpin' : 'pin'), "type={$itemType} key={$itemKey}");
+if ($success) {
+    logAction('admin_shortcut_' . $action, "type={$itemType} key={$itemKey}");
+}
 
 if ($wantsJson) {
     sendAdminJsonHeaders();
@@ -44,6 +46,7 @@ if ($wantsJson) {
     ], $success ? 200 : 422);
 }
 
-$redirect = internalRedirectTarget((string)($_POST['redirect'] ?? ''), BASE_URL . '/admin/command.php');
+$_SESSION[$success ? 'admin_content_status' : 'admin_content_error'] = $message;
+$redirect = internalRedirectTarget(is_string($_POST['redirect'] ?? null) ? $_POST['redirect'] : '', BASE_URL . '/admin/command.php');
 header('Location: ' . $redirect);
 exit;

@@ -215,6 +215,12 @@ Poznámka k `3.3.3` a `3.3.4` z 2026-07-13: odeslání individuální e-mailové
 
 Procesní poznámka z 2026-07-10: retrospektiva Podcastů odhalila, že nové formuláře mohly projít běžnými testy bez současného ACR rozhodnutí. Nový conformance audit a jeho negativní selftest nyní reprodukují právě tento drift a blokují citlivou změnu bez úpravy hlavních accessibility dokumentů nebo záznamu v `a11y-impact-decisions.md` a bez automatizovaného důkazu.
 
+## Vyhledávání a osobní zkratky (2026-12-21)
+
+Veřejná šablona, widget a administrační hledání: společné podmínky, pojmenované skupiny a nápověda u pole. Neplatný dotaz má konkrétní pokyn, stav částečného výsledku nezaměňujeme za úplný výpis bez shod. Důkazy pro `1.3.1`, `3.3.1`, `3.3.2`, `3.3.3` a `4.1.2`: `site_search_input_http`, `admin_command_center_http` a runtime kontroly výchozího motivu i widgetu.
+
+Pro `2.1.1`, `2.4.3`, `2.5.3`, `3.2.2`, `4.1.2` a `4.1.3`: `node build/rc_command_selftest.js` provádí skript palety s řízeným pořadím odpovědí a skutečným skriptem obnovy zámku nad simulovaným DOM. Enter již neaktivuje odkaz předchozího dotazu. Přepnutí zkratky ponechává tlačítko na místě, přístupný název začíná viditelným textem. Při psaní se neoznamuje zahájení každého hledání. Test nedokazuje skutečné ozvučení, zvětšení ani chování všech prohlížečů. Viz ruční protokol RC2-119 až RC2-122.
+
 ## Připojení existujícího GitHub issue (2026-12-12)
 
 Detail odpovědi odděluje místní uložení odkazu od předání dat webhooku. Jen při zapnuté události vyžaduje formulář pro připojení potvrzení. Kontrolní text a chyby mají vazby na konkrétní pole, neplatná adresa zůstává k opravě a potvrzení se nepřenáší. Změna cíle vyžaduje novou kontrolu. U otevření návrhu je viditelný i programově přiřazený popis předání údajů v URL.

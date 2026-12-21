@@ -2939,6 +2939,9 @@ foreach ($pages as $page) {
         foreach ([
             '<h2 id="search-form-title" class="sr-only">Hledání na webu</h2>',
             '<form method="get" role="search" class="form-stack" aria-labelledby="search-form-title">',
+            'required minlength="2" maxlength="200"',
+            'aria-describedby="search-help"',
+            'id="search-help"',
         ] as $expectedFragment) {
             if (!str_contains($result['body'], $expectedFragment)) {
                 $issues[] = 'global search form is missing heading-backed search landmark fragment: ' . $expectedFragment;
@@ -10503,7 +10506,8 @@ foreach ([
 foreach ([
     'auth.php' => [$adminAuthSource, 'function verifyCsrf(bool $rotate = true): void', 'if ($rotate)'],
     'content_lock_refresh.php' => [$adminContentLockRefreshSource, 'verifyCsrf(false);', "'csrf_token' => csrfToken()"],
-    'admin/layout.php' => [$adminLayoutSource, 'function adminRenderContentLockRefreshScript', 'syncCsrfToken', 'input[name="csrf_token"]'],
+    'admin/layout.php' => [$adminLayoutSource, 'function adminRenderContentLockRefreshScript', 'palette.dataset.csrfToken', 'window.koraSyncAdminCsrfToken(payload.csrf_token,sentToken)', 'input[type="hidden"][name="csrf_token"]'],
+    'admin/assets/command.js' => [$adminCommandAssetSource, 'window.koraSyncAdminCsrfToken = syncCsrfToken', 'input[type="hidden"][name="csrf_token"]', 'field.value === expected'],
     'admin/layout.php autosave recovery' => [
         $adminLayoutSource,
         'notifySessionExpired',
@@ -13633,7 +13637,12 @@ if (!str_contains($galleryExportSource, 'default_license_url')
     || !str_contains($galleryImportSource, 'default_credit')) {
     $gallerySourceIssues[] = 'gallery export/import is missing photo metadata or album defaults';
 }
-foreach (['index' => $galleryIndexControllerSource, 'album' => $galleryAlbumControllerSource, 'photo' => $galleryPhotoControllerSource, 'search' => $gallerySearchSource] as $route => $source) {
+if (!str_contains($gallerySearchSource, "siteSearchInput(\$_GET['q'])")
+    || siteSearchInput(['unexpected'])['error'] === ''
+    || siteSearchInput('  galerie  ')['query'] !== 'galerie') {
+    $gallerySourceIssues[] = 'site search must reject non-text input and trim text with the shared validator';
+}
+foreach (['index' => $galleryIndexControllerSource, 'album' => $galleryAlbumControllerSource, 'photo' => $galleryPhotoControllerSource] as $route => $source) {
     if (!str_contains($source, "is_string(\$_GET['q'] ?? null)") || !str_contains($source, "trim(\$_GET['q'])")) {
         $gallerySourceIssues[] = 'public search must handle non-text input on ' . $route;
     }
@@ -20850,6 +20859,8 @@ if (!str_contains($widgetSearchOne, '<fieldset class="widget-form-fieldset">') |
 foreach ([
     'for="widget-search-q-101"',
     'id="widget-search-q-101"',
+    'required minlength="2" maxlength="200"',
+    'Zadejte 2 až 200 znaků.',
     'aria-describedby="widget-search-description-101"',
     '<button type="submit" class="button-primary">Hledat</button>',
 ] as $searchWidgetA11yFragment) {
@@ -23119,6 +23130,8 @@ foreach ([
             'role="dialog" aria-modal="true" aria-labelledby="admin-command-dialog-title" aria-describedby="admin-command-dialog-description"',
             'id="admin-command-dialog-title"',
             'role="search" aria-labelledby="admin-command-dialog-search-heading"',
+            'aria-describedby="admin-command-dialog-help"',
+            'id="admin-command-dialog-help"',
             "data-search-url=\"' . h(BASE_URL . '/admin/command_search.php')",
             "data-shortcut-url=\"' . h(BASE_URL . '/admin/shortcut.php')",
         ],
@@ -23139,6 +23152,9 @@ foreach ([
             'first.focus();',
             'status.textContent',
             'admin-command-result__pin',
+            'updatePinButton(button, pinning)',
+            'cancelSearch()',
+            'activeRequest !== request',
         ],
     ],
     'fallback command page uses labelled search and pin forms' => [
@@ -23147,6 +23163,8 @@ foreach ([
             'role="search" aria-labelledby="admin-command-page-heading"',
             'adminCommandSearch($pdo',
             'adminCommandPinnedItems($pdo',
+            'id="command-page-help"',
+            'id="command-page-error"',
             'name="item_type"',
             'name="item_key"',
         ],
