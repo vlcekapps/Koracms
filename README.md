@@ -448,6 +448,10 @@ Administrace používá capability model – uživatelé vidí jen to, co potře
 
 Fronta **Ke schválení** sjednocuje čekající obsah, komentáře a rezervace na jednom místě.
 
+### Práce se statickými stránkami
+
+V přehledu stránek rozlišíte naplánovanou a ukončenou publikaci od právě dostupných stránek. Odkaz na web vede na uloženou veřejnou adresu, náhled ukazuje uloženou verzi. Po chybě formuláře se rozpracované hodnoty vrátí do příslušné karty. Při aktualizaci po záloze spusťte `migrate.php`: odstraní z historie stránek staré technické revize náhledových tokenů, nikoli revize textu.
+
 ### Práce s články
 
 Články ve dvou blozích mohou mít stejný slug. Například `/blog/vylet` a `/cesty/vylet` se vyhodnocují nezávisle, včetně náhledu před publikací.

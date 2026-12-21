@@ -6,13 +6,22 @@ requireCapability('content_manage_shared', 'Přístup odepřen. Pro správu stat
 $pdo = db_connect();
 $id = inputInt('get', 'id');
 $requestedBlogId = inputInt('get', 'blog_id');
-$redirect = internalRedirectTarget(trim($_GET['redirect'] ?? ''), BASE_URL . '/admin/pages.php');
+$queryText = static fn (string $key): string => is_string($_GET[$key] ?? null) ? trim($_GET[$key]) : '';
+$redirect = internalRedirectTarget($queryText('redirect'), BASE_URL . '/admin/pages.php');
+$blogEnabled = isModuleEnabled('blog');
+if ($id === null && isset($_GET['id'])) {
+    $_SESSION['admin_content_error'] = 'Stránku se nepodařilo určit. Zopakujte výběr.';
+    header('Location: ' . $redirect);
+    exit;
+}
 
 if ($id !== null) {
-    $stmt = $pdo->prepare('SELECT * FROM cms_pages WHERE id = ?');
+    $stateSql = pagePublicationStateSql($blogEnabled);
+    $stmt = $pdo->prepare("SELECT p.*, {$stateSql} AS publication_state FROM cms_pages p WHERE p.id = ? AND p.deleted_at IS NULL");
     $stmt->execute([$id]);
     $page = $stmt->fetch();
     if (!$page) {
+        $_SESSION['admin_content_error'] = 'Stránka už není dostupná. Zkontrolujte Koš.';
         header('Location: ' . $redirect);
         exit;
     }
@@ -20,11 +29,17 @@ if ($id !== null) {
     $page = null;
 }
 
-$pageFormFlash = $_SESSION['page_form_flash'] ?? null;
-unset($_SESSION['page_form_flash']);
-$pageFormFlashValues = is_array($pageFormFlash) && is_array($pageFormFlash['values'] ?? null)
-    ? $pageFormFlash['values']
-    : [];
+// Links and conversion always describe the saved record, not a rejected change.
+$savedPage = $page;
+$restoreKey = $queryText('restore');
+$pageFormFlash = $_SESSION['page_form_flash'][$restoreKey] ?? null;
+$pageFormFlashValues = [];
+if (is_array($pageFormFlash) && ($pageFormFlash['expires'] ?? 0) > time()
+    && is_array($pageFormFlash['values'] ?? null) && ($pageFormFlash['values']['id'] ?? null) === $id
+    && ($id !== null || ($pageFormFlash['values']['blog_id'] ?? null) === $requestedBlogId)) {
+    $pageFormFlashValues = $pageFormFlash['values'];
+    unset($_SESSION['page_form_flash'][$restoreKey]);
+}
 
 // Content locking – pokus o získání zámku při editaci existující stránky
 $contentLockWarning = null;
@@ -95,8 +110,13 @@ $isBlogPage = $selectedBlog !== null;
 
 $useWysiwyg = getSetting('content_editor', 'html') === 'wysiwyg';
 $pageTitle = $id ? 'Upravit statickou stránku' : 'Nová statická stránka';
-$err = trim($_GET['err'] ?? '');
-$publicPath = ((int)($page['is_published'] ?? 0) === 1 && trim((string)($page['slug'] ?? '')) !== '') ? pagePublicPath($page) : '';
+$err = $queryText('err');
+$publicPath = ($savedPage['publication_state'] ?? '') === 'published' ? pagePublicPath($savedPage) : '';
+$canPublish = currentUserHasCapability('content_approve_shared');
+$keepPublished = !$canPublish && ($savedPage['status'] ?? '') === 'published' && !empty($savedPage['is_published']);
+if (!$canPublish && !$keepPublished && ($page['status'] ?? '') === 'published') {
+    $page['status'] = 'draft';
+}
 $pagePublishAtErrorMessage = 'Znovu vyberte plánované publikování v poli datum a čas, nebo pole nechte prázdné pro okamžité zveřejnění.';
 $pageUnpublishAtErrorMessage = 'Znovu vyberte plánované zrušení publikace v poli datum a čas, nebo pole nechte prázdné bez automatického skrytí.';
 $pageSlugErrorMessage = 'Slug stránky je už obsazený. Zadejte jiný slug z malých písmen, číslic a pomlček.';
@@ -104,6 +124,11 @@ if ($err === 'slug_blog') {
     $pageSlugErrorMessage = 'Tento slug už v tomto blogu používá jiná stránka. Zadejte jiný slug pro tuto blogovou stránku.';
 } elseif ($err === 'slug_global') {
     $pageSlugErrorMessage = 'Tento slug už používá jiná globální stránka. Zadejte jiný slug nebo stránku přiřaďte ke konkrétnímu blogu, kde může být slug volný.';
+} elseif ($err === 'slug_format') {
+    $pageSlugErrorMessage = 'Zadejte slug s písmeny nebo číslicemi, nejvýše 255 znaků. Jednotlivá slova oddělte pomlčkou.';
+}
+if ($err === 'publish_range') {
+    $pageUnpublishAtErrorMessage = 'Vyberte čas pozdější než začátek publikace, nebo konec ponechte prázdný.';
 }
 $formatDateTimeLocalValue = static function ($value): string {
     $text = trim((string)$value);
@@ -116,13 +141,17 @@ $formatDateTimeLocalValue = static function ($value): string {
 };
 $fieldErrorMap = [
     'required' => ['title'],
+    'title_length' => ['title'],
     'slug' => ['slug'],
+    'slug_format' => ['slug'],
     'slug_blog' => ['slug'],
     'slug_global' => ['slug'],
     'blog' => ['blog_id'],
     'publish_at' => ['publish_at'],
     'unpublish_at' => ['unpublish_at'],
+    'publish_range' => ['unpublish_at'],
 ];
+$hasFormError = isset($fieldErrorMap[$err]) || in_array($err, ['save_failed', 'invalid'], true);
 $fieldErrorMessages = [
     'title' => 'Doplňte název stránky. Použije se v administraci, nadpisu veřejné stránky i navigaci.',
     'slug' => $pageSlugErrorMessage,
@@ -130,11 +159,14 @@ $fieldErrorMessages = [
     'publish_at' => $pagePublishAtErrorMessage,
     'unpublish_at' => $pageUnpublishAtErrorMessage,
 ];
+if ($err === 'title_length') {
+    $fieldErrorMessages['title'] = 'Zkraťte název stránky na nejvýše 255 znaků.';
+}
 
 adminHeader($pageTitle);
 ?>
 
-<?php if (trim((string)($_GET['converted'] ?? '')) === 'article_to_page'): ?>
+<?php if ($queryText('converted') === 'article_to_page'): ?>
   <p class="success" role="status" aria-atomic="true">Článek byl převeden na stránku. Původní článek včetně komentářů a vazeb zůstal obnovitelný v Koši.</p>
 <?php endif; ?>
 
@@ -152,7 +184,7 @@ adminHeader($pageTitle);
     <a href="revisions.php?type=page&amp;id=<?= (int)$id ?>">Historie revizí</a>
     <form action="convert_content.php" method="post" class="admin-inline-form">
       <fieldset class="admin-inline-fieldset">
-        <legend class="sr-only">Kontrola převodu stránky <?= h((string)$page['title']) ?> na článek</legend>
+        <legend class="sr-only">Kontrola převodu stránky <?= h((string)$savedPage['title']) ?> na článek</legend>
         <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
         <input type="hidden" name="direction" value="page_to_article">
         <input type="hidden" name="id" value="<?= (int)$id ?>">
@@ -166,7 +198,9 @@ adminHeader($pageTitle);
 
 <?php if ($err === 'required'): ?>
   <p role="alert" class="error" id="form-error" aria-atomic="true">Stránku nejde uložit bez názvu. U pole Název je konkrétní nápověda.</p>
-<?php elseif (in_array($err, ['slug', 'slug_blog', 'slug_global'], true)): ?>
+<?php elseif ($err === 'title_length'): ?>
+  <p role="alert" class="error" id="form-error" aria-atomic="true">Název stránky je příliš dlouhý. U pole Název je uveden limit.</p>
+<?php elseif (in_array($err, ['slug', 'slug_blog', 'slug_global', 'slug_format'], true)): ?>
   <p role="alert" class="error" id="form-error" aria-atomic="true">Slug stránky není možné použít. U pole Slug (URL) je konkrétní nápověda.</p>
 <?php elseif ($err === 'blog'): ?>
   <p role="alert" class="error" id="form-error" aria-atomic="true">Vybraný blog není dostupný. U pole Patří k blogu je konkrétní nápověda.</p>
@@ -174,6 +208,13 @@ adminHeader($pageTitle);
   <p role="alert" class="error" id="form-error" aria-atomic="true">Plánované publikování nemá platné datum a čas. U pole je konkrétní nápověda.</p>
 <?php elseif ($err === 'unpublish_at'): ?>
   <p role="alert" class="error" id="form-error" aria-atomic="true">Plánované zrušení publikace nemá platné datum a čas. U pole je konkrétní nápověda.</p>
+<?php elseif ($err === 'publish_range'): ?>
+  <p role="alert" class="error" id="form-error" aria-atomic="true">Konec publikace musí následovat po jejím začátku. Opravte plánované zrušení publikace.</p>
+<?php elseif ($err === 'save_failed' || $err === 'invalid'): ?>
+  <p role="alert" class="error" id="form-error" aria-atomic="true">Stránku se nepodařilo uložit. Zkontrolujte vyplněné údaje a zkuste uložení znovu.</p>
+<?php endif; ?>
+<?php if ($restoreKey !== '' && $pageFormFlashValues === []): ?>
+  <p role="alert" class="error">Dočasná obnova již není dostupná. Před uložením zkontrolujte obsah formuláře.</p>
 <?php endif; ?>
 
 <p class="button-row button-row--start">
@@ -185,7 +226,7 @@ adminHeader($pageTitle);
 </p>
 <p class="admin-description admin-description--flush">Vyplňte základní údaje stránky. Můžete ji ponechat jako globální statickou stránku, nebo ji přiřadit ke konkrétnímu blogu.</p>
 
-<form method="post" action="<?= BASE_URL ?>/admin/page_save.php" novalidate<?= $err !== '' ? ' aria-describedby="form-error"' : '' ?>>
+<form method="post" action="<?= BASE_URL ?>/admin/page_save.php" novalidate<?= $hasFormError ? ' aria-describedby="form-error"' : '' ?>>
   <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
   <input type="hidden" name="redirect" value="<?= h($redirect) ?>">
   <?php if ($id !== null): ?>
@@ -220,15 +261,16 @@ adminHeader($pageTitle);
            value="<?= h((string)$page['title']) ?>">
     <?php adminRenderFieldError('title', $err, $fieldErrorMap, $fieldErrorMessages['title']); ?>
 
-    <label for="slug">Slug (URL) <span aria-hidden="true">*</span><span class="sr-only">(povinné)</span></label>
-    <input type="text" id="slug" name="slug" required aria-required="true"
+    <label for="slug">Slug (URL)</label>
+    <input type="text" id="slug" name="slug"
            <?= adminFieldAttributes('slug', $err, $fieldErrorMap, ['page-slug-help']) ?>
            pattern="[a-z0-9\-]+"
            value="<?= h((string)$page['slug']) ?>">
-    <small id="page-slug-help" class="field-help">Adresa se vyplní automaticky, dokud ji neupravíte ručně. Použijte malá písmena, číslice a pomlčky.</small>
+    <small id="page-slug-help" class="field-help">Prázdný slug se při uložení vytvoří z názvu. Použijte malá písmena, číslice a pomlčky, nejvýše 255 znaků.</small>
     <?php adminRenderFieldError('slug', $err, $fieldErrorMap, $fieldErrorMessages['slug']); ?>
 
-    <label for="content">Obsah</label>
+    <label for="content" id="page-content-label">Obsah</label>
+    <?php if ($useWysiwyg): ?><div id="page-content-editor" hidden></div><?php endif; ?>
     <textarea id="content" name="content"<?= !$useWysiwyg ? ' aria-describedby="page-content-help"' : '' ?>><?= h((string)$page['content']) ?></textarea>
     <?php if (!$useWysiwyg): ?><small id="page-content-help" class="field-help"><?= adminHtmlSnippetSupportMarkup() ?></small><?php endif; ?>
     <?php if (!$useWysiwyg): ?>
@@ -260,12 +302,12 @@ adminHeader($pageTitle);
     <label for="article_status">Stav</label>
     <select id="article_status" name="article_status" aria-describedby="page-status-help">
       <option value="draft"<?= ($page['status'] ?? '') === 'draft' ? ' selected' : '' ?>>Koncept</option>
-      <?php if (currentUserHasCapability('content_approve_shared')): ?>
-        <option value="published"<?= ($page['status'] ?? 'published') === 'published' ? ' selected' : '' ?>>Publikováno</option>
+      <?php if ($canPublish || $keepPublished): ?>
+        <option value="published"<?= ($page['status'] ?? 'published') === 'published' ? ' selected' : '' ?>><?= $keepPublished ? 'Ponechat publikováno' : 'Publikováno' ?></option>
       <?php endif; ?>
       <option value="pending"<?= ($page['status'] ?? '') === 'pending' ? ' selected' : '' ?>>Čeká na schválení</option>
     </select>
-    <small id="page-status-help" class="field-help">Koncept je viditelný jen v administraci.</small>
+    <small id="page-status-help" class="field-help">Pro zobrazení stránky na webu vyberte stav Publikováno a zaškrtněte Zveřejnit na webu. Platí také nastavený začátek a konec publikace.</small>
 
     <label for="publish_at">Plánované publikování</label>
     <input type="datetime-local" id="publish_at" name="publish_at"
@@ -296,9 +338,9 @@ adminHeader($pageTitle);
     <?php if ($publicPath !== ''): ?>
       <a href="<?= h($publicPath) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
     <?php endif; ?>
-    <?php if ($id !== null && !empty($page['preview_token'])): ?>
-      <a href="<?= h(pagePreviewPath($page)) ?>" target="_blank" rel="noopener noreferrer">Náhled<?= newWindowLinkSrOnlySuffix() ?></a>
-    <?php elseif ($id !== null): ?>
+    <?php if ($savedPage && (empty($savedPage['blog_id']) || $blogEnabled) && !empty($savedPage['preview_token'])): ?>
+      <a href="<?= h(pagePreviewPath($savedPage)) ?>" target="_blank" rel="noopener noreferrer">Náhled uložené stránky<?= newWindowLinkSrOnlySuffix() ?></a>
+    <?php elseif ($savedPage && (empty($savedPage['blog_id']) || $blogEnabled)): ?>
       <small class="field-help field-help--flush">(Uložte pro aktivaci odkazu „Náhled")</small>
     <?php endif; ?>
   </div>
@@ -310,10 +352,11 @@ adminHeader($pageTitle);
 <script nonce="<?= cspNonce() ?>">
 (function () {
     const ta = document.getElementById('content');
+    const host = document.getElementById('page-content-editor');
+    if (!window.Quill || !host || !ta) return;
     const wrapper = document.createElement('div');
     wrapper.className = 'admin-rich-editor-frame admin-rich-editor-tall';
-    ta.parentNode.insertBefore(wrapper, ta);
-    ta.hidden = true;
+    host.appendChild(wrapper);
     const quill = new Quill(wrapper, {
         theme: 'snow',
         modules: { toolbar: [
@@ -325,10 +368,20 @@ adminHeader($pageTitle);
             ['clean']
         ]}
     });
-    quill.root.innerHTML = ta.value;
-    ta.closest('form').addEventListener('submit', function () {
+    const restore = () => quill.setContents(quill.clipboard.convert({ html: ta.value }), 'silent');
+    restore();
+    quill.root.setAttribute('role', 'textbox');
+    quill.root.setAttribute('aria-multiline', 'true');
+    quill.root.setAttribute('aria-labelledby', 'page-content-label');
+    document.getElementById('page-content-label').addEventListener('click', () => quill.focus());
+    ta.setAttribute('data-editor-restore', '');
+    ta.addEventListener('kora:restore', restore);
+    quill.on('text-change', function () {
         ta.value = quill.root.innerHTML;
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
     });
+    host.hidden = false;
+    ta.hidden = true;
 })();
 </script>
 <?php endif; ?>
@@ -343,7 +396,7 @@ adminHeader($pageTitle);
     var pageBlogOrderLink = document.getElementById('page-blog-order-link');
     var pageBlogOrderText = document.getElementById('page-blog-order-text');
     var pageBlogOrderLinkWrapper = document.getElementById('page-blog-order-link-wrapper');
-    var slugManuallyEdited = <?= $id !== null ? 'true' : 'false' ?>;
+    var slugManuallyEdited = slugInput.value !== '';
     var blogPagesBase = <?= json_encode(BASE_URL . '/admin/blog_pages.php?blog_id=') ?>;
 
     slugInput.addEventListener('input', function () {

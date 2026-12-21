@@ -512,6 +512,18 @@ Správa týmů je teď viditelná i z více míst:
 
 To je užitečné hlavně ve chvíli, kdy jeden autor spravuje více blogů nebo když chcete rychle zkontrolovat, zda má nový redaktor přístup opravdu jen tam, kam patří.
 
+### Úpravy statických stránek
+
+Číslo ve sloupci **Pořadí** u globální stránky odkazuje na její pozici ve správě **Navigace webu** včetně formulářů a externích odkazů. Hledáním ani filtrem se nemění. Nejde o pořadové číslo mezi právě viditelnými odkazy na webu.
+
+V přehledu **Statické stránky** lze vyfiltrovat i **Naplánováno** a **Publikace skončila**. Při vypnutém modulu Blog nejsou jeho stránky veřejně dostupné. Čas ukončení musí být pozdější než začátek. Příklad: při nastavení od 8:00 do 12:00 je stránka v 8:00 již veřejná a ve 12:00 už ne, pokud má stav Publikováno a zapnutou viditelnost.
+
+Po odmítnutí změn opravte označené pole v otevřeném formuláři. Náhled i veřejný odkaz dál míří na uloženou verzi, ne na odmítnutou adresu. Návrat po chybě je jednorázový a oddělený pro každé odeslání. Relace drží nejvýše pět takových návratů po dobu 15 minut. Nejde o dlouhodobou zálohu. Pokud se vizuální editor nenačte, zůstane dostupné textové pole s HTML.
+
+Kopie je skrytý koncept ve stejném blogu nebo mezi globálními stránkami. Dlouhý název a slug se zkrátí tak, aby se vešla přípona. Stránku v koši před úpravou nebo kopírováním nejprve obnovte.
+
+Při nasazení zálohujte databázi a spusťte `migrate.php`. Úklid historie odstraní výhradně technické řádky pole `preview_token` u stránek. Nemění aktuální náhledové odkazy ani dřívější znění stránky. Odkazy na neveřejné náhledy nesdílejte veřejně.
+
 ### Články v rámci blogu
 
 Stejný slug článku lze použít v různých blozích. Pro sdílení zkopírujte veřejnou adresu s názvem blogu, nikoli samotný parametr `?slug=`. Pokud v daném blogu není článek veřejný, jeho běžná adresa neukáže stejnojmenný článek jiného blogu.

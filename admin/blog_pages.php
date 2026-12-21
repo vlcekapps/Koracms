@@ -247,9 +247,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? 'reord
     exit;
 }
 
+$stateSql = pagePublicationStateSql(isModuleEnabled('blog'));
 $stmt = $pdo->prepare(
-    "SELECT id, title, slug, blog_nav_order, is_published, COALESCE(status, 'published') AS status
-     FROM cms_pages
+    "SELECT id, title, slug, blog_nav_order, is_published, COALESCE(status, 'published') AS status, {$stateSql} AS publication_state
+     FROM cms_pages p
      WHERE blog_id = ? AND deleted_at IS NULL
      ORDER BY blog_nav_order, title, id"
 );
@@ -400,8 +401,8 @@ adminHeader('Pořadí stránek blogu');
       <?php foreach ($items as $index => $item): ?>
         <?php $row = $item['row']; ?>
         <?php if ($item['type'] === 'page'): ?>
-          <?php $publicPath = ((int)$row['is_published'] === 1 && (string)$row['status'] === 'published') ? pagePublicPath($row + ['blog_id' => $blog['id'], 'blog_slug' => $blog['slug']]) : ''; ?>
-          <?php $isMuted = (int)$row['is_published'] !== 1 || (string)$row['status'] !== 'published'; ?>
+          <?php $isMuted = $row['publication_state'] !== 'published'; ?>
+          <?php $publicPath = $isMuted ? '' : pagePublicPath($row + ['blog_id' => $blog['id'], 'blog_slug' => $blog['slug']]); ?>
         <?php else: ?>
           <?php $publicPath = navigationLinkHref($row); ?>
           <?php $isMuted = (int)($row['is_active'] ?? 0) !== 1 || $publicPath === ''; ?>
@@ -415,12 +416,8 @@ adminHeader('Pořadí stránek blogu');
             <strong><?= h((string)$item['title']) ?></strong>
             <?php if ($item['type'] === 'page'): ?>
               <br><small class="table-meta">Statická stránka · <?= h((string)$row['slug']) ?></small>
-              <?php if ((string)$row['status'] === 'draft'): ?>
-                <br><small class="table-meta">Koncept</small>
-              <?php elseif ((int)$row['is_published'] !== 1): ?>
-                <br><small class="table-meta">Nezveřejněná stránka</small>
-              <?php elseif ((string)$row['status'] !== 'published'): ?>
-                <br><small class="table-meta">Čeká na schválení</small>
+              <?php if ($isMuted): ?>
+                <br><small class="table-meta"><?= h(pagePublicationLabel((string)$row['publication_state'])) ?></small>
               <?php endif; ?>
             <?php else: ?>
               <br><small class="table-meta">Externí odkaz · <?= h((string)$row['url']) ?></small>

@@ -250,6 +250,37 @@ assert.equal(articleDraft.api.gather().content, '<p>Edited blog</p>');
 articleDraft.api.restore({content: '<p>Recovered blog</p>'});
 assert.equal(visual.root.innerHTML, '<p>Recovered blog</p>');
 
+const pageSource = require('node:fs').readFileSync(path.join(__dirname, '../admin/page_form.php'), 'utf8');
+const pageScript = pageSource.match(/<script nonce="[^"]+">\s*(\(function \(\) \{\s*const ta = document\.getElementById\('content'\);[\s\S]*?)<\/script>/);
+assert.ok(pageScript);
+bodyListeners.clear();
+bodyAttrs.clear();
+blogBody.hidden = false;
+blogBody.value = '<p>Page</p>';
+blogHost.hidden = true;
+const pageContext = {
+    window: {}, Event, document: {
+        createElement: () => ({}),
+        getElementById: id => ({content: blogBody, 'page-content-editor': blogHost, 'page-content-label': {addEventListener() {}}})[id]
+    }
+};
+vm.runInNewContext(pageScript[1], pageContext);
+assert.ok(!blogBody.hidden && blogHost.hidden, 'Page keeps textarea when Quill is unavailable');
+pageContext.Quill = pageContext.window.Quill = TestQuill;
+vm.runInNewContext(pageScript[1], pageContext);
+assert.ok(blogBody.hidden && !blogHost.hidden);
+assert.equal(visual.root['aria-labelledby'], 'page-content-label');
+const pageDraft = environment([blogBody], []);
+assert.equal(visual.root.innerHTML, '<p>Page</p>');
+visual.root.innerHTML = '<p>Edited page</p>';
+visual.edit();
+assert.equal(pageDraft.api.gather().content, '<p>Edited page</p>');
+for (const recovered of ['<p>Recovered page</p>', '']) {
+    pageDraft.api.restore({content: recovered});
+    assert.equal(visual.root.innerHTML, recovered);
+    assert.equal(pageDraft.api.gather().content, recovered);
+}
+
 const intro = field('excerpt', 'Event introduction');
 const description = field('description', 'Old description');
 const program = field('program_note', 'Old program');

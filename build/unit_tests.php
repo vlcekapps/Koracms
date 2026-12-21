@@ -3095,6 +3095,37 @@ assert_equals(null, podcastEpisodeNeighbors($podcastNeighborEpisodes, 10)['previ
 assert_equals(null, podcastEpisodeNeighbors($podcastNeighborEpisodes, 30)['next'], 'last podcast episode has no next');
 assert_equals(['previous' => null, 'next' => null], podcastEpisodeNeighbors($podcastNeighborEpisodes, 99), 'missing podcast episode has no neighbors');
 
+test_section('Statické stránky – stav zveřejnění a úklid historie');
+assert_equals(
+    ['link:6', 'page:2', 'form:1', 'module:news', 'page:3'],
+    orderedNavigationKeys(['module:news', 'page:2', 'page:3', 'form:1', 'link:6'], ['link:6', 'page:2', 'page:2', 'page:9', 'form:1']),
+    'Pořadí navigace zahrnuje externí odkazy a formuláře, ne duplicity a neexistující stránky'
+);
+assert_equals('Naplánováno', pagePublicationLabel('scheduled'), 'Stránka před začátkem publikace');
+assert_equals('Publikace skončila', pagePublicationLabel('expired'), 'Stránka po skončení publikace');
+if (in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+    require_once dirname(__DIR__) . '/lib/revisions.php';
+    $pageDb = new PDO('sqlite::memory:');
+    $pageDb->exec('CREATE TABLE cms_revisions (entity_type TEXT, field_name TEXT)');
+    $pageDb->exec("INSERT INTO cms_revisions VALUES ('page', 'preview_token'), ('page', 'title'), ('article', 'title')");
+    assert_equals(1, removePagePreviewTokenRevisions($pageDb), 'Úklid odstraní jen revizi náhledového tokenu stránky');
+    assert_equals(0, removePagePreviewTokenRevisions($pageDb), 'Opakování úklidu je bezpečné');
+    assert_equals(2, (int)$pageDb->query("SELECT COUNT(*) FROM cms_revisions WHERE field_name = 'title'")->fetchColumn(), 'Historie názvů zůstane');
+    $pageDb->exec('CREATE TABLE cms_pages (id INTEGER, blog_id INTEGER, slug TEXT, status TEXT, is_published INTEGER, deleted_at TEXT, publish_at TEXT, unpublish_at TEXT)');
+    $pageDb->prepare("INSERT INTO cms_pages VALUES (1, 5, ?, 'published', 1, NULL, '2026-01-02 12:00:00', '2026-01-03 12:00:00')")
+        ->execute([str_repeat('a', 255)]);
+    assert_equals(str_repeat('a', 253) . '-2', uniquePageSlug($pageDb, str_repeat('a', 255), null, 5), 'Do limitu slugu se vejde i přípona');
+    assert_equals(str_repeat('a', 255), uniquePageSlug($pageDb, str_repeat('a', 255)), 'Shodný slug v jiném kontextu není překážkou');
+    $stateAt = static function (string $now, bool $enabled = true) use ($pageDb): string {
+        $sql = str_replace('NOW()', $pageDb->quote($now), pagePublicationStateSql($enabled));
+        return (string)$pageDb->query("SELECT {$sql} FROM cms_pages p")->fetchColumn();
+    };
+    assert_equals('scheduled', $stateAt('2026-01-02 11:59:59'), 'Těsně před zveřejněním');
+    assert_equals('published', $stateAt('2026-01-02 12:00:00'), 'Začátek publikace včetně');
+    assert_equals('disabled', $stateAt('2026-01-02 12:00:00', false), 'Vypnutý blog nemá dostupnou stránku');
+    assert_equals('expired', $stateAt('2026-01-03 12:00:00'), 'Konec publikace už do intervalu nepatří');
+}
+
 test_section('Novinky – historie plánovaného zveřejnění');
 $newsRevision = newsRevisionSnapshot(['title' => 'Novinka', 'slug' => 'novinka', 'content' => 'Text',
     'publish_at' => '2026-12-12 12:00:00', 'unpublish_at' => '2026-12-13 12:00:00', 'preview_token' => 'private-token']);

@@ -29,6 +29,7 @@ require_once __DIR__ . '/rc_food_card_integrity_http.php';
 require_once __DIR__ . '/rc_news_integrity_http.php';
 require_once __DIR__ . '/rc_faq_integrity_http.php';
 require_once __DIR__ . '/rc_article_integrity_http.php';
+require_once __DIR__ . '/rc_page_integrity_http.php';
 require_once __DIR__ . '/rc_bulk_trash_http.php';
 require_once __DIR__ . '/rc_board_integrity_http.php';
 require_once __DIR__ . '/shop_http.php';
@@ -18911,6 +18912,9 @@ try {
         $createdBlogs[] = (int)$pdo->lastInsertId();
     }
     [$blogStaticMainId, $blogStaticOtherId] = array_slice($createdBlogs, -2);
+    httpIntegrationPrintResult('rc2_page_integrity_http', rcPageIntegrityHttpChecks(
+        $pdo, $baseUrl, $adminSession, $blogStaticMainId, $blogStaticMainSlug
+    ), $failures);
 
     $pageSaveUrl = $baseUrl . BASE_URL . '/admin/page_save.php';
     $blogPagesAdminUrl = $baseUrl . BASE_URL . '/admin/blog_pages.php?blog_id=' . $blogStaticMainId;

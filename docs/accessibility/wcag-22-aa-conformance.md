@@ -215,6 +215,12 @@ Poznámka k `3.3.3` a `3.3.4` z 2026-07-13: odeslání individuální e-mailové
 
 Procesní poznámka z 2026-07-10: retrospektiva Podcastů odhalila, že nové formuláře mohly projít běžnými testy bez současného ACR rozhodnutí. Nový conformance audit a jeho negativní selftest nyní reprodukují právě tento drift a blokují citlivou změnu bez úpravy hlavních accessibility dokumentů nebo záznamu v `a11y-impact-decisions.md` a bez automatizovaného důkazu.
 
+## Globální a blogové stránky (2026-12-21)
+
+- 1.3.1, 1.4.1, 2.4.4: stav publikace je uveden textem, cíle odkazů odpovídají uložené dostupné stránce. Důkaz: `rc2_page_integrity_http`.
+- 3.3.1, 3.3.3, 3.3.7: konec neplatného intervalu má vlastní chybu a zadaná data se vracejí podle konkrétního odeslání. Důkaz: `blog_static_pages_guardrails` a HTTP test dvou karet.
+- 2.1.1, 4.1.2: pole obsahu je dostupné i bez Quillu, vizuální editor přebírá název z popisku. Důkaz: `rc_editor_autosave_selftest.js`. Klávesnici, zvětšení a skutečnou odezvu čtečky ještě ověřit podle [protokolu](manual-test-protocol.md).
+
 ## Editor článků a hromadné změny (2026-12-21)
 
 Dílčí důkazy v [příloze Blog](modules/blog.md): správné cíle a titulky článků (2.4.2, 2.4.4), pojmenování ovládacích prvků a alternativní editor (1.3.1, 2.4.6, 4.1.2), zachování výběru a oprava chyb (3.2.2, 3.3.1, 3.3.3, 3.3.7), prevence nechtěných změn a textový výsledek (3.3.4, 4.1.3). RC2-123 až RC2-130 vyžadují i ruční průchod, nejde o nové hodnocení celého produktu.

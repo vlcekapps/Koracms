@@ -3,7 +3,7 @@
 require_once __DIR__ . '/db.php';
 checkMaintenanceMode();
 
-$slug = trim($_GET['slug'] ?? '');
+$slug = is_string($_GET['slug'] ?? null) ? trim($_GET['slug']) : '';
 if ($slug === '') {
     header('Location: ' . BASE_URL . '/index.php');
     exit;

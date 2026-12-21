@@ -4,7 +4,9 @@ requireCapability('content_manage_shared', 'Přístup odepřen. Pro správu stat
 
 $pdo = db_connect();
 $q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
-$statusFilter = in_array($_GET['status'] ?? '', ['all', 'draft', 'pending', 'published', 'hidden'], true)
+$blogEnabled = isModuleEnabled('blog');
+$stateSql = pagePublicationStateSql($blogEnabled);
+$statusFilter = in_array($_GET['status'] ?? '', ['all', 'draft', 'pending', 'published', 'hidden', 'scheduled', 'expired', 'disabled'], true)
     ? (string)$_GET['status']
     : 'all';
 
@@ -12,27 +14,21 @@ $where = ['p.deleted_at IS NULL'];
 $params = [];
 
 if ($q !== '') {
-    $where[] = '(p.title LIKE ? OR p.slug LIKE ? OR p.content LIKE ?)';
-    $params[] = '%' . $q . '%';
-    $params[] = '%' . $q . '%';
-    $params[] = '%' . $q . '%';
+    $where[] = "(p.title LIKE ? ESCAPE '!' OR p.slug LIKE ? ESCAPE '!' OR p.content LIKE ? ESCAPE '!')";
+    $params = array_fill(0, 3, siteSearchLikePattern($q));
 }
 
-if ($statusFilter === 'draft') {
-    $where[] = "p.status = 'draft'";
-} elseif ($statusFilter === 'pending') {
-    $where[] = "COALESCE(p.status,'published') = 'pending'";
-} elseif ($statusFilter === 'published') {
-    $where[] = "COALESCE(p.status,'published') = 'published' AND p.is_published = 1";
-} elseif ($statusFilter === 'hidden') {
-    $where[] = "COALESCE(p.status,'published') = 'published' AND p.is_published = 0";
+if ($statusFilter !== 'all') {
+    $where[] = "({$stateSql}) = ?";
+    $params[] = $statusFilter;
 }
 
 $whereSql = 'WHERE ' . implode(' AND ', $where);
 
 $stmt = $pdo->prepare(
     "SELECT p.id, p.title, p.slug, p.blog_id, p.blog_nav_order, p.is_published, p.show_in_nav, p.nav_order,
-            COALESCE(p.status,'published') AS status, p.created_at,
+            COALESCE(p.status,'published') AS status, p.created_at, p.publish_at, p.unpublish_at,
+            {$stateSql} AS publication_state,
             b.name AS blog_name, b.slug AS blog_slug
      FROM cms_pages p
      LEFT JOIN cms_blogs b ON b.id = p.blog_id
@@ -42,67 +38,31 @@ $stmt = $pdo->prepare(
 $stmt->execute($params);
 $pages = $stmt->fetchAll();
 
+// A search or publication filter must not renumber the entries in Navigace webu.
 $navigationKeys = [];
-$navigationLookup = [];
 foreach (array_keys(navModuleDefaults()) as $moduleKey) {
     if ($moduleKey === 'blog') {
         foreach (getAllBlogs() as $blogEntry) {
-            $key = 'blog:' . (int)($blogEntry['id'] ?? 0);
-            $navigationKeys[] = $key;
-            $navigationLookup[$key] = true;
+            $navigationKeys[] = 'blog:' . (int)$blogEntry['id'];
         }
-        continue;
+    } else {
+        $navigationKeys[] = 'module:' . $moduleKey;
     }
-
-    $key = 'module:' . $moduleKey;
-    $navigationKeys[] = $key;
-    $navigationLookup[$key] = true;
 }
-
-$pageIds = [];
-foreach ($pages as $pageRow) {
-    if (!empty($pageRow['blog_id'])) {
-        continue;
-    }
-    $pageId = (int)$pageRow['id'];
-    $pageIds[$pageId] = true;
-    $key = 'page:' . $pageId;
-    $navigationKeys[] = $key;
-    $navigationLookup[$key] = true;
+foreach ($pdo->query('SELECT id FROM cms_pages WHERE blog_id IS NULL AND deleted_at IS NULL ORDER BY nav_order, title, id') as $row) {
+    $navigationKeys[] = 'page:' . (int)$row['id'];
 }
-
-$savedNavigationOrder = array_values(array_filter(array_map(
-    'trim',
-    explode(',', getSetting('nav_order_unified', ''))
-), static fn (string $value): bool => $value !== ''));
-
-$normalizedNavigationKeys = [];
-$seenNavigationKeys = [];
-foreach ($savedNavigationOrder as $key) {
-    if (!isset($navigationLookup[$key]) || isset($seenNavigationKeys[$key])) {
-        continue;
-    }
-    $normalizedNavigationKeys[] = $key;
-    $seenNavigationKeys[$key] = true;
+foreach ($pdo->query('SELECT id FROM cms_forms ORDER BY title, id') as $row) {
+    $navigationKeys[] = 'form:' . (int)$row['id'];
 }
-foreach ($navigationKeys as $key) {
-    if (isset($seenNavigationKeys[$key])) {
-        continue;
-    }
-    $normalizedNavigationKeys[] = $key;
-    $seenNavigationKeys[$key] = true;
+foreach (loadNavigationLinks($pdo) as $row) {
+    $navigationKeys[] = 'link:' . (int)$row['id'];
 }
-
 $pageNavigationPositions = [];
-$navigationPosition = 1;
-foreach ($normalizedNavigationKeys as $key) {
+foreach (orderedNavigationKeys($navigationKeys, explode(',', getSetting('nav_order_unified', ''))) as $index => $key) {
     if (str_starts_with($key, 'page:')) {
-        $pageId = (int)substr($key, 5);
-        if (isset($pageIds[$pageId])) {
-            $pageNavigationPositions[$pageId] = $navigationPosition;
-        }
+        $pageNavigationPositions[(int)substr($key, 5)] = $index + 1;
     }
-    $navigationPosition++;
 }
 
 usort($pages, static function (array $left, array $right) use ($pageNavigationPositions): int {
@@ -173,6 +133,11 @@ adminHeader('Statické stránky');
     <select id="status" name="status" class="admin-input-auto">
       <option value="all"<?= $statusFilter === 'all' ? ' selected' : '' ?>>Vše</option>
       <option value="published"<?= $statusFilter === 'published' ? ' selected' : '' ?>>Publikováno</option>
+      <option value="scheduled"<?= $statusFilter === 'scheduled' ? ' selected' : '' ?>>Naplánováno</option>
+      <option value="expired"<?= $statusFilter === 'expired' ? ' selected' : '' ?>>Publikace skončila</option>
+      <?php if (!$blogEnabled): ?>
+        <option value="disabled"<?= $statusFilter === 'disabled' ? ' selected' : '' ?>>Blog je vypnutý</option>
+      <?php endif; ?>
       <option value="draft"<?= $statusFilter === 'draft' ? ' selected' : '' ?>>Koncepty</option>
       <option value="pending"<?= $statusFilter === 'pending' ? ' selected' : '' ?>>Čekající</option>
       <option value="hidden"<?= $statusFilter === 'hidden' ? ' selected' : '' ?>>Skryté</option>
@@ -213,10 +178,12 @@ adminHeader('Statické stránky');
         <?php
         $pageId = (int)$page['id'];
           $isBlogPageRow = !empty($page['blog_id']);
-          $publicPath = pagePublicPath($page);
+          $state = (string)$page['publication_state'];
+          $publicPath = $state === 'published' ? pagePublicPath($page) : '';
+          $context = (string)$page['title'] . ($isBlogPageRow ? ', blog ' . (string)$page['blog_name'] : ', globální stránka');
           ?>
         <tr>
-          <td><label for="page-select-<?= $pageId ?>" class="sr-only">Vybrat <?= h((string)$page['title']) ?></label><input type="checkbox" id="page-select-<?= $pageId ?>" name="ids[]" value="<?= $pageId ?>" form="bulk-form"></td>
+          <td><label for="page-select-<?= $pageId ?>" class="sr-only">Vybrat <?= h($context) ?></label><input type="checkbox" id="page-select-<?= $pageId ?>" name="ids[]" value="<?= $pageId ?>" form="bulk-form"></td>
           <td>
             <strong><?= h((string)$page['title']) ?></strong>
             <br><small><?= h((string)$page['slug']) ?></small>
@@ -234,14 +201,9 @@ adminHeader('Statické stránky');
             <?php endif; ?>
           </td>
           <td>
-            <?php if ($page['status'] === 'draft'): ?>
-              <strong>Koncept</strong>
-            <?php elseif ($page['status'] === 'pending'): ?>
-              <strong class="status-badge status-badge--pending">Čeká na schválení</strong>
-            <?php elseif ((int)$page['is_published'] === 1): ?>
-              Publikováno
-            <?php else: ?>
-              <strong>Skryto</strong>
+            <strong<?= $state === 'pending' ? ' class="status-badge status-badge--pending"' : '' ?>><?= h(pagePublicationLabel($state)) ?></strong>
+            <?php if ($state === 'scheduled' || $state === 'expired'): ?>
+              <br><small><?= h((string)$page[$state === 'scheduled' ? 'publish_at' : 'unpublish_at']) ?></small>
             <?php endif; ?>
           </td>
           <td><?= !$isBlogPageRow && (int)$page['show_in_nav'] === 1 ? 'Ano' : '–' ?></td>
@@ -253,21 +215,24 @@ adminHeader('Statické stránky');
             <?php endif; ?>
           </td>
           <td class="actions">
-            <a href="<?= BASE_URL ?>/admin/page_form.php?id=<?= $pageId ?>&amp;redirect=<?= rawurlencode($currentRedirect) ?>" class="btn">Upravit</a>
+            <a href="<?= BASE_URL ?>/admin/page_form.php?id=<?= $pageId ?>&amp;redirect=<?= rawurlencode($currentRedirect) ?>" class="btn">Upravit<span class="sr-only">: <?= h($context) ?></span></a>
             <?php if ($isBlogPageRow): ?>
-              <a href="<?= BASE_URL ?>/admin/blog_pages.php?blog_id=<?= (int)$page['blog_id'] ?>" class="btn">Pořadí blogu</a>
+              <a href="<?= BASE_URL ?>/admin/blog_pages.php?blog_id=<?= (int)$page['blog_id'] ?>" class="btn">Pořadí blogu<span class="sr-only"> <?= h((string)$page['blog_name']) ?></span></a>
             <?php endif; ?>
             <?php if ($page['status'] === 'pending' && currentUserHasCapability('content_approve_shared')): ?>
               <form action="<?= BASE_URL ?>/admin/approve.php" method="post">
+                <fieldset class="admin-inline-fieldset">
+                <legend class="sr-only">Schválení stránky</legend>
                 <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
                 <input type="hidden" name="module" value="pages">
                 <input type="hidden" name="id" value="<?= $pageId ?>">
                 <input type="hidden" name="redirect" value="<?= h($currentRedirect) ?>">
-                <button type="submit" class="btn btn-success">Schválit</button>
+                <button type="submit" class="btn btn-success">Schválit<span class="sr-only">: <?= h($context) ?></span></button>
+                </fieldset>
               </form>
             <?php endif; ?>
-            <?php if ((int)$page['is_published'] === 1 && (string)$page['status'] === 'published'): ?>
-              <a href="<?= h($publicPath) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
+            <?php if ($publicPath !== ''): ?>
+              <a href="<?= h($publicPath) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<span class="sr-only">: <?= h($context) ?></span><?= newWindowLinkSrOnlySuffix() ?></a>
             <?php endif; ?>
             <form method="post" action="<?= BASE_URL ?>/admin/convert_content.php" class="admin-inline-form">
               <fieldset class="admin-inline-fieldset">
@@ -277,13 +242,17 @@ adminHeader('Statické stránky');
                 <input type="hidden" name="id" value="<?= $pageId ?>">
                 <input type="hidden" name="stage" value="review">
                 <input type="hidden" name="redirect" value="<?= h($currentRedirect) ?>">
-                <button type="submit" class="btn"><span aria-hidden="true">→</span> Převést na článek</button>
+                <button type="submit" class="btn"><span aria-hidden="true">→</span> Převést na článek<span class="sr-only">: <?= h($context) ?></span></button>
               </fieldset>
             </form>
             <form action="<?= BASE_URL ?>/admin/page_clone.php" method="post">
+              <fieldset class="admin-inline-fieldset">
+              <legend class="sr-only">Kopie stránky</legend>
               <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
               <input type="hidden" name="id" value="<?= $pageId ?>">
-              <button type="submit" class="btn" data-confirm="Vytvořit kopii stránky?">Duplikovat</button>
+              <input type="hidden" name="redirect" value="<?= h($currentRedirect) ?>">
+              <button type="submit" class="btn" data-confirm="Vytvořit kopii stránky?">Duplikovat<span class="sr-only">: <?= h($context) ?></span></button>
+              </fieldset>
             </form>
             <?php adminRenderTrashForm('page', $pageId, (string)$page['title'], $currentRedirect); ?>
           </td>

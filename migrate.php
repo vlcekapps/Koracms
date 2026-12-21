@@ -2,7 +2,7 @@
 /**
  * migrate.php – bezpečná aktualizace databáze
  * Vytvoří chybějící tabulky a doplní chybějící sloupce i nastavení.
- * Existující data ani nastavení NEPŘEPISUJE.
+ * Zachovává obsah a nastavení; z historie stránek odstraní technické záznamy náhledových tokenů.
  * Po dokončení tento soubor smažte nebo přejmenujte.
  */
 require_once __DIR__ . '/db.php';
@@ -27,6 +27,7 @@ if (!$isCli) {
 <main id="obsah">
   <h1>Migrace databáze</h1>
   <p class="migrate-warning"><strong>Tato akce upraví databázové schéma a výchozí nastavení.</strong> Spouštějte ji jen po aktualizaci systému a pouze jako superadmin.</p>
+  <p>Odstraní také technické záznamy náhledových tokenů z historie stránek. Obsah revizí ani odkazy na náhled se nezmění.</p>
   <form method="post" class="migrate-form">
     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
     <button type="submit">Spustit migraci</button>
@@ -4399,6 +4400,13 @@ foreach ($eventModuleIndexes as $tableName => $indexes) {
             }
         }
     }
+}
+
+try {
+    $removedTokens = removePagePreviewTokenRevisions($pdo);
+    $log[] = '✓ Odstraněné technické revize náhledových tokenů stránek: ' . $removedTokens;
+} catch (\PDOException $e) {
+    $log[] = '✗ Úklid historie stránek – CHYBA: ' . h($e->getMessage());
 }
 
 $foodModuleIndexes = [

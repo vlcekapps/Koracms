@@ -1315,6 +1315,33 @@ function pageSlug(string $value): string
     return slugify(trim($value));
 }
 
+/** Match both public page controllers, including the database clock and exclusive end. */
+function pagePublicationStateSql(bool $blogEnabled): string
+{
+    $module = $blogEnabled ? '' : "WHEN p.blog_id IS NOT NULL THEN 'disabled'";
+    return "CASE
+        WHEN p.status = 'draft' THEN 'draft'
+        WHEN p.status = 'pending' THEN 'pending'
+        WHEN p.status <> 'published' OR p.is_published <> 1 OR p.deleted_at IS NOT NULL THEN 'hidden'
+        {$module}
+        WHEN p.unpublish_at IS NOT NULL AND p.unpublish_at <= NOW() THEN 'expired'
+        WHEN p.publish_at IS NOT NULL AND p.publish_at > NOW() THEN 'scheduled'
+        ELSE 'published' END";
+}
+
+function pagePublicationLabel(string $state): string
+{
+    return match ($state) {
+        'published' => 'Publikováno',
+        'scheduled' => 'Naplánováno',
+        'expired' => 'Publikace skončila',
+        'pending' => 'Čeká na schválení',
+        'draft' => 'Koncept',
+        'disabled' => 'Blog je vypnutý',
+        default => 'Skryto',
+    };
+}
+
 function newsSlug(string $value): string
 {
     return slugify(trim($value));
@@ -8240,7 +8267,7 @@ function uniqueArticleSlug(PDO $pdo, string $candidate, ?int $excludeId = null, 
 
 function uniquePageSlug(PDO $pdo, string $candidate, ?int $excludeId = null, ?int $blogId = null): string
 {
-    $baseSlug = pageSlug($candidate);
+    $baseSlug = rtrim(substr(pageSlug($candidate), 0, 255), '-');
     if ($baseSlug === '') {
         $baseSlug = 'stranka';
     }
@@ -8257,9 +8284,29 @@ function uniquePageSlug(PDO $pdo, string $candidate, ?int $excludeId = null, ?in
         if (!$stmt->fetch()) {
             return $slug;
         }
-        $slug = $baseSlug . '-' . $suffix;
+        $slug = rtrim(substr($baseSlug, 0, 254 - strlen((string)$suffix)), '-') . '-' . $suffix;
         $suffix++;
     }
+}
+
+/**
+ * Keep each known entry once, appending new entries in the menu's default order.
+ * @param list<string> $available
+ * @param list<string> $requested
+ * @return list<string>
+ */
+function orderedNavigationKeys(array $available, array $requested): array
+{
+    $remaining = array_fill_keys($available, true);
+    $ordered = [];
+    foreach ($requested as $key) {
+        $key = trim($key);
+        if (isset($remaining[$key])) {
+            $ordered[] = $key;
+            unset($remaining[$key]);
+        }
+    }
+    return array_merge($ordered, array_keys($remaining));
 }
 
 function normalizePageNavigationOrder(PDO $pdo): void

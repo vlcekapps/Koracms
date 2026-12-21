@@ -4,6 +4,12 @@ Stav: modulová příloha k hlavnímu WCAG/ACR draftu pro Kora CMS.
 
 Tento dokument hodnotí Blog jako součást produktu Kora CMS podle WCAG 2.2 Level AA. Nejde o právní certifikaci. Cílem je prakticky popsat pokryté obrazovky, automatické důkazy, ruční scénáře a místa, kde odpovědnost přechází z CMS na autora obsahu.
 
+## Doplnění RC2: statické stránky blogu (21. 12. 2026)
+
+Stejný editor slouží pro stránky blogů i globální stránky. CMS zodpovídá za označení polí, přístup k textovému poli při nedostupném editoru, přenos konceptu do zobrazeného editoru a vazbu chyby na konec publikace. Autor nadále odpovídá za sémantiku vloženého HTML. Přehled a řazení blogu odlišují časové stavy textem, aniž by nabízely nefunkční veřejný odkaz.
+
+Automatické důkazy: `rc2_page_integrity_http`, `blog_static_pages_guardrails` a `rc_editor_autosave_selftest.js`. Ruční průchod RC2-131 až RC2-137 v [protokolu](../manual-test-protocol.md) zůstává otevřený.
+
 ## Doplnění RC2: cíle odkazů na články (21. 12. 2026)
 
 RC2-130: přesun vysvětluje dopady před potvrzením přes `aria-describedby` a při kolizi uvádí konkrétní slug a možné opravy u cílového blogu (3.3.1, 3.3.3, 3.3.4). `rc2_article_integrity_http` kontroluje popis akce, chybové pole, vazby a přesměrování. Ručně ověřte přečtení nápovědy a chyby.

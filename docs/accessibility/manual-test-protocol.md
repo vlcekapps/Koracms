@@ -213,6 +213,15 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 3. S pomocí vývojáře připravte starší koncept s `__chk_confirm_newsletter_send_1: "1"` nebo jiným původním potvrzením. Obnova nesmí převzít souhlas ani přepsat odesílanou hodnotu checkboxu přímým starším klíčem; musí vyžadovat čerstvou kontrolu i při existujícím zaškrtnutí. Ověřte také vlastní název označený `data-autosave-confirmation` a potvrzení připojené atributem `form`; samostatné formuláře na stejné stránce nesmí změnit stav.
 4. Po obnově bez nového potvrzení vyvolejte pouze bezpečné serverové odmítnutí, například prázdné nebo nepotvrzené odeslání testovacího newsletteru. Musí se oznámit field-level chyba a nesmí vzniknout rozesílka ani historie. Zopakujte obnovu po návratu z přihlášení; ověřte zachovaný obsah, nepřevzaté potvrzení a možnost jej vědomě zaškrtnout znovu.
 
+### Statické stránky a stránky blogů (RC2-131 až RC2-137)
+
+1. Klávesnicí s NVDA ve Firefoxu otevřete globální a blogovou stránku ve dvou kartách. Ověřte název pole obsahu v textovém i vizuálním režimu. Při nedostupné knihovně musí být možné psát do textového pole.
+2. V první kartě zadejte obsazený slug, ve druhé shodný začátek a konec zveřejnění. Ověřte ohlášení chyby, vazbu na konkrétní pole, zachování různých textů a správný cíl uloženého náhledu. Opravte a uložte.
+3. Obnovte místní koncept ve vizuálním režimu. Zkontrolujte viditelný text a po uložení skutečný obsah stránky. Ověřte i záměrné vyprázdnění.
+4. Při zvětšení 200 % a 400 % projděte filtry a akce řádků, pořadí stránek a historii. Stav musí být čitelný bez barvy, fokus viditelný a akce rozlišitelné. U ukončené stránky nesmí být odkaz na nedostupný detail.
+5. Duplikujte dlouhý název, ověřte rozpoznatelnost skrytého konceptu. V historii zkontrolujte popisky termínů a absenci technických tokenů.
+6. Vyhledejte jednu globální stránku. Její pořadí v tabulce musí odpovídat pozici v Navigaci webu i po vyhledání.
+
 ### Články a hromadné změny (RC2-123 až RC2-130)
 
 Použijte testovací blogy A a B, účet autora a druhé přihlášení správce. Projděte klávesnicí včetně NVDA/Firefox, při zvětšení 200–400 % a šířce 320 CSS px.

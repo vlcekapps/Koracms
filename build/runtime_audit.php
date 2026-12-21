@@ -21485,6 +21485,19 @@ if (!str_contains($blogStaticPageSaveSource, 'uniquePageSlug($pdo, $slug, $id, $
     || !str_contains($blogStaticPageSaveSource, 'slug_global')) {
     $blogStaticPageIssues[] = 'page save is missing scoped slug validation or form-state preservation';
 }
+if (!str_contains($blogStaticPageSaveSource, 'deleted_at IS NULL FOR UPDATE')
+    || !str_contains($blogStaticPageSaveSource, 'array_intersect_key($oldData, $newValues), $newValues, true')
+    || !str_contains($migrateSource, 'removePagePreviewTokenRevisions($pdo)')
+    || !str_contains($blogStaticHttpIntegrationSource, 'rc2_page_integrity_http')) {
+    $blogStaticPageIssues[] = 'page save must lock a live record, restrict revision fields and clean up legacy preview token revisions';
+}
+if (!str_contains($blogStaticPageFormSource, "'publish_range' => ['unpublish_at']")
+    || !str_contains($blogStaticPageFormSource, 'pagePreviewPath($savedPage)')
+    || !str_contains($blogStaticPageFormSource, "setAttribute('aria-labelledby', 'page-content-label')")
+    || !str_contains($blogStaticPageFormSource, "addEventListener('kora:restore', restore)")
+    || !str_contains($blogStaticPagesAdminSource, 'pagePublicationStateSql(')) {
+    $blogStaticPageIssues[] = 'page editor needs accessible time errors, saved preview, named draft restoration and current publication states';
+}
 if (!str_contains($blogStaticPagesAdminSource, 'blog_nav_order') || !str_contains($blogStaticPagesAdminSource, 'Uložit pořadí') || !str_contains($blogStaticPagesAdminSource, 'blog-page-order-status') || !str_contains($blogStaticPagesAdminSource, 'Přidat externí odkaz blogu')) {
     $blogStaticPageIssues[] = 'blog page ordering admin screen is missing reorder persistence or accessibility helpers';
 }

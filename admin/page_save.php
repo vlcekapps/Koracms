@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../db.php';
 requireCapability('content_manage_shared', 'Přístup odepřen. Pro správu statických stránek nemáte potřebné oprávnění.');
+requireHttpMethods(['POST']);
 verifyCsrf();
 
 /**
@@ -9,27 +10,37 @@ verifyCsrf();
  */
 function pageSaveRedirectWithFlash(string $fallback, string $errorCode, array $values): void
 {
-    $_SESSION['page_form_flash'] = ['values' => $values];
-    header('Location: ' . appendUrlQuery($fallback, ['err' => $errorCode]));
+    $key = bin2hex(random_bytes(16));
+    $pending = $_SESSION['page_form_flash'] ?? [];
+    $pending = array_filter($pending, static fn ($entry): bool => is_array($entry) && ($entry['expires'] ?? 0) > time());
+    $pending[$key] = ['expires' => time() + 900, 'values' => $values];
+    $_SESSION['page_form_flash'] = array_slice($pending, -5, null, true);
+    header('Location: ' . appendUrlQuery($fallback, ['err' => $errorCode, 'restore' => $key]));
     exit;
 }
 
 $id = inputInt('post', 'id');
-$title = trim((string)($_POST['title'] ?? ''));
-$rawSlug = trim((string)($_POST['slug'] ?? ''));
+$text = static fn (string $key): string => is_string($_POST[$key] ?? null) ? trim($_POST[$key]) : '';
+$title = $text('title');
+$rawSlug = $text('slug');
 $slug = pageSlug($rawSlug !== '' ? $rawSlug : $title);
-$content = (string)($_POST['content'] ?? '');
-$isPublished = isset($_POST['is_published']) ? 1 : 0;
-$showInNav = isset($_POST['show_in_nav']) ? 1 : 0;
-$adminNote = trim((string)($_POST['admin_note'] ?? ''));
+$content = is_string($_POST['content'] ?? null) ? $_POST['content'] : '';
+$isPublished = $text('is_published') === '1' ? 1 : 0;
+$showInNav = $text('show_in_nav') === '1' ? 1 : 0;
+$adminNote = $text('admin_note');
 $selectedBlogId = inputInt('post', 'blog_id');
-$requestedStatusInput = trim((string)($_POST['article_status'] ?? ''));
+$requestedStatusInput = $text('article_status');
 
-$publishAt = trim((string)($_POST['publish_at'] ?? ''));
+$publishAt = $text('publish_at');
 $publishAtSql = null;
-$unpublishAt = trim((string)($_POST['unpublish_at'] ?? ''));
+$unpublishAt = $text('unpublish_at');
 $unpublishAtSql = null;
-$redirect = internalRedirectTarget(trim((string)($_POST['redirect'] ?? '')), BASE_URL . '/admin/pages.php');
+$redirect = internalRedirectTarget($text('redirect'), BASE_URL . '/admin/pages.php');
+if (isset($_POST['id']) && $id === null) {
+    $_SESSION['admin_content_error'] = 'Stránku se nepodařilo určit. Zopakujte výběr.';
+    header('Location: ' . $redirect);
+    exit;
+}
 $fallbackParams = ['redirect' => $redirect];
 if ($id !== null) {
     $fallbackParams['id'] = $id;
@@ -51,6 +62,19 @@ $formValues = [
     'admin_note' => $adminNote,
 ];
 
+foreach (array_keys($formValues) as $field) {
+    if (isset($_POST[$field]) && !is_string($_POST[$field])) {
+        unset($formValues[$field]);
+        pageSaveRedirectWithFlash($fallback, 'invalid', $formValues);
+    }
+}
+if ($id !== null && !isset($_POST['content'])) {
+    unset($formValues['content']);
+    pageSaveRedirectWithFlash($fallback, 'invalid', $formValues);
+}
+if ($selectedBlogId === null && $text('blog_id') !== '') {
+    pageSaveRedirectWithFlash($fallback, 'blog', $formValues);
+}
 if ($publishAt !== '') {
     $publishAtSql = validateDateTimeLocal($publishAt);
     if ($publishAtSql === null) {
@@ -65,8 +89,17 @@ if ($unpublishAt !== '') {
     }
 }
 
-if ($title === '' || $slug === '') {
+if ($publishAtSql !== null && $unpublishAtSql !== null && $unpublishAtSql <= $publishAtSql) {
+    pageSaveRedirectWithFlash($fallback, 'publish_range', $formValues);
+}
+if ($title === '') {
     pageSaveRedirectWithFlash($fallback, 'required', $formValues);
+}
+if (mb_strlen($title) > 255) {
+    pageSaveRedirectWithFlash($fallback, 'title_length', $formValues);
+}
+if ($slug === '' || strlen($slug) > 255) {
+    pageSaveRedirectWithFlash($fallback, 'slug_format', $formValues);
 }
 
 $targetBlogId = null;
@@ -85,19 +118,20 @@ if ($uniqueSlug !== $slug) {
     pageSaveRedirectWithFlash($fallback, $targetBlogId === null ? 'slug_global' : 'slug_blog', $formValues);
 }
 
-$pdo->beginTransaction();
-
+$notifyPending = false;
 try {
+    $pdo->beginTransaction();
     if ($id !== null) {
         $oldStmt = $pdo->prepare(
             "SELECT id, title, slug, content, blog_id, blog_nav_order, is_published, show_in_nav, nav_order, publish_at, unpublish_at, status, admin_note, preview_token
              FROM cms_pages
-             WHERE id = ? AND deleted_at IS NULL"
+             WHERE id = ? AND deleted_at IS NULL FOR UPDATE"
         );
         $oldStmt->execute([$id]);
         $oldData = $oldStmt->fetch();
         if (!$oldData) {
             $pdo->rollBack();
+            $_SESSION['admin_content_error'] = 'Stránka už není dostupná. Změny nebyly uloženy. Zkontrolujte Koš.';
             header('Location: ' . $redirect);
             exit;
         }
@@ -129,7 +163,16 @@ try {
             }
         }
 
-        saveRevision($pdo, 'page', $id, $oldData, [
+        $requestedStatus = $requestedStatusInput;
+        if (!in_array($requestedStatus, ['draft', 'pending', 'published'], true)) {
+            $requestedStatus = $oldData['status'] ?? 'published';
+        }
+        if ($requestedStatus === 'published' && !currentUserHasCapability('content_approve_shared')
+            && ($oldData['status'] !== 'published' || ((int)$oldData['is_published'] !== 1 && $isPublished === 1))) {
+            $requestedStatus = 'pending';
+        }
+        $notifyPending = $requestedStatus === 'pending' && $oldData['status'] !== 'pending';
+        $newValues = [
             'title' => $title,
             'slug' => $slug,
             'content' => $content,
@@ -138,17 +181,12 @@ try {
             'is_published' => $isPublished,
             'show_in_nav' => $persistedShowInNav,
             'nav_order' => $newIsGlobal ? $persistedNavOrder : (int)($oldData['nav_order'] ?? 0),
+            'status' => $requestedStatus,
+            'publish_at' => $publishAtSql,
             'unpublish_at' => $unpublishAtSql,
             'admin_note' => $adminNote,
-        ]);
-
-        $requestedStatus = $requestedStatusInput;
-        if (!in_array($requestedStatus, ['draft', 'pending', 'published'], true)) {
-            $requestedStatus = $oldData['status'] ?? 'published';
-        }
-        if ($requestedStatus === 'published' && !currentUserHasCapability('content_approve_shared')) {
-            $requestedStatus = (($oldData['status'] ?? '') === 'published') ? 'published' : 'pending';
-        }
+        ];
+        saveRevision($pdo, 'page', $id, array_intersect_key($oldData, $newValues), $newValues, true);
 
         // Při první publikaci aktualizovat created_at na čas publikace
         $publishingNow = $requestedStatus === 'published' && ($oldData['status'] ?? '') !== 'published';
@@ -157,7 +195,7 @@ try {
             "UPDATE cms_pages
              SET title = ?, slug = ?, content = ?, blog_id = ?, blog_nav_order = ?, is_published = ?, show_in_nav = ?, nav_order = ?, publish_at = ?, unpublish_at = ?, status = ?, admin_note = ?"
              . ($publishingNow ? ", created_at = NOW()" : "") . "
-             WHERE id = ?"
+             WHERE id = ? AND deleted_at IS NULL"
         )->execute([
             $title,
             $slug,
@@ -216,9 +254,7 @@ try {
         ]);
         $newId = (int)$pdo->lastInsertId();
         logAction('page_add', 'id=' . $newId . ', title=' . mb_substr($title, 0, 80));
-        if ($status === 'pending') {
-            notifyPendingContent('Stránka', $title, '/admin/pages.php');
-        }
+        $notifyPending = $status === 'pending';
     }
 
     $pdo->commit();
@@ -226,15 +262,19 @@ try {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
-    if ($e instanceof \PDOException && (string)$e->getCode() === '23000') {
+    if ($e instanceof \PDOException && (int)($e->errorInfo[1] ?? 0) === 1062) {
         pageSaveRedirectWithFlash($fallback, $targetBlogId === null ? 'slug_global' : 'slug_blog', $formValues);
     }
-    throw $e;
+    koraLog('warning', 'admin page save failed', ['page_id' => $id, 'exception' => $e]);
+    pageSaveRedirectWithFlash($fallback, 'save_failed', $formValues);
 }
 
 // Uvolnění zámku obsahu po úspěšném uložení
 if ($id !== null) {
     releaseContentLock('page', $id);
+}
+if ($notifyPending) {
+    notifyPendingContent('Stránka', $title, '/admin/pages.php');
 }
 
 header('Location: ' . $redirect);

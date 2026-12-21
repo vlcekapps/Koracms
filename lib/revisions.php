@@ -80,6 +80,9 @@ function saveRevision(PDO $pdo, string $entityType, int $entityId, array $oldVal
     $userId = (int)(currentUserId() ?? 0);
 
     foreach ($oldValues as $field => $oldValue) {
+        if ($field === 'preview_token') {
+            continue;
+        }
         $newValue = $newValues[$field] ?? '';
         $oldStr = trim((string)$oldValue);
         $newStr = trim((string)$newValue);
@@ -122,7 +125,7 @@ function loadRevisions(PDO $pdo, string $entityType, int $entityId, int $limit =
                     COALESCE(NULLIF(TRIM(CONCAT(u.first_name, ' ', u.last_name)), ''), u.email, 'Systém') AS user_name
              FROM cms_revisions r
              LEFT JOIN cms_users u ON u.id = r.user_id
-             WHERE r.entity_type = ? AND r.entity_id = ?
+             WHERE r.entity_type = ? AND r.entity_id = ? AND r.field_name <> 'preview_token'
              ORDER BY r.created_at DESC, r.id DESC
              LIMIT ?"
         );
@@ -132,6 +135,13 @@ function loadRevisions(PDO $pdo, string $entityType, int $entityId, int $limit =
         revisionLogError('load', $entityType, $entityId, $e);
         return [];
     }
+}
+
+function removePagePreviewTokenRevisions(PDO $pdo): int
+{
+    $stmt = $pdo->prepare("DELETE FROM cms_revisions WHERE entity_type = 'page' AND field_name = 'preview_token'");
+    $stmt->execute();
+    return $stmt->rowCount();
 }
 
 /**
@@ -213,6 +223,10 @@ function revisionFieldLabel(string $entityType, string $fieldName): string
         'longitude'   => 'Zeměpisná délka',
         'is_pinned'   => 'Připnuto mezi důležité',
         'is_published' => 'Zveřejnění na webu',
+        'blog_id' => 'Přiřazení k blogu',
+        'blog_nav_order' => 'Pořadí v blogu',
+        'show_in_nav' => 'Zobrazit v hlavní navigaci',
+        'nav_order' => 'Pořadí v navigaci',
         'valid_from'  => 'Platí od',
         'valid_to'    => 'Platí do',
         'is_current'  => 'Použít jako aktuální lístek',

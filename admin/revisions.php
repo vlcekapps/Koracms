@@ -2,7 +2,7 @@
 require_once __DIR__ . '/layout.php';
 requireLogin(BASE_URL . '/admin/login.php');
 
-$entityType = trim($_GET['type'] ?? '');
+$entityType = is_string($_GET['type'] ?? null) ? trim($_GET['type']) : '';
 $entityId   = inputInt('get', 'id');
 
 $allowedTypes = revisionEntityDefinitions();

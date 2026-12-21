@@ -1,5 +1,19 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Statické stránky a stránky blogů, 2026-12-21
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-131 | P1 | Revize změn mohla obsahovat i token náhledu a další technická pole. | Porovnání redakčních polí, vyloučení tokenu při zápisu i čtení, cílený úklid starých záznamů v migraci. |
+| RC2-132 | P1 | Neplatný identifikátor nebo stránka mezitím přesunutá do koše mohly změnit cíl operace. | Ověření identifikátorů a tvaru vstupů, kontrola zdroje pod zámkem, společná transakce stránky a revizí. |
+| RC2-133 | P2 | Chybové návraty sdílely stav mezi kartami, formulář mohl po neúspěšném zápisu ztratit text nebo nabídnout neuložený odkaz. | Jednorázová obnova v relaci podle formuláře a odeslání, odkazy ze skutečně uložené verze. |
+| RC2-134 | P2 | Zobrazení v administraci neodpovídalo začátku a konci zveřejnění, interval mohl být prázdný. | Společné stavy pro seznam, editor a řazení, odkazy jen na dostupné stránky, chyba u času ukončení. |
+| RC2-135 | P2 | Vizuální editor nemusel zobrazit obnovený koncept, při nedostupné knihovně mohl chybět ovládací prvek. | Textové pole až do inicializace editoru, název podle viditelného popisku a synchronizace obnovy včetně prázdného obsahu. |
+| RC2-136 | P2 | Přípona kopie mohla přesáhnout limit názvu nebo slugu. | Rezerva pro přípony a jejich číslování, samostatný skrytý koncept a nový náhled. |
+| RC2-137 | P2 | Filtr stránek měnil zobrazované pořadí a vynechával formuláře i odkazy. | Přehled počítá pozice ze všech položek stejným postupem jako správa navigace. |
+
+Důkazy: `rc2_page_integrity_http`, `blog_static_pages_guardrails`, jednotkové testy mezních časů a úklidu revizí, `node build/rc_editor_autosave_selftest.js`. [Ruční protokol](accessibility/manual-test-protocol.md). Datový úklid se týká jen stávajících revizí; schéma nové instalace a přenos obsahu se nemění.
+
 ## Blog: práce s články, 2026-12-21
 
 | ID | Priorita | Nález | Oprava |

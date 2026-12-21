@@ -221,17 +221,16 @@ foreach (array_keys($moduleMap) as $mKey) {
     ];
 }
 
+$pageStateSql = pagePublicationStateSql(true);
 $pages = $pdo->query(
-    "SELECT id, title, slug, show_in_nav, is_published, COALESCE(status,'published') AS status
-     FROM cms_pages
+    "SELECT id, title, slug, show_in_nav, {$pageStateSql} AS publication_state
+     FROM cms_pages p
      WHERE blog_id IS NULL AND deleted_at IS NULL
      ORDER BY nav_order, title, id"
 )->fetchAll();
 foreach ($pages as $pageRow) {
     $pageId = (int)$pageRow['id'];
-    $enabled = (int)$pageRow['show_in_nav'] === 1
-        && (int)$pageRow['is_published'] === 1
-        && ($pageRow['status'] ?? 'published') === 'published';
+    $enabled = (int)$pageRow['show_in_nav'] === 1 && $pageRow['publication_state'] === 'published';
     $navItems[] = [
         'key' => 'page:' . $pageId,
         'type' => 'page',
@@ -239,8 +238,7 @@ foreach ($pages as $pageRow) {
         'label' => (string)$pageRow['title'],
         'sublabel' => 'Stránka'
             . ((int)$pageRow['show_in_nav'] !== 1 ? ' · mimo navigaci' : '')
-            . ((int)$pageRow['is_published'] !== 1 ? ' · nezveřejněná' : '')
-            . (($pageRow['status'] ?? 'published') === 'pending' ? ' · čeká na schválení' : ''),
+            . ($pageRow['publication_state'] !== 'published' ? ' · ' . pagePublicationLabel((string)$pageRow['publication_state']) : ''),
         'enabled' => $enabled,
         'manage_url' => BASE_URL . '/admin/page_form.php?id=' . $pageId
             . '&redirect=' . rawurlencode(BASE_URL . '/admin/menu.php'),
@@ -288,51 +286,17 @@ foreach ($navigationLinks as $linkRow) {
     ];
 }
 
-$savedOrder = getSetting('nav_order_unified', '');
-if ($savedOrder !== '') {
-    $orderedKeys = explode(',', $savedOrder);
-    $itemsByKey = [];
-    foreach ($navItems as $item) {
-        $itemsByKey[$item['key']] = $item;
-    }
-    $sorted = [];
-    foreach ($orderedKeys as $key) {
-        if (!isset($itemsByKey[$key])) {
-            continue;
-        }
-        $sorted[] = $itemsByKey[$key];
-        unset($itemsByKey[$key]);
-    }
-    foreach ($itemsByKey as $item) {
-        $sorted[] = $item;
-    }
-    $navItems = $sorted;
-}
+$itemsByKey = array_column($navItems, null, 'key');
+$validKeys = array_keys($itemsByKey);
+$orderedKeys = orderedNavigationKeys($validKeys, explode(',', getSetting('nav_order_unified', '')));
+$navItems = array_map(static fn (string $key): array => $itemsByKey[$key], $orderedKeys);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && (string)($_POST['action'] ?? 'reorder') === 'reorder') {
     verifyCsrf();
     $order = (array)($_POST['order'] ?? []);
     $order = array_values(array_filter($order, static fn ($value) => is_string($value) && $value !== ''));
 
-    $validKeys = array_map(static fn (array $item): string => (string)$item['key'], $navItems);
-    $validLookup = array_fill_keys($validKeys, true);
-    $normalizedOrder = [];
-    $seenKeys = [];
-
-    foreach ($order as $key) {
-        if (!isset($validLookup[$key]) || isset($seenKeys[$key])) {
-            continue;
-        }
-        $normalizedOrder[] = $key;
-        $seenKeys[$key] = true;
-    }
-    foreach ($validKeys as $key) {
-        if (isset($seenKeys[$key])) {
-            continue;
-        }
-        $normalizedOrder[] = $key;
-    }
-
+    $normalizedOrder = orderedNavigationKeys($validKeys, $order);
     saveSetting('nav_order_unified', implode(',', $normalizedOrder));
     logAction('nav_reorder_unified', 'order=' . implode(',', $normalizedOrder));
     header('Location: ' . BASE_URL . '/admin/menu.php?saved=1');
