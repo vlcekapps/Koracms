@@ -16,6 +16,15 @@ if ($id === null && $slug === '') {
 }
 
 $pdo = db_connect();
+$currentBlog = is_array($GLOBALS['current_blog'] ?? null) ? $GLOBALS['current_blog'] : [];
+$slugBlogId = (int)($currentBlog['id'] ?? 0);
+if ($slug !== '' && $slugBlogId === 0) {
+    // Older rewrites and direct article.php?slug= links have no router context.
+    $lookup = $pdo->prepare('SELECT blog_id FROM cms_articles WHERE slug = ? AND deleted_at IS NULL LIMIT 2');
+    $lookup->execute([$slug]);
+    $matches = $lookup->fetchAll(PDO::FETCH_COLUMN);
+    $slugBlogId = count($matches) === 1 ? (int)$matches[0] : (int)(getBlogBySlug('blog')['id'] ?? 0);
+}
 
 $previewInput = $_GET['preview'] ?? '';
 $previewToken = is_string($previewInput) ? trim($previewInput) : '__invalid_preview_token__';
@@ -34,9 +43,9 @@ if ($previewToken !== '') {
              LEFT JOIN cms_categories c ON c.id = a.category_id
              LEFT JOIN cms_blogs b ON b.id = a.blog_id
              LEFT JOIN cms_users u ON u.id = a.author_id
-             WHERE a.slug = ? AND a.preview_token = ? AND a.deleted_at IS NULL"
+             WHERE a.blog_id = ? AND a.slug = ? AND a.preview_token = ? AND a.deleted_at IS NULL"
         );
-        $stmt->execute([$slug, $previewToken]);
+        $stmt->execute([$slugBlogId, $slug, $previewToken]);
     } else {
         $stmt = $pdo->prepare(
             "SELECT a.*, c.name AS category, c.id AS category_id, c.slug AS category_slug, b.slug AS blog_slug,
@@ -60,9 +69,9 @@ if ($previewToken !== '') {
              LEFT JOIN cms_categories c ON c.id = a.category_id
              LEFT JOIN cms_blogs b ON b.id = a.blog_id
              LEFT JOIN cms_users u ON u.id = a.author_id
-             WHERE a.slug = ? AND a.deleted_at IS NULL AND a.status = 'published' AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())"
+             WHERE a.blog_id = ? AND a.slug = ? AND a.deleted_at IS NULL AND a.status = 'published' AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())"
         );
-        $stmt->execute([$slug]);
+        $stmt->execute([$slugBlogId, $slug]);
     } else {
         $stmt = $pdo->prepare(
             "SELECT a.*, c.name AS category, c.id AS category_id, c.slug AS category_slug, b.slug AS blog_slug,
@@ -79,7 +88,6 @@ if ($previewToken !== '') {
 }
 $article = $stmt->fetch();
 if (!$article) {
-    $currentBlog = is_array($GLOBALS['current_blog'] ?? null) ? $GLOBALS['current_blog'] : [];
     $missingPath = $slug !== ''
         ? articlePublicPath([
             'slug' => $slug,
@@ -112,7 +120,8 @@ $articleId = (int)$article['id'];
 if ($previewToken === '' && !isset($_SESSION['cms_user_id'])) {
     trackPageView('article', (int)$article['id']);
     try {
-        $pdo->prepare("UPDATE cms_articles SET view_count = view_count + 1 WHERE id = ?")->execute([$articleId]);
+        // Reading is not an edit: suppress the automatic timestamp update.
+        $pdo->prepare("UPDATE cms_articles SET view_count = view_count + 1, updated_at = updated_at WHERE id = ?")->execute([$articleId]);
         $article['view_count'] = (int)($article['view_count'] ?? 0) + 1;
     } catch (\PDOException $e) {
         koraLog('warning', 'article view count update failed', ['article_id' => $articleId, 'exception' => $e]);

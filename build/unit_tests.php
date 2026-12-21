@@ -277,6 +277,19 @@ assert_equals(
 assert_admin_route_module_requirement('/admin/form_save.php', 'forms', 'Formuláře', 'forms save route is guarded');
 assert_admin_route_module_requirement('/admin/form_submission_action.php', 'forms', 'Formuláře', 'forms submission action route is guarded');
 assert_admin_route_module_requirement('/admin/blog_save.php', 'blog', 'Blog', 'blog save route is guarded');
+foreach (['blog_clone.php', 'blog_bulk.php', 'blog_save.php', 'blog_transfer.php'] as $articleRoute) {
+    assert_admin_route_module_requirement('/admin/' . $articleRoute, 'blog', 'Blog', 'article route is guarded');
+    assert_equals('blog_manage_own', adminRouteCapability('/admin/' . $articleRoute), 'article route needs blog capability');
+}
+assert_equals([2, 1], blogSelectionIds(['2', 1, '1']), 'article selection deduplicates and preserves order');
+assert_equals([], blogSelectionIds([]), 'empty article selection is valid for optional fields');
+foreach (['2', [2, '0'], [2, -1], [2, '4x'], [2, true], [2, ['1']], [2, str_repeat('9', 26)]] as $badSelection) {
+    assert_equals(null, blogSelectionIds($badSelection), 'invalid article selection fails as one unit');
+}
+assert_equals('foto.1.png', presentationStoredImageFilename('foto.1.png'), 'legitimate article image');
+foreach (['.htaccess', 'other/foo.png', '..\\foto.png', 'hidden.php', 'foto.jpg '] as $invalidName) {
+    assert_equals('', presentationStoredImageFilename($invalidName), 'reject invalid stored article image names');
+}
 assert_admin_route_module_requirement('/admin/comment_bulk.php', 'blog', 'Blog', 'blog comment bulk route is guarded');
 assert_admin_route_module_requirement('/ADMIN/NEWS_SAVE.PHP', 'news', 'Novinky', 'news route matching is case-insensitive');
 assert_admin_route_module_requirement('C:\\laragon\\www\\admin\\gallery_photo_reorder.php', 'gallery', 'Galerie', 'windows path separators are normalized');

@@ -1,0 +1,235 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * @param array{cookie:string,csrf:string} $author
+ * @param array{cookie:string,csrf:string} $admin
+ * @return list<string>
+ */
+function rcArticleIntegrityHttpChecks(
+    PDO $pdo,
+    string $baseUrl,
+    array $author,
+    array $admin,
+    int $ownerId,
+    int $otherAuthorId,
+    int $blog,
+    int $otherTeam,
+    int $target
+): array {
+    $prefix = 'rc-article-' . bin2hex(random_bytes(7));
+    $filename = $prefix . '.png';
+    $path = articleImageDirectory() . $filename;
+    $url = $baseUrl . BASE_URL . '/admin/';
+    $get = static fn (string $route): array => fetchUrl($url . $route, $author['cookie'], 0);
+    $post = static fn (string $route, array $fields): array => postUrl($url . $route, ['csrf_token' => $author['csrf']] + $fields, $author['cookie'], 0);
+    $read = static function (int $id) use ($pdo): array {
+        $stmt = $pdo->prepare('SELECT * FROM cms_articles WHERE id = ?');
+        $stmt->execute([$id]);
+        return $stmt->fetch() ?: [];
+    };
+    $issues = [];
+    $check = static function (bool $ok, string $message) use (&$issues): void {
+        if (!$ok) {
+            $issues[] = $message;
+        }
+    };
+    $trigger = str_replace('-', '_', $prefix);
+    $triggerCreated = false;
+    try {
+        if (!is_dir(articleImageDirectory()) && !mkdir(articleImageDirectory(), 0755, true)) {
+            throw new RuntimeException('Nelze připravit obrázek článku.');
+        }
+        file_put_contents($path, 'RC article image fixture');
+        $insert = $pdo->prepare("INSERT INTO cms_articles
+            (blog_id, author_id, title, slug, content, status, image_file, deleted_at)
+            VALUES (?, ?, ?, ?, 'Text', 'published', ?, ?)");
+        $ids = [];
+        foreach (['own', 'foreign', 'former', 'trash', 'expired'] as $name) {
+            $insert->execute([
+                $name === 'former' ? $otherTeam : $blog, $name === 'foreign' ? $otherAuthorId : $ownerId,
+                $prefix . ' ' . $name, $prefix . '-' . $name, $name === 'own' ? $filename : '',
+                $name === 'trash' ? '2026-01-01 00:00:00' : null,
+            ]);
+            $ids[$name] = (int)$pdo->lastInsertId();
+        }
+        $own = $ids['own'];
+        $pdo->prepare('UPDATE cms_articles SET unpublish_at = DATE_SUB(NOW(), INTERVAL 1 DAY) WHERE id = ?')->execute([$ids['expired']]);
+        $pdo->prepare('INSERT INTO cms_categories (blog_id, name, slug) VALUES (?, ?, ?)')->execute([$blog, $prefix, $prefix]);
+        $category = (int)$pdo->lastInsertId();
+        $pdo->prepare('UPDATE cms_articles SET category_id = ? WHERE id = ?')->execute([$category, $own]);
+        $pdo->prepare('INSERT INTO cms_tags (blog_id, name, slug) VALUES (?, ?, ?)')->execute([$blog, $prefix . ' <štítek>', $prefix]);
+        $tag = (int)$pdo->lastInsertId();
+        $pdo->prepare('INSERT INTO cms_article_tags (article_id, tag_id) VALUES (?, ?)')->execute([$own, $tag]);
+        $slugQuery = $pdo->prepare('SELECT slug FROM cms_blogs WHERE id = ?');
+        $slugQuery->execute([$blog]);
+        $firstBlog = (string)$slugQuery->fetchColumn();
+        $slugQuery->execute([$target]);
+        $secondBlog = (string)$slugQuery->fetchColumn();
+        $sharedSlug = $prefix . '-shared';
+        $firstUrl = $baseUrl . BASE_URL . '/' . $firstBlog . '/' . $sharedSlug;
+        $secondUrl = $baseUrl . BASE_URL . '/' . $secondBlog . '/' . $sharedSlug;
+        $insert->execute([$blog, $ownerId, $prefix . ' first', $sharedSlug, '', null]);
+        $firstId = (int)$pdo->lastInsertId();
+        $insert->execute([$target, $ownerId, $prefix . ' second', $sharedSlug, '', null]);
+        $secondId = (int)$pdo->lastInsertId();
+        foreach ([$firstUrl => 'first', $secondUrl => 'second'] as $address => $label) {
+            $detail = fetchUrl($address, '', 0);
+            $check(httpIntegrationStatusCode($detail) === 200 && str_contains($detail['body'], $prefix . ' ' . $label)
+                && str_contains($detail['body'], '/' . $sharedSlug . '"'), 'Článek se shodným slugem v blogu: ' . $label);
+        }
+        $preview = generateArticlePreviewToken();
+        $pdo->prepare("UPDATE cms_articles SET status = 'draft', preview_token = ? WHERE id = ?")->execute([$preview, $secondId]);
+        $check(httpIntegrationStatusCode(fetchUrl($secondUrl, '', 0)) === 404
+            && httpIntegrationStatusCode(fetchUrl($firstUrl . '?preview=' . $preview, '', 0)) === 404
+            && httpIntegrationStatusCode(fetchUrl($secondUrl . '?preview=' . $preview, '', 0)) === 200,
+            'Veřejný detail ani náhled nesmějí převzít článek z jiného blogu.');
+        $post('blog_bulk.php', ['action' => 'move', 'ids' => [$firstId]]);
+        $conflict = $post('blog_transfer.php', ['target_blog_id' => $target]);
+        $check(httpIntegrationFieldHasAriaInvalid($conflict['body'], 'target_blog_id')
+            && str_contains($conflict['body'], 'Slug „' . $sharedSlug . '“')
+            && (int)$read($firstId)['blog_id'] === $blog, 'Obsazený slug musí přesun zastavit s konkrétní chybou.');
+
+        $moving = [];
+        foreach (['move-a', 'move-b'] as $name) {
+            $insert->execute([$blog, $ownerId, $prefix . ' ' . $name, $prefix . '-' . $name, '', null]);
+            $moving[] = (int)$pdo->lastInsertId();
+        }
+        [$firstMove, $secondMove] = $moving;
+        $pdo->prepare("INSERT INTO cms_blog_series (blog_id, title, slug) VALUES (?, ?, ?)")->execute([$blog, $prefix, $prefix]);
+        $series = (int)$pdo->lastInsertId();
+        $pdo->prepare('INSERT INTO cms_blog_series_items (series_id, article_id) VALUES (?, ?)')->execute([$series, $firstMove]);
+        $link = $pdo->prepare('INSERT INTO cms_article_related (article_id, related_article_id) VALUES (?, ?)');
+        $link->execute([$firstMove, $secondMove]);
+        $link->execute([$firstMove, $firstId]);
+        $link->execute([$firstId, $secondMove]);
+        $post('blog_bulk.php', ['action' => 'move', 'ids' => $moving]);
+        $review = $get('blog_transfer.php?target_blog_id=' . $target);
+        $check(str_contains($review['body'], 'aria-describedby="transfer-impact"') && str_contains($review['body'], 'id="transfer-impact"'),
+            'Přesun má před potvrzením popsat dopad na vazby.');
+        $post('blog_transfer.php', ['target_blog_id' => $target]);
+        $check((int)$read($firstMove)['blog_id'] === $target && (int)$read($secondMove)['blog_id'] === $target
+            && (int)$pdo->query("SELECT COUNT(*) FROM cms_blog_series_items WHERE series_id = {$series}")->fetchColumn() === 0
+            && (int)$pdo->query("SELECT COUNT(*) FROM cms_article_related WHERE article_id IN ({$firstMove}, {$firstId})")->fetchColumn() === 1
+            && (int)$pdo->query("SELECT related_article_id FROM cms_article_related WHERE article_id = {$firstMove}")->fetchColumn() === $secondMove,
+            'Přesun má zachovat vazby uvnitř výběru a odstranit staré série a vazby mezi blogy.');
+        $oldAddress = fetchUrl($baseUrl . BASE_URL . '/' . $firstBlog . '/' . $prefix . '-move-a', '', 0);
+        $check(httpIntegrationStatusCode($oldAddress) === 301
+            && responseHasLocationHeader($oldAddress['headers'], BASE_URL . '/' . $secondBlog . '/' . $prefix . '-move-a', $baseUrl),
+            'Po hromadném přesunu veřejného článku musí stará URL směřovat na novou.');
+        $post('blog_bulk.php', ['action' => 'move', 'ids' => $moving]);
+        $post('blog_transfer.php', ['target_blog_id' => $blog]);
+        $check((int)$read($firstMove)['blog_id'] === $blog && httpIntegrationStatusCode(fetchUrl(
+            $baseUrl . BASE_URL . '/' . $firstBlog . '/' . $prefix . '-move-a', '', 0
+        )) === 200, 'Přesun zpět nesmí vytvořit smyčku přesměrování.');
+        $blockedPath = BASE_URL . '/' . $secondBlog . '/' . $prefix . '-move-b';
+        $pdo->prepare('UPDATE cms_redirects SET new_path = ? WHERE old_path = ?')->execute([BASE_URL . '/index.php', $blockedPath]);
+        $post('blog_bulk.php', ['action' => 'move', 'ids' => $moving]);
+        $blocked = $post('blog_transfer.php', ['target_blog_id' => $target]);
+        $check(str_contains($blocked['body'], 'cílová adresa je již přesměrovaná')
+            && (int)$read($firstMove)['blog_id'] === $blog && (int)$read($secondMove)['blog_id'] === $blog,
+            'Nesouvisející přesměrování musí zastavit celý přesun.');
+        $pdo->prepare("UPDATE cms_articles SET updated_at = '2025-01-02 12:00:00' WHERE id = ?")->execute([$own]);
+        $public = fetchUrl($baseUrl . BASE_URL . '/blog/article.php?slug=' . $prefix . '-own');
+        $original = $read($own);
+        $check(httpIntegrationStatusCode($public) === 200 && (int)$original['view_count'] === 1 && $original['updated_at'] === '2025-01-02 12:00:00',
+            'Přečtení má zvýšit čítač, nikoli změnit čas poslední editace.');
+        $save = [
+            'id' => (string)$own, 'blog_id' => (string)$blog, 'title' => $original['title'], 'slug' => $original['slug'],
+            'content' => 'Rozepsaný článek', 'article_status' => 'published', 'tags' => [(string)$tag],
+        ];
+        $page = $get('blog_form.php?id=' . $own)['body'];
+        $check(httpIntegrationSelectHasSelectedValue($page, 'article_status', 'published')
+            && str_contains($page, 'Ponechat publikováno') && !str_contains($page, $prefix . ' expired')
+            && !str_contains($page, '<štítek>'), 'Editor musí zachovat publikaci, vynechat ukončený obsah a názvy vložit jako text.');
+        $list = $get('blog.php?q=' . $prefix)['body'];
+        $check(str_contains($list, 'Publikace skončila:') && str_contains($list, 'Duplikovat<span class="sr-only"> článek ' . $original['title'])
+            && !str_contains($list, $prefix . ' former'), 'Stav, dostupné články a názvy akcí přehledu.');
+        foreach (['foreign', 'former', 'trash'] as $name) {
+            $other = $ids[$name];
+            $before = $read($other);
+            $check(httpIntegrationStatusCode($get('blog_form.php?id=' . $other)) === 302, 'Nepřístupný editor: ' . $name);
+            $copyDenied = $post('blog_clone.php', ['id' => (string)$other]);
+            $check(!str_contains(responseLocationHeaderValue($copyDenied['headers']), 'blog_form.php'), 'Kopie nepřístupného článku: ' . $name);
+            $post('blog_save.php', ['id' => (string)$other, 'slug' => $prefix . '-changed'] + $save);
+            $post('blog_bulk.php', ['ids' => [$own, $other], 'action' => 'set_draft']);
+            $check($read($own) === $original && $read($other) === $before, 'Částečný zápis při nepřístupném článku: ' . $name);
+        }
+        $post('blog_bulk.php', ['ids' => [$own, ['bad']], 'action' => 'set_draft']);
+        $check($read($own) === $original && str_contains($get('blog.php')['body'], 'Vyberte znovu alespoň jeden článek.'), 'Neplatný výběr se musí odmítnout celý.');
+        $post('blog_save.php', ['slug' => $prefix . '-foreign', 'title' => 'Neuložený titulek', 'image_delete' => '1'] + $save);
+        $recovered = $get('blog_form.php?id=' . $own . '&err=slug')['body'];
+        $check(httpIntegrationInputHasAttributes($recovered, 'title', ['value' => 'Neuložený titulek'])
+            && str_contains($recovered, 'Rozepsaný článek') && httpIntegrationFieldHasAriaInvalid($recovered, 'slug')
+            && httpIntegrationSelectHasSelectedValue($recovered, 'article_status', 'published')
+            && !str_contains($recovered, 'name="image_delete" value="1" checked'), 'Obnova rozepsaného článku po duplicitním slugu.');
+        $check(!str_contains($get('blog_form.php?id=' . $own . '&err=slug')['body'], 'Neuložený titulek'), 'Obnova článku musí být jednorázová.');
+        $missing = $post('blog_save.php', ['title' => ''] + $save);
+        $recovered = $get('blog_form.php?id=' . $own . '&err=title_required')['body'];
+        $check(str_contains(responseLocationHeaderValue($missing['headers']), 'err=title_required')
+            && httpIntegrationFieldHasAriaInvalid($recovered, 'title') && !httpIntegrationFieldHasAriaInvalid($recovered, 'content')
+            && str_contains($recovered, 'Rozepsaný článek'), 'Chybějící titulek nesmí označit vyplněný text článku za chybný.');
+        $post('blog_save.php', ['blog_id' => $target, 'category_selection_mode' => 'auto', 'missing_category_action' => 'create',
+            'tags' => [], 'missing_tags_action' => 'create', 'publish_at' => 'invalid'] + $save);
+        foreach (['cms_categories', 'cms_tags'] as $table) {
+            $stmt = $pdo->prepare("SELECT COUNT(*) FROM {$table} WHERE blog_id = ? AND slug = ?");
+            $stmt->execute([$target, $prefix]);
+            $check((int)$stmt->fetchColumn() === 0, 'Chyba data nesmí zanechat taxonomii v ' . $table);
+        }
+        $post('blog_save.php', ['related_article_ids' => [$ids['expired']]] + $save);
+        $check($read($own) === $original, 'Ukončený článek se nesmí nově přiřadit jako související.');
+        $pdo->exec("CREATE TRIGGER {$trigger} BEFORE UPDATE ON cms_articles FOR EACH ROW BEGIN IF OLD.id = {$own}
+            THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='RC article owned write failure'; END IF; END");
+        $triggerCreated = true;
+        $failed = $post('blog_save.php', ['image_delete' => '1'] + $save);
+        $pdo->exec("DROP TRIGGER {$trigger}");
+        $triggerCreated = false;
+        $check(str_contains(responseLocationHeaderValue($failed['headers']), 'err=save_failed') && $read($own) === $original && is_file($path),
+            'Neúspěšný zápis nesmí změnit obsah ani odstranit obrázek.');
+        $copy = $post('blog_clone.php', ['id' => $own]);
+        $copyId = (int)$pdo->query("SELECT id FROM cms_articles WHERE slug = '{$prefix}-own-kopie'")->fetchColumn();
+        $clone = $read($copyId);
+        $check($copyId > 0 && str_contains(responseLocationHeaderValue($copy['headers']), 'blog_form.php?id=' . $copyId)
+            && $clone['status'] === 'draft' && $clone['image_file'] === $filename
+            && (int)$pdo->query("SELECT tag_id FROM cms_article_tags WHERE article_id = {$copyId}")->fetchColumn() === $tag, 'Kopie musí být koncept se štítkem a obrázkem.');
+        if ($copyId > 0) {
+            $post('blog_bulk.php', ['action' => 'set_published', 'ids' => [$copyId]]);
+            $check($read($copyId)['status'] === 'draft', 'Autor nesmí hromadně publikovat ani nechtěně předat koncept.');
+            $post('blog_bulk.php', ['action' => 'set_pending', 'ids' => [$copyId, $copyId]]);
+            $check($read($copyId)['status'] === 'pending' && str_contains($get('blog.php')['body'], 'Vybráno: 1. Změněno: 1.'), 'Změna stavu musí přiznat skutečný počet změn.');
+            $post('blog_bulk.php', ['action' => 'delete', 'ids' => [$copyId], 'confirm_article_bulk_delete' => '1']);
+            $post('blog_save.php', ['image_delete' => '1'] + $save);
+            clearstatcache(true, $path);
+            $check($read($own)['image_file'] === '' && $read($own)['status'] === 'published' && is_file($path), 'Kopie v Koši musí zachovat obrázek.');
+            postUrl($url . 'trash.php', ['csrf_token' => $admin['csrf'], 'module' => 'articles',
+                'id' => (string)$copyId, 'action' => 'purge', 'confirm_permanent_delete' => '1'], $admin['cookie'], 0);
+            clearstatcache(true, $path);
+            $check($read($copyId) === [] && !is_file($path), 'Po odstranění poslední kopie se má obrázek uklidit.');
+        }
+    } catch (Throwable $e) {
+        $issues[] = $e->getMessage();
+    } finally {
+        if ($triggerCreated) {
+            $pdo->exec("DROP TRIGGER {$trigger}");
+        }
+        foreach ($pdo->query("SELECT id FROM cms_articles WHERE slug LIKE '{$prefix}-%'")->fetchAll(PDO::FETCH_COLUMN) as $id) {
+            $pdo->prepare("DELETE FROM cms_page_views WHERE page_type = 'article' AND page_ref_id = ?")->execute([$id]);
+            foreach (['cms_article_tags', 'cms_article_related', 'cms_blog_series_items'] as $table) {
+                $pdo->prepare("DELETE FROM {$table} WHERE article_id = ?")->execute([$id]);
+            }
+            foreach (['cms_content_locks', 'cms_revisions'] as $table) {
+                $pdo->prepare("DELETE FROM {$table} WHERE entity_type = 'article' AND entity_id = ?")->execute([$id]);
+            }
+            $pdo->prepare('DELETE FROM cms_articles WHERE id = ?')->execute([$id]);
+        }
+        $pdo->prepare('DELETE FROM cms_tags WHERE slug = ?')->execute([$prefix]);
+        $pdo->prepare('DELETE FROM cms_blog_series WHERE slug = ?')->execute([$prefix]);
+        $pdo->prepare('DELETE FROM cms_redirects WHERE old_path LIKE ?')->execute(['%/' . $prefix . '-move-%']);
+        $pdo->prepare('DELETE FROM cms_categories WHERE slug = ?')->execute([$prefix]);
+        if (is_file($path)) {
+            unlink($path);
+        }
+    }
+    return $issues;
+}

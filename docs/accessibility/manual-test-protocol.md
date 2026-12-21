@@ -213,6 +213,19 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 3. S pomocí vývojáře připravte starší koncept s `__chk_confirm_newsletter_send_1: "1"` nebo jiným původním potvrzením. Obnova nesmí převzít souhlas ani přepsat odesílanou hodnotu checkboxu přímým starším klíčem; musí vyžadovat čerstvou kontrolu i při existujícím zaškrtnutí. Ověřte také vlastní název označený `data-autosave-confirmation` a potvrzení připojené atributem `form`; samostatné formuláře na stejné stránce nesmí změnit stav.
 4. Po obnově bez nového potvrzení vyvolejte pouze bezpečné serverové odmítnutí, například prázdné nebo nepotvrzené odeslání testovacího newsletteru. Musí se oznámit field-level chyba a nesmí vzniknout rozesílka ani historie. Zopakujte obnovu po návratu z přihlášení; ověřte zachovaný obsah, nepřevzaté potvrzení a možnost jej vědomě zaškrtnout znovu.
 
+### Články a hromadné změny (RC2-123 až RC2-130)
+
+Použijte testovací blogy A a B, účet autora a druhé přihlášení správce. Projděte klávesnicí včetně NVDA/Firefox, při zvětšení 200–400 % a šířce 320 CSS px.
+
+1. V přehledu rozlište podle názvů ovládacích prvků dva články. Ověřte viditelný fokus, dosažitelnost akcí i bez JavaScriptu a čitelný počet změn po změně stavu.
+2. V editoru vyberte kategorii, štítky a sérii, změňte blog A na B a zpět. Zkontrolujte výběr, související články a že nedošlo k odeslání formuláře.
+3. Zadejte duplicitní slug a označte odstranění obrázku. Po chybě najděte pole podle hlášení, ověřte zachování textu a nezaškrtnuté odstranění. Zopakujte bez titulku: čtečka nesmí hlásit chybu správného textu.
+4. Ověřte název, ovládání a návrat z vizuálního editoru a poté běžné textové pole bez knihovny. Psaní nemá po každém znaku ohlašovat stav.
+5. Duplikujte článek a přesuňte kopii do koše. Odeberte obrázek originálu, obnovte kopii a zkontrolujte její obrázek. Čtení veřejného článku nesmí měnit datum editace.
+6. Před odesláním hromadného výběru odeberte autorovi v druhé relaci přístup k jednomu z týmových blogů. Ověřte srozumitelné odmítnutí bez částečné změny a aktualizovaný seznam.
+7. Otevřete v obou blozích články se stejným slugem a odlišnými titulky. Porovnejte název odkazu, titulek okna, nadpis a návrat na blog. Zkuste je přesunout do stejného blogu a ověřte, že je u cíle čitelný důvod odmítnutí.
+8. Po vyřešení kolize ověřte u tlačítka přesunu informaci o zániku vazeb a po přesunu také cíl původního odkazu.
+
 ### Vyhledávání a zkratky (RC2-119 až RC2-122)
 
 21. 12. 2026, čeká na ruční ověření. Opakujte ve Firefoxu s NVDA a samostatně klávesnicí, při 200 a 400 % a šířce 320 CSS px.

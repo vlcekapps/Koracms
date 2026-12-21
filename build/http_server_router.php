@@ -132,7 +132,6 @@ if ($routePath === '') {
         '#^aplikace/([a-z0-9-]+)/verze/([0-9]+)/?$#i' => ['appmarket/release.php', ['slug', 'version_code']],
         '#^aplikace/([a-z0-9-]+)/?$#i' => ['appmarket/app.php', ['slug']],
         '#^author/([a-z0-9-]+)/?$#i' => ['author.php', ['slug']],
-        '#^blog/([a-z0-9-]+)/?$#i' => ['blog/article.php', ['slug']],
         '#^board/kategorie/([a-z0-9-]+)/?$#i' => ['board/index.php', ['category_slug']],
         '#^board/([a-z0-9-]+)/?$#i' => ['board/document.php', ['slug']],
         '#^chat/tema/([a-z0-9-]+)/?$#i' => ['chat/index.php', ['topic_slug']],

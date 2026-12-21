@@ -215,6 +215,10 @@ Poznámka k `3.3.3` a `3.3.4` z 2026-07-13: odeslání individuální e-mailové
 
 Procesní poznámka z 2026-07-10: retrospektiva Podcastů odhalila, že nové formuláře mohly projít běžnými testy bez současného ACR rozhodnutí. Nový conformance audit a jeho negativní selftest nyní reprodukují právě tento drift a blokují citlivou změnu bez úpravy hlavních accessibility dokumentů nebo záznamu v `a11y-impact-decisions.md` a bez automatizovaného důkazu.
 
+## Editor článků a hromadné změny (2026-12-21)
+
+Dílčí důkazy v [příloze Blog](modules/blog.md): správné cíle a titulky článků (2.4.2, 2.4.4), pojmenování ovládacích prvků a alternativní editor (1.3.1, 2.4.6, 4.1.2), zachování výběru a oprava chyb (3.2.2, 3.3.1, 3.3.3, 3.3.7), prevence nechtěných změn a textový výsledek (3.3.4, 4.1.3). RC2-123 až RC2-130 vyžadují i ruční průchod, nejde o nové hodnocení celého produktu.
+
 ## Vyhledávání a osobní zkratky (2026-12-21)
 
 Veřejná šablona, widget a administrační hledání: společné podmínky, pojmenované skupiny a nápověda u pole. Neplatný dotaz má konkrétní pokyn, stav částečného výsledku nezaměňujeme za úplný výpis bez shod. Důkazy pro `1.3.1`, `3.3.1`, `3.3.2`, `3.3.3` a `4.1.2`: `site_search_input_http`, `admin_command_center_http` a runtime kontroly výchozího motivu i widgetu.

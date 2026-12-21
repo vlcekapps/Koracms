@@ -195,6 +195,61 @@ for (const recovered of ['<p>Recovered FAQ</p>', '']) {
     assert.equal(faqCurrent.api.gather().answer, recovered);
 }
 
+const blogSource = require('node:fs').readFileSync(path.join(__dirname, '../admin/blog_form.php'), 'utf8');
+const rememberBlog = blogSource.match(/const rememberCurrentSelections = [\s\S]*?(?=const renderBlogOptions = )/);
+assert.ok(rememberBlog, 'blog selection handler is available');
+const rememberedSelections = { 2: { categoryId: '23' } };
+// The select already points to blog 2, but the form still shows the choices of blog 1.
+vm.runInNewContext(rememberBlog[0] + 'rememberCurrentSelections();', {
+    rememberedSelections, renderedBlogId: '1', blogSelect: { value: '2' }, categorySelect: { value: '12' },
+    tagsContainer: { querySelectorAll: () => [{ value: '15' }] },
+    seriesContainer: { querySelectorAll: () => [{ value: '17' }] },
+    relatedSelect: { selectedOptions: [{ value: '18' }] },
+    categorySelectionModeInput: null, tagSelectionModeInput: null,
+    missingCategoryActionInputs: [], missingTagsActionInputs: [], selectedRadioValue: () => 'drop'
+});
+assert.equal(rememberedSelections[1].categoryId, '12');
+assert.equal(rememberedSelections[1].tags[0], 15);
+assert.equal(rememberedSelections[1].series[0], 17);
+assert.equal(rememberedSelections[1].relatedArticles[0], 18);
+assert.equal(rememberedSelections[2].categoryId, '23', 'previous blog must not overwrite the destination');
+const visualScript = blogSource.match(/<script nonce="[^"]+">\s*(\(function \(\) \{\s*const textarea = document\.getElementById\('content'\);[\s\S]*?)<\/script>/);
+assert.ok(visualScript);
+const blogHost = { hidden: true, appendChild() {} };
+const blogBody = field('content', '<p>Blog</p>');
+const bodyListeners = new Map();
+const bodyAttrs = new Map([['aria-invalid', 'true'], ['aria-describedby', 'content-error'], ['aria-required', 'true']]);
+Object.assign(blogBody, {
+    hasAttribute: key => bodyAttrs.has(key),
+    getAttribute: key => bodyAttrs.get(key),
+    setAttribute: (key, value) => bodyAttrs.set(key, value),
+    addEventListener: (key, callback) => bodyListeners.set(key, callback),
+    dispatchEvent: event => bodyListeners.get(event.type)?.()
+});
+const blogContext = {
+    document: {
+        getElementById: id => ({content: blogBody, 'blog-content-editor': blogHost, 'blog-content-label': {addEventListener() {}}})[id],
+        createElement: () => ({})
+    },
+    Event, window: {}
+};
+vm.runInNewContext(visualScript[1], blogContext);
+assert.ok(!blogBody.hidden && blogHost.hidden, 'Blog keeps textarea when Quill is unavailable');
+blogContext.Quill = blogContext.window.Quill = TestQuill;
+vm.runInNewContext(visualScript[1], blogContext);
+assert.ok(blogBody.hidden && !blogHost.hidden);
+assert.equal(visual.root['aria-labelledby'], 'blog-content-label');
+assert.equal(visual.root['aria-describedby'], 'content-error');
+assert.equal(visual.root['aria-invalid'], 'true');
+assert.equal(visual.root['aria-required'], 'true');
+const articleDraft = environment([blogBody], []);
+assert.equal(visual.root.innerHTML, '<p>Blog</p>');
+visual.root.innerHTML = '<p>Edited blog</p>';
+visual.edit();
+assert.equal(articleDraft.api.gather().content, '<p>Edited blog</p>');
+articleDraft.api.restore({content: '<p>Recovered blog</p>'});
+assert.equal(visual.root.innerHTML, '<p>Recovered blog</p>');
+
 const intro = field('excerpt', 'Event introduction');
 const description = field('description', 'Old description');
 const program = field('program_note', 'Old program');

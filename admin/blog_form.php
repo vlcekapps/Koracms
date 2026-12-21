@@ -12,21 +12,9 @@ if ($id === null && !hasAnyBlogs()) {
     exit;
 }
 
-if ($id !== null) {
-    if (canManageOwnBlogOnly()) {
-        $stmt = $pdo->prepare("SELECT * FROM cms_articles WHERE id = ? AND author_id = ?");
-        $stmt->execute([$id, currentUserId()]);
-    } else {
-        $stmt = $pdo->prepare("SELECT * FROM cms_articles WHERE id = ?");
-        $stmt->execute([$id]);
-    }
-    $article = $stmt->fetch();
+if (isset($_GET['id'])) {
+    $article = $id !== null ? adminEditableArticle($pdo, $id) : null;
     if (!$article) {
-        header('Location: blog.php');
-        exit;
-    }
-
-    if (canManageOwnBlogOnly() && !canCurrentUserWriteToBlog((int)($article['blog_id'] ?? 0))) {
         header('Location: ' . BASE_URL . '/admin/blog.php?msg=no_blog_access');
         exit;
     }
@@ -47,7 +35,7 @@ if ($allBlogs === []) {
 $accessibleBlogIds = array_map(static fn (array $blogEntry): int => (int)$blogEntry['id'], $allBlogs);
 $defaultAccessibleBlog = $allBlogs[0];
 $sourceArticleBlogId = (int)($article['blog_id'] ?? 0);
-$requestedBlogId = (int)($_GET['blog_id'] ?? $article['blog_id'] ?? $defaultAccessibleBlog['id']);
+$requestedBlogId = inputInt('get', 'blog_id') ?? (int)($article['blog_id'] ?? $defaultAccessibleBlog['id']);
 if (!in_array($requestedBlogId, $accessibleBlogIds, true)) {
     $requestedBlogId = (int)$defaultAccessibleBlog['id'];
 }
@@ -223,6 +211,7 @@ if (isMultiBlog()) {
                AND deleted_at IS NULL
                AND status = 'published'
                AND (publish_at IS NULL OR publish_at <= NOW())
+               AND (unpublish_at IS NULL OR unpublish_at > NOW())
              ORDER BY blog_id ASC, COALESCE(publish_at, created_at) DESC, id DESC"
         );
         $allRelatedStmt->execute([$excludeArticleId]);
@@ -291,14 +280,34 @@ $initialMissingTagNames = array_values(array_filter(array_map(
     $initialMoveTaxonomyState['missing_tags']
 )));
 
-$defaultCommentsEnabled = $article
-    ? (int)($article['comments_enabled'] ?? 1)
-    : (int)($currentBlog['comments_default'] ?? 1);
+$err = is_string($_GET['err'] ?? null) ? trim($_GET['err']) : '';
+$sourceSeriesIds = $articleSeriesIds;
+$sourceRelatedIds = $relatedArticleIds;
+$formValues = $err === '' ? [] : adminEditorFormFlashTake('article', $id, $currentBlogId);
+$editorValues = $formValues + ($article ?? []);
+$canChoosePublished = currentUserHasCapability('blog_approve') || ($article['status'] ?? '') === 'published';
+$selectedStatus = $editorValues['status'] ?? 'draft';
+if ($selectedStatus === 'published' && !$canChoosePublished) {
+    $selectedStatus = 'pending';
+}
+$defaultCommentsEnabled = (int)($editorValues['comments_enabled'] ?? $currentBlog['comments_default'] ?? 1);
+$categoryMode = $tagMode = $articleIsMovingToSelectedBlog ? 'auto' : 'manual';
+if ($formValues !== []) {
+    $selection = static fn (string $field): array => blogSelectionIds(array_filter(explode(',', $formValues[$field] ?? ''))) ?? [];
+    $initialCategorySelectId = (int)($formValues['category_id'] ?? 0);
+    $initialTagIds = $selection('tags');
+    $articleSeriesIds = $selection('series_ids');
+    $relatedArticleIds = $selection('related_article_ids');
+    $categoryMode = ($formValues['category_selection_mode'] ?? '') === 'auto' ? 'auto' : 'manual';
+    $tagMode = ($formValues['tag_selection_mode'] ?? '') === 'auto' ? 'auto' : 'manual';
+}
 
 $useWysiwyg = getSetting('content_editor', 'html') === 'wysiwyg';
-$err = trim($_GET['err'] ?? '');
 $fieldErrorMap = [
     'required' => ['title', 'content'],
+    'title_required' => ['title'],
+    'redirect_conflict' => ['slug'],
+    'content_required' => ['content'],
     'slug' => ['slug'],
     'publish_at' => ['publish_at'],
     'unpublish_at' => ['unpublish_at'],
@@ -316,6 +325,11 @@ $blogUnpublishAtErrorMessage = 'Plánované zrušení publikace musí být platn
 $blogPublishRangeErrorMessage = 'Plánované zrušení publikace musí být později než plánované publikování. Upravte jeden z časů nebo zrušení publikace nechte prázdné.';
 $blogImageUploadErrorMessage = 'Náhledový obrázek se nepodařilo nahrát. Nahrajte JPEG, PNG, GIF nebo WebP; SVG a jiné formáty CMS nepřijímá. Pokud obrázek nechcete měnit, nechte pole prázdné.';
 $formErrorMessages = [
+    'title_required' => 'Doplňte titulek článku.',
+    'redirect_conflict' => 'Cílová adresa je již přesměrovaná. Změňte slug nebo požádejte správce o kontrolu přesměrování.',
+    'content_required' => 'Doplňte text článku.',
+    'changed' => 'Článek se během ukládání změnil. Před dalším uložením zkontrolujte aktuální verzi.',
+    'save_failed' => 'Článek se nepodařilo uložit. Zkontrolujte formulář a zkuste to znovu.',
     'required' => 'Článek nejde uložit bez titulku a textu. U obou polí je konkrétní nápověda.',
     'slug' => 'Slug článku není použitelný nebo už existuje. U pole Slug (URL článku) je konkrétní nápověda.',
     'publish_at' => $blogPublishAtErrorMessage,
@@ -367,10 +381,8 @@ $previewEnableErrorFields = $previewError === 'confirm_enable' ? ['confirm_artic
 $previewRotateErrorFields = $previewError === 'confirm_rotate' ? ['confirm_article_preview_rotate'] : [];
 $previewRevokeErrorFields = $previewError === 'confirm_revoke' ? ['confirm_article_preview_revoke'] : [];
 
-$publishAtInput = '';
-if (!empty($article['publish_at'])) {
-    $publishAtInput = date('Y-m-d\TH:i', strtotime((string)$article['publish_at']));
-}
+$publishAtInput = $formValues['publish_at'] ?? (!empty($article['publish_at']) ? date('Y-m-d\TH:i', strtotime((string)$article['publish_at'])) : '');
+$unpublishAtInput = $formValues['unpublish_at'] ?? (!empty($article['unpublish_at']) ? date('Y-m-d\TH:i', strtotime((string)$article['unpublish_at'])) : '');
 
 $pageTitle = $article ? 'Upravit článek' : 'Přidat článek';
 if (isMultiBlog() && $currentBlog) {
@@ -526,10 +538,13 @@ adminHeader($pageTitle);
 <?php endif; ?>
 
 <?php if (isset($formErrorMessages[$err])): ?>
+  <?php if ($formValues !== []): ?>
+    <?php $formErrorMessages[$err] .= ' Pokud měníte obrázek, vyberte soubor nebo znovu potvrďte odebrání.'; ?>
+  <?php endif; ?>
   <p role="alert" class="error" id="form-error" aria-atomic="true"><?= h($formErrorMessages[$err]) ?></p>
 <?php endif; ?>
 
-<form method="post" action="blog_save.php" enctype="multipart/form-data" novalidate<?= $err !== '' ? ' aria-describedby="form-error"' : '' ?>>
+<form method="post" action="blog_save.php" enctype="multipart/form-data" novalidate<?= isset($formErrorMessages[$err]) ? ' aria-describedby="form-error"' : '' ?>>
   <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
   <input type="hidden" name="redirect" id="blog-redirect" value="<?= h($articleListUrl) ?>">
   <?php if ($article): ?>
@@ -547,8 +562,8 @@ adminHeader($pageTitle);
   <?php else: ?>
     <input type="hidden" name="blog_id" value="<?= $currentBlogId ?>">
   <?php endif; ?>
-  <input type="hidden" name="category_selection_mode" id="category-selection-mode" value="<?= $articleIsMovingToSelectedBlog ? 'auto' : 'manual' ?>">
-  <input type="hidden" name="tag_selection_mode" id="tag-selection-mode" value="<?= $articleIsMovingToSelectedBlog ? 'auto' : 'manual' ?>">
+  <input type="hidden" name="category_selection_mode" id="category-selection-mode" value="<?= $categoryMode ?>">
+  <input type="hidden" name="tag_selection_mode" id="tag-selection-mode" value="<?= $tagMode ?>">
 
   <?php if ($article && !empty($article['author_id'])): ?>
     <?php
@@ -583,13 +598,13 @@ adminHeader($pageTitle);
     <label for="title">Titulek <span aria-hidden="true">*</span></label>
     <input type="text" id="title" name="title" required aria-required="true" maxlength="255"
            <?= adminFieldAttributes('title', $err, $fieldErrorMap) ?>
-           value="<?= h($article['title'] ?? '') ?>">
+           value="<?= h($editorValues['title'] ?? '') ?>">
     <?php adminRenderFieldError('title', $err, $fieldErrorMap, $fieldErrorMessages['title']); ?>
 
     <label for="slug">Slug (URL článku) <span aria-hidden="true">*</span></label>
     <input type="text" id="slug" name="slug" required aria-required="true" maxlength="255" pattern="[a-z0-9\-]+"
            <?= adminFieldAttributes('slug', $err, $fieldErrorMap, ['blog-slug-help']) ?>
-           value="<?= h($article['slug'] ?? '') ?>">
+           value="<?= h($editorValues['slug'] ?? '') ?>">
     <small id="blog-slug-help" class="field-help">Adresa se vyplní automaticky, dokud ji neupravíte ručně. Použijte malá písmena, číslice a pomlčky.</small>
     <?php adminRenderFieldError('slug', $err, $fieldErrorMap, $fieldErrorMessages['slug']); ?>
 
@@ -736,15 +751,16 @@ adminHeader($pageTitle);
     <legend>Text článku</legend>
 
     <label for="perex">Perex (krátký úvod)</label>
-    <textarea id="perex" name="perex" rows="3"><?= h($article['perex'] ?? '') ?></textarea>
+    <textarea id="perex" name="perex" rows="3"><?= h($editorValues['perex'] ?? '') ?></textarea>
 
-    <label for="content">Text článku <span aria-hidden="true">*</span></label>
+    <label for="content" id="blog-content-label">Text článku <span aria-hidden="true">*</span></label>
     <textarea id="content" name="content" rows="15" required aria-required="true"
               <?= !$useWysiwyg
                 ? adminFieldAttributes('content', $err, $fieldErrorMap, ['blog-content-help'])
-                : adminFieldAttributes('content', $err, $fieldErrorMap) ?>><?= h($article['content'] ?? '') ?></textarea>
+                : adminFieldAttributes('content', $err, $fieldErrorMap) ?>><?= h($editorValues['content'] ?? '') ?></textarea>
     <?php if (!$useWysiwyg): ?><small id="blog-content-help" class="field-help"><?= adminHtmlSnippetSupportMarkup() ?></small><?php endif; ?>
     <?php adminRenderFieldError('content', $err, $fieldErrorMap, $fieldErrorMessages['content']); ?>
+    <?php if ($useWysiwyg): ?><div id="blog-content-editor" hidden></div><?php endif; ?>
     <?php if (!$useWysiwyg): ?>
       <?php renderAdminContentReferencePicker('content'); ?>
     <?php endif; ?>
@@ -760,7 +776,7 @@ adminHeader($pageTitle);
     <?php adminRenderFieldError('image', $err, $fieldErrorMap, $fieldErrorMessages['image_upload'], 'blog-image-error'); ?>
     <?php if (!empty($article['image_file'])): ?>
       <label class="blog-form-checkbox-row">
-        <input type="checkbox" name="image_delete" value="1"> Smazat stávající obrázek
+        <input type="checkbox" name="image_delete" data-autosave-confirmation value="1"> Smazat stávající obrázek
       </label>
     <?php endif; ?>
 
@@ -778,7 +794,7 @@ adminHeader($pageTitle);
     <label for="unpublish_at">Plánované zrušení publikace</label>
     <input type="datetime-local" id="unpublish_at" name="unpublish_at"
            <?= adminFieldAttributes('unpublish_at', $err, $fieldErrorMap, ['blog-unpublish-at-help'], 'blog-unpublish-at-error') ?>
-           class="admin-input-auto" value="<?= h(!empty($article['unpublish_at']) ? date('Y-m-d\TH:i', strtotime((string)$article['unpublish_at'])) : '') ?>">
+           class="admin-input-auto" value="<?= h($unpublishAtInput) ?>">
     <small id="blog-unpublish-at-help" class="field-help">Volitelné. Článek se v zadaný čas automaticky skryje z veřejného webu.</small>
     <?php if (adminFieldHasError('unpublish_at', $err, $fieldErrorMap)): ?>
       <small id="blog-unpublish-at-error" class="field-help field-error">
@@ -803,7 +819,7 @@ adminHeader($pageTitle);
     <legend>Zvýraznění v blogu</legend>
     <div>
       <input type="checkbox" id="is_featured_in_blog" name="is_featured_in_blog" value="1" aria-describedby="blog-featured-help"
-             <?= (int)($article['is_featured_in_blog'] ?? 0) === 1 ? 'checked' : '' ?>>
+             <?= (int)($editorValues['is_featured_in_blog'] ?? 0) === 1 ? 'checked' : '' ?>>
       <label for="is_featured_in_blog" class="admin-checkbox-label">
         Zvýraznit jako doporučený článek tohoto blogu
       </label>
@@ -816,18 +832,18 @@ adminHeader($pageTitle);
     <small id="blog-seo-help" class="field-help field-help--flush">Nepovinné. Ponechte prázdné pro automatické hodnoty.</small>
     <label for="meta_title">Meta titulek</label>
     <input type="text" id="meta_title" name="meta_title" maxlength="160" aria-describedby="blog-seo-help"
-           value="<?= h($article['meta_title'] ?? '') ?>">
+           value="<?= h($editorValues['meta_title'] ?? '') ?>">
 
     <label for="meta_description">Meta popis</label>
     <textarea id="meta_description" name="meta_description" rows="2" aria-describedby="blog-seo-help"
-              class="admin-textarea-compact"><?= h($article['meta_description'] ?? '') ?></textarea>
+              class="admin-textarea-compact"><?= h($editorValues['meta_description'] ?? '') ?></textarea>
   </fieldset>
 
   <fieldset class="blog-form-fieldset">
     <legend>Interní poznámka</legend>
     <label for="admin_note" class="visually-hidden">Interní poznámka</label>
     <textarea id="admin_note" name="admin_note" rows="2" aria-describedby="admin-note-help"
-              class="admin-textarea-compact"><?= h($article['admin_note'] ?? '') ?></textarea>
+              class="admin-textarea-compact"><?= h($editorValues['admin_note'] ?? '') ?></textarea>
     <small id="admin-note-help" class="field-help">Viditelná jen v administraci. Na veřejném webu se nezobrazuje.</small>
   </fieldset>
 
@@ -835,11 +851,11 @@ adminHeader($pageTitle);
     <legend>Stav článku</legend>
     <label for="article_status" class="visually-hidden">Stav článku</label>
     <select id="article_status" name="article_status" aria-describedby="article-status-help">
-      <option value="draft"<?= ($article['status'] ?? ($article ? '' : 'draft')) === 'draft' ? ' selected' : '' ?>>Koncept</option>
-      <?php if (currentUserHasCapability('blog_approve')): ?>
-        <option value="published"<?= ($article['status'] ?? '') === 'published' ? ' selected' : '' ?>>Publikováno</option>
+      <option value="draft"<?= $selectedStatus === 'draft' ? ' selected' : '' ?>>Koncept</option>
+      <?php if ($canChoosePublished): ?>
+        <option value="published"<?= $selectedStatus === 'published' ? ' selected' : '' ?>><?= currentUserHasCapability('blog_approve') ? 'Publikováno' : 'Ponechat publikováno' ?></option>
       <?php endif; ?>
-      <option value="pending"<?= ($article['status'] ?? '') === 'pending' ? ' selected' : '' ?>>Čeká na schválení</option>
+      <option value="pending"<?= $selectedStatus === 'pending' ? ' selected' : '' ?>>Čeká na schválení</option>
     </select>
     <small id="article-status-help" class="field-help">Koncept je viditelný jen v administraci. Čeká na schválení upozorní správce.</small>
   </fieldset>
@@ -884,8 +900,8 @@ adminHeader($pageTitle);
     const relatedSelect = document.getElementById('related_article_ids');
     const relatedEmpty = document.getElementById('blog-related-empty');
     const commentsCheckbox = document.getElementById('comments_enabled');
-    const noCategoryLabel = <?= json_encode($noCategoryLabel, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
-    const blogOptions = <?= json_encode($blogFormOptions, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+    const noCategoryLabel = <?= json_encode($noCategoryLabel, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
+    const blogOptions = <?= json_encode($blogFormOptions, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
     const sourceArticleTaxonomy = <?= json_encode([
     'categoryName' => $sourceCategoryName,
     'tags' => array_map(
@@ -897,7 +913,7 @@ adminHeader($pageTitle);
         },
         $sourceTagDetails
     ),
-], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
     const blogMeta = <?= json_encode(array_map(static function (array $blogEntry): array {
         return [
             'id' => (int)$blogEntry['id'],
@@ -905,24 +921,38 @@ adminHeader($pageTitle);
             'publicUrl' => blogIndexPath($blogEntry),
             'feedUrl' => blogFeedPath($blogEntry),
         ];
-    }, $allBlogs), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+    }, $allBlogs), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
     const blogMetaById = Object.fromEntries(blogMeta.map((blogEntry) => [String(blogEntry.id), blogEntry]));
     const isNewArticle = <?= $article ? 'false' : 'true' ?>;
     const sourceBlogId = <?= (int)$sourceArticleBlogId ?>;
-    let slugManual = <?= $article && !empty($article['slug']) ? 'true' : 'false' ?>;
-    let commentsTouched = <?= $article ? 'true' : 'false' ?>;
+    let slugManual = <?= !empty($editorValues['slug']) ? 'true' : 'false' ?>;
+    let commentsTouched = <?= $article || $formValues !== [] ? 'true' : 'false' ?>;
+    let renderedBlogId = String(<?= $currentBlogId ?>);
     const rememberedSelections = {
         '<?= (int)($sourceArticleBlogId > 0 ? $sourceArticleBlogId : $currentBlogId) ?>': {
             categoryId: '<?= (int)($article['category_id'] ?? 0) ?>' !== '0' ? '<?= (int)($article['category_id'] ?? 0) ?>' : '',
             tags: <?= json_encode(array_map('intval', $articleTagIds)) ?>,
             categoryMode: 'manual',
             tagsMode: 'manual',
-            series: <?= json_encode(array_map('intval', $articleSeriesIds)) ?>,
-            relatedArticles: <?= json_encode(array_map('intval', $relatedArticleIds)) ?>,
+            series: <?= json_encode(array_map('intval', $sourceSeriesIds)) ?>,
+            relatedArticles: <?= json_encode(array_map('intval', $sourceRelatedIds)) ?>,
             missingCategoryAction: 'drop',
             missingTagsAction: 'drop',
         }
     };
+
+    <?php if ($formValues !== []): ?>
+    rememberedSelections[renderedBlogId] = {
+        categoryId: '<?= $initialCategorySelectId ?: '' ?>',
+        tags: <?= json_encode($initialTagIds) ?>,
+        categoryMode: '<?= $categoryMode ?>',
+        tagsMode: '<?= $tagMode ?>',
+        series: <?= json_encode($articleSeriesIds) ?>,
+        relatedArticles: <?= json_encode($relatedArticleIds) ?>,
+        missingCategoryAction: 'drop',
+        missingTagsAction: 'drop',
+    };
+    <?php endif; ?>
 
     const slugify = (value) => value
         .toLowerCase()
@@ -1111,7 +1141,7 @@ adminHeader($pageTitle);
             return;
         }
 
-        rememberedSelections[blogSelect.value] = {
+        rememberedSelections[renderedBlogId] = {
             categoryId: categorySelect.value,
             tags: Array.from(tagsContainer.querySelectorAll('input[name="tags[]"]:checked')).map((input) => Number(input.value)),
             categoryMode: categorySelectionModeInput ? categorySelectionModeInput.value : 'manual',
@@ -1132,6 +1162,7 @@ adminHeader($pageTitle);
             return;
         }
 
+        renderedBlogId = String(blogId);
         const state = rememberedSelections[blogId] || resolveAutoSelections(blogId);
         const selectedTags = new Set((state.tags || []).map((value) => Number(value)));
         const selectedSeries = new Set((state.series || []).map((value) => Number(value)));
@@ -1152,7 +1183,7 @@ adminHeader($pageTitle);
             (tree[String(parentId)] || []).forEach((category) => {
                 const prefix = depth > 0 ? '\u00A0\u00A0'.repeat(depth) + '-- ' : '';
                 const selected = String(category.id) === String(state.categoryId) ? ' selected' : '';
-                categoryMarkup.push('<option value="' + String(category.id) + '"' + selected + '>' + prefix + String(category.name) + '</option>');
+                categoryMarkup.push('<option value="' + String(category.id) + '"' + selected + '>' + prefix + escapeHtml(category.name) + '</option>');
                 renderCatOptions(tree, category.id, depth + 1);
             });
         };
@@ -1244,7 +1275,7 @@ adminHeader($pageTitle);
             const checked = selectedTags.has(Number(tag.id)) ? ' checked' : '';
             return '<label class="blog-form-tag-label">'
                 + '<input type="checkbox" name="tags[]" value="' + String(tag.id) + '"' + checked + '>'
-                + ' ' + String(tag.name)
+                + ' ' + escapeHtml(tag.name)
                 + '</label>';
         }).join('');
         updateMissingTaxonomyChoices(blogId, state);
@@ -1321,10 +1352,11 @@ adminHeader($pageTitle);
 <script nonce="<?= cspNonce() ?>">
 (function () {
     const textarea = document.getElementById('content');
+    const host = document.getElementById('blog-content-editor');
+    if (!window.Quill || !host || !textarea) return;
     const wrapper = document.createElement('div');
     wrapper.className = 'blog-form-wysiwyg-wrapper';
-    textarea.parentNode.insertBefore(wrapper, textarea);
-    textarea.hidden = true;
+    host.appendChild(wrapper);
 
     const quill = new Quill(wrapper, {
         theme: 'snow',
@@ -1338,11 +1370,23 @@ adminHeader($pageTitle);
         ] }
     });
 
-    quill.root.innerHTML = textarea.value;
-
-    textarea.closest('form')?.addEventListener('submit', function () {
+    const restore = () => quill.setContents(quill.clipboard.convert({ html: textarea.value }), 'silent');
+    restore();
+    quill.root.setAttribute('role', 'textbox');
+    quill.root.setAttribute('aria-multiline', 'true');
+    quill.root.setAttribute('aria-labelledby', 'blog-content-label');
+    for (const attr of ['aria-required', 'aria-invalid', 'aria-describedby']) {
+        if (textarea.hasAttribute(attr)) quill.root.setAttribute(attr, textarea.getAttribute(attr));
+    }
+    document.getElementById('blog-content-label').addEventListener('click', () => quill.focus());
+    textarea.setAttribute('data-editor-restore', '');
+    textarea.addEventListener('kora:restore', restore);
+    quill.on('text-change', function () {
         textarea.value = quill.root.innerHTML;
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
     });
+    host.hidden = false;
+    textarea.hidden = true;
 })();
 </script>
 <?php endif; ?>

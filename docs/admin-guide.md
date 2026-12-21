@@ -514,6 +514,16 @@ To je užitečné hlavně ve chvíli, kdy jeden autor spravuje více blogů nebo
 
 ### Články v rámci blogu
 
+Stejný slug článku lze použít v různých blozích. Pro sdílení zkopírujte veřejnou adresu s názvem blogu, nikoli samotný parametr `?slug=`. Pokud v daném blogu není článek veřejný, jeho běžná adresa neukáže stejnojmenný článek jiného blogu.
+
+Při hromadném přesunu kontrolujte i slugy ve výběru a v koši cílového blogu. Kolizi vyřešíte změnou slugu, výběru nebo cíle. Přesun vyřadí články z původních sérií a zruší ruční vazby mezi blogy. Chcete-li zachovat vzájemné vazby, přesuňte související články najednou. U veřejných článků CMS přesměruje staré adresy na nové. Při přesunu zpět odstraní opačné přesměrování; pokud cílová adresa vede jinam, přesun odmítne. Zkontrolujte pak přesměrování s administrátorem.
+
+Při změně blogu v otevřeném editoru si formulář pamatuje výběr kategorie, štítků, sérií a souvisejících článků pro každý blog zvlášť. Články po skončení publikace se už nenabízejí k novému propojení. Autor bez práva schvalovat může při úpravě svého veřejného článku zvolit **Ponechat publikováno**. Tím nezískává možnost zveřejňovat koncepty.
+
+Po chybě uložení zkontrolujte hlášení a opravte označená pole. Editor jednorázově obnoví rozepsaný text i údaje formuláře. Nový soubor je nutné vybrat znovu a odstranění obrázku znovu potvrdit. Pokud se vizuální editor nenačte, text lze upravit v běžném textovém poli. Samotné čtení článku zvýší počítadlo, nikoli datum poslední úpravy.
+
+Kopie je nový koncept. Obrázek může dál používat originál i kopie, včetně článku v koši. Při hromadné akci musí být celý výběr stále přístupný. Pokud se mezitím změní členství v týmu nebo někdo článek přesune do koše, obnovte přehled a zvolte výběr znovu. Po změně stavu hlášení rozlišuje počet vybraných a skutečně změněných článků.
+
 Editor článku respektuje vybraný blog:
 
 - nabídne jen kategorie a štítky tohoto blogu

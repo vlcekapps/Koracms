@@ -368,12 +368,64 @@ function canCurrentUserManageAnyBlogTaxonomies(): bool
 }
 
 /**
+ * Shared scope for article reads and writes in the admin (alias a).
+ * A blog without an explicit team remains open to all authors.
+ * @return array{sql:string,params:list<int>}
+ */
+function adminEditableArticleScope(): array
+{
+    $scope = 'a.deleted_at IS NULL';
+    if (currentUserHasCapability('blog_manage_all')) {
+        return ['sql' => $scope, 'params' => []];
+    }
+    $authorId = (int)currentUserId();
+    if ($authorId <= 0 || !currentUserHasCapability('blog_manage_own')) {
+        return ['sql' => '1 = 0', 'params' => []];
+    }
+    return [
+        'sql' => $scope . ' AND a.author_id = ?
+            AND EXISTS (SELECT 1 FROM cms_blogs b WHERE b.id = a.blog_id)
+            AND (NOT EXISTS (SELECT 1 FROM cms_blog_members team WHERE team.blog_id = a.blog_id)
+                OR EXISTS (SELECT 1 FROM cms_blog_members m WHERE m.blog_id = a.blog_id AND m.user_id = a.author_id))',
+        'params' => [$authorId],
+    ];
+}
+
+/** @return array<string,mixed>|null */
+function adminEditableArticle(PDO $pdo, int $id, bool $lock = false): ?array
+{
+    $scope = adminEditableArticleScope();
+    $stmt = $pdo->prepare(
+        'SELECT a.* FROM cms_articles a WHERE a.id = ? AND ' . $scope['sql'] . ($lock ? ' FOR UPDATE' : '')
+    );
+    $stmt->execute([$id, ...$scope['params']]);
+    return $stmt->fetch() ?: null;
+}
+
+/** @return list<int>|null Null rejects the entire selection, not just malformed entries. */
+function blogSelectionIds(mixed $values): ?array
+{
+    if (!is_array($values)) {
+        return null;
+    }
+    $ids = [];
+    foreach ($values as $value) {
+        if ((!is_string($value) && !is_int($value)) || !ctype_digit((string)$value)
+            || (int)$value < 1 || (string)(int)$value !== (string)$value) {
+            return null;
+        }
+        $ids[(int)$value] = (int)$value;
+    }
+    return array_values($ids);
+}
+
+/**
  * Načte články blogu, se kterými může aktuální uživatel pracovat v rámci přesunu.
  *
  * @param int[] $ids
  * @return array<int, array<string, mixed>>
  */
-function loadTransferableBlogArticles(PDO $pdo, array $ids): array
+function loadTransferableBlogArticles(PDO $pdo, array $ids, bool $lock = false): array
 {
     $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
     if ($ids === []) {
@@ -381,30 +433,37 @@ function loadTransferableBlogArticles(PDO $pdo, array $ids): array
     }
 
     $placeholders = implode(',', array_fill(0, count($ids), '?'));
+    $scope = adminEditableArticleScope();
     $stmt = $pdo->prepare(
         "SELECT a.id, a.title, a.blog_id, a.category_id, a.author_id, a.is_featured_in_blog,
-                b.name AS blog_name,
+                a.slug, a.status, a.publish_at, a.unpublish_at, a.updated_at,
+                b.name AS blog_name, b.slug AS blog_slug,
                 c.name AS category_name
          FROM cms_articles a
          LEFT JOIN cms_blogs b ON b.id = a.blog_id
          LEFT JOIN cms_categories c ON c.id = a.category_id
-         WHERE a.deleted_at IS NULL
-           AND a.id IN ({$placeholders})"
+         WHERE {$scope['sql']}
+           AND a.id IN ({$placeholders})" . ($lock ? ' FOR UPDATE' : '')
     );
-    $stmt->execute($ids);
-    $articles = $stmt->fetchAll() ?: [];
+    $stmt->execute([...$scope['params'], ...$ids]);
+    return $stmt->fetchAll();
+}
 
-    if (!canManageOwnBlogOnly()) {
-        return $articles;
+/** @param list<int> $movedIds */
+function removeCrossBlogArticleLinks(PDO $pdo, array $movedIds): void
+{
+    if ($movedIds === []) {
+        return;
     }
-
-    return array_values(array_filter(
-        $articles,
-        static function (array $article): bool {
-            return (int)($article['author_id'] ?? 0) === (int)(currentUserId() ?? 0)
-                && canCurrentUserWriteToBlog((int)($article['blog_id'] ?? 0));
-        }
-    ));
+    // Run after the whole batch: two articles moving together keep their link.
+    $slots = implode(',', array_fill(0, count($movedIds), '?'));
+    $pdo->prepare(
+        "DELETE rel FROM cms_article_related rel
+         INNER JOIN cms_articles source_article ON source_article.id = rel.article_id
+         INNER JOIN cms_articles target_article ON target_article.id = rel.related_article_id
+         WHERE (rel.article_id IN ({$slots}) OR rel.related_article_id IN ({$slots}))
+           AND source_article.blog_id <> target_article.blog_id"
+    )->execute([...$movedIds, ...$movedIds]);
 }
 
 function normalizeBlogTaxonomyName(string $value): string
@@ -3010,10 +3069,34 @@ function presentationWebpVariantPath(string $path): string
     return is_string($webpPath) && $webpPath !== '' ? $webpPath : $path . '.webp';
 }
 
+function deleteUnusedArticleImageFile(PDO $pdo, string $filename): void
+{
+    if (presentationStoredImageFilename($filename) === '') {
+        return;
+    }
+
+    try {
+        // Copies, including those in the trash, can share the original and its variants.
+        $stem = pathinfo($filename, PATHINFO_FILENAME);
+        $root = preg_replace('/-(400|800|1200)w$/i', '', $stem) ?? $stem;
+        $patterns = [];
+        foreach (array_unique([$stem, $root, $stem . '-400w', $stem . '-800w', $stem . '-1200w']) as $base) {
+            $patterns[] = strtr($base, ['!' => '!!', '%' => '!%', '_' => '!_']) . '.%';
+        }
+        $sql = implode(' OR ', array_fill(0, count($patterns), "image_file LIKE ? ESCAPE '!'"));
+        $stmt = $pdo->prepare("SELECT 1 FROM cms_articles WHERE {$sql} LIMIT 1");
+        $stmt->execute($patterns);
+        if ($stmt->fetchColumn() === false) {
+            deleteArticleImageFile($filename);
+        }
+    } catch (Throwable $e) {
+        koraLog('warning', 'article image cleanup failed', ['exception' => $e]);
+    }
+}
+
 function deleteArticleImageFile(string $filename): void
 {
-    $filename = basename($filename);
-    if ($filename === '') {
+    if (presentationStoredImageFilename($filename) === '') {
         return;
     }
 
@@ -3041,7 +3124,7 @@ function deleteArticleImageFile(string $filename): void
     }
 
     foreach (array_unique(array_merge($paths, $webpPaths)) as $path) {
-        if (is_file($path) && !unlink($path)) {
+        if (!is_link($directory) && !is_link(dirname($path)) && !is_link($path) && is_file($path) && !unlink($path)) {
             presentationLogFileDeleteFailure('article_image', $path);
         }
     }
@@ -3100,13 +3183,14 @@ function uploadArticleImage(array $file, string $existingFilename = ''): array
     }
 
     $storedPath = (string)$storedUpload['path'];
-    gallery_make_thumb($storedPath, $thumbDirectory . $filename, 400);
-    generateWebp($storedPath);
-    generateWebp($thumbDirectory . $filename);
-    generateResponsiveSizes($storedPath, articleImageDirectory(), $filename);
-
-    if ($existingFilename !== '' && $existingFilename !== $filename) {
-        deleteArticleImageFile($existingFilename);
+    try {
+        gallery_make_thumb($storedPath, $thumbDirectory . $filename, 400);
+        generateWebp($storedPath);
+        generateWebp($thumbDirectory . $filename);
+        generateResponsiveSizes($storedPath, articleImageDirectory(), $filename);
+    } catch (Throwable $e) {
+        deleteArticleImageFile($filename);
+        throw $e;
     }
 
     return [
@@ -5191,6 +5275,11 @@ function placeImageRequestPath(array $place): string
 }
 
 function placeStoredImageFilename(string $filename): string
+{
+    return presentationStoredImageFilename($filename);
+}
+
+function presentationStoredImageFilename(string $filename): string
 {
     if ($filename === '' || strlen($filename) > 255 || $filename[0] === '.'
         || preg_match('/[\x00-\x1f\x7f<>:"\/\\\\|?*]/', $filename) === 1
@@ -7484,6 +7573,28 @@ function notifyBoardSubscribers(PDO $pdo, array $document): int
     return $sent;
 }
 
+/** Both paths come from articlePublicPath(), within the article write transaction. */
+function moveArticleRedirect(PDO $pdo, string $oldPath, string $newPath): void
+{
+    if ($oldPath === $newPath) {
+        return;
+    }
+
+    // Undo an earlier move back to this URL, but never silently remove an unrelated redirect.
+    $target = $pdo->prepare('SELECT id, new_path, status_code FROM cms_redirects WHERE old_path = ? FOR UPDATE');
+    $target->execute([$newPath]);
+    $redirect = $target->fetch();
+    if ($redirect) {
+        if ($redirect['new_path'] !== $oldPath || (int)$redirect['status_code'] !== 301) {
+            throw new DomainException('article_redirect_conflict');
+        }
+        $pdo->prepare('DELETE FROM cms_redirects WHERE id = ?')->execute([$redirect['id']]);
+    }
+    // Keep previous permanent aliases pointing directly to the new canonical address.
+    $pdo->prepare('UPDATE cms_redirects SET new_path = ? WHERE new_path = ? AND status_code = 301')->execute([$newPath, $oldPath]);
+    upsertPathRedirect($pdo, $oldPath, $newPath, 301, true);
+}
+
 function upsertPathRedirect(PDO $pdo, string $oldPath, string $newPath, int $statusCode = 301, bool $requireSuccess = false): void
 {
     $oldPath = internalRedirectTarget($oldPath, '');
@@ -8108,7 +8219,7 @@ function eventIcsContent(array $event): string
 
 function uniqueArticleSlug(PDO $pdo, string $candidate, ?int $excludeId = null, int $blogId = 1): string
 {
-    $baseSlug = articleSlug($candidate);
+    $baseSlug = rtrim(substr(articleSlug($candidate), 0, 255), '-');
     if ($baseSlug === '') {
         $baseSlug = 'clanek';
     }
@@ -8122,7 +8233,7 @@ function uniqueArticleSlug(PDO $pdo, string $candidate, ?int $excludeId = null, 
         if (!$stmt->fetch()) {
             return $slug;
         }
-        $slug = $baseSlug . '-' . $suffix;
+        $slug = rtrim(substr($baseSlug, 0, 254 - strlen((string)$suffix)), '-') . '-' . $suffix;
         $suffix++;
     }
 }

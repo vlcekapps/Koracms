@@ -6,6 +6,7 @@ require_once __DIR__ . '/../db.php';
 function adminEditorFormFields(): array
 {
     return [
+        'article' => ['title', 'slug', 'perex', 'content', 'category_id', 'category_selection_mode', 'tag_selection_mode', 'publish_at', 'unpublish_at', 'admin_note', 'meta_title', 'meta_description', 'article_status'],
         'news' => ['title', 'slug', 'content', 'publish_at', 'unpublish_at', 'admin_note', 'meta_title', 'meta_description', 'article_status'],
         'event' => ['title', 'slug', 'event_kind', 'event_type_id', 'place_id', 'excerpt', 'description', 'program_note', 'location', 'organizer_name', 'organizer_email', 'registration_url', 'price_note', 'accessibility_note', 'event_date', 'event_time', 'event_end_date', 'event_end_time', 'recurrence_frequency', 'recurrence_interval', 'recurrence_count', 'publish_at', 'unpublish_at', 'admin_note', 'article_status'],
         'place' => ['name', 'slug', 'place_kind', 'category', 'locality', 'address', 'excerpt', 'description', 'url', 'latitude', 'longitude', 'opening_hours', 'contact_phone', 'contact_email', 'meta_title', 'meta_description', 'article_status'],
@@ -29,6 +30,7 @@ function adminEditorFormFlashStore(string $editor, ?int $id, array $input, ?int 
         }
     }
     $checkboxes = match ($editor) {
+        'article' => ['comments_enabled', 'is_featured_in_blog'],
         'event' => ['is_published', 'event_image_delete'],
         'board' => ['is_pinned', 'is_published'],
         'food' => ['is_current', 'is_published', 'orders_enabled', 'order_requested_at_enabled'],
@@ -41,6 +43,11 @@ function adminEditorFormFlashStore(string $editor, ?int $id, array $input, ?int 
     };
     foreach ($checkboxes as $field) {
         $values[$field] = isset($input[$field]) ? '1' : '0';
+    }
+    if ($editor === 'article') {
+        foreach (['tags', 'series_ids', 'related_article_ids'] as $field) {
+            $values[$field] = implode(',', blogSelectionIds($input[$field] ?? []) ?? []);
+        }
     }
     if ($editor === 'food') {
         $values['order_fulfillment_modes'] = implode(',', normalizeFoodOrderFulfillmentModes($input['order_fulfillment_modes'] ?? []));

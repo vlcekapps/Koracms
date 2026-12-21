@@ -1,78 +1,79 @@
 <?php
 
-require_once __DIR__ . '/../db.php';
+require_once __DIR__ . '/layout.php';
 requireLogin(BASE_URL . '/admin/login.php');
 requireModuleEnabled('blog');
+requireHttpMethods(['POST']);
 verifyCsrf();
 
 $pdo = db_connect();
 $id = inputInt('post', 'id');
-$title = trim($_POST['title'] ?? '');
-$submittedSlug = trim($_POST['slug'] ?? '');
-$perex = trim($_POST['perex'] ?? '');
-$content = trim($_POST['content'] ?? '');
+$textField = static fn (string $key): string => is_string($_POST[$key] ?? null) ? trim($_POST[$key]) : '';
+$title = $textField('title');
+$submittedSlug = $textField('slug');
+$perex = $textField('perex');
+$content = $textField('content');
 $categoryId = inputInt('post', 'category_id');
-$tagIds = array_map('intval', (array)($_POST['tags'] ?? []));
-$relatedArticleIds = normalizeRelatedArticleIds((array)($_POST['related_article_ids'] ?? []), $id ?? 0);
-$seriesIds = normalizeBlogSeriesIds((array)($_POST['series_ids'] ?? []));
-$categorySelectionMode = trim((string)($_POST['category_selection_mode'] ?? ($id !== null ? 'auto' : 'manual')));
-$tagSelectionMode = trim((string)($_POST['tag_selection_mode'] ?? ($id !== null ? 'auto' : 'manual')));
-$missingCategoryAction = trim((string)($_POST['missing_category_action'] ?? 'drop'));
-$missingTagsAction = trim((string)($_POST['missing_tags_action'] ?? 'drop'));
-$publishAt = trim($_POST['publish_at'] ?? '');
-$metaTitle = trim($_POST['meta_title'] ?? '');
-$metaDescription = trim($_POST['meta_description'] ?? '');
+$tagIds = blogSelectionIds($_POST['tags'] ?? []);
+$selectedRelated = blogSelectionIds($_POST['related_article_ids'] ?? []);
+$selectedSeries = blogSelectionIds($_POST['series_ids'] ?? []);
+$categorySelectionMode = $textField('category_selection_mode') ?: ($id !== null ? 'auto' : 'manual');
+$tagSelectionMode = $textField('tag_selection_mode') ?: ($id !== null ? 'auto' : 'manual');
+$missingCategoryAction = $textField('missing_category_action') ?: 'drop';
+$missingTagsAction = $textField('missing_tags_action') ?: 'drop';
+$publishAt = $textField('publish_at');
+$metaTitle = $textField('meta_title');
+$metaDescription = $textField('meta_description');
 $commentsEnabled = isset($_POST['comments_enabled']) ? 1 : 0;
 $isFeaturedInBlog = isset($_POST['is_featured_in_blog']) ? 1 : 0;
-$adminNote = trim($_POST['admin_note'] ?? '');
-$blogId = inputInt('post', 'blog_id') ?? (int)(getDefaultBlog()['id'] ?? 0);
+$adminNote = $textField('admin_note');
+$blogId = isset($_POST['blog_id']) ? (inputInt('post', 'blog_id') ?? 0) : (int)(getDefaultBlog()['id'] ?? 0);
 $defaultRedirect = BASE_URL . '/admin/blog.php' . ($blogId > 0 ? '?blog=' . $blogId : '');
-$redirect = internalRedirectTarget($_POST['redirect'] ?? '', $defaultRedirect);
-$redirectToForm = static function (?int $articleId, int $targetBlogId, string $errorCode) use ($blogId): void {
+$redirect = internalRedirectTarget($textField('redirect'), $defaultRedirect);
+$redirectToForm = static function (?int $articleId, int $targetBlogId, string $errorCode) use ($pdo): void {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    adminEditorFormFlashStore('article', $articleId, $_POST, $targetBlogId);
     $params = ['err' => $errorCode];
     if ($targetBlogId > 0) {
         $params['blog_id'] = $targetBlogId;
     }
     if ($articleId !== null) {
         $params['id'] = $articleId;
-    } elseif (!isset($params['blog_id'])) {
-        $params['blog_id'] = $targetBlogId > 0 ? $targetBlogId : $blogId;
     }
 
     header('Location: ' . BASE_URL . '/admin/blog_form.php?' . http_build_query($params));
     exit;
 };
 
-if ($blogId <= 0 || !getBlogById($blogId)) {
-    header('Location: ' . BASE_URL . '/admin/blogs.php');
-    exit;
-}
-
-if (!canCurrentUserWriteToBlog($blogId)) {
+$originalId = $id;
+$existingArticle = $id !== null ? adminEditableArticle($pdo, $id) : null;
+if ((isset($_POST['id']) && !$existingArticle) || !canCurrentUserWriteToBlog($blogId)) {
     header('Location: ' . BASE_URL . '/admin/blog.php?msg=no_blog_access');
     exit;
 }
-
 if ($title === '' || $content === '') {
-    $redirectToForm($id, $blogId, 'required');
+    $redirectToForm($id, $blogId, match (true) {
+        $title === '' && $content === '' => 'required',
+        $title === '' => 'title_required',
+        default => 'content_required',
+    });
 }
-
-$existingArticle = null;
-if ($id !== null) {
-    if (canManageOwnBlogOnly()) {
-        $existingStmt = $pdo->prepare("SELECT id, title, slug, image_file, preview_token, author_id, blog_id, category_id, status, publish_at, unpublish_at, deleted_at FROM cms_articles WHERE id = ? AND author_id = ? AND deleted_at IS NULL");
-        $existingStmt->execute([$id, currentUserId()]);
-    } else {
-        $existingStmt = $pdo->prepare("SELECT id, title, slug, image_file, preview_token, author_id, blog_id, category_id, status, publish_at, unpublish_at, deleted_at FROM cms_articles WHERE id = ? AND deleted_at IS NULL");
-        $existingStmt->execute([$id]);
-    }
-    $existingArticle = $existingStmt->fetch() ?: null;
-    if (!$existingArticle) {
-        header('Location: ' . BASE_URL . '/admin/blog.php');
-        exit;
-    }
+if ($tagIds === null) {
+    $redirectToForm($id, $blogId, 'tags_target');
 }
-
+if ($selectedSeries === null) {
+    $redirectToForm($id, $blogId, 'series_target');
+}
+if ($selectedRelated === null) {
+    $redirectToForm($id, $blogId, 'related_articles_target');
+}
+if ($categoryId === null && ($_POST['category_id'] ?? '') !== '') {
+    $redirectToForm($id, $blogId, 'category_target');
+}
+$seriesIds = normalizeBlogSeriesIds($selectedSeries);
+$relatedArticleIds = normalizeRelatedArticleIds($selectedRelated, $id ?? 0);
 $articleIsMovingToAnotherBlog = $existingArticle !== null
     && (int)($existingArticle['blog_id'] ?? 0) > 0
     && (int)($existingArticle['blog_id'] ?? 0) !== $blogId;
@@ -90,7 +91,7 @@ if ($articleIsMovingToAnotherBlog && $missingTagsAction === 'create' && !$canCre
 }
 
 $slug = articleSlug($submittedSlug !== '' ? $submittedSlug : $title);
-if ($slug === '') {
+if ($slug === '' || strlen($slug) > 255) {
     $redirectToForm($id, $blogId, 'slug');
 }
 
@@ -140,195 +141,200 @@ if ($articleIsMovingToAnotherBlog) {
     );
 }
 
-if ($articleIsMovingToAnotherBlog && $categoryId === null && $categorySelectionMode !== 'manual') {
-    $matchedCategoryId = (int)$articleMoveTaxonomyState['matched_category_id'];
-    if ($matchedCategoryId > 0) {
-        $categoryId = $matchedCategoryId;
-    } elseif ($articleMoveTaxonomyState['missing_category_name'] !== '' && $missingCategoryAction === 'create' && $canCreateTargetTaxonomies) {
-        $missingCategoryName = trim((string)$articleMoveTaxonomyState['missing_category_name']);
-        if ($missingCategoryName !== '') {
-            $missingCategorySlug = uniqueBlogCategorySlug($pdo, $missingCategoryName, $blogId);
-            $insertCategoryStmt = $pdo->prepare("INSERT INTO cms_categories (name, slug, blog_id) VALUES (?, ?, ?)");
-            $insertCategoryStmt->execute([$missingCategoryName, $missingCategorySlug, $blogId]);
-            $categoryId = (int)$pdo->lastInsertId();
-            $targetCategoryLookup[normalizeBlogTaxonomyName($missingCategoryName)] = [
-                'id' => $categoryId,
-                'name' => $missingCategoryName,
-            ];
-        }
-    }
-}
-
-$validTagIds = [];
-$allowedTagRows = [];
-if ($tagIds !== []) {
-    $requestedTagIds = array_values(array_unique(array_filter(array_map('intval', $tagIds), static fn (int $tagId): bool => $tagId > 0)));
-    $tagCheckStmt = $pdo->prepare("SELECT id, name, slug FROM cms_tags WHERE blog_id = ? ORDER BY id");
-    $tagCheckStmt->execute([$blogId]);
-    $allowedTagRows = $tagCheckStmt->fetchAll() ?: [];
-    $allowedTagIds = array_map('intval', array_column($allowedTagRows, 'id'));
-    $validTagIds = array_values(array_intersect($allowedTagIds, $requestedTagIds));
-    if (count($validTagIds) !== count($requestedTagIds)) {
-        $redirectToForm($id, $blogId, 'tags_target');
-    }
-}
-
-if ($categoryId !== null) {
-    $categoryCheckStmt = $pdo->prepare("SELECT COUNT(*) FROM cms_categories WHERE id = ? AND blog_id = ?");
-    $categoryCheckStmt->execute([$categoryId, $blogId]);
-    if ((int)$categoryCheckStmt->fetchColumn() === 0) {
-        $redirectToForm($id, $blogId, 'category_target');
-    }
-}
-
-if ($relatedArticleIds !== []) {
-    $relatedPlaceholders = implode(',', array_fill(0, count($relatedArticleIds), '?'));
-    $relatedCheckStmt = $pdo->prepare(
-        "SELECT id
-         FROM cms_articles
-         WHERE blog_id = ?
-           AND id IN ({$relatedPlaceholders})
-           AND deleted_at IS NULL
-           AND status = 'published'
-           AND (publish_at IS NULL OR publish_at <= NOW())"
-    );
-    $relatedCheckStmt->execute(array_merge([$blogId], $relatedArticleIds));
-    $validRelatedArticleIds = array_values(array_map('intval', $relatedCheckStmt->fetchAll(PDO::FETCH_COLUMN)));
-    sort($validRelatedArticleIds);
-    $requestedRelatedArticleIds = $relatedArticleIds;
-    sort($requestedRelatedArticleIds);
-    if ($validRelatedArticleIds !== $requestedRelatedArticleIds) {
-        $redirectToForm($id, $blogId, 'related_articles_target');
-    }
-}
-
-if ($seriesIds !== []) {
-    $validSeriesIds = validateBlogSeriesIds($pdo, $blogId, $seriesIds);
-    $sortedValidSeriesIds = $validSeriesIds;
-    $sortedRequestedSeriesIds = $seriesIds;
-    sort($sortedValidSeriesIds);
-    sort($sortedRequestedSeriesIds);
-    if ($sortedValidSeriesIds !== $sortedRequestedSeriesIds) {
-        $redirectToForm($id, $blogId, 'series_target');
-    }
-}
-
-if ($articleIsMovingToAnotherBlog && $validTagIds === [] && $tagSelectionMode !== 'manual') {
-    $resolvedTagIds = array_values(array_map('intval', $articleMoveTaxonomyState['matched_tag_ids']));
-    $missingSourceTags = array_values(array_filter(
-        $articleMoveTaxonomyState['missing_tags'],
-        static function (array $tag): bool {
-            return trim((string)$tag['name']) !== '';
-        }
-    ));
-
-    if ($missingSourceTags !== [] && $missingTagsAction === 'create' && $canCreateTargetTaxonomies) {
-        $insertTagStmt = $pdo->prepare("INSERT INTO cms_tags (name, slug, blog_id) VALUES (?, ?, ?)");
-        foreach ($missingSourceTags as $missingSourceTag) {
-            $missingTagName = trim((string)$missingSourceTag['name']);
-            $missingTagSlug = trim((string)$missingSourceTag['slug']);
-            if ($missingTagName === '') {
-                continue;
-            }
-
-            if ($missingTagSlug !== '' && isset($targetTagLookup['by_slug'][$missingTagSlug]['id'])) {
-                $existingTargetTagId = (int)$targetTagLookup['by_slug'][$missingTagSlug]['id'];
-                if ($existingTargetTagId > 0 && !in_array($existingTargetTagId, $resolvedTagIds, true)) {
-                    $resolvedTagIds[] = $existingTargetTagId;
-                }
-                continue;
-            }
-
-            $normalizedMissingTagName = normalizeBlogTaxonomyName($missingTagName);
-            if ($normalizedMissingTagName !== '' && isset($targetTagLookup['by_name'][$normalizedMissingTagName]['id'])) {
-                $existingTargetTagId = (int)$targetTagLookup['by_name'][$normalizedMissingTagName]['id'];
-                if ($existingTargetTagId > 0 && !in_array($existingTargetTagId, $resolvedTagIds, true)) {
-                    $resolvedTagIds[] = $existingTargetTagId;
-                }
-                continue;
-            }
-
-            $candidateSlug = $missingTagSlug !== '' ? $missingTagSlug : slugify($missingTagName);
-            if ($candidateSlug === '') {
-                $candidateSlug = 'tag-' . substr(sha1($missingTagName), 0, 8);
-            }
-            $uniqueSlug = $candidateSlug;
-            $slugSuffix = 2;
-            while (isset($targetTagLookup['by_slug'][$uniqueSlug])) {
-                $uniqueSlug = $candidateSlug . '-' . $slugSuffix;
-                $slugSuffix++;
-            }
-
-            $insertTagStmt->execute([$missingTagName, $uniqueSlug, $blogId]);
-            $newTagId = (int)$pdo->lastInsertId();
-            if ($newTagId <= 0) {
-                continue;
-            }
-
-            $newTagData = [
-                'id' => $newTagId,
-                'name' => $missingTagName,
-                'slug' => $uniqueSlug,
-            ];
-            $targetTagLookup['by_slug'][$uniqueSlug] = $newTagData;
-            if ($normalizedMissingTagName !== '') {
-                $targetTagLookup['by_name'][$normalizedMissingTagName] = $newTagData;
-            }
-            if (!in_array($newTagId, $resolvedTagIds, true)) {
-                $resolvedTagIds[] = $newTagId;
-            }
-        }
-    }
-
-    $validTagIds = $resolvedTagIds;
-}
-
-$publishAtSql = null;
-if ($publishAt !== '') {
-    $publishAtSql = validateDateTimeLocal($publishAt);
-    if ($publishAtSql === null) {
-        $redirectToForm($id, $blogId, 'publish_at');
-    }
-}
-
-$unpublishAt = trim($_POST['unpublish_at'] ?? '');
-$unpublishAtSql = null;
-if ($unpublishAt !== '') {
-    $unpublishAtSql = validateDateTimeLocal($unpublishAt);
-    if ($unpublishAtSql === null) {
-        $redirectToForm($id, $blogId, 'unpublish_at');
-    }
-}
-if ($publishAtSql !== null && $unpublishAtSql !== null && $unpublishAtSql <= $publishAtSql) {
-    $redirectToForm($id, $blogId, 'publish_range');
-}
-
 $imageFile = null;
-if (koraUploadHasFile($_FILES['image'] ?? null)) {
-    $articleImageUpload = uploadArticleImage(
-        is_array($_FILES['image'] ?? null) ? $_FILES['image'] : [],
-        $existingArticle ? (string)($existingArticle['image_file'] ?? '') : ''
-    );
-    if ((string)$articleImageUpload['error'] !== '') {
-        $redirectToForm($id, $blogId, 'image_upload');
-    }
-    if (!empty($articleImageUpload['uploaded'])) {
-        $imageFile = (string)$articleImageUpload['filename'];
-    }
-} elseif (isset($_POST['image_delete']) && $_POST['image_delete'] === '1' && $existingArticle) {
-    if (!empty($existingArticle['image_file'])) {
-        deleteArticleImageFile((string)$existingArticle['image_file']);
-    }
-    $imageFile = '';
-}
-
-$pdo->beginTransaction();
 try {
+    $pdo->beginTransaction();
     if ($existingArticle) {
-        // Revize – snapshot starých hodnot
-        $oldStmt = $pdo->prepare("SELECT title, slug, perex, content, publish_at, unpublish_at, meta_title, meta_description, admin_note FROM cms_articles WHERE id = ?");
-        $oldStmt->execute([$id]);
-        $oldData = $oldStmt->fetch();
+        $lockedArticle = adminEditableArticle($pdo, (int)$id, true);
+        $counters = ['view_count' => true];
+        if (!$lockedArticle || array_diff_key($lockedArticle, $counters) !== array_diff_key($existingArticle, $counters)) {
+            $redirectToForm($id, $blogId, 'changed');
+        }
+    }
+
+    if ($articleIsMovingToAnotherBlog && $categoryId === null && $categorySelectionMode !== 'manual') {
+        $matchedCategoryId = (int)$articleMoveTaxonomyState['matched_category_id'];
+        if ($matchedCategoryId > 0) {
+            $categoryId = $matchedCategoryId;
+        } elseif ($articleMoveTaxonomyState['missing_category_name'] !== '' && $missingCategoryAction === 'create' && $canCreateTargetTaxonomies) {
+            $missingCategoryName = trim((string)$articleMoveTaxonomyState['missing_category_name']);
+            if ($missingCategoryName !== '') {
+                $missingCategorySlug = uniqueBlogCategorySlug($pdo, $missingCategoryName, $blogId);
+                $insertCategoryStmt = $pdo->prepare("INSERT INTO cms_categories (name, slug, blog_id) VALUES (?, ?, ?)");
+                $insertCategoryStmt->execute([$missingCategoryName, $missingCategorySlug, $blogId]);
+                $categoryId = (int)$pdo->lastInsertId();
+                $targetCategoryLookup[normalizeBlogTaxonomyName($missingCategoryName)] = [
+                    'id' => $categoryId,
+                    'name' => $missingCategoryName,
+                ];
+            }
+        }
+    }
+
+    $validTagIds = [];
+    $allowedTagRows = [];
+    if ($tagIds !== []) {
+        $requestedTagIds = array_values(array_unique(array_filter(array_map('intval', $tagIds), static fn (int $tagId): bool => $tagId > 0)));
+        $tagCheckStmt = $pdo->prepare("SELECT id, name, slug FROM cms_tags WHERE blog_id = ? ORDER BY id");
+        $tagCheckStmt->execute([$blogId]);
+        $allowedTagRows = $tagCheckStmt->fetchAll() ?: [];
+        $allowedTagIds = array_map('intval', array_column($allowedTagRows, 'id'));
+        $validTagIds = array_values(array_intersect($allowedTagIds, $requestedTagIds));
+        if (count($validTagIds) !== count($requestedTagIds)) {
+            $redirectToForm($id, $blogId, 'tags_target');
+        }
+    }
+
+    if ($categoryId !== null) {
+        $categoryCheckStmt = $pdo->prepare("SELECT COUNT(*) FROM cms_categories WHERE id = ? AND blog_id = ?");
+        $categoryCheckStmt->execute([$categoryId, $blogId]);
+        if ((int)$categoryCheckStmt->fetchColumn() === 0) {
+            $redirectToForm($id, $blogId, 'category_target');
+        }
+    }
+
+    if ($relatedArticleIds !== []) {
+        $relatedPlaceholders = implode(',', array_fill(0, count($relatedArticleIds), '?'));
+        $relatedCheckStmt = $pdo->prepare(
+            "SELECT id
+             FROM cms_articles
+             WHERE blog_id = ?
+               AND id IN ({$relatedPlaceholders})
+               AND deleted_at IS NULL
+               AND status = 'published'
+               AND (publish_at IS NULL OR publish_at <= NOW())
+               AND (unpublish_at IS NULL OR unpublish_at > NOW())"
+        );
+        $relatedCheckStmt->execute(array_merge([$blogId], $relatedArticleIds));
+        $validRelatedArticleIds = array_values(array_map('intval', $relatedCheckStmt->fetchAll(PDO::FETCH_COLUMN)));
+        sort($validRelatedArticleIds);
+        $requestedRelatedArticleIds = $relatedArticleIds;
+        sort($requestedRelatedArticleIds);
+        if ($validRelatedArticleIds !== $requestedRelatedArticleIds) {
+            $redirectToForm($id, $blogId, 'related_articles_target');
+        }
+    }
+
+    if ($seriesIds !== []) {
+        $validSeriesIds = validateBlogSeriesIds($pdo, $blogId, $seriesIds);
+        $sortedValidSeriesIds = $validSeriesIds;
+        $sortedRequestedSeriesIds = $seriesIds;
+        sort($sortedValidSeriesIds);
+        sort($sortedRequestedSeriesIds);
+        if ($sortedValidSeriesIds !== $sortedRequestedSeriesIds) {
+            $redirectToForm($id, $blogId, 'series_target');
+        }
+    }
+
+    if ($articleIsMovingToAnotherBlog && $validTagIds === [] && $tagSelectionMode !== 'manual') {
+        $resolvedTagIds = array_values(array_map('intval', $articleMoveTaxonomyState['matched_tag_ids']));
+        $missingSourceTags = array_values(array_filter(
+            $articleMoveTaxonomyState['missing_tags'],
+            static function (array $tag): bool {
+                return trim((string)$tag['name']) !== '';
+            }
+        ));
+
+        if ($missingSourceTags !== [] && $missingTagsAction === 'create' && $canCreateTargetTaxonomies) {
+            $insertTagStmt = $pdo->prepare("INSERT INTO cms_tags (name, slug, blog_id) VALUES (?, ?, ?)");
+            foreach ($missingSourceTags as $missingSourceTag) {
+                $missingTagName = trim((string)$missingSourceTag['name']);
+                $missingTagSlug = trim((string)$missingSourceTag['slug']);
+                if ($missingTagName === '') {
+                    continue;
+                }
+
+                if ($missingTagSlug !== '' && isset($targetTagLookup['by_slug'][$missingTagSlug]['id'])) {
+                    $existingTargetTagId = (int)$targetTagLookup['by_slug'][$missingTagSlug]['id'];
+                    if ($existingTargetTagId > 0 && !in_array($existingTargetTagId, $resolvedTagIds, true)) {
+                        $resolvedTagIds[] = $existingTargetTagId;
+                    }
+                    continue;
+                }
+
+                $normalizedMissingTagName = normalizeBlogTaxonomyName($missingTagName);
+                if ($normalizedMissingTagName !== '' && isset($targetTagLookup['by_name'][$normalizedMissingTagName]['id'])) {
+                    $existingTargetTagId = (int)$targetTagLookup['by_name'][$normalizedMissingTagName]['id'];
+                    if ($existingTargetTagId > 0 && !in_array($existingTargetTagId, $resolvedTagIds, true)) {
+                        $resolvedTagIds[] = $existingTargetTagId;
+                    }
+                    continue;
+                }
+
+                $candidateSlug = $missingTagSlug !== '' ? $missingTagSlug : slugify($missingTagName);
+                if ($candidateSlug === '') {
+                    $candidateSlug = 'tag-' . substr(sha1($missingTagName), 0, 8);
+                }
+                $tagSlug = $candidateSlug;
+                $slugSuffix = 2;
+                while (isset($targetTagLookup['by_slug'][$tagSlug])) {
+                    $tagSlug = $candidateSlug . '-' . $slugSuffix;
+                    $slugSuffix++;
+                }
+
+                $insertTagStmt->execute([$missingTagName, $tagSlug, $blogId]);
+                $newTagId = (int)$pdo->lastInsertId();
+                if ($newTagId <= 0) {
+                    continue;
+                }
+
+                $newTagData = [
+                    'id' => $newTagId,
+                    'name' => $missingTagName,
+                    'slug' => $tagSlug,
+                ];
+                $targetTagLookup['by_slug'][$tagSlug] = $newTagData;
+                if ($normalizedMissingTagName !== '') {
+                    $targetTagLookup['by_name'][$normalizedMissingTagName] = $newTagData;
+                }
+                if (!in_array($newTagId, $resolvedTagIds, true)) {
+                    $resolvedTagIds[] = $newTagId;
+                }
+            }
+        }
+
+        $validTagIds = $resolvedTagIds;
+    }
+
+    $publishAtSql = null;
+    if ($publishAt !== '') {
+        $publishAtSql = validateDateTimeLocal($publishAt);
+        if ($publishAtSql === null) {
+            $redirectToForm($id, $blogId, 'publish_at');
+        }
+    }
+
+    $unpublishAt = $textField('unpublish_at');
+    $unpublishAtSql = null;
+    if ($unpublishAt !== '') {
+        $unpublishAtSql = validateDateTimeLocal($unpublishAt);
+        if ($unpublishAtSql === null) {
+            $redirectToForm($id, $blogId, 'unpublish_at');
+        }
+    }
+    if ($publishAtSql !== null && $unpublishAtSql !== null && $unpublishAtSql <= $publishAtSql) {
+        $redirectToForm($id, $blogId, 'publish_range');
+    }
+
+    if (koraUploadHasFile($_FILES['image'] ?? null)) {
+        $articleImageUpload = uploadArticleImage(
+            is_array($_FILES['image'] ?? null) ? $_FILES['image'] : [],
+            $existingArticle ? (string)($existingArticle['image_file'] ?? '') : ''
+        );
+        if ((string)$articleImageUpload['error'] !== '') {
+            $redirectToForm($id, $blogId, 'image_upload');
+        }
+        if (!empty($articleImageUpload['uploaded'])) {
+            $imageFile = (string)$articleImageUpload['filename'];
+        }
+    } elseif (isset($_POST['image_delete']) && $_POST['image_delete'] === '1' && $existingArticle) {
+        $imageFile = '';
+    }
+
+    if ($existingArticle) {
+        $oldData = array_intersect_key($existingArticle, array_flip([
+            'title', 'slug', 'perex', 'content', 'publish_at', 'unpublish_at', 'meta_title', 'meta_description', 'admin_note',
+        ]));
         if ($oldData) {
             saveRevision($pdo, 'article', $id, $oldData, [
                 'title' => $title,
@@ -343,7 +349,7 @@ try {
             ]);
         }
 
-        $requestedStatus = trim($_POST['article_status'] ?? '');
+        $requestedStatus = $textField('article_status');
         if (!in_array($requestedStatus, ['draft', 'pending', 'published'], true)) {
             $requestedStatus = $existingArticle['status'];
         }
@@ -381,16 +387,13 @@ try {
         $updatedArticleForRedirect['unpublish_at'] = $unpublishAtSql;
         $updatedArticleForRedirect['deleted_at'] = null;
         if (blogArticleIsPubliclyReachable($existingArticle) && blogArticleIsPubliclyReachable($updatedArticleForRedirect)) {
-            upsertPathRedirect($pdo, articlePublicPath($existingArticle), articlePublicPath($updatedArticleForRedirect), 301);
+            moveArticleRedirect($pdo, articlePublicPath($existingArticle), articlePublicPath($updatedArticleForRedirect));
         }
         logAction('article_edit', "id={$id} title={$title} slug={$slug} status={$status}");
-        if ($status === 'pending' && ($existingArticle['status'] ?? '') !== 'pending') {
-            notifyPendingContent('Článek', $title, '/admin/blog.php');
-        }
     } else {
         $previewToken = generateArticlePreviewToken();
         $authorId = currentUserId();
-        $requestedStatus = trim($_POST['article_status'] ?? '');
+        $requestedStatus = $textField('article_status');
         if (!in_array($requestedStatus, ['draft', 'pending', 'published'], true)) {
             $requestedStatus = 'draft';
         }
@@ -424,9 +427,6 @@ try {
         ]);
         $id = (int)$pdo->lastInsertId();
         logAction('article_add', "id={$id} title={$title} slug={$slug} status={$status}");
-        if ($status === 'pending') {
-            notifyPendingContent('Článek', $title, '/admin/blog.php');
-        }
     }
 
     if ($isFeaturedInBlog === 1 && !$existingArticle) {
@@ -446,18 +446,33 @@ try {
     }
 
     saveArticleRelatedArticles($pdo, $id, $relatedArticleIds);
+    if ($articleIsMovingToAnotherBlog) {
+        removeCrossBlogArticleLinks($pdo, [(int)$id]);
+    }
     saveArticleSeriesMemberships($pdo, $id, $blogId, $seriesIds);
 
     $pdo->commit();
 } catch (\Throwable $e) {
-    $pdo->rollBack();
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    if ($imageFile !== null && $imageFile !== '') {
+        deleteUnusedArticleImageFile($pdo, $imageFile);
+    }
     koraLog('warning', 'admin article save failed', [
         'article_id' => $id,
         'blog_id' => $blogId,
         'exception' => $e,
     ]);
-    header('Location: ' . $redirect);
-    exit;
+    $redirectToForm($originalId, $blogId, $e instanceof DomainException && $e->getMessage() === 'article_redirect_conflict' ? 'redirect_conflict' : 'save_failed');
+}
+
+adminEditorFormFlashTake('article', $originalId, $blogId);
+if ($imageFile !== null && !empty($existingArticle['image_file'])) {
+    deleteUnusedArticleImageFile($pdo, (string)$existingArticle['image_file']);
+}
+if ($status === 'pending' && ($existingArticle['status'] ?? '') !== 'pending') {
+    notifyPendingContent('Článek', $title, '/admin/blog.php');
 }
 
 // Uvolnění zámku obsahu po úspěšném uložení

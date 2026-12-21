@@ -761,7 +761,7 @@ function adminRouteCapability(?string $scriptPath = null): ?string
         return 'shop_manage';
     }
 
-    if (in_array($file, ['blog.php', 'blog_form.php', 'blog_save.php', 'blog_delete.php', 'blog_bulk.php', 'blog_series.php', 'blog_preview_token.php'], true)) {
+    if (in_array($file, ['blog.php', 'blog_form.php', 'blog_save.php', 'blog_delete.php', 'blog_clone.php', 'blog_bulk.php', 'blog_transfer.php', 'blog_series.php', 'blog_preview_token.php'], true)) {
         return 'blog_manage_own';
     }
 

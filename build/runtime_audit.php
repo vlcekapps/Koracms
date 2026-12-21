@@ -12875,7 +12875,9 @@ if (!str_contains($blogPresentationSource, 'function blogArticleIsPubliclyReacha
 }
 if (!str_contains($blogSaveSource, 'blogArticleIsPubliclyReachable($existingArticle)')
     || !str_contains($blogSaveSource, 'articlePublicPath($existingArticle)')
-    || !str_contains($blogSaveSource, 'upsertPathRedirect(')) {
+    || !str_contains($blogSaveSource, 'moveArticleRedirect(')
+    || !str_contains($blogTransferSource, 'moveArticleRedirect(')
+    || !str_contains($blogPresentationSource, 'upsertPathRedirect($pdo, $oldPath, $newPath, 301, true)')) {
     $blogAdminIssues[] = 'article save no longer creates safe redirects when a public article URL changes';
 }
 if (!str_contains($blogCatsSource, 'upsertPathRedirect(')
@@ -22013,7 +22015,7 @@ foreach ([
     '$deleteArticleStmt->rowCount() !== 1',
     "logAction('trash_purge', \"module={\$module} id={\$itemId}\")",
     '$pdo->commit()',
-    'deleteArticleImageFile($articleImageFile)',
+    'deleteUnusedArticleImageFile($pdo, $articleImageFile)',
     "koraLog('warning', 'article trash purge failed'",
     "!in_array(\$module, ['places', 'articles', 'polls'], true)",
 ] as $articleDeleteTrashFragment) {
@@ -22023,7 +22025,8 @@ foreach ([
 }
 foreach ([
     "a.deleted_at IS NULL AND a.status = 'published'",
-    'WHERE a.slug = ? AND a.preview_token = ? AND a.deleted_at IS NULL',
+    'WHERE a.blog_id = ? AND a.slug = ? AND a.preview_token = ? AND a.deleted_at IS NULL',
+    "WHERE a.blog_id = ? AND a.slug = ? AND a.deleted_at IS NULL AND a.status = 'published'",
     'WHERE a.id = ? AND a.preview_token = ? AND a.deleted_at IS NULL',
     'renderPublicNotFoundPage([',
     "'title' => 'Článek nenalezen'",
@@ -22073,6 +22076,34 @@ if ($articleDeleteGuardrailIssues === []) {
     }
 }
 
+echo "=== article_write_integrity_guardrails ===\n";
+$articleCloneSource = (string)file_get_contents(dirname(__DIR__) . '/admin/blog_clone.php');
+$articleIntegrityIssues = [];
+foreach ([
+    'clone' => [$articleCloneSource, 'adminEditableArticle($pdo, $id, true)', 'verifyCsrf()', "requireHttpMethods(['POST'])", '$pdo->commit()'],
+    'save' => [$blogSaveSource, 'adminEditableArticle($pdo, (int)$id, true)', 'deleteUnusedArticleImageFile(', "adminEditorFormFlashStore('article'", 'unpublish_at > NOW()'],
+    'transfer' => [$blogTransferSource, 'loadTransferableBlogArticles($pdo, $articleIds, true)'],
+    'scope' => [$blogPresentationSource, 'function adminEditableArticleScope()', 'a.author_id = ?', 'cms_blog_members team', 'a.deleted_at IS NULL'],
+    'editor' => [$blogFormSource, 'blog-content-label', 'quill.clipboard.convert(', 'data-autosave-confirmation', 'rememberedSelections[renderedBlogId]', 'escapeHtml(tag.name)', 'escapeHtml(category.name)', 'JSON_HEX_TAG'],
+] as $area => $checks) {
+    $source = array_shift($checks);
+    foreach ($checks as $fragment) {
+        if (!str_contains($source, $fragment)) {
+            $articleIntegrityIssues[] = $area . ': ' . $fragment;
+        }
+    }
+}
+if (substr_count($blogBulkSource, 'adminBlogBulkLockSelection($pdo, $ids)') !== 2
+    || str_contains($blogFormSource, 'quill.root.innerHTML = textarea.value')) {
+    $articleIntegrityIssues[] = 'check both bulk writes and the visual editor binding';
+}
+if ($articleIntegrityIssues === []) {
+    echo "OK\n";
+} else {
+    $failures++;
+    echo '- ' . implode("\n- ", $articleIntegrityIssues) . "\n";
+}
+
 echo "=== article_bulk_delete_error_prevention_guardrails ===\n";
 $articleBulkDeleteGuardrailIssues = [];
 $articleBulkDeleteListSource = (string)file_get_contents(dirname(__DIR__) . '/admin/blog.php');
@@ -22083,7 +22114,9 @@ foreach ([
     "requireModuleEnabled('blog')",
     'verifyCsrf()',
     'internalRedirectTarget(',
-    'function adminBlogBulkDeletableArticles',
+    'function adminBlogBulkLockSelection',
+    'adminEditableArticleScope()',
+    'blogSelectionIds(',
     'confirm_article_bulk_delete',
     'article_bulk_delete_confirm_required',
     'article_bulk_delete_selection_invalid',
@@ -22091,7 +22124,6 @@ foreach ([
     'deleted_at IS NULL',
     'FOR UPDATE',
     'canManageOwnBlogOnly()',
-    'canCurrentUserWriteToBlog',
     '$pdo->beginTransaction()',
     '$pdo->rollBack()',
     '$pdo->commit()',

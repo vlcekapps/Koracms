@@ -109,7 +109,6 @@ Options -Indexes
     RewriteRule ^aplikace/([a-z0-9\-]+)/stahnout/([0-9]+)/?$ appmarket/download.php?slug=$1&version_code=$2 [L,QSA,NC]
     RewriteRule ^aplikace/([a-z0-9\-]+)/verze/([0-9]+)/?$ appmarket/release.php?slug=$1&version_code=$2 [L,QSA,NC]
     RewriteRule ^aplikace/([a-z0-9\-]+)/?$ appmarket/app.php?slug=$1 [L,QSA,NC]
-    RewriteRule ^blog/([a-z0-9\-]+)/?$ blog/article.php?slug=$1 [L,QSA,NC]
     RewriteRule ^board/kategorie/([a-z0-9\-]+)/?$ board/index.php?category_slug=$1 [L,QSA,NC]
     RewriteRule ^board/([a-z0-9\-]+)/?$ board/document.php?slug=$1 [L,QSA,NC]
     RewriteRule ^chat/tema/([a-z0-9\-]+)/?$ chat/index.php?topic_slug=$1 [L,QSA,NC]

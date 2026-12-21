@@ -229,7 +229,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 logAction('trash_purge', "module={$module} id={$itemId}");
                                 $pdo->commit();
                                 if ($articleImageFile !== '') {
-                                    deleteArticleImageFile($articleImageFile);
+                                    deleteUnusedArticleImageFile($pdo, $articleImageFile);
                                 }
                                 $redirectQuery = 'ok=purged';
                             }

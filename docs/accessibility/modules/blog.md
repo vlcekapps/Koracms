@@ -4,6 +4,24 @@ Stav: modulová příloha k hlavnímu WCAG/ACR draftu pro Kora CMS.
 
 Tento dokument hodnotí Blog jako součást produktu Kora CMS podle WCAG 2.2 Level AA. Nejde o právní certifikaci. Cílem je prakticky popsat pokryté obrazovky, automatické důkazy, ruční scénáře a místa, kde odpovědnost přechází z CMS na autora obsahu.
 
+## Doplnění RC2: cíle odkazů na články (21. 12. 2026)
+
+RC2-130: přesun vysvětluje dopady před potvrzením přes `aria-describedby` a při kolizi uvádí konkrétní slug a možné opravy u cílového blogu (3.3.1, 3.3.3, 3.3.4). `rc2_article_integrity_http` kontroluje popis akce, chybové pole, vazby a přesměrování. Ručně ověřte přečtení nápovědy a chyby.
+
+RC2-129: pro 2.4.2 a 2.4.4 je podstatné, aby odkaz z přehledu otevřel zamýšlený článek. `rc2_article_integrity_http` ověřuje dva veřejné detaily se stejným slugem, 404 po skrytí jednoho z nich a oddělení náhledů. Ručně ověřte v obou blozích název odkazu, titulek stránky a nadpis detailu včetně návratu do správného blogu. Směrování zajišťuje jádro; výstižnost názvu volí autor.
+
+## Doplnění RC2: bezpečné úpravy článků (21. 12. 2026)
+
+Rozsah: administrační přehled, editor, kopie, hromadná změna a přesun. Za rozhraní odpovídá jádro CMS, nikoli veřejná šablona ani autor textu.
+
+| WCAG 2.2 | Pozorování a oprava | Automatický důkaz |
+|---|---|---|
+| 1.3.1, 2.4.6, 4.1.2 | Výběr článků má popis, názvy akcí odlišují článek. Vizuální editor má název a stav chyby, bez knihovny zůstává textové pole. | `article_write_integrity_guardrails`, `rc_editor_autosave_selftest.js` |
+| 3.2.2, 3.3.1, 3.3.3, 3.3.7 | Po změně blogu se nemíchají výběry. Po chybě se vrací vyplněné hodnoty a chybějící titulek neoznačí správný text za chybný. | `rc2_article_integrity_http`, `rc_editor_autosave_selftest.js` |
+| 3.3.4, 4.1.3 | Neplatný výběr se nezpracuje částečně, výsledek odlišuje vybrané a změněné články. Obnova formuláře neopakuje souhlas s odstraněním obrázku. | `rc2_article_integrity_http`, test obnovy konceptu |
+
+Otevřeno: ověřit čtení názvů, chyb a výsledků ve skutečné čtečce a průchod klávesnicí při zvětšení. Automatická kontrola HTML a skriptů sama neprokazuje plnou shodu. Viz [ruční protokol](../manual-test-protocol.md), RC2-123 až RC2-130.
+
 ## Doplnění RC2: paleta v editoru článku (21. 12. 2026)
 
 Opakované připnutí a odepnutí zkratky už nenechává editor a obnovu zámku se starým CSRF tokenem. Při změně členství se po novém načtení nenabízejí články mimo přístup autora. Automatické důkazy: `build/rc_command_selftest.js`, `admin_command_center_http` a `admin_command_blog_team_http`. Ruční návrat z palety a uložení článku s NVDA zůstává v protokolu RC2-119 až RC2-122.

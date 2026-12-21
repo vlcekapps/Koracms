@@ -4,10 +4,11 @@ requireLogin(BASE_URL . '/admin/login.php');
 requireModuleEnabled('blog');
 
 $pdo = db_connect();
-$q = trim($_GET['q'] ?? '');
-$cat = trim($_GET['cat'] ?? '');
-$blogFilter = trim($_GET['blog'] ?? '');
-$message = trim($_GET['msg'] ?? '');
+$filterText = static fn (string $key): string => is_string($_GET[$key] ?? null) ? trim($_GET[$key]) : '';
+$q = $filterText('q');
+$cat = $filterText('cat');
+$blogFilter = $filterText('blog');
+$message = $filterText('msg');
 $transferFlash = $_SESSION['blog_transfer_flash'] ?? null;
 unset($_SESSION['blog_transfer_flash']);
 $hasBlogs = hasAnyBlogs();
@@ -21,13 +22,14 @@ if ($blogFilter !== '' && ctype_digit($blogFilter) && !in_array((int)$blogFilter
 }
 $multiBlog = count($availableBlogs) > 1;
 $activeBlog = ($availableBlogs !== [] && $blogFilter !== '' && ctype_digit($blogFilter)) ? getBlogById((int)$blogFilter) : null;
-$params = [];
-$whereParts = ['a.deleted_at IS NULL'];
+$scope = adminEditableArticleScope();
+$params = $scope['params'];
+$whereParts = [$scope['sql']];
 
 if ($q !== '') {
-    $whereParts[] = "(a.title LIKE ? OR a.perex LIKE ?)";
-    $params[] = '%' . $q . '%';
-    $params[] = '%' . $q . '%';
+    $whereParts[] = "(a.title LIKE ? ESCAPE '!' OR a.perex LIKE ? ESCAPE '!')";
+    $params[] = siteSearchLikePattern($q);
+    $params[] = siteSearchLikePattern($q);
 }
 
 if ($cat === 'none') {
@@ -40,21 +42,6 @@ if ($cat === 'none') {
 if ($blogFilter !== '' && ctype_digit($blogFilter)) {
     $whereParts[] = 'a.blog_id = ?';
     $params[] = (int)$blogFilter;
-}
-
-if (canManageOwnBlogOnly()) {
-    $whereParts[] = 'a.author_id = ?';
-    $params[] = currentUserId();
-    if (blogMembershipsEnabled()) {
-        if ($availableBlogIds === []) {
-            $whereParts[] = '1 = 0';
-        } else {
-            $whereParts[] = 'a.blog_id IN (' . implode(',', array_fill(0, count($availableBlogIds), '?')) . ')';
-            foreach ($availableBlogIds as $availableBlogId) {
-                $params[] = $availableBlogId;
-            }
-        }
-    }
 }
 
 $whereSql = 'WHERE ' . implode(' AND ', $whereParts);
@@ -83,7 +70,7 @@ if ($hasBlogs) {
 }
 
 $stmt = $pdo->prepare(
-    "SELECT a.id, a.title, a.slug, a.created_at, a.publish_at, a.preview_token,
+    "SELECT a.id, a.title, a.slug, a.created_at, a.publish_at, a.unpublish_at, a.preview_token,
             COALESCE(a.status,'published') AS status, a.blog_id,
             c.name AS category,
             b.name AS blog_name, b.slug AS blog_slug,
@@ -105,6 +92,7 @@ $bulkDeleteHasError = is_array($transferFlash)
         'article_bulk_delete_confirm_required',
         'article_bulk_delete_selection_invalid',
         'article_bulk_delete_failed',
+        'article_bulk_invalid',
     ], true);
 $bulkDeleteConfirmError = $bulkDeleteErrorCode === 'article_bulk_delete_confirm_required';
 $bulkDeleteErrorFields = $bulkDeleteConfirmError ? ['confirm_article_bulk_delete'] : [];
@@ -121,7 +109,7 @@ $bulkDeleteSelectedLookup = array_fill_keys($bulkDeleteSelectedIds, true);
 $bulkDeleteFormErrorId = 'article-bulk-delete-form-error';
 $bulkDeleteReviewId = 'article-bulk-delete-review';
 $bulkDeleteFieldErrorId = 'confirm-article-bulk-delete-error';
-$deleteError = trim((string)($_GET['delete_error'] ?? ''));
+$deleteError = $filterText('delete_error');
 $deleteErrorArticleId = inputInt('get', 'delete_error_id');
 $deleteErrorMessage = match ($deleteError) {
     'confirm_required' => 'Článek nejde přesunout do Koše bez potvrzení kontroly dopadu. U pole Potvrzení přesunu je konkrétní nápověda.',
@@ -129,7 +117,7 @@ $deleteErrorMessage = match ($deleteError) {
     'failed' => 'Článek se nepodařilo přesunout do Koše. Data zůstala beze změny; zkontrolujte položku a zkuste akci znovu.',
     default => '',
 };
-$deleteSuccessMessage = trim((string)($_GET['deleted'] ?? '')) === '1'
+$deleteSuccessMessage = $filterText('deleted') === '1'
     ? 'Článek byl přesunut do Koše. Lze jej obnovit ve správě Koše.'
     : '';
 
@@ -195,8 +183,8 @@ adminHeader($blogCaptionTitle);
   </p>
 <?php endif; ?>
 
-<?php if ($message === 'no_blog_access'): ?>
-  <p role="status"><strong>Zatím nemáte přiřazený žádný blog.</strong> Jakmile vás správce přidá do týmu některého blogu, půjde v něm vytvářet a upravovat články.</p>
+<?php if ($message === 'no_blog_access' && $availableBlogs !== []): ?>
+  <p role="alert" class="error">Článek nebo blog už není dostupný nebo k němu nemáte přístup. Vyberte položku z aktuálního seznamu.</p>
 <?php endif; ?>
 
 <?php if (!$hasBlogs): ?>
@@ -219,8 +207,10 @@ adminHeader($blogCaptionTitle);
 <?php endif; ?>
 
 <?php if ($availableBlogs !== []): ?>
-<form method="get" class="button-row admin-stack-sm">
-  <label for="q" class="visually-hidden">Hledat</label>
+<form method="get" class="admin-stack-sm">
+  <fieldset class="admin-filter-fieldset button-row">
+    <legend class="sr-only">Filtrování článků blogu</legend>
+  <label for="q" class="visually-hidden">Hledat v článcích</label>
   <input type="search" id="q" name="q" placeholder="Hledat v článcích…"
          value="<?= h($q) ?>" class="admin-search-input">
   <label for="cat" class="visually-hidden">Kategorie</label>
@@ -244,6 +234,7 @@ adminHeader($blogCaptionTitle);
   <?php if ($q !== '' || $cat !== '' || $blogFilter !== ''): ?>
     <a href="blog.php" class="btn">Zrušit filtr</a>
   <?php endif; ?>
+  </fieldset>
 </form>
 <?php endif; ?>
 
@@ -259,7 +250,7 @@ adminHeader($blogCaptionTitle);
       Zatím tu nejsou žádné články. <a href="<?= h($newArticleUrl) ?>">Přidat první článek</a>.
     <?php endif; ?>
   </p>
-<?php elseif ($hasBlogs): ?>
+<?php elseif ($availableBlogs !== []): ?>
 <form method="post" action="blog_bulk.php" id="bulk-form"<?= $bulkDeleteHasError ? ' aria-describedby="' . h($bulkDeleteFormErrorId) . '"' : '' ?>>
   <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
   <input type="hidden" name="redirect" value="<?= h($currentRedirect) ?>">
@@ -283,14 +274,14 @@ adminHeader($blogCaptionTitle);
     ); ?>
     <div class="button-row">
       <?php if ($multiBlog): ?>
-        <button type="submit" name="action" value="move" class="btn bulk-action-btn" disabled formnovalidate>Přesunout do jiného blogu</button>
+        <button type="submit" name="action" value="move" class="btn bulk-action-btn" formnovalidate>Přesunout do jiného blogu</button>
       <?php endif; ?>
-      <button type="submit" name="action" value="set_draft" class="btn bulk-action-btn" disabled formnovalidate>Nastavit jako koncept</button>
-      <button type="submit" name="action" value="set_pending" class="btn bulk-action-btn" disabled formnovalidate>Nastavit čeká na schválení</button>
+      <button type="submit" name="action" value="set_draft" class="btn bulk-action-btn" formnovalidate>Nastavit jako koncept</button>
+      <button type="submit" name="action" value="set_pending" class="btn bulk-action-btn" formnovalidate>Nastavit čeká na schválení</button>
       <?php if (currentUserHasCapability('blog_approve')): ?>
-        <button type="submit" name="action" value="set_published" class="btn bulk-action-btn" disabled formnovalidate>Nastavit jako publikováno</button>
+        <button type="submit" name="action" value="set_published" class="btn bulk-action-btn" formnovalidate>Nastavit jako publikováno</button>
       <?php endif; ?>
-      <button type="submit" name="action" value="delete" class="btn btn-danger bulk-action-btn" disabled>Přesunout vybrané do Koše</button>
+      <button type="submit" name="action" value="delete" class="btn btn-danger bulk-action-btn">Přesunout vybrané do Koše</button>
     </div>
   </fieldset>
 </form>
@@ -331,6 +322,8 @@ adminHeader($blogCaptionTitle);
             <span class="status-badge status-badge--draft">✎ Koncept</span>
           <?php elseif ($article['status'] === 'pending'): ?>
             <strong class="status-badge status-badge--pending">⟳ Čeká na schválení</strong>
+          <?php elseif ($article['unpublish_at'] && strtotime((string)$article['unpublish_at']) <= time()): ?>
+            <small>Publikace skončila: <?= h((string)$article['unpublish_at']) ?></small>
           <?php elseif ($article['publish_at'] && strtotime((string)$article['publish_at']) > time()): ?>
             <small>Naplánováno: <?= h((string)$article['publish_at']) ?></small>
           <?php else: ?>
@@ -338,18 +331,21 @@ adminHeader($blogCaptionTitle);
           <?php endif; ?>
         </td>
         <td class="actions">
-          <a href="blog_form.php?id=<?= (int)$article['id'] ?>" class="btn">Upravit</a>
+          <a href="blog_form.php?id=<?= (int)$article['id'] ?>" class="btn">Upravit<span class="sr-only"> článek <?= h($article['title']) ?></span></a>
           <?php if (!empty($article['preview_token'])): ?>
             <a href="<?= h(articlePreviewPath($article)) ?>"
-               target="_blank" rel="noopener noreferrer" class="btn btn-muted">Náhled<?= newWindowLinkSrOnlySuffix() ?></a>
+               target="_blank" rel="noopener noreferrer" class="btn btn-muted">Náhled<span class="sr-only"> článku <?= h($article['title']) ?></span><?= newWindowLinkSrOnlySuffix() ?></a>
           <?php endif; ?>
           <?php if ($article['status'] === 'pending' && $canApproveBlog): ?>
             <form action="approve.php" method="post">
+              <fieldset class="admin-inline-fieldset">
+              <legend class="sr-only">Schválení článku <?= h($article['title']) ?></legend>
               <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
               <input type="hidden" name="module" value="articles">
               <input type="hidden" name="id" value="<?= (int)$article['id'] ?>">
-              <input type="hidden" name="redirect" value="<?= h(BASE_URL) ?>/admin/blog.php">
-              <button type="submit" class="btn btn-success">Schválit</button>
+              <input type="hidden" name="redirect" value="<?= h($currentRedirect) ?>">
+              <button type="submit" class="btn btn-success">Schválit<span class="sr-only"> článek <?= h($article['title']) ?></span></button>
+              </fieldset>
             </form>
           <?php endif; ?>
           <?php if ($canConvertContent): ?>
@@ -361,15 +357,19 @@ adminHeader($blogCaptionTitle);
                 <input type="hidden" name="id" value="<?= (int)$article['id'] ?>">
                 <input type="hidden" name="stage" value="review">
                 <input type="hidden" name="redirect" value="<?= h($currentRedirect) ?>">
-                <button type="submit" class="btn"><span aria-hidden="true">→</span> Převést na stránku</button>
+                <button type="submit" class="btn"><span aria-hidden="true">→</span> Převést na stránku<span class="sr-only">: <?= h($article['title']) ?></span></button>
               </fieldset>
             </form>
           <?php endif; ?>
           <form action="blog_clone.php" method="post">
+            <fieldset class="admin-inline-fieldset">
+            <legend class="sr-only">Kopie článku <?= h($article['title']) ?></legend>
+            <input type="hidden" name="redirect" value="<?= h($currentRedirect) ?>">
             <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
             <input type="hidden" name="id" value="<?= (int)$article['id'] ?>">
             <button type="submit" class="btn"
-                    data-confirm="Vytvořit kopii článku?">Duplikovat</button>
+                    data-confirm="Vytvořit kopii článku?">Duplikovat<span class="sr-only"> článek <?= h($article['title']) ?></span></button>
+            </fieldset>
           </form>
           <form id="article-delete-form-<?= $articleId ?>" action="blog_delete.php" method="post" class="admin-inline-form" novalidate<?= $deleteHasError ? ' aria-describedby="article-delete-form-error"' : '' ?>>
             <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
@@ -387,7 +387,7 @@ adminHeader($blogCaptionTitle);
               </label>
               <?php adminRenderFieldError($deleteConfirmField, $deleteErrorFields, [], 'Před přesunem článku do Koše potvrďte, že jste zkontrolovali zachování obrázku, komentářů, štítků, sérií, souvisejících článků, revizí a redirectů.', $deleteFieldErrorId); ?>
               <button type="submit" class="btn btn-danger"
-                      data-confirm="Přesunout článek <?= h((string)$article['title']) ?> do Koše?">Přesunout do Koše</button>
+                      data-confirm="Přesunout článek <?= h((string)$article['title']) ?> do Koše?">Přesunout do Koše<span class="sr-only">: <?= h($article['title']) ?></span></button>
             </fieldset>
           </form>
         </td>
@@ -395,7 +395,7 @@ adminHeader($blogCaptionTitle);
     <?php endforeach; ?>
     </tbody>
   </table>
-  <div class="table-note" aria-hidden="true">
+  <div class="table-note">
     Po výběru článků můžete nahoře použít hromadnou akci<?= $multiBlog ? ' včetně přesunu do jiného blogu' : '' ?>.
   </div>
 <?php endif; ?>
@@ -415,7 +415,7 @@ adminHeader($blogCaptionTitle);
                 ? 'Zatím není vybraný žádný článek.'
                 : (selectedCount === 1
                     ? 'Vybraný je 1 článek.'
-                    : 'Vybrané jsou ' + selectedCount + ' články.');
+                    : 'Počet vybraných článků: ' + selectedCount + '.');
         }
         actionButtons.forEach((button) => {
             button.disabled = selectedCount === 0;

@@ -28,6 +28,7 @@ require_once __DIR__ . '/rc_content_picker_http.php';
 require_once __DIR__ . '/rc_food_card_integrity_http.php';
 require_once __DIR__ . '/rc_news_integrity_http.php';
 require_once __DIR__ . '/rc_faq_integrity_http.php';
+require_once __DIR__ . '/rc_article_integrity_http.php';
 require_once __DIR__ . '/rc_bulk_trash_http.php';
 require_once __DIR__ . '/rc_board_integrity_http.php';
 require_once __DIR__ . '/shop_http.php';
@@ -10339,6 +10340,10 @@ try {
         $commandScopeIssues[] = 'dříve přístupný článek nejde znovu připnout mimo tým';
     }
     httpIntegrationPrintResult('admin_command_blog_team_http', $commandScopeIssues, $failures);
+    httpIntegrationPrintResult('rc2_article_integrity_http', rcArticleIntegrityHttpChecks(
+        $pdo, $baseUrl, $blogAccessManagerSession, $adminSession, $blogAccessManagerId, $blogAccessCandidateId,
+        $blogAccessTargetId, $blogAccessForeignId, $blogAccessOtherId
+    ), $failures);
     $fetchBlogAccessMemberMap = static function (PDO $pdo, int $blogId): array {
         $stmt = $pdo->prepare(
             "SELECT user_id, member_role
@@ -17404,6 +17409,7 @@ try {
             $articleRow['author_id'],
         ]);
         $createdArticles[] = (int)$pdo->lastInsertId();
+        $createdRedirectPaths[] = BASE_URL . '/' . $sourceBlogSlug . '/' . $articleRow['slug'];
     }
     [$articleId, $articleForeignAttemptId, $articleNoTaxId, $articleEditMoveId, $articleManualMoveId, $articleCreateMoveId] = array_slice($createdArticles, -6);
 

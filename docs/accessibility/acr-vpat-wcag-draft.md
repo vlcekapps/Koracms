@@ -186,6 +186,10 @@ Additional `3.3.3` and `3.3.4` ACR evidence, 2026-07-13: individual outbound rep
 
 Process evidence, 2026-07-10: a retrospective found that earlier podcast expansion commits added accessibility-sensitive forms and ordinary automated tests without a contemporaneous ACR impact record. `build/accessibility_conformance_audit.php` now validates all 55 A/AA rows, matrix/ACR status parity, partial-status traceability, report metadata and change impact. Its negative selftest reproduces a podcast form change with automated evidence but no accessibility review and requires the change to fail. A no-status-change decision must be recorded in `a11y-impact-decisions.md`.
 
+## Doplnění důkazů 2026-12-21: redakční práce s články
+
+[Blog](modules/blog.md) doplňuje důkazy k 1.3.1, 2.4.2, 2.4.4, 2.4.6, 3.2.2, 3.3.1, 3.3.3, 3.3.4, 3.3.7, 4.1.2 a 4.1.3. HTTP test pokrývá odmítnutí celé neplatné akce, obnovu hodnot a neobnovení souhlasu s odstraněním. Test skriptu kontroluje textovou alternativu editoru a oddělení voleb blogů. Bez změny celkového hodnocení, dokud nebude ověřeno také chování s asistivní technologií.
+
 ## Doplnění důkazů 2026-12-21: vyhledávání a osobní zkratky
 
 Widget i stránka vyhledávání popisují požadovanou délku, formulář odlišuje chybu od prázdného výsledku. V administraci mají tlačítka připnutí a odepnutí v názvu i cíl. Po změně zkratky zůstává stejný ovládací prvek a stavová zpráva. Automatické důkazy zahrnují i pozdní odpovědi a návrat k editoru. Datum označuje aktualizaci důkazů, nikoli novou certifikaci. Čitelnost při zvětšení, pořadí fokusu a skutečná oznámení NVDA vyžadují ruční opakování. Stavy kritérií se nemění.

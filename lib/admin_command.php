@@ -294,30 +294,6 @@ function adminCommandSuffix(array $row): string
 }
 
 /**
- * Scope for article suggestions, saved shortcuts and dashboard queries (alias a).
- * A blog without an explicit team remains open to all authors.
- * @return array{sql:string,params:list<int>}
- */
-function adminEditableArticleScope(): array
-{
-    $scope = 'a.deleted_at IS NULL';
-    if (currentUserHasCapability('blog_manage_all')) {
-        return ['sql' => $scope, 'params' => []];
-    }
-    $authorId = adminCommandCurrentUserId();
-    if ($authorId <= 0 || !currentUserHasCapability('blog_manage_own')) {
-        return ['sql' => '1 = 0', 'params' => []];
-    }
-    return [
-        'sql' => $scope . ' AND a.author_id = ?
-            AND EXISTS (SELECT 1 FROM cms_blogs b WHERE b.id = a.blog_id)
-            AND (NOT EXISTS (SELECT 1 FROM cms_blog_members team WHERE team.blog_id = a.blog_id)
-                OR EXISTS (SELECT 1 FROM cms_blog_members m WHERE m.blog_id = a.blog_id AND m.user_id = a.author_id))',
-        'params' => [$authorId],
-    ];
-}
-
-/**
  * @return list<array<string,mixed>>
  */
 function adminCommandSearchContent(PDO $pdo, string $query, int $limit, bool &$partial = false): array

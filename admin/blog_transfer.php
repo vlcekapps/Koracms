@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/layout.php';
 requireLogin(BASE_URL . '/admin/login.php');
+requireModuleEnabled('blog');
 
 const BLOG_TRANSFER_SESSION_KEY = 'blog_transfer_selection';
 
@@ -319,6 +320,7 @@ $categoryMapSelections = [];
 $tagMapSelections = [];
 $manualCategoryAssignments = [];
 $manualTagAssignments = [];
+$slugConflict = '';
 
 if ($selectedTargetBlogId !== null && $targetBlog === null && $targetBlogs !== []) {
     $error = 'Vybraný cílový blog nemůžete použít pro přesun článků.';
@@ -326,6 +328,20 @@ if ($selectedTargetBlogId !== null && $targetBlog === null && $targetBlogs !== [
 }
 
 if ($targetBlog !== null) {
+    $slugs = array_column($articles, 'slug');
+    $counts = array_count_values($slugs);
+    $slots = implode(',', array_fill(0, count($slugs), '?'));
+    $conflicts = $pdo->prepare("SELECT slug FROM cms_articles WHERE blog_id = ? AND slug IN ({$slots})");
+    $conflicts->execute([(int)$targetBlog['id'], ...$slugs]);
+    $taken = array_fill_keys($conflicts->fetchAll(PDO::FETCH_COLUMN), true);
+    foreach ($slugs as $slug) {
+        if ($counts[$slug] > 1 || isset($taken[$slug])) {
+            $slugConflict = 'Slug „' . $slug . '“ se opakuje ve výběru nebo už existuje v cílovém blogu, včetně koše. Upravte slug, výběr článků nebo cílový blog.';
+            $error = $slugConflict;
+            $fieldErrors[] = 'target_blog_id';
+            break;
+        }
+    }
     $targetCategories = blogTransferLoadCategories($pdo, (int)$targetBlog['id']);
     $targetTags = blogTransferLoadTags($pdo, (int)$targetBlog['id']);
     $targetCategoryMap = blogTransferCategoryMapByName($targetCategories);
@@ -453,6 +469,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $error === '') {
             try {
                 $pdo->beginTransaction();
 
+                $lockedArticles = loadTransferableBlogArticles($pdo, $articleIds, true);
+                $before = array_column($articles, null, 'id');
+                if (count($lockedArticles) !== count($articleIds) || !canCurrentUserWriteToBlog((int)$targetBlog['id'])) {
+                    throw new RuntimeException('Články nebo cílový blog již nejsou dostupné.');
+                }
+                foreach ($lockedArticles as $lockedArticle) {
+                    if ($lockedArticle !== ($before[$lockedArticle['id']] ?? null)) {
+                        throw new RuntimeException('Článek se během přesunu změnil.');
+                    }
+                }
                 $targetCategories = blogTransferLoadCategories($pdo, (int)$targetBlog['id']);
                 $targetCategoryMap = blogTransferCategoryMapByName($targetCategories);
                 $targetCategoryMapById = blogTransferCategoryMapById($targetCategories);
@@ -543,6 +569,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $error === '') {
                      WHERE id = ?"
                 );
                 $deleteTags = $pdo->prepare("DELETE FROM cms_article_tags WHERE article_id = ?");
+                $deleteSeries = $pdo->prepare("DELETE FROM cms_blog_series_items WHERE article_id = ?");
                 $insertArticleTag = $pdo->prepare("INSERT IGNORE INTO cms_article_tags (article_id, tag_id) VALUES (?, ?)");
 
                 foreach ($articles as $article) {
@@ -622,11 +649,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $error === '') {
                     ]);
 
                     $deleteTags->execute([$articleId]);
+                    $deleteSeries->execute([$articleId]);
+                    if (blogArticleIsPubliclyReachable($article)) {
+                        $destination = articlePublicPath(['blog_slug' => $targetBlog['slug'], 'slug' => $article['slug']]);
+                        moveArticleRedirect($pdo, articlePublicPath($article), $destination);
+                    }
                     foreach ($newTagIds as $newTagId) {
                         $insertArticleTag->execute([$articleId, $newTagId]);
                     }
                 }
 
+                removeCrossBlogArticleLinks($pdo, $articleIds);
                 $pdo->commit();
                 unset($_SESSION[BLOG_TRANSFER_SESSION_KEY]);
                 clearBlogCache();
@@ -653,7 +686,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $error === '') {
                     'target_blog_id' => (int)($targetBlog['id'] ?? 0),
                     'exception' => $e,
                 ]);
-                $error = 'Přesun článků se nepodařilo dokončit. Zkuste to prosím znovu.';
+                $error = $e instanceof DomainException && $e->getMessage() === 'article_redirect_conflict'
+                    ? 'Některá cílová adresa je již přesměrovaná. Požádejte správce o kontrolu přesměrování. Nic se nepřesunulo.'
+                    : 'Přesun článků se nepodařilo dokončit. Zkuste to prosím znovu.';
             }
         }
     }
@@ -717,7 +752,7 @@ adminHeader('Přesun článků mezi blogy');
       <small id="transfer-target-help" class="field-help">
         Nabízí se jen blogy, do kterých teď smíte zapisovat a které nejsou zdrojem vybraných článků.
       </small>
-      <?php adminRenderFieldError('target_blog_id', $fieldErrors, [], 'Vyberte prosím cílový blog, do kterého se mají články přesunout.'); ?>
+      <?php adminRenderFieldError('target_blog_id', $fieldErrors, [], $slugConflict ?: 'Vyberte prosím cílový blog, do kterého se mají články přesunout.'); ?>
       <div class="button-row admin-action-row">
         <button type="submit" class="btn">Načíst možnosti převodu</button>
       </div>
@@ -751,7 +786,7 @@ adminHeader('Přesun článků mezi blogy');
   </table>
 </section>
 
-<?php if ($targetBlog !== null): ?>
+<?php if ($targetBlog !== null && $slugConflict === ''): ?>
   <form method="post" action="blog_transfer.php" novalidate>
     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
     <input type="hidden" name="target_blog_id" value="<?= (int)$targetBlog['id'] ?>">
@@ -897,8 +932,9 @@ adminHeader('Přesun článků mezi blogy');
       <?php endif; ?>
     </fieldset>
 
+    <p id="transfer-impact" class="field-help">Přesun zruší zařazení do původních sérií a ruční vazby mezi články v různých blozích. Vzájemné odkazy přesouvaných článků zůstanou. Staré adresy veřejných článků budou přesměrovány.</p>
     <div class="button-row">
-      <button type="submit" class="btn btn-success">Přesunout články</button>
+      <button type="submit" class="btn btn-success" aria-describedby="transfer-impact">Přesunout články</button>
       <a href="blog_transfer.php?cancel=1" class="btn">Zrušit</a>
     </div>
   </form>

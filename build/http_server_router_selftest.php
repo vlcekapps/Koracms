@@ -354,8 +354,12 @@ try {
     httpServerRouterSelfTestAssertRoute($appmarketPublishRoute, 'appmarket-publish', '/appmarket/publish.php');
 
     $blogArticleRoute = httpServerRouterSelfTestFetchJson($baseUrl . '/blog/testovaci-clanek');
-    httpServerRouterSelfTestAssertRoute($blogArticleRoute, 'blog-article', '/blog/article.php');
+    httpServerRouterSelfTestAssertRoute($blogArticleRoute, 'blog-router', '/blog_router.php');
+    httpServerRouterSelfTestAssert(($blogArticleRoute['get']['blog_slug'] ?? '') === 'blog', 'Default blog lost its slug.');
     httpServerRouterSelfTestAssert(($blogArticleRoute['get']['slug'] ?? '') === 'testovaci-clanek', 'Blog article slug was not routed.');
+    $legacyArticleRoute = httpServerRouterSelfTestFetchJson($baseUrl . '/blog/article.php?id=17');
+    httpServerRouterSelfTestAssertRoute($legacyArticleRoute, 'blog-article', '/blog/article.php');
+    httpServerRouterSelfTestAssert(($legacyArticleRoute['get']['id'] ?? '') === '17', 'Legacy article ID was not preserved.');
 
     $blogPageRoute = httpServerRouterSelfTestFetchJson($baseUrl . '/snd/stranka/o-projektu?preview=1');
     httpServerRouterSelfTestAssertRoute($blogPageRoute, 'blog-router', '/blog_router.php');

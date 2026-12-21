@@ -448,6 +448,12 @@ Administrace používá capability model – uživatelé vidí jen to, co potře
 
 Fronta **Ke schválení** sjednocuje čekající obsah, komentáře a rezervace na jednom místě.
 
+### Práce s články
+
+Články ve dvou blozích mohou mít stejný slug. Například `/blog/vylet` a `/cesty/vylet` se vyhodnocují nezávisle, včetně náhledu před publikací.
+
+V přehledu, editoru i při kopírování a hromadných změnách platí pro autory stejná pravidla vlastnictví a členství v týmu blogu. Pokud některý vybraný článek už není přístupný, celá hromadná změna se zastaví. Editor po validační chybě znovu nabídne rozepsaný obsah. Smazání sdíleného obrázku nepoškodí další článek ani obnovitelnou kopii v koši.
+
 ### Hledání na webu
 
 Widget i stránka `/search.php` používají dotaz o délce 2 až 200 znaků. Znaky `%` a `_` se hledají jako součást textu. Pokud některá část webu není dostupná, stránka na neúplné výsledky upozorní. Počet se vztahuje k zobrazeným položkám, nikoli ke všem shodám v databázi.
@@ -930,6 +936,8 @@ Totéž platí i pro veřejné rezervace: rezervační formulář nově odmítne
 
 ## Nginx
 
+Při aktualizaci odstraňte starší samostatné pravidlo pro `/blog/{slug}` směřující přímo na `/blog/article.php?slug=...`. Také výchozí blog má používat obecné pravidlo pro dvojici blog a článek přes `blog_router.php`, aby se neztratil kontext blogu.
+
 Kora CMS obsahuje `.htaccess` pro Apache. Při nasazení na Nginx použijte jako základ tuto konfiguraci:
 
 ```nginx
@@ -992,7 +1000,6 @@ server {
     }
     location ~ ^/authors/?$ { rewrite ^ /authors/index.php last; }
     location ~ ^/author/([a-z0-9\-]+)/?$ { rewrite ^/author/(.+?)/?$ /author.php?slug=$1 last; }
-    location ~ ^/blog/([a-z0-9\-]+)/?$ { rewrite ^/blog/(.+?)/?$ /blog/article.php?slug=$1 last; }
     location ~ ^/board/kategorie/([a-z0-9\-]+)/?$ { rewrite ^/board/kategorie/(.+?)/?$ /board/index.php?category_slug=$1 last; }
     location ~ ^/board/([a-z0-9\-]+)/?$ { rewrite ^/board/(.+?)/?$ /board/document.php?slug=$1 last; }
     location ~ ^/chat/tema/([a-z0-9\-]+)/?$ { rewrite ^/chat/tema/(.+?)/?$ /chat/index.php?topic_slug=$1 last; }

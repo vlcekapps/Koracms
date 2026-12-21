@@ -1,5 +1,20 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Blog: práce s články, 2026-12-21
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-123 | P1 | Výpis, přímý editor, duplikace a přesun neověřovaly stejně vlastnictví, původní tým a koš. | Společný rozsah oprávnění, ověření zdroje při zápisu i cílového blogu při přesunu. |
+| RC2-124 | P1 | Hromadná změna mohla zasáhnout jen část výběru nebo místo publikace předat koncept ke schválení. | Ověření celého výběru pod zámkem, odmítnutí nepovoleného přechodu a odlišení skutečného počtu změn. |
+| RC2-125 | P1 | Smazání obrázku mohlo poškodit další kopii. Při selhání uložení mohly zůstat dílčí změny. | Transakce včetně vazeb, úklid původního souboru až po potvrzení změny a kontrole všech odkazů včetně koše. |
+| RC2-126 | P2 | Editor po chybě ztrácel hodnoty a nepřesně označoval chybná pole. | Jednorázová obnova bez potvrzení mazání, popsané chyby a textové pole i bez vizuálního editoru. |
+| RC2-127 | P2 | Přepnutí blogu zaměňovalo výběry, názvy kategorií a štítků se vkládaly do HTML a nabídka zahrnovala ukončené články. | Oddělená paměť podle zobrazeného blogu, názvy jako text a kontrola konce publikace i při uložení. |
+| RC2-128 | P2 | Počítadlo přečtení měnilo datum redakční úpravy. | Čtení nemění čas úpravy a čítač nevstupuje do kontroly souběžného zápisu. |
+| RC2-129 | P1 | Veřejný detail i náhled hledaly článek podle slugu bez blogu. | Společné směrování včetně `/blog/`, načítání podle blogu a slugu a test dvou odlišných článků včetně konceptu. |
+| RC2-130 | P1 | Přesun nechával staré série, neplatná propojení a nefunkční veřejné adresy. Kolizi slugu nevysvětlil. | Kontrola slugu před potvrzením, popis dopadu, zachování vzájemných vazeb, transakční přesměrování včetně návratu i odmítnutí konfliktu. |
+
+Důkazy: `rc2_article_integrity_http`, `article_write_integrity_guardrails`, `build/rc_editor_autosave_selftest.js` a jednotkové testy. Bez změny schématu. Ruční scénáře jsou v ACR příloze Blog.
+
 ## Hledání, paleta a zkratky, 2026-12-21
 
 | ID | Priorita | Nález | Oprava |
