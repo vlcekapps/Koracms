@@ -586,9 +586,77 @@ function rc2ModuleRevisionHttpChecks(PDO $pdo, string $baseUrl): array
                 $issues[] = $module . ': confirmed trash purge damaged an active fixture or its revision';
             }
         }
+        $articleId = $articles['author'];
+        $history = '/admin/revisions.php?type=article&id=' . $articleId;
+        $url = $baseUrl . BASE_URL . $history;
+        $cookie = $sessions['author']['cookie'];
+        $title = 'Žluťoučký <pokus> & "citace"';
+        $pdo->prepare('UPDATE cms_articles SET title = ? WHERE id = ?')->execute([$title, $articleId]);
+        $pdo->prepare("UPDATE cms_users SET first_name = '', last_name = '' WHERE id = ?")->execute([$users['editor']]);
+        $addRevision = $pdo->prepare("INSERT INTO cms_revisions
+            (entity_type,entity_id,field_name,old_value,new_value,user_id,created_at)
+            VALUES ('article',?,?,?,?,?,'2020-03-01 09:00:00')");
+        $long = str_repeat('Dlouhý text & obsah. ', 600);
+        $addRevision->execute([$articleId, 'content', $long . 'konec před', $long . 'konec po', $users['editor']]);
+        $longId = (int)$pdo->lastInsertId();
+        for ($i = 1; $i <= 49; $i++) {
+            $addRevision->execute([$articleId, 'title', 'před ' . $i, $title, $users['editor']]);
+        }
+        $addRevision->execute([$articleId, 'preview_token', $prefix . '-token', 'token', null]);
+        $tokenId = (int)$pdo->lastInsertId();
+        $first = fetchUrl($url, $cookie, 0);
+        $last = fetchUrl($url . '&strana=3', $cookie, 0);
+        $escapedTitle = h('Historie revizí – ' . $title . ' (strana 1 z 3)');
+        if (httpIntegrationStatusCode($first) !== 200 || !str_contains($first['body'], '<title>' . $escapedTitle)
+            || !str_contains($first['body'], '<h1>' . $escapedTitle . '</h1>')
+            || !str_contains($first['body'], 'Celkem změn polí: 51.')
+            || !str_contains($first['body'], 'Stránkování historie revizí')
+            || !str_contains($first['body'], h(BASE_URL . $history . '&strana=2'))
+            || !str_contains($first['body'], 'Uživatel č. ' . $users['editor'])
+            || str_contains($first['body'] . $last['body'], $prefix . '-editor@example.test')
+            || str_contains($first['body'] . $last['body'], $prefix . '-token')
+            || str_contains($first['body'], 'id="revize-' . $longId . '"')
+            || httpIntegrationStatusCode($last) !== 200
+            || !str_contains($last['body'], 'id="revize-' . $longId . '"')
+            || !str_contains($last['body'], h(BASE_URL . $history . '&revize=' . $longId . '&strana=3'))
+            || str_contains($last['body'], 'Dlouhý text')) {
+            $issues[] = 'Revision list must escape headings once, omit email/tokens, page by date and ID and defer long values.';
+        }
+        $detail = fetchUrl($url . '&revize=' . $longId . '&strana=3', $cookie, 0);
+        if (httpIntegrationStatusCode($detail) !== 200 || !httpIntegrationHeaderContains($detail, 'Cache-Control', 'no-store')
+            || !str_contains($detail['body'], h(BASE_URL . $history . '&strana=3#revize-' . $longId))
+            || !str_contains($detail['body'], 'Původní hodnota') || !str_contains($detail['body'], 'Nová hodnota')
+            || !str_contains(strip_tags($detail['body']), h($long . 'konec před'))
+            || !str_contains(strip_tags($detail['body']), h($long . 'konec po'))
+            || str_contains($detail['body'], $prefix . '-editor@example.test')) {
+            $issues[] = 'Revision comparison must include both complete values, private headers and the correct return anchor.';
+        }
+        foreach (['before', 'after'] as $side) {
+            if (substr_count($detail['body'], 'id="revision-' . $side . '"') !== 1
+                || !str_contains($detail['body'], 'href="#revision-' . $side . '"')
+                || !str_contains($detail['body'], 'aria-labelledby="revision-' . $side . '-heading"')
+                || substr_count($detail['body'], 'id="revision-' . $side . '-heading"') !== 1) {
+                $issues[] = 'Revision comparison needs a unique jump target and a named section for ' . $side;
+            }
+        }
+        foreach ([$url . '&revize=' . $tokenId, $url . '&revize[]=1',
+            $baseUrl . BASE_URL . '/admin/revisions.php?type=article&id=' . $articles['editor'] . '&revize=' . $longId,
+            $baseUrl . BASE_URL . '/admin/revisions.php?type=place&id=' . $placeId . '&revize=' . $longId] as $unavailableUrl) {
+            $unavailable = fetchUrl($unavailableUrl, $sessions['editor']['cookie'], 0);
+            if (httpIntegrationStatusCode($unavailable) !== 404 || str_contains($unavailable['body'], $prefix . '-token')
+                || str_contains($unavailable['body'], 'Dlouhý text') || !str_contains($unavailable['body'], 'Zpět na historii revizí')) {
+                $issues[] = 'Revision detail must not load a token, malformed selection or unrelated changes.';
+            }
+        }
+        $check($history . '&revize=' . $longId, $sessions['moderator']['cookie'], 403, false);
+        $post = postUrl($url, [], $cookie, 0);
+        if (httpIntegrationStatusCode($post) !== 405) {
+            $issues[] = 'Revision history must be read-only.';
+        }
         saveSetting('module_blog', '0');
         clearSettingsCache();
         $check('/admin/revisions.php?type=article&id=' . $articles['author'], $sessions['editor']['cookie'], 403, false);
+        $check($history . '&revize=' . $longId, $cookie, 403, false);
     } finally {
         foreach ($settings as $key => $value) {
             saveSetting($key, $value);

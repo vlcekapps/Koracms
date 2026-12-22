@@ -186,6 +186,10 @@ Additional `3.3.3` and `3.3.4` ACR evidence, 2026-07-13: individual outbound rep
 
 Process evidence, 2026-07-10: a retrospective found that earlier podcast expansion commits added accessibility-sensitive forms and ordinary automated tests without a contemporaneous ACR impact record. `build/accessibility_conformance_audit.php` now validates all 55 A/AA rows, matrix/ACR status parity, partial-status traceability, report metadata and change impact. Its negative selftest reproduces a podcast form change with automated evidence but no accessibility review and requires the change to fail. A no-status-change decision must be recorded in `a11y-impact-decisions.md`.
 
+## Doplnění důkazů 2026-12-22: historie změn a titulky
+
+Společná administrace zobrazuje název jako text. Historie uvádí původní i novou hodnotu, pojmenované stránkování a cíle skoků (1.3.1, 1.4.1, 2.4.2, 2.4.4, 2.4.6). Automatické důkazy a omezení uvádí [příloha Blog](modules/blog.md). Ruční testy RC2-144 až RC2-148 zůstávají otevřené; hodnocení produktu se nemění.
+
 ## Doplnění důkazů 2026-12-22: převody redakčního obsahu
 
 Pro 1.3.1, 2.4.4, 3.3.1–3.3.4 a 4.1.3 přibyla kontrola obou směrů převodu s aktuální cílovou adresou, chybovou zprávou, návratem a jednorázovým souhlasem. [Příloha Blog](modules/blog.md) uvádí rozsah automatických důkazů. Ověření čtečkou, klávesnicí a reflow (1.4.10) zůstává otevřené; hodnocení produktu se nemění.

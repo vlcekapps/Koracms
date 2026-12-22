@@ -13,7 +13,7 @@ $fail = static function (int $status, string $title, string $message) use ($isHe
     http_response_code($status);
     header('Content-Type: text/html; charset=UTF-8');
     if (!$isHeadRequest) {
-        adminHeader(h($title));
+        adminHeader($title);
         echo '<p class="error">' . h($message) . '</p><p><a href="shop_orders.php">Zpět na objednávky</a></p>';
         adminFooter();
     }

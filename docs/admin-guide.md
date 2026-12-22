@@ -598,6 +598,16 @@ Trvalé smazání odkazu otevřete přes jeho editaci. Kontrolní blok ukáže n
 
 V přehledech `Statické stránky` a `Články` se pro převod obsahu dál zobrazuje šipka jako vizuální vodítko, ale pro čtečky obrazovky je nově skrytá. Asistivní technologie tak hlásí jen samotnou akci `Článek` nebo `Stránka`, ne dekorativní symbol před ní.
 
+### Historie revizí
+
+V editoru otevřete **Historii revizí** (u některých modulů **Historii změn**). Najdete zde změny jednotlivých polí, nikoli souhrnné verze celého záznamu. Když současně upravíte název a text článku, uvidíte dvě změny. Přehled řadí nejnovější změny nahoru a zobrazuje jich dvacet na stránce. Odkaz **Starší změny** vede dál do historie.
+
+- Krátké hodnoty můžete přečíst přímo v seznamu. U dlouhých se místo zkrácené ukázky zobrazí počty znaků před úpravou a po ní.
+- **Porovnat celé hodnoty** otevře obě znění včetně případných HTML značek jako text. Nadpisy **Původní hodnota** a **Nová hodnota** lze procházet čtečkou. Odkazy nad nimi vedou na začátek změněného úseku. Zvýraznění sahá od prvního do posledního rozdílu, takže mezi více úpravami může zahrnout i shodná slova.
+- **Zpět na přehled změn** vrátí na původní stránku ke konkrétní změně. Historie slouží ke čtení, nikoli k automatickému přepsání záznamu. Pokud je záznam v Koši, nevede z historie odkaz do jeho editoru.
+
+Účet bez vyplněného jména poznáte podle čísla místo e-mailové adresy. Přístup k porovnání vyžaduje stejná oprávnění jako zobrazení historie daného záznamu. Pokud načtení selže, zobrazí se možnost zkusit to znovu, nikoli zpráva o prázdné historii.
+
 ### Převod článku a stránky
 
 Nejdřív uložte úpravy. Převádí se **poslední uložená verze**, nikoli rozepsaný text. Potřebujete zapnutý Blog, oprávnění spravovat sdílený obsah a možnost zapisovat do cílového blogu. U globální stránky je cílem výchozí blog.

@@ -215,6 +215,10 @@ Poznámka k `3.3.3` a `3.3.4` z 2026-07-13: odeslání individuální e-mailové
 
 Procesní poznámka z 2026-07-10: retrospektiva Podcastů odhalila, že nové formuláře mohly projít běžnými testy bez současného ACR rozhodnutí. Nový conformance audit a jeho negativní selftest nyní reprodukují právě tento drift a blokují citlivou změnu bez úpravy hlavních accessibility dokumentů nebo záznamu v `a11y-impact-decisions.md` a bez automatizovaného důkazu.
 
+## Společná historie změn a titulky (2026-12-22)
+
+Pro 1.3.1, 1.4.1, 2.4.2, 2.4.4 a 2.4.6 doplňují unit testy a `rc2_module_revisions_http` kontrolu úplnosti obou hodnot, názvu stránky, číslovaných odkazů a navigace mezi změnami. Pro 1.4.3, 1.4.10, 2.1.1 a 2.4.7 je nutné také [ruční ověření](manual-test-protocol.md) ve výsledném rozhraní.
+
 ## Převody článků a stránek (2026-12-22)
 
 Pro 3.3.4 ověřuje `content_conversion_error_prevention_http` odmítnutí neaktuálního souhlasu bez zápisu, kontrolu cíle a zachování zdroje v Koši. Pro 1.3.1, 2.4.4, 3.3.1–3.3.3 a 4.1.3 doplňuje `content_conversion_error_prevention_guardrails` strukturální kontrolu formuláře. Samotné CSS není důkazem splnění 1.4.10. Ruční ověření: [RC2-138 až RC2-143](manual-test-protocol.md).

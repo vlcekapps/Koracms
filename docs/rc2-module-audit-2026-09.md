@@ -1,5 +1,17 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Titulky administrace a společná historie revizí, 2026-12-22
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-144 | P1 | Společná hlavička vkládala dynamický název do titulku a hlavního nadpisu bez jednotného ošetření. | Hlavička přijímá prostý text a escapuje jej jednou. Objednávka a chybový stav dokladu už název neescapují předem. |
+| RC2-145 | P2 | Historie uváděla počet nejvýše 50 načtených řádků jako celkový a starší změny nešlo otevřít. | Počet všech viditelných změn polí, stránky po 20, shodné pořadí při stejném čase podle ID. Chyba načtení má vlastní stav. |
+| RC2-146 | P2 | Porovnání končilo po přibližně 500 částech textu, často ještě před první změnou. | Samostatné úplné hodnoty, odkazy na začátek změněného úseku a návrat na položku. Seznam nečte celé dlouhé texty. |
+| RC2-147 | P2 | Historie u účtu bez jména používala e-mail. | Číslo účtu místo adresy. Detail po kontrole oprávnění váže ID změny na konkrétní typ a záznam, stejně jako seznam vynechává staré tokeny náhledu. |
+| RC2-148 | P2 | Zkrácený výpis změn v široké tabulce postrádal textové rozlišení hodnot a vlastní barvy nepočítaly s tmavým režimem. | Seznam s nadpisy, textové popisky obou hodnot, názvy odkazů obsahující pole a číslo změny, barvy pro oba režimy a zalamování textu. |
+
+Rozsah: společná hlavička a 15 typů obsahu v `revisionEntityDefinitions()`. Beze změny ukládání revizí, schématu, instalace, migrací a veřejných URL. Důkazy: unit testy `revisionComparisonHtml`, `rc2_module_revisions_http`, runtime audit a [protokol ACR](accessibility/manual-test-protocol.md). Ruční test s NVDA zůstává otevřený.
+
 ## Převod článků a statických stránek, 2026-12-22
 
 | ID | Priorita | Nález | Oprava |

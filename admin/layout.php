@@ -260,6 +260,8 @@ function adminRegisterNavUrls(array $items, array &$knownUrls): void
 
 function adminHeader(string $pageTitle): void
 {
+    // Callers supply plain text, including titles entered by editors.
+    $pageTitle = h($pageTitle);
     $siteName = h(getSetting('site_name', 'Kora CMS'));
     $baseUrl = BASE_URL;
     $pdo = db_connect();

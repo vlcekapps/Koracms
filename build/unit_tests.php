@@ -3103,8 +3103,28 @@ assert_equals(
 );
 assert_equals('Naplánováno', pagePublicationLabel('scheduled'), 'Stránka před začátkem publikace');
 assert_equals('Publikace skončila', pagePublicationLabel('expired'), 'Stránka po skončení publikace');
+require_once dirname(__DIR__) . '/lib/revisions.php';
+$revisionLongPrefix = str_repeat('Dlouhý odstavec s českou diakritikou. ', 600);
+foreach ([
+    ['Stejné', 'Stejné', false, false],
+    ['0', '', true, false],
+    ['', '0', false, true],
+    ['Název', 'Celý název', true, true],
+    ['Dům', 'Dům navíc', false, true],
+    ['č', 'ř', true, true],
+    ['á konec', 'š konec', true, true],
+    ['<em>Text</em> & "citace"', '<b>Text</b> & "citace"', true, true],
+    [$revisionLongPrefix . 'rok 2025', $revisionLongPrefix . 'rok 2026', true, true],
+] as $index => [$oldText, $newText, $deletion, $insertion]) {
+    $comparison = revisionComparisonHtml($oldText, $newText);
+    foreach (['before' => [$oldText, $deletion], 'after' => [$newText, $insertion]] as $side => [$expectedText, $changed]) {
+        assert_equals(h($expectedText), strip_tags($comparison[$side]), "Revize {$index}: úplná a bezpečně vypsaná hodnota {$side}");
+        assert_equals($changed, str_contains($comparison[$side], 'id="revision-' . $side . '"'), "Revize {$index}: cíl skoku {$side}");
+    }
+    assert_equals([$deletion, $insertion], [$comparison['hasDeletion'], $comparison['hasInsertion']], "Revize {$index}: odkazy na změny");
+}
+assert_contains('>6</ins>', $comparison['after'], 'Revize zvýrazní i změnu za dlouhou shodnou částí');
 if (in_array('sqlite', PDO::getAvailableDrivers(), true)) {
-    require_once dirname(__DIR__) . '/lib/revisions.php';
     $pageDb = new PDO('sqlite::memory:');
     $pageDb->exec('CREATE TABLE cms_revisions (entity_type TEXT, field_name TEXT)');
     $pageDb->exec("INSERT INTO cms_revisions VALUES ('page', 'preview_token'), ('page', 'title'), ('article', 'title')");

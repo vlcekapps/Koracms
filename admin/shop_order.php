@@ -184,7 +184,7 @@ $stmt->execute([$orderId]);
 $events = $stmt->fetchAll();
 $states = shopStates();
 $pendingForeign = $order['country_code'] !== 'CZ' && empty($order['tax_verified_at']);
-adminHeader('Objednávka ' . h((string)$order['order_number']));
+adminHeader('Objednávka ' . (string)$order['order_number']);
 ?>
 <p class="button-row"><a href="shop_orders.php">Zpět na objednávky</a><a href="shop.php">Produkty</a><a href="shop_settings.php">Nastavení</a></p>
 <?php if ($success !== ''): ?><p class="success" role="status"><?= h($success) ?></p><?php endif; ?>

@@ -2,6 +2,8 @@
 
 // Revize obsahu – ukládá snapshoty textových polí před každou úpravou
 
+const REVISION_PREVIEW_LENGTH = 180;
+
 /** @return array<string,array{table:string,label:string,title_col:string,back:string,module:string,capability:string}> */
 function revisionEntityDefinitions(): array
 {
@@ -105,36 +107,86 @@ function saveRevision(PDO $pdo, string $entityType, int $entityId, array $oldVal
     }
 }
 
-/**
- * Načte historii revizí pro danou entitu.
- *
- * @return list<array{
- *   id:int,
- *   field_name:string,
- *   old_value:string,
- *   new_value:string,
- *   created_at:string,
- *   user_name:string
- * }> Pole revizí seřazených od nejnovější
- */
-function loadRevisions(PDO $pdo, string $entityType, int $entityId, int $limit = 50): array
+// The count, previews and full detail must all exclude historical preview tokens.
+function revisionScopeSql(): string
 {
-    try {
-        $stmt = $pdo->prepare(
-            "SELECT r.id, r.field_name, r.old_value, r.new_value, r.created_at,
-                    COALESCE(NULLIF(TRIM(CONCAT(u.first_name, ' ', u.last_name)), ''), u.email, 'Systém') AS user_name
-             FROM cms_revisions r
-             LEFT JOIN cms_users u ON u.id = r.user_id
-             WHERE r.entity_type = ? AND r.entity_id = ? AND r.field_name <> 'preview_token'
-             ORDER BY r.created_at DESC, r.id DESC
-             LIMIT ?"
-        );
-        $stmt->execute([$entityType, $entityId, $limit]);
-        return $stmt->fetchAll();
-    } catch (\PDOException $e) {
-        revisionLogError('load', $entityType, $entityId, $e);
-        return [];
+    return "r.entity_type = ? AND r.entity_id = ? AND r.field_name <> 'preview_token'";
+}
+
+/**
+ * Short previews avoid loading a page of LONGTEXT pairs into memory.
+ * @return list<array{id:int,field_name:string,old_value:string,new_value:string,old_length:int,new_length:int,created_at:string,user_name:string}>
+ */
+function loadRevisions(PDO $pdo, string $entityType, int $entityId, int $limit = 50, int $offset = 0, ?int $revisionId = null, bool $preview = false): array
+{
+    $length = REVISION_PREVIEW_LENGTH;
+    $values = $preview ? "LEFT(r.old_value, {$length}) AS old_value, LEFT(r.new_value, {$length}) AS new_value" : 'r.old_value, r.new_value';
+    $scope = revisionScopeSql();
+    $params = [$entityType, $entityId];
+    if ($revisionId !== null) {
+        $scope .= ' AND r.id = ?';
+        $params[] = $revisionId;
     }
+    $stmt = $pdo->prepare(
+        "SELECT r.id, r.field_name, {$values}, r.created_at,
+                CHAR_LENGTH(r.old_value) AS old_length, CHAR_LENGTH(r.new_value) AS new_length,
+                COALESCE(NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''),
+                         CONCAT('Uživatel č. ', r.user_id), 'Systém') AS user_name
+         FROM cms_revisions r
+         LEFT JOIN cms_users u ON u.id = r.user_id
+         WHERE {$scope}
+         ORDER BY r.created_at DESC, r.id DESC
+         LIMIT ? OFFSET ?"
+    );
+    $stmt->execute([...$params, $limit, $offset]);
+    $rows = $stmt->fetchAll();
+    foreach ($rows as &$row) {
+        foreach (['id', 'old_length', 'new_length'] as $key) {
+            $row[$key] = (int)$row[$key];
+        }
+        $row['old_value'] = (string)$row['old_value'];
+        $row['new_value'] = (string)$row['new_value'];
+    }
+    return $rows;
+}
+
+/**
+ * Keep the full text, marking the span from the first to the last change.
+ * Compare bytes in linear time, then align both cuts to UTF-8 boundaries.
+ * @return array{before:string,after:string,hasDeletion:bool,hasInsertion:bool} Escaped HTML with optional jump targets.
+ */
+function revisionComparisonHtml(string $old, string $new): array
+{
+    if ($old === $new) {
+        return ['before' => h($old), 'after' => h($new), 'hasDeletion' => false, 'hasInsertion' => false];
+    }
+    $oldEnd = strlen($old);
+    $newEnd = strlen($new);
+    $start = 0;
+    while ($start < $oldEnd && $start < $newEnd && $old[$start] === $new[$start]) {
+        $start++;
+    }
+    while ($start > 0 && $start < $oldEnd && (ord($old[$start]) & 0xC0) === 0x80) {
+        $start--;
+    }
+    while ($oldEnd > $start && $newEnd > $start && $old[$oldEnd - 1] === $new[$newEnd - 1]) {
+        $oldEnd--;
+        $newEnd--;
+    }
+    while ($oldEnd < strlen($old) && (ord($old[$oldEnd]) & 0xC0) === 0x80) {
+        $oldEnd++;
+        $newEnd++;
+    }
+    $prefix = h(substr($old, 0, $start));
+    $suffix = h(substr($old, $oldEnd));
+    $deleted = h(substr($old, $start, $oldEnd - $start));
+    $inserted = h(substr($new, $start, $newEnd - $start));
+    return [
+        'hasDeletion' => $deleted !== '',
+        'hasInsertion' => $inserted !== '',
+        'before' => $prefix . ($deleted === '' ? '' : '<del class="revision-diff__delete" id="revision-before" tabindex="-1">' . $deleted . '</del>') . $suffix,
+        'after' => $prefix . ($inserted === '' ? '' : '<ins class="revision-diff__insert" id="revision-after" tabindex="-1">' . $inserted . '</ins>') . $suffix,
+    ];
 }
 
 function removePagePreviewTokenRevisions(PDO $pdo): int

@@ -16540,9 +16540,9 @@ foreach ([
     '.table-row--scheduled',
     '.table-cell--detail',
     '.table-cell--prewrap',
-    '.revision-diff-cell',
+    '.revision-list',
     '.revision-diff',
-    '.revision-diff--details',
+    '.revision-context',
     '.revision-diff__delete',
     '.revision-diff__insert',
     '.admin-thumb',
@@ -17535,10 +17535,16 @@ foreach ([
         'source' => $revisionsAdminSource,
         'fragments' => [
             'class="admin-stack-sm"',
-            'class="revision-diff-cell"',
-            'class="revision-diff revision-diff--details"',
-            'class="revision-diff__delete"',
-            'class="revision-diff__insert"',
+            'class="revision-list"',
+            'class="revision-diff"',
+            'Původní hodnota',
+            'Nová hodnota',
+            'Porovnat celé hodnoty',
+            'Stránkování historie revizí',
+            'aria-labelledby="revision-<?= $side ?>-heading"',
+            'revisionComparisonHtml(',
+            'href="#revision-before"',
+            'href="#revision-after"',
         ],
     ],
     'review queue' => [
@@ -24158,6 +24164,18 @@ $rc2AccessPosition = strpos($rc2RevisionEndpoint, 'canReadEntityRevisions(');
 $rc2ReadPosition = strpos($rc2RevisionEndpoint, 'loadRevisions(');
 if ($rc2AccessPosition === false || $rc2ReadPosition === false || $rc2AccessPosition >= $rc2ReadPosition) {
     $rc2ModuleIssues[] = 'Revision authorization must precede history loading.';
+}
+if (!str_contains($adminLayoutSource, '$pageTitle = h($pageTitle);')
+    || !str_contains($rc2RevisionEndpoint, 'requireReadOnlyHttpMethod();')
+    || !str_contains($rc2RevisionEndpoint, 'revisionScopeSql()')
+    || !str_contains($rc2RevisionEndpoint, 'http_response_code(503)')
+    || !str_contains($revisionsSource, "r.field_name <> 'preview_token'")
+    || !str_contains($revisionsSource, 'r.entity_type = ? AND r.entity_id = ?')
+    || !str_contains($revisionsSource, 'AND r.id = ?')
+    || !str_contains($revisionsSource, 'class="revision-diff__delete" id="revision-before"')
+    || !str_contains($revisionsSource, 'class="revision-diff__insert" id="revision-after"')
+    || str_contains($revisionsSource, 'u.email')) {
+    $rc2ModuleIssues[] = 'Revision history needs escaped admin titles, scoped reads, private author labels and accessible comparisons.';
 }
 foreach ([
     'food/order.php' => 'foodValidateOrderQuantities(',

@@ -448,6 +448,10 @@ Administrace používá capability model – uživatelé vidí jen to, co potře
 
 Fronta **Ke schválení** sjednocuje čekající obsah, komentáře a rezervace na jednom místě.
 
+### Historie změn
+
+V editoru otevřete **Historii revizí**. Každá položka zachycuje změnu jednoho pole, takže jedno uložení může vytvořit více položek. Přehled je stránkovaný. Volba **Porovnat celé hodnoty** ukáže i změny na konci dlouhých článků a umožní návrat na konkrétní místo v seznamu. [Postup a význam zvýraznění](docs/admin-guide.md#historie-revizí).
+
 ### Práce se statickými stránkami
 
 V přehledu stránek rozlišíte naplánovanou a ukončenou publikaci od právě dostupných stránek. Odkaz na web vede na uloženou veřejnou adresu, náhled ukazuje uloženou verzi. Po chybě formuláře se rozpracované hodnoty vrátí do příslušné karty. Při aktualizaci po záloze spusťte `migrate.php`: odstraní z historie stránek staré technické revize náhledových tokenů, nikoli revize textu.

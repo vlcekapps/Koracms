@@ -213,6 +213,13 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 3. S pomocí vývojáře připravte starší koncept s `__chk_confirm_newsletter_send_1: "1"` nebo jiným původním potvrzením. Obnova nesmí převzít souhlas ani přepsat odesílanou hodnotu checkboxu přímým starším klíčem; musí vyžadovat čerstvou kontrolu i při existujícím zaškrtnutí. Ověřte také vlastní název označený `data-autosave-confirmation` a potvrzení připojené atributem `form`; samostatné formuláře na stejné stránce nesmí změnit stav.
 4. Po obnově bez nového potvrzení vyvolejte pouze bezpečné serverové odmítnutí, například prázdné nebo nepotvrzené odeslání testovacího newsletteru. Musí se oznámit field-level chyba a nesmí vzniknout rozesílka ani historie. Zopakujte obnovu po návratu z přihlášení; ověřte zachovaný obsah, nepřevzaté potvrzení a možnost jej vědomě zaškrtnout znovu.
 
+### Historie změn a titulky administrace (RC2-144 až RC2-148)
+
+1. V testovacím článku použijte v názvu uvozovky, znak & a text v lomených závorkách. Ověřte v názvu okna a v nadpisu historie totožný název bez zdvojených entit.
+2. S NVDA a Firefoxem projděte seznam s více než 20 změnami pomocí nadpisů a seznamu odkazů. Rozlište dvě změny téhož pole, přejděte na druhou stránku a otevřete jednu z nich.
+3. Pouze klávesnicí ověřte skoky na koncový rozdíl dlouhého textu, čtení původní i nové hodnoty a návrat do správného místa v seznamu. Zkuste i přidání do prázdného pole a vymazání celé hodnoty.
+4. Při zvětšení 200–400 % ověřte dlouhý název, adresu bez mezer a fokus odkazů. Ve světlém, tmavém i vynuceném barevném režimu musí být obě hodnoty rozlišitelné bez spoléhání na barvu.
+
 ### Převody článků a stránek (RC2-138 až RC2-143)
 
 Použijte testovací blog, vlastní koncepty a NVDA s Firefoxem. Projděte oba směry převodu bez myši.

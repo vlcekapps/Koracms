@@ -4,6 +4,17 @@ Stav: modulová příloha k hlavnímu WCAG/ACR draftu pro Kora CMS.
 
 Tento dokument hodnotí Blog jako součást produktu Kora CMS podle WCAG 2.2 Level AA. Nejde o právní certifikaci. Cílem je prakticky popsat pokryté obrazovky, automatické důkazy, ruční scénáře a místa, kde odpovědnost přechází z CMS na autora obsahu.
 
+## Doplnění RC2: společná historie změn (22. 12. 2026)
+
+Rozsah: historie polí článku i stránky a ostatní typy ze společného registru revizí. Text historie je zdrojový obsah, nikoli náhled veřejné šablony. Jádro administrace odpovídá za bezpečné zobrazení názvu, orientaci v historii a čitelnost hodnot.
+
+- **1.3.1, 1.4.1, 1.4.3:** změny jsou seřazené v seznamu s nadpisy. Původní a nová hodnota mají vlastní textové označení. Barva není jediným rozlišením; zvýraznění používá dvojice barev pro oba režimy administrace.
+- **2.4.2, 2.4.4, 2.4.6:** titulek a hlavní nadpis jsou prostý text. Stránkování má název a aktuální stránku, odkazy na porovnání identifikují pole i číslo změny. Detail má odkazy na existující rozdíly a návrat ke konkrétnímu nadpisu.
+- **1.4.3, 1.4.10:** v Chrome (headless) na izolovaném vzorku se skutečným `admin/assets/layout.css` měly odstraněný a vložený text kontrast 7,80 : 1 a 6,38 : 1 ve světlém režimu, 7,63 : 1 a 6,96 : 1 v tmavém režimu. Při šířkách 320, 640, 768 a 1 280 CSS pixelů dokument ani hlavní obsah vodorovně nepřetékaly (název a rozdíl po 255 znacích bez mezer, hodnota v seznamu 180 znaků).
+- **1.4.10, 2.1.1, 2.4.7:** ověřit ručně celou obrazovku při zvětšení, fokus po skoku a čtení delšího textu s NVDA podle [protokolu](../manual-test-protocol.md).
+
+Automatické důkazy: `revisionComparisonHtml` v unit testech, `rc2_module_revisions_http`, kontrola společné hlavičky a výběru revizí v runtime auditu. Nejde o potvrzení plné shody.
+
 ## Doplnění RC2: převody článků a stránek (22. 12. 2026)
 
 Rozsah: seznamy a editory článků a stránek, kontrola obou směrů převodu, návrat do editoru a přesun zdroje do Koše. Odpovídá jádro administrace, nikoli šablona nebo autor textu.
