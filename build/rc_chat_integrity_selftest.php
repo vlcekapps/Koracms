@@ -490,7 +490,10 @@ function replyTests(bool $stringify, bool $mysqlLockSql): void
     );
     $expected = $before;
     $expected['cms_chat'][0]['updated_at'] = $updatedAt;
-    $expected['cms_chat'][0]['thread_revision'] = $stringify ? '2' : 2;
+    // PDO SQLite can return numeric strings even with ATTR_STRINGIFY_FETCHES off.
+    $previousRevision = $before['cms_chat'][0]['thread_revision'];
+    $nextRevision = (int)$previousRevision + 1;
+    $expected['cms_chat'][0]['thread_revision'] = is_string($previousRevision) ? (string)$nextRevision : $nextRevision;
     $expected['cms_chat_replies'][] = $reply;
     $expected['cms_chat_history'][] = $history;
     same($after, $expected, 'A reply advances the parent timestamp and revision and creates one reply/history pair');
