@@ -391,7 +391,7 @@ if (isMultiBlog() && $currentBlog) {
 adminHeader($pageTitle);
 ?>
 
-<?php if (trim((string)($_GET['converted'] ?? '')) === 'page_to_article'): ?>
+<?php if (($_GET['converted'] ?? '') === 'page_to_article'): ?>
   <p class="success" role="status" aria-atomic="true">Stránka byla převedena na článek. Původní stránka zůstala obnovitelná v Koši.</p>
 <?php endif; ?>
 
@@ -445,7 +445,7 @@ adminHeader($pageTitle);
           <input type="hidden" name="id" value="<?= (int)$article['id'] ?>">
           <input type="hidden" name="stage" value="review">
           <input type="hidden" name="redirect" value="<?= h($articleListUrl) ?>">
-          <button type="submit" class="btn">Převést na stránku</button>
+          <button type="submit" class="btn">Převést na stránku<span class="sr-only">: <?= h((string)$article['title']) ?></span></button>
         </fieldset>
       </form>
     <?php endif; ?>

@@ -182,6 +182,7 @@ adminHeader($pageTitle);
 <?php if ($id): ?>
   <div class="button-row button-row--baseline admin-stack-sm">
     <a href="revisions.php?type=page&amp;id=<?= (int)$id ?>">Historie revizí</a>
+    <?php if ($blogEnabled && canCurrentUserWriteToBlog((int)($savedPage['blog_id'] ?? getDefaultBlog()['id'] ?? 0))): ?>
     <form action="convert_content.php" method="post" class="admin-inline-form">
       <fieldset class="admin-inline-fieldset">
         <legend class="sr-only">Kontrola převodu stránky <?= h((string)$savedPage['title']) ?> na článek</legend>
@@ -190,9 +191,10 @@ adminHeader($pageTitle);
         <input type="hidden" name="id" value="<?= (int)$id ?>">
         <input type="hidden" name="stage" value="review">
         <input type="hidden" name="redirect" value="<?= h($redirect) ?>">
-        <button type="submit" class="btn">Převést na článek</button>
+        <button type="submit" class="btn">Převést na článek<span class="sr-only">: <?= h((string)$savedPage['title']) ?></span></button>
       </fieldset>
     </form>
+    <?php endif; ?>
   </div>
 <?php endif; ?>
 

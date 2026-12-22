@@ -19466,6 +19466,8 @@ try {
     $articleToPageLogBefore = (int)$pdo->query("SELECT COUNT(*) FROM cms_log WHERE action = 'convert_article_to_page'")->fetchColumn();
     $articleConfirmField = 'confirm_article_to_page_' . $convertSourceArticleId;
     $convertUrl = $baseUrl . BASE_URL . '/admin/convert_content.php';
+    $convertedPath = BASE_URL . '/' . $blogStaticMainSlug . '/stranka/' . $convertArticleSlug;
+    $reconvertedPath = BASE_URL . '/' . $blogStaticMainSlug . '/' . $convertArticleSlug . '-2';
 
     $unauthorizedConversionResponse = postUrl($convertUrl, [
         'csrf_token' => $authorSession['csrf'],
@@ -19489,6 +19491,13 @@ try {
     ], $adminSession['cookie'], 0);
     if (httpIntegrationStatusCode($articleReviewResponse) !== 200
         || !str_contains($articleReviewResponse['body'], 'Kontrola převodu článku na stránku')
+        || !str_contains($articleReviewResponse['body'], '<code>' . $convertedPath . '</code>')
+        || !str_contains($articleReviewResponse['body'], 'mezi stránkami blogu')
+        || !str_contains($articleReviewResponse['body'], 'Stav po převodu')
+        || !str_contains($articleReviewResponse['body'], '/admin/blog_form.php?id=' . $convertSourceArticleId . '&amp;redirect=')
+        || !str_contains($articleReviewResponse['body'], 'data-submit-once=')
+        || str_contains($articleReviewResponse['body'], $convertPreviewToken)
+        || extractHiddenInputValue($articleReviewResponse['body'], 'conversion_review') === ''
         || !str_contains($articleReviewResponse['body'], $convertArticleTitle)
         || !str_contains($articleReviewResponse['body'], 'Původní článek se přesune do Koše')
         || !str_contains($articleReviewResponse['body'], 'name="' . $articleConfirmField . '"')
@@ -19525,8 +19534,70 @@ try {
         $contentConversionIssues[] = 'převod článku bez potvrzení změnil data/log nebo nevrátil přístupnou field-level chybu';
     }
 
+    $articleConfirm = static fn (string $ticket): array => postUrl($convertUrl, [
+        'csrf_token' => $adminSession['csrf'],
+        'direction' => 'article_to_page',
+        'id' => (string)$convertSourceArticleId,
+        'stage' => 'confirm',
+        'conversion_review' => $ticket,
+        $articleConfirmField => '1',
+    ], $adminSession['cookie'], 0);
+    $assertStale = static function (array $response, string $reason) use (&$contentConversionIssues, $articleConfirmField): void {
+        if (httpIntegrationStatusCode($response) !== 200 || !str_contains($response['body'], 'Kontrola už neplatí')
+            || !str_contains($response['body'], 'role="alert"') || !str_contains($response['body'], 'aria-describedby="content-conversion-form-error"')
+            || extractHiddenInputValue($response['body'], 'conversion_review') === ''
+            || preg_match('/<input[^>]*name="' . $articleConfirmField . '"[^>]*checked/', $response['body'])) {
+            $contentConversionIssues[] = 'Chybí nová kontrola bez předvyplněného souhlasu: ' . $reason;
+        }
+    };
+    $assertStale($articleConfirm(''), 'potvrzení bez kontroly');
+    $changeArticleContent = $pdo->prepare("UPDATE cms_articles SET content = ?, updated_at = updated_at WHERE id = ?");
+    $changeArticleContent->execute(['Změna v jiné kartě', $convertSourceArticleId]);
+    $oldTicket = extractHiddenInputValue($articleReviewResponse['body'], 'conversion_review');
+    $assertStale($articleConfirm($oldTicket), 'změna obsahu bez změny času');
+    $changeArticleContent->execute(['<p>Obsah převáděného článku.</p>', $convertSourceArticleId]);
+    $assertStale($articleConfirm($oldTicket), 'opakované použití kontroly po návratu k původním datům');
+
+    $pdo->prepare('INSERT INTO cms_redirects (old_path, new_path, status_code) VALUES (?, ?, 302)')
+        ->execute([$convertedPath, BASE_URL . '/index.php']);
+    $createdRedirectPaths[] = $convertedPath;
+    $blockedConversion = $articleConfirm(extractHiddenInputValue($articleMissingConfirmResponse['body'], 'conversion_review'));
+    if (!str_contains($blockedConversion['body'], 'Na cílové adrese je přesměrování')
+        || !str_contains($blockedConversion['body'], 'Zpět bez převodu')
+        || extractHiddenInputValue($blockedConversion['body'], 'conversion_review') !== ''
+        || str_contains($blockedConversion['body'], 'name="' . $articleConfirmField . '"')) {
+        $contentConversionIssues[] = 'Převod nabídl cíl obsazený existujícím přesměrováním.';
+    }
+    $pdo->prepare('DELETE FROM cms_redirects WHERE old_path = ?')->execute([$convertedPath]);
+    $changeArticleContent->execute([str_repeat('a', 65535), $convertSourceArticleId]);
+    $oversizeConversion = $articleConfirm('');
+    if (!str_contains($oversizeConversion['body'], 'Perex a obsah se do stránky společně nevejdou')
+        || str_contains($oversizeConversion['body'], 'name="' . $articleConfirmField . '"')) {
+        $contentConversionIssues[] = 'Převod musí zabránit oříznutí textu po přidání perexu.';
+    }
+    $changeArticleContent->execute(['<p>Obsah převáděného článku.</p>', $convertSourceArticleId]);
+    $beforeFailure = $articleConfirm('');
+    $conversionTrigger = 'rc_convert_' . bin2hex(random_bytes(6));
+    $pdo->exec("CREATE TRIGGER {$conversionTrigger} BEFORE UPDATE ON cms_articles FOR EACH ROW BEGIN
+        IF OLD.id = {$convertSourceArticleId} AND NEW.deleted_at IS NOT NULL THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'RC conversion failure'; END IF; END");
+    try {
+        $failedConversion = $articleConfirm(extractHiddenInputValue($beforeFailure['body'], 'conversion_review'));
+    } finally {
+        $pdo->exec("DROP TRIGGER {$conversionTrigger}");
+    }
+    $convertedPageCountStmt->execute([$convertArticleSlug, $blogStaticMainId]);
+    $convertArticleStateStmt->execute([$convertSourceArticleId]);
+    if (httpIntegrationStatusCode($failedConversion) !== 302 || (int)$convertedPageCountStmt->fetchColumn() !== 0
+        || $convertArticleStateStmt->fetchColumn() !== null
+        || (int)$pdo->query("SELECT COUNT(*) FROM cms_log WHERE action = 'convert_article_to_page'")->fetchColumn() !== $articleToPageLogBefore) {
+        $contentConversionIssues[] = 'Při selhání přesunu do Koše nesmí zůstat nový cíl ani záznam úspěchu.';
+    }
+    $freshArticleReview = $articleConfirm('');
+    $pdo->prepare('UPDATE cms_articles SET view_count = view_count + 1, updated_at = updated_at WHERE id = ?')->execute([$convertSourceArticleId]);
     $articleToPageResponse = postUrl($convertUrl, [
         'csrf_token' => $adminSession['csrf'],
+        'conversion_review' => extractHiddenInputValue($freshArticleReview['body'], 'conversion_review'),
         'direction' => 'article_to_page',
         'id' => (string)$convertSourceArticleId,
         'stage' => 'confirm',
@@ -19553,7 +19624,8 @@ try {
             || (string)($convertedPage['publish_at'] ?? '') !== $convertPublishAt
             || (string)($convertedPage['unpublish_at'] ?? '') !== $convertUnpublishAt
             || (string)($convertedPage['admin_note'] ?? '') !== $convertAdminNote
-            || (string)($convertedPage['preview_token'] ?? '') !== $convertPreviewToken
+            || !isValidArticlePreviewToken((string)$convertedPage['preview_token'])
+            || $convertedPage['preview_token'] === $convertPreviewToken
             || !str_contains((string)($convertedPage['content'] ?? ''), 'Perex pro převod článku.')) {
             $contentConversionIssues[] = 'převod článku na stránku nezachoval blog, pořadí, obsah nebo společná publikační metadata';
         }
@@ -19572,6 +19644,21 @@ try {
         $pageConfirmField = 'confirm_page_to_article_' . (int)$convertedPage['id'];
         $reconvertedArticleCountStmt = $pdo->prepare('SELECT COUNT(*) FROM cms_articles WHERE title = ? AND id != ?');
 
+        $changePageContent = $pdo->prepare('UPDATE cms_pages SET content = ? WHERE id = ?');
+        $changePageContent->execute(['   ', $convertedPage['id']]);
+        $emptyPageReview = postUrl($convertUrl, [
+            'csrf_token' => $adminSession['csrf'],
+            'direction' => 'page_to_article',
+            'id' => (string)$convertedPage['id'],
+            'stage' => 'review',
+        ], $adminSession['cookie'], 0);
+        $changePageContent->execute([$convertedPage['content'], $convertedPage['id']]);
+        if (!str_contains($emptyPageReview['body'], 'Článek musí mít obsah.')
+            || str_contains($emptyPageReview['body'], 'name="' . $pageConfirmField . '"')
+            || extractHiddenInputValue($emptyPageReview['body'], 'conversion_review') !== '') {
+            $contentConversionIssues[] = 'Prázdná stránka nesmí nabídnout potvrzení převodu na článek.';
+        }
+
         $pageReviewResponse = postUrl($convertUrl, [
             'csrf_token' => $adminSession['csrf'],
             'direction' => 'page_to_article',
@@ -19582,6 +19669,10 @@ try {
         $reconvertedArticleCountStmt->execute([$convertArticleTitle, $convertSourceArticleId]);
         if (httpIntegrationStatusCode($pageReviewResponse) !== 200
             || !str_contains($pageReviewResponse['body'], 'Kontrola převodu stránky na článek')
+            || !str_contains($pageReviewResponse['body'], '<code>' . $reconvertedPath . '</code>')
+            || !str_contains($pageReviewResponse['body'], 'Slug se změní')
+            || !str_contains($pageReviewResponse['body'], '/admin/page_form.php?id=' . (int)$convertedPage['id'] . '&amp;redirect=')
+            || str_contains($pageReviewResponse['body'], (string)$convertedPage['preview_token'])
             || !str_contains($pageReviewResponse['body'], 'name="' . $pageConfirmField . '"')
             || (int)$reconvertedArticleCountStmt->fetchColumn() !== 0) {
             $contentConversionIssues[] = 'review převodu stránky nezobrazuje dopad nebo už změnilo data';
@@ -19608,8 +19699,42 @@ try {
             $contentConversionIssues[] = 'převod stránky bez potvrzení změnil data/log nebo nevrátil přístupnou field-level chybu';
         }
 
+        $pdo->prepare('INSERT INTO cms_articles (title, slug, blog_id, status) VALUES (?, ?, ?, ?)')
+            ->execute(['HTTP obsazená adresa převodu', $convertArticleSlug . '-2', $blogStaticMainId, 'draft']);
+        $interveningArticle = (int)$pdo->lastInsertId();
+        $createdArticles[] = $interveningArticle;
+        $pageCollision = postUrl($convertUrl, [
+            'csrf_token' => $adminSession['csrf'],
+            'direction' => 'page_to_article',
+            'id' => (string)$convertedPage['id'],
+            'stage' => 'confirm',
+            'conversion_review' => extractHiddenInputValue($pageReviewResponse['body'], 'conversion_review'),
+            $pageConfirmField => '1',
+        ], $adminSession['cookie'], 0);
+        $reconvertedArticleCountStmt->execute([$convertArticleTitle, $convertSourceArticleId]);
+        if (!str_contains($pageCollision['body'], 'Kontrola už neplatí') || !str_contains($pageCollision['body'], $convertArticleSlug . '-3')
+            || (int)$reconvertedArticleCountStmt->fetchColumn() !== 0) {
+            $contentConversionIssues[] = 'Mezitím obsazený slug musí vyžádat novou kontrolu skutečného cíle.';
+        }
+        $pdo->prepare('DELETE FROM cms_articles WHERE id = ?')->execute([$interveningArticle]);
+        $pdo->prepare('UPDATE cms_pages SET is_published = 0, updated_at = updated_at WHERE id = ?')->execute([$convertedPage['id']]);
+        $hiddenPageReview = postUrl($convertUrl, [
+            'csrf_token' => $adminSession['csrf'],
+            'conversion_review' => extractHiddenInputValue($pageMissingConfirmResponse['body'], 'conversion_review'),
+            'direction' => 'page_to_article',
+            'id' => (string)$convertedPage['id'],
+            'stage' => 'confirm',
+            $pageConfirmField => '1',
+        ], $adminSession['cookie'], 0);
+        $reconvertedArticleCountStmt->execute([$convertArticleTitle, $convertSourceArticleId]);
+        if (!str_contains($hiddenPageReview['body'], 'Kontrola už neplatí')
+            || !str_contains($hiddenPageReview['body'], '<dd>Čeká na schválení')
+            || (int)$reconvertedArticleCountStmt->fetchColumn() !== 0) {
+            $contentConversionIssues[] = 'Skrytí stránky během kontroly musí vyžádat nový souhlas s převodem ke schválení.';
+        }
         $pageToArticleResponse = postUrl($convertUrl, [
             'csrf_token' => $adminSession['csrf'],
+            'conversion_review' => extractHiddenInputValue($hiddenPageReview['body'], 'conversion_review'),
             'direction' => 'page_to_article',
             'id' => (string)$convertedPage['id'],
             'stage' => 'confirm',
@@ -19632,11 +19757,14 @@ try {
         } else {
             $createdArticles[] = (int)$reconvertedArticle['id'];
             if ((int)($reconvertedArticle['blog_id'] ?? 0) !== $blogStaticMainId
+                || $reconvertedArticle['status'] !== 'pending'
                 || (int)($reconvertedArticle['author_id'] ?? 0) !== $adminUserId
                 || (string)($reconvertedArticle['publish_at'] ?? '') !== $convertPublishAt
                 || (string)($reconvertedArticle['unpublish_at'] ?? '') !== $convertUnpublishAt
                 || (string)($reconvertedArticle['admin_note'] ?? '') !== $convertAdminNote
-                || (string)($reconvertedArticle['preview_token'] ?? '') !== $convertPreviewToken) {
+                || (string)$reconvertedArticle['slug'] !== $convertArticleSlug . '-2'
+                || !isValidArticlePreviewToken((string)$reconvertedArticle['preview_token'])
+                || in_array($reconvertedArticle['preview_token'], [$convertPreviewToken, $convertedPage['preview_token']], true)) {
                 $contentConversionIssues[] = 'převod stránky na článek nezachoval blog, autora nebo společná publikační metadata';
             }
         }

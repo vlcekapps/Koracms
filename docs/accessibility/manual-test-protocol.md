@@ -213,6 +213,15 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 3. S pomocí vývojáře připravte starší koncept s `__chk_confirm_newsletter_send_1: "1"` nebo jiným původním potvrzením. Obnova nesmí převzít souhlas ani přepsat odesílanou hodnotu checkboxu přímým starším klíčem; musí vyžadovat čerstvou kontrolu i při existujícím zaškrtnutí. Ověřte také vlastní název označený `data-autosave-confirmation` a potvrzení připojené atributem `form`; samostatné formuláře na stejné stránce nesmí změnit stav.
 4. Po obnově bez nového potvrzení vyvolejte pouze bezpečné serverové odmítnutí, například prázdné nebo nepotvrzené odeslání testovacího newsletteru. Musí se oznámit field-level chyba a nesmí vzniknout rozesílka ani historie. Zopakujte obnovu po návratu z přihlášení; ověřte zachovaný obsah, nepřevzaté potvrzení a možnost jej vědomě zaškrtnout znovu.
 
+### Převody článků a stránek (RC2-138 až RC2-143)
+
+Použijte testovací blog, vlastní koncepty a NVDA s Firefoxem. Projděte oba směry převodu bez myši.
+
+1. Uložte zdroj. Zkontrolujte název akce v seznamu a editoru, pořadí fokusu, čtení obou adres, cílového blogu a stavu zveřejnění. Při zvětšení 200–400 % ověřte zalomení dlouhé adresy a dostupnost tlačítek.
+2. Pokračujte bez souhlasu. Ověřte oznámení chyby před přehledem a její vztah k potvrzení. Ve druhé kartě upravte a uložte zdroj. Původní potvrzení nesmí obsah převést; přečtěte nový přehled a ověřte, že souhlas není zaškrtnutý.
+3. Použijte cílovou cestu obsazenou přesměrováním. Ověřte vysvětlení, absenci potvrzení, odkaz do původního editoru a návrat bez změny. Vyzkoušejte i příliš dlouhý součet perexu a obsahu.
+4. Po odstranění překážky potvrďte převod. Ověřte stav v cílovém editoru, jediný nový záznam a možnost obnovit zdroj z Koše. Obnova nesmí odstranit cíl.
+
 ### Statické stránky a stránky blogů (RC2-131 až RC2-137)
 
 1. Klávesnicí s NVDA ve Firefoxu otevřete globální a blogovou stránku ve dvou kartách. Ověřte název pole obsahu v textovém i vizuálním režimu. Při nedostupné knihovně musí být možné psát do textového pole.

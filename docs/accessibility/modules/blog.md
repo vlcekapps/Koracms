@@ -4,6 +4,17 @@ Stav: modulová příloha k hlavnímu WCAG/ACR draftu pro Kora CMS.
 
 Tento dokument hodnotí Blog jako součást produktu Kora CMS podle WCAG 2.2 Level AA. Nejde o právní certifikaci. Cílem je prakticky popsat pokryté obrazovky, automatické důkazy, ruční scénáře a místa, kde odpovědnost přechází z CMS na autora obsahu.
 
+## Doplnění RC2: převody článků a stránek (22. 12. 2026)
+
+Rozsah: seznamy a editory článků a stránek, kontrola obou směrů převodu, návrat do editoru a přesun zdroje do Koše. Odpovídá jádro administrace, nikoli šablona nebo autor textu.
+
+- **1.3.1, 2.4.4, 3.3.2:** přehled popisuje zdroj, cílový blog, obě adresy a stav zveřejnění. Pojmenovaný odkaz vrací k úpravě původního záznamu. Potvrzení uvádí název a přesun do Koše.
+- **3.3.1, 3.3.3, 3.3.4, 4.1.3:** důvod odmítnutí je před přehledem. Chybějící souhlas má chybu u pole. Změněný nebo prošlý přehled vyžaduje nové nezaškrtnuté potvrzení; při překážce bez možnosti pokračovat se potvrzení vůbec nenabízí.
+- **1.4.10:** v izolovaném přehledu `dl.admin-summary-list` se styly `admin/assets/layout.css` se cesta `/blog/stranka/` se slugem o 255 znacích bez mezer v Chrome (headless) zalomila na 8, 4 a 2 řádky při šířce 320, 640 a 1 280 CSS pixelů. Ve všech třech případech se šířka dokumentu rovnala šířce okna bez vodorovného posunu.
+- **1.4.10, 2.1.1:** zvětšení celé administrace, pořadí fokusu a oznámení čtečkou vyžadují ruční průchod.
+
+Důkazy: `content_conversion_error_prevention_http`, `content_conversion_error_prevention_guardrails`, `blog_static_pages_guardrails`. Ruční scénáře RC2-138 až RC2-143 jsou v [protokolu](../manual-test-protocol.md). Změna sama neprokazuje plnou shodu.
+
 ## Doplnění RC2: statické stránky blogu (21. 12. 2026)
 
 Stejný editor slouží pro stránky blogů i globální stránky. CMS zodpovídá za označení polí, přístup k textovému poli při nedostupném editoru, přenos konceptu do zobrazeného editoru a vazbu chyby na konec publikace. Autor nadále odpovídá za sémantiku vloženého HTML. Přehled a řazení blogu odlišují časové stavy textem, aniž by nabízely nefunkční veřejný odkaz.

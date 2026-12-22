@@ -1,5 +1,18 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Převod článků a statických stránek, 2026-12-22
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-138 | P1 | Samotný souhlas nedokládal kontrolu aktuálního obsahu a cíle. | Jednorázová kontrola v relaci na 15 minut, nové načtení zdroje pod zámkem a porovnání dopadů před zápisem. |
+| RC2-139 | P1 | Nový záznam přebíral oprávnění k náhledu původního obsahu. | V obou směrech se vytváří samostatný token náhledu. |
+| RC2-140 | P2 | Kontrola neukazovala skutečnou cílovou adresu při kolizi slugu ani překážku v podobě přesměrování. | Výpočet cesty ve správném blogu včetně obsazených slugů v Koši, zastavení při kolizi s přesměrováním. |
+| RC2-141 | P1 | Perex s textem mohl přesáhnout kapacitu cílového pole, prázdná stránka mohla vytvořit článek bez obsahu. | Před zápisem se kontroluje výsledná délka v bajtech a neprázdnost článku. |
+| RC2-142 | P2 | Nabídka převodu stránky neodrážela dostupnost blogu a přehled neuváděl výsledný stav zveřejnění. | Kontrola zdroje, cílového blogu a termínů. Samostatné ověření oprávnění schvalovat je preventivní: současné role se správou sdíleného obsahu jej už mají. Skrytá stránka dál přechází ke schválení. |
+| RC2-143 | P2 | V přehledu nebyla přímá cesta k opravě zdroje ani pravidlo pro zalomení dlouhé adresy. | Chyba před přehledem, odkaz do editoru, zalamování hodnot a vynechání souhlasu u zablokované akce. |
+
+Důkazy: `content_conversion_error_prevention_http`, `content_conversion_error_prevention_guardrails`, [ACR Blog](accessibility/modules/blog.md). Bez změny schématu, instalace, migrace nebo přenosu dat. Ruční kontrola se čtečkou a při zvětšení zůstává otevřená.
+
 ## Statické stránky a stránky blogů, 2026-12-21
 
 | ID | Priorita | Nález | Oprava |

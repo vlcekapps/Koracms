@@ -21538,13 +21538,14 @@ if (!str_contains($blogStaticMenuSource, 'WHERE blog_id IS NULL AND deleted_at I
 }
 if (!str_contains($blogStaticConvertSource, 'blog_nav_order')
     || !str_contains($blogStaticConvertSource, 'nextBlogPageNavigationOrder')
-    || !str_contains($blogStaticConvertSource, '$targetBlog = !empty($page[\'blog_id\']) ? getBlogById((int)$page[\'blog_id\']) : getDefaultBlog()')
+    || !str_contains($blogStaticConvertSource, 'ORDER BY sort_order, name LIMIT 1')
+    || !str_contains($blogStaticConvertSource, 'canCurrentUserWriteToBlog($targetBlogId)')
     || !str_contains($blogStaticConvertSource, '$targetBlogId = (int)$targetBlog[\'id\']')) {
     $blogStaticPageIssues[] = 'content conversion is missing blog-preserving page/article behavior';
 }
 if (!str_contains($blogStaticConvertSource, '$slug = uniquePageSlug(')
-    || !str_contains($blogStaticConvertSource, 'pageSlug((string)$article[\'slug\'] ?: (string)$article[\'title\'])')
-    || !str_contains($blogStaticConvertSource, '$pageBlogId')) {
+    || !str_contains($blogStaticConvertSource, 'pageSlug($candidate), null, $targetBlogId')
+    || !str_contains($blogStaticConvertSource, 'articleSlug($candidate), null, $targetBlogId')) {
     $blogStaticPageIssues[] = 'article-to-page conversion does not generate page slug in the target blog context';
 }
 if (!str_contains($blogExportSource, 'blog_id, blog_nav_order') || !str_contains($blogImportSource, 'blog_id, blog_nav_order') || !str_contains($blogExportSource, 'nav_links') || !str_contains($blogImportSource, 'nav_links')) {
@@ -21610,18 +21611,52 @@ foreach ([
     'aria-required="true"',
     "'confirm_article_to_page_' . \$sourceId",
     "'confirm_page_to_article_' . \$sourceId",
+    'name="conversion_review"',
+    'Nová veřejná cesta',
+    'Stav po převodu',
+    'Upravit původní článek',
+    'Upravit původní stránku',
+    'Zpět bez převodu',
+    'data-submit-once=',
 ] as $contentConversionReviewFragment) {
     if (!str_contains($contentConversionSource, $contentConversionReviewFragment)) {
         $contentConversionGuardrailIssues[] = 'content conversion is missing accessible review fragment: ' . $contentConversionReviewFragment;
     }
 }
-if (substr_count($contentConversionSource, "if (\$stage !== 'confirm' || \$review['confirm_error'])") < 2) {
-    $contentConversionGuardrailIssues[] = 'content conversion no longer requires server-side confirmation for both directions';
+// Both directions share a transaction and a one-use review; neither insert may precede it.
+if (!str_contains($adminLayoutCssSource, '.admin-summary-list dd { margin-inline-start:1rem; overflow-wrap:anywhere; }')
+    || !str_contains($contentConversionPagesListSource, '$blogEnabled && canCurrentUserWriteToBlog(')
+    || !str_contains($contentConversionPageFormSource, '$blogEnabled && canCurrentUserWriteToBlog(')) {
+    $contentConversionGuardrailIssues[] = 'conversion controls need writable blog gating and wrapping summary values';
 }
-if (substr_count($contentConversionSource, '$pdo->beginTransaction()') < 2
-    || substr_count($contentConversionSource, '$pdo->rollBack()') < 2
-    || substr_count($contentConversionSource, '$pdo->commit()') < 2) {
-    $contentConversionGuardrailIssues[] = 'content conversion is missing transactional protection in both directions';
+$conversionStep = 0;
+foreach ([
+    '$_POST[$confirmField] ?? null',
+    '$confirming = $stage === \'confirm\' && !$confirmError;',
+    'unset($_SESSION[\'conversion_reviews\'][$ticket])',
+    'if ($confirming)',
+    '$pdo->beginTransaction()',
+    'FOR UPDATE',
+    'adminEditableArticle($pdo, $sourceId, $confirming)',
+    'SELECT * FROM cms_pages WHERE id = ? AND deleted_at IS NULL',
+    'SELECT id FROM cms_redirects WHERE old_path = ?',
+    '!$confirming',
+    'hash_equals($previous[\'fingerprint\'], $fingerprint)',
+    'renderContentConversionReview($review, $fingerprint, $blocked)',
+    'exit;',
+    'generateArticlePreviewToken()',
+    'INSERT INTO cms_pages',
+    'INSERT INTO cms_articles',
+    '$softDeleteStmt->rowCount() !== 1',
+    '$pdo->commit()',
+    '$pdo->rollBack()',
+] as $fragment) {
+    $offset = strpos($contentConversionSource, $fragment, $conversionStep);
+    if ($offset === false) {
+        $contentConversionGuardrailIssues[] = 'content conversion is missing ordered review or transaction step: ' . $fragment;
+        break;
+    }
+    $conversionStep = $offset + strlen($fragment);
 }
 foreach ([
     'UPDATE cms_articles SET deleted_at = NOW()',
@@ -21676,6 +21711,13 @@ foreach ([
     'potvrzený převod článku nepřesunul zdroj do Koše se zachovanými komentáři/vazbami nebo audit logem',
     'převod stránky bez potvrzení změnil data/log nebo nevrátil přístupnou field-level chybu',
     'potvrzený převod stránky nepřesunul zdroj do Koše nebo nezapsal audit log',
+    'změna obsahu bez změny času',
+    'opakované použití kontroly po návratu k původním datům',
+    'Mezitím obsazený slug musí vyžádat novou kontrolu skutečného cíle.',
+    'Prázdná stránka nesmí nabídnout potvrzení převodu na článek.',
+    'Skrytí stránky během kontroly musí vyžádat nový souhlas s převodem ke schválení.',
+    'Při selhání přesunu do Koše nesmí zůstat nový cíl ani záznam úspěchu.',
+    'Převod musí zabránit oříznutí textu po přidání perexu.',
 ] as $contentConversionHttpFragment) {
     if (!str_contains($contentConversionHttpSource, $contentConversionHttpFragment)) {
         $contentConversionGuardrailIssues[] = 'HTTP integration is missing content-conversion proof: ' . $contentConversionHttpFragment;

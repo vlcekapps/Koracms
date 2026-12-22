@@ -234,6 +234,7 @@ adminHeader('Statické stránky');
             <?php if ($publicPath !== ''): ?>
               <a href="<?= h($publicPath) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<span class="sr-only">: <?= h($context) ?></span><?= newWindowLinkSrOnlySuffix() ?></a>
             <?php endif; ?>
+            <?php if ($blogEnabled && canCurrentUserWriteToBlog((int)($page['blog_id'] ?? getDefaultBlog()['id'] ?? 0))): ?>
             <form method="post" action="<?= BASE_URL ?>/admin/convert_content.php" class="admin-inline-form">
               <fieldset class="admin-inline-fieldset">
                 <legend class="sr-only">Kontrola převodu stránky <?= h((string)$page['title']) ?> na článek</legend>
@@ -245,6 +246,7 @@ adminHeader('Statické stránky');
                 <button type="submit" class="btn"><span aria-hidden="true">→</span> Převést na článek<span class="sr-only">: <?= h($context) ?></span></button>
               </fieldset>
             </form>
+            <?php endif; ?>
             <form action="<?= BASE_URL ?>/admin/page_clone.php" method="post">
               <fieldset class="admin-inline-fieldset">
               <legend class="sr-only">Kopie stránky</legend>

@@ -600,11 +600,17 @@ V přehledech `Statické stránky` a `Články` se pro převod obsahu dál zobra
 
 ### Převod článku a stránky
 
-Převod `Článek → Stránka` nebo `Stránka → Článek` může spustit jen uživatel s oprávněním spravovat sdílený obsah. Akce nejdřív otevře samostatnou kontrolní obrazovku, která ukáže zdroj, cílový typ a blog, dosavadní veřejnou cestu, přenášená data a metadata, která zůstanou pouze u zdroje. Bez zaškrtnutí item-specific potvrzení server převod neprovede.
+Nejdřív uložte úpravy. Převádí se **poslední uložená verze**, nikoli rozepsaný text. Potřebujete zapnutý Blog, oprávnění spravovat sdílený obsah a možnost zapisovat do cílového blogu. U globální stránky je cílem výchozí blog.
 
-Potvrzený převod běží v jedné databázové transakci. CMS vytvoří nový cílový záznam a původní článek nebo stránku přesune do Koše; fyzicky jej nesmaže. Při převodu článku zůstávají u obnovitelného zdroje komentáře, štítky, série, související články, nepřenositelná článková metadata a existující redirecty. Nová stránka převezme název, slug, perex s obsahem, blog, publikační stav a plánování, interní poznámku, náhledový token a časové údaje. Při opačném směru nový článek převezme společná publikační metadata a jako autora dostane aktuálně přihlášeného správce.
+1. Spusťte převod ze seznamu nebo editoru. Zkontrolujte název, cílový blog, obě veřejné adresy, stav a termíny zveřejnění. Při shodě slugu se přidá přípona; počítají se i záznamy v Koši.
+2. Pokud cílovou adresu zabírá přesměrování, prověřte jej nebo upravte slug zdroje. Převod se zastaví i při prázdném textu budoucího článku nebo příliš dlouhém obsahu stránky včetně perexu. Odkaz na původní záznam vede přímo do editoru.
+3. Zaškrtněte potvrzení a odešlete. Kontrola platí 15 minut a pro jediné potvrzení. Pokud se mezitím změní zdroj, výsledná adresa či dopady, CMS nic nepřevede a nabídne nový přehled. Bez oprávnění schvalovat cílový obsah se publikovaný zdroj převede ke schválení, stejně jako skrytá stránka ve stavu publikováno.
 
-Po dokončení se otevře editor nového záznamu s textovým stavem a zdroj lze později obnovit z Koše. Obnovení zdroje samo neodstraní nově vytvořený záznam, takže správce musí případnou dvojici ručně zkontrolovat. Veřejná adresa se převodem mění a nový obsah se automaticky nepřidává do veřejné navigace.
+**Z článku na stránku:** perex se vloží před text. Komentáře, štítky, série, související články a další článková metadata zůstanou u původního článku. Po zveřejnění se stránka zobrazí mezi stránkami blogu, nikoli v hlavní nabídce webu.
+
+**Ze stránky na článek:** autorem se stane přihlášený uživatel. Nový článek bude mít povolené komentáře, ale nezařadí se automaticky do kategorie ani série. Původní stránka zmizí z navigace.
+
+V obou směrech se přenese název, obsah, plánování, interní poznámka a časové údaje. Nový záznam dostane vlastní odkaz na náhled. Původní veřejná adresa se automaticky nepřesměruje, proto zkontrolujte odkazy. Vytvoření cíle a přesun zdroje do Koše se uloží společně. Po úspěchu se otevře editor cíle. Obnovení zdroje z Koše nově vytvořený záznam neodstraní.
 
 ### Přesun článků mezi blogy
 

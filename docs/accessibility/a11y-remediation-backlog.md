@@ -21,6 +21,10 @@ Poznámka 2026-10-03: RC2-16 až RC2-19 Receptů jsou opravené v kódu: souběh
 
 Audit 2026-09-05 opravil potvrzené P1 problémy: autosave mohl zaměnit perex a tělo, odmítnuté změny médií/podcastů mohly smazat originály nebo předčasně změnit jejich veřejnost. Opravená je také ztráta hodnot po odmítnutí editorů a chybné hlášení schránky. Stav každého nálezu a automatizované důkazy jsou v [RC registru](../rc-audit-2026-09.md), zejména RC-10/11/18/19/20/25/26/27/30/40. Změna platnosti přihlášení a 2FA (RC-02/03, WCAG 2.2.1) byla výslovně schválena; před aktualizací je nutné uložit rozepsaný obsah, protože staré relace vyžadují nové přihlášení. Otevřenou podmínkou RC zůstává ruční průchod obnovy editorů, chybových stavů a opakovaného přihlášení s NVDA/Firefox a klávesnicí. Zelené automatické testy samy o sobě neuzavírají globální WCAG/ACR kritéria.
 
+## Převody článků a stránek, 2026-12-22
+
+RC2-138 až RC2-143: opravená kontrola dopadu a návrat k opravě zdroje, automatická ochrana proti potvrzení zastaralých údajů. **P2, otevřené ruční ověření:** oba směry s NVDA/Firefox, oznámení chyby, návrat bez převodu, ovládání klávesnicí a dlouhé adresy při zvětšení 200–400 %. Viz [protokol](manual-test-protocol.md) a [Blog](modules/blog.md).
+
 ## Statické stránky, 2026-12-21
 
 RC2-131 až RC2-137: opravy návratu po chybě, editoru, stavů publikace, pořadí navigace a cílů odkazů mají pokrytí v `rc2_page_integrity_http` a `rc_editor_autosave_selftest.js`. Zbývá P2: [ruční průchod](manual-test-protocol.md) oběma druhy stránek s NVDA, klávesnicí a zvětšením, zejména přechod do editoru, chyba termínu a obnovení konceptu.
