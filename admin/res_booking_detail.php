@@ -30,7 +30,10 @@ if (!$booking) {
 }
 
 $statusLabels = reservationBookingStatusLabels();
-$redirect = internalRedirectTarget(trim($_GET['redirect'] ?? ''), BASE_URL . '/admin/res_bookings.php');
+$redirect = internalRedirectTarget(is_string($_GET['redirect'] ?? null) ? trim($_GET['redirect']) : '', BASE_URL . '/admin/res_bookings.php');
+$backLabel = parse_url($redirect, PHP_URL_PATH) === BASE_URL . '/admin/review_queue.php'
+    ? 'Zpět do fronty ke schválení'
+    : 'Zpět na přehled rezervací';
 $resourcePublicPath = !empty($booking['resource_slug']) ? reservationResourcePublicPath($booking) : '';
 
 $contactName = '';
@@ -122,7 +125,7 @@ adminHeader('Detail rezervace #' . (int)$booking['id']);
   </section>
 <?php endif; ?>
 
-<p><a href="<?= h($redirect) ?>">&larr; Zpět na přehled rezervací</a></p>
+<p><a href="<?= h($redirect) ?>"><span aria-hidden="true">&larr;</span> <?= h($backLabel) ?></a></p>
 
 <table>
   <caption class="sr-only">Informace o rezervaci</caption>

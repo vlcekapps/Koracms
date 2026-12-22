@@ -505,6 +505,156 @@ function rc2GalleryFileHttpChecks(PDO $pdo, string $baseUrl, array $adminSession
 }
 
 /** @return list<string> */
+function rc2ReviewQueueHttpChecks(PDO $pdo, string $baseUrl): array
+{
+    $issues = [];
+    $prefix = 'rc2-queue-' . bin2hex(random_bytes(5));
+    $admin = $baseUrl . BASE_URL . '/admin/';
+    $settings = [];
+    $records = [];
+    $insert = static function (string $table, array $fields) use ($pdo, &$records): int {
+        $columns = implode(',', array_keys($fields));
+        $marks = implode(',', array_fill(0, count($fields), '?'));
+        $pdo->prepare("INSERT INTO {$table} ({$columns}) VALUES ({$marks})")->execute(array_values($fields));
+        $id = (int)$pdo->lastInsertId();
+        $records[] = [$table, $id];
+        return $id;
+    };
+    $check = static function (bool $ok, string $message) use (&$issues): void {
+        if (!$ok) {
+            $issues[] = $message;
+        }
+    };
+    try {
+        foreach (['blog', 'gallery', 'podcast', 'recipes', 'reservations'] as $module) {
+            $key = 'module_' . $module;
+            $settings[$key] = getSetting($key, '0');
+            saveSetting($key, '1');
+        }
+        clearSettingsCache();
+        $sessions = [];
+        foreach (['admin', 'moderator', 'booking_manager'] as $role) {
+            $account = $insert('cms_users', ['email' => $prefix . '-' . $role . '@example.test',
+                'password' => password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT), 'first_name' => 'RC2',
+                'last_name' => 'Review', 'role' => $role, 'is_superadmin' => 0, 'is_confirmed' => 1]);
+            $sessions[$role] = koraPrimeTestSession(['cms_logged_in' => true, 'cms_user_id' => $account,
+                'cms_user_role' => $role, 'cms_superadmin' => false]);
+        }
+        $get = static function (string $path, string $role = 'admin') use ($admin, $sessions, $check): string {
+            $response = fetchUrl($admin . $path, $sessions[$role]['cookie'], 0);
+            $check(httpIntegrationStatusCode($response) === 200 && httpIntegrationHeaderContains($response, 'Cache-Control', 'no-store'),
+                'Review page unavailable or cacheable: ' . $path);
+            return $response['body'];
+        };
+        $post = static function (string $path, array $fields, string $role = 'admin') use ($admin, $sessions, $check): void {
+            $response = postUrl($admin . $path, ['csrf_token' => $sessions[$role]['csrf']] + $fields, $sessions[$role]['cookie'], 0);
+            $check(httpIntegrationStatusCode($response) === 302, 'Review action failed: ' . $path);
+        };
+        $named = ['name' => $prefix, 'slug' => $prefix];
+        $pending = ['status' => 'pending', 'created_at' => '2098-01-01 10:00:00'];
+        $blog = $insert('cms_blogs', $named);
+        $album = $insert('cms_gallery_albums', $named + $pending);
+        $photo = $insert('cms_gallery_photos', ['album_id' => $album, 'filename' => $prefix . '.jpg',
+            'title' => $prefix . '-photo', 'slug' => $prefix] + $pending);
+        $insert('cms_podcast_shows', ['title' => $prefix . '-show', 'slug' => $prefix] + $pending);
+        $recipeCategory = $insert('cms_recipe_categories', $named);
+        $recipe = $insert('cms_recipes', ['category_id' => $recipeCategory, 'title' => $prefix . '-recipe', 'slug' => $prefix] + $pending);
+        $pages = [];
+        for ($i = 0; $i < 22; $i++) {
+            $pages[] = $insert('cms_pages', ['title' => $prefix . '-page-' . $i, 'slug' => $prefix . '-' . $i,
+                'blog_id' => $i === 21 ? $blog : null, 'is_published' => 0] + $pending);
+        }
+        $article = $insert('cms_articles', ['blog_id' => $blog, 'title' => $prefix, 'slug' => 'text', 'content' => 'Text']);
+        $comment = $insert('cms_comments', ['article_id' => $article, 'author_name' => $prefix . '-author',
+            'content' => str_repeat('text ', 60) . '<konec>'] + $pending);
+        $resource = $insert('cms_res_resources', $named);
+        $booking = $insert('cms_res_bookings', ['resource_id' => $resource, 'guest_name' => $prefix . '-guest',
+            'booking_date' => date('Y-m-d', strtotime('+1 day')), 'start_time' => '00:01', 'end_time' => '00:30']);
+
+        $queue = 'review_queue.php?scope=content&type=';
+        $first = $get($queue . 'pages');
+        $last = $get($queue . 'pages&strana=2');
+        $check(str_contains($first, 'type=pages&amp;strana=2') && str_contains($first, 'Stránkování: Stránky')
+            && str_contains($first, $prefix . '-page-21') && !str_contains($first, $prefix . '-page-0')
+            && str_contains($last, 'Schválit<span class="sr-only">: Stránky, ' . $prefix . '-page-0, č. ' . $pages[0])
+            && !str_contains($last, $prefix . '-page-21') && str_contains($last, 'aria-labelledby="queue-content-caption"'),
+            'Pending content must page by ID on equal dates, retain type and name each action.');
+        $mixed = $get('review_queue.php?scope[]=all&type[]=pages');
+        $dashboard = $get('index.php');
+        $check(preg_match('~Vše \(([0-9]+)\)~u', $mixed, $total) === 1 && (int)$total[1] >= 28
+            && str_contains($dashboard, 'Máte <strong>' . $total[1] . '</strong> položek')
+            && str_contains($dashboard, 'scope=content&amp;type=gallery_photos')
+            && str_contains($first, '>' . $total[1] . ' čekajících položek</span>'),
+            'Dashboard, filtered header and review queue must agree on accessible totals.');
+        foreach (['content', 'comments', 'reservations'] as $group) {
+            $caption = 'queue-' . $group . '-caption';
+            $check(substr_count($mixed, 'aria-labelledby="' . $caption . '"') === 1 && substr_count($mixed, 'id="' . $caption . '"') === 1,
+                'Missing or duplicate review table label: ' . $group);
+        }
+        foreach (['gallery_albums', 'gallery_photos', 'podcast_shows', 'recipes'] as $type) {
+            $check(str_contains($mixed, 'scope=content&amp;type=' . $type), 'Missing summary link for ' . $type);
+        }
+        $check(str_contains($get($queue . 'podcast_shows'), $prefix . '-show'), 'Pending podcast show missing.');
+        $recipes = $get($queue . 'recipes');
+        $check(str_contains($recipes, 'recipe_form.php?id=' . $recipe . '"') && !str_contains($recipes, 'action="approve.php"'),
+            'Recipes must pass through the editor before publication.');
+        $check(str_contains($get($queue . 'gallery_photos'), 'gallery_photo_form.php?id=' . $photo . '&amp;album_id=' . $album),
+            'Pending photo missing link to the correct album.');
+        $pdo->prepare('UPDATE cms_gallery_albums SET deleted_at=NOW() WHERE id=?')->execute([$album]);
+        $post('approve.php', ['module' => 'gallery_photos', 'id' => $photo]);
+        $check(!str_contains($get($queue . 'gallery_photos'), $prefix . '-photo')
+            && $pdo->query("SELECT status FROM cms_gallery_photos WHERE id={$photo}")->fetchColumn() === 'pending',
+            'A photo of a trashed album was shown or approved.');
+        $bookingView = $get('review_queue.php?scope=reservations', 'booking_manager');
+        $check(str_contains($bookingView, 'res_booking_detail.php?id=' . $booking . '&amp;redirect=')
+            && !str_contains($bookingView, 'action="res_booking_save.php"') && !str_contains($bookingView, 'queue-content-heading'),
+            'Booking decisions must use the detail with confirmation, scoped to the role.');
+        $returnPath = BASE_URL . '/admin/review_queue.php?scope=reservations';
+        $detail = $get('res_booking_detail.php?id=' . $booking . '&redirect=' . rawurlencode($returnPath), 'booking_manager');
+        $check(str_contains($detail, 'href="' . h($returnPath) . '"') && str_contains($detail, 'Zpět do fronty ke schválení')
+            && str_contains($detail, 'name="confirm_reservation_status_approve"') && str_contains($detail, 'name="confirm_reservation_status_reject"'),
+            'Reservation detail must name the queue return path and offer confirmation for both decisions.');
+        $comments = $get('review_queue.php?scope=comments', 'moderator');
+        $href = 'href="' . BASE_URL . '/' . $prefix . '/text"';
+        $check(str_contains($comments, $href) && str_contains($comments, '&lt;konec&gt;')
+            && str_contains($comments, 'name="expected_status" value="pending"') && !str_contains($comments, $prefix . '-recipe')
+            && str_contains($get('comments.php?q=' . $prefix, 'moderator'), $href),
+            'Comment moderation needs the full escaped text and the correct non-default blog link.');
+        $context = loadCommentModerationContext($pdo, $comment);
+        $check((int)($context['blog_id'] ?? 0) === $blog, 'Comment notification lacks blog context.');
+        $decision = ['id' => $comment, 'expected_status' => 'pending', 'redirect' => BASE_URL . '/admin/review_queue.php?scope=comments'];
+        $post('comment_action.php', ['action' => 'spam'] + $decision, 'moderator');
+        $post('comment_action.php', ['action' => 'approve'] + $decision, 'moderator');
+        $check($pdo->query("SELECT status FROM cms_comments WHERE id={$comment}")->fetchColumn() === 'spam'
+            && str_contains($get('review_queue.php?scope=comments', 'moderator'), 'mezitím změnil jeho stav'),
+            'Stale comment moderation must report a conflict without changing the new state.');
+        saveSetting('module_blog', '0');
+        clearSettingsCache();
+        $post('approve.php', ['module' => 'pages', 'id' => $pages[21]]);
+        $post('approve.php', ['module' => 'pages', 'id' => $pages[20]]);
+        $filtered = $get($queue . 'pages');
+        $check(!str_contains($filtered, $prefix . '-page-21') && str_contains($filtered, $prefix . '-page-19')
+            && $pdo->query("SELECT status FROM cms_pages WHERE id={$pages[21]}")->fetchColumn() === 'pending'
+            && $pdo->query("SELECT status FROM cms_pages WHERE id={$pages[20]}")->fetchColumn() === 'published',
+            'Disabling the blog must exclude blog pages without blocking global pages.');
+        $lastPage = $get($queue . 'pages&strana=999999');
+        $check(str_contains($lastPage, 'Obsah čekající na schválení: Stránky')
+            && !str_contains($lastPage, 'Zatím nic ke schválení.') && !str_contains($lastPage, 'strana=999999'),
+            'After approval the content type must survive and an out-of-range page must clamp to the last available page.');
+    } finally {
+        foreach ($settings as $key => $value) {
+            saveSetting($key, $value);
+        }
+        clearSettingsCache();
+        foreach (array_reverse($records) as [$table, $id]) {
+            $pdo->prepare("DELETE FROM {$table} WHERE id=?")->execute([$id]);
+        }
+    }
+
+    return $issues;
+}
+
+/** @return list<string> */
 function rc2ModuleRevisionHttpChecks(PDO $pdo, string $baseUrl): array
 {
     $issues = [];

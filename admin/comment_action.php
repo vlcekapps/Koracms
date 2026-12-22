@@ -2,14 +2,16 @@
 
 require_once __DIR__ . '/../db.php';
 requireLogin(BASE_URL . '/admin/login.php');
+requireHttpMethods(['POST']);
+requireModuleEnabled('blog');
 verifyCsrf();
 
 $id = inputInt('post', 'id');
-$filter = trim($_POST['filter'] ?? 'pending');
-$action = trim($_POST['action'] ?? '');
+$filter = is_string($_POST['filter'] ?? null) ? trim($_POST['filter']) : 'pending';
+$action = is_string($_POST['action'] ?? null) ? trim($_POST['action']) : '';
 
 $redirect = internalRedirectTarget(
-    trim($_POST['redirect'] ?? ''),
+    is_string($_POST['redirect'] ?? null) ? trim($_POST['redirect']) : '',
     BASE_URL . '/admin/comments.php?filter=' . urlencode($filter)
 );
 if ($id === null) {
@@ -55,8 +57,13 @@ $statusMap = [
 
 if (isset($statusMap[$action])) {
     $status = $statusMap[$action];
-    if (setCommentModerationStatus($pdo, $id, $status)) {
+    $expected = $_POST['expected_status'] ?? null;
+    if (($expected === null || (is_string($expected) && isset(commentStatusDefinitions()[$expected])))
+        && setCommentModerationStatus($pdo, $id, $status, $expected)) {
         logAction('comment_status', "id={$id} status={$status}");
+        $_SESSION['admin_content_status'] = 'Komentář č. ' . $id . ': ' . commentStatusLabel($status) . '.';
+    } else {
+        $_SESSION['admin_content_error'] = 'Komentář už není dostupný nebo se mezitím změnil jeho stav. Zkontrolujte aktuální seznam.';
     }
 }
 

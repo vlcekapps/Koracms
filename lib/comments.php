@@ -308,7 +308,8 @@ function notifyAdminAboutPendingComment(array $article, string $authorName, stri
  *     is_approved:int|string,
  *     created_at:string|null,
  *     article_title:string|null,
- *     article_slug:string|null
+ *     article_slug:string|null,
+ *     blog_id:int|null
  * }|null
  */
 function loadCommentModerationContext(PDO $pdo, int $commentId): ?array
@@ -316,7 +317,7 @@ function loadCommentModerationContext(PDO $pdo, int $commentId): ?array
     try {
         $stmt = $pdo->prepare(
             "SELECT c.id, c.article_id, c.author_name, c.author_email, c.content, c.status, c.is_approved,
-                    c.created_at, a.title AS article_title, a.slug AS article_slug
+                    c.created_at, a.title AS article_title, a.slug AS article_slug, a.blog_id
              FROM cms_comments c
              LEFT JOIN cms_articles a ON a.id = c.article_id
              WHERE c.id = ?"
@@ -327,7 +328,7 @@ function loadCommentModerationContext(PDO $pdo, int $commentId): ?array
         $stmt = $pdo->prepare(
             "SELECT c.id, c.article_id, c.author_name, c.author_email, c.content,
                     CASE WHEN c.is_approved = 1 THEN 'approved' ELSE 'pending' END AS status,
-                    c.is_approved, c.created_at, a.title AS article_title, a.slug AS article_slug
+                    c.is_approved, c.created_at, a.title AS article_title, a.slug AS article_slug, a.blog_id
              FROM cms_comments c
              LEFT JOIN cms_articles a ON a.id = c.article_id
              WHERE c.id = ?"
@@ -363,6 +364,7 @@ function notifyAuthorAboutApprovedComment(array $comment): void
     $articleUrl = articlePublicUrl([
         'id' => $articleId,
         'slug' => (string)($comment['article_slug'] ?? ''),
+        'blog_id' => $comment['blog_id'] ?? null,
     ]);
     $authorName = trim((string)($comment['author_name'] ?? ''));
     $greetingName = $authorName !== '' ? $authorName : 'dobrý den';
@@ -385,7 +387,7 @@ function notifyAuthorAboutApprovedComment(array $comment): void
     }
 }
 
-function setCommentModerationStatus(PDO $pdo, int $commentId, string $status): bool
+function setCommentModerationStatus(PDO $pdo, int $commentId, string $status, ?string $expectedStatus = null): bool
 {
     $comment = loadCommentModerationContext($pdo, $commentId);
     if (!$comment) {
@@ -394,15 +396,26 @@ function setCommentModerationStatus(PDO $pdo, int $commentId, string $status): b
 
     $normalizedStatus = normalizeCommentStatus($status);
     $previousStatus = normalizeCommentStatus((string)$comment['status']);
+    if ($expectedStatus !== null && $previousStatus !== $expectedStatus) {
+        return false;
+    }
 
     try {
-        $pdo->prepare(
-            "UPDATE cms_comments SET status = ?, is_approved = ? WHERE id = ?"
-        )->execute([$normalizedStatus, commentStatusApprovalValue($normalizedStatus), $commentId]);
+        $update = $pdo->prepare(
+            "UPDATE cms_comments SET status = ?, is_approved = ? WHERE id = ? AND status = ?"
+        );
+        $update->execute([$normalizedStatus, commentStatusApprovalValue($normalizedStatus), $commentId, $previousStatus]);
     } catch (\PDOException $e) {
-        $pdo->prepare(
-            "UPDATE cms_comments SET is_approved = ? WHERE id = ?"
-        )->execute([commentStatusApprovalValue($normalizedStatus), $commentId]);
+        if ($e->getCode() !== '42S22' || !in_array($normalizedStatus, ['approved', 'pending'], true)) {
+            throw $e;
+        }
+        $update = $pdo->prepare(
+            "UPDATE cms_comments SET is_approved = ? WHERE id = ? AND is_approved = ?"
+        );
+        $update->execute([commentStatusApprovalValue($normalizedStatus), $commentId, commentStatusApprovalValue($previousStatus)]);
+    }
+    if ($update->rowCount() !== 1) {
+        return false;
     }
 
     if ($normalizedStatus === 'approved' && $previousStatus !== 'approved') {
@@ -410,6 +423,12 @@ function setCommentModerationStatus(PDO $pdo, int $commentId, string $status): b
     }
 
     return true;
+}
+
+function pendingCommentFromSql(): string
+{
+    return "FROM cms_comments item JOIN cms_articles a ON a.id = item.article_id JOIN cms_blogs b ON b.id = a.blog_id
+            WHERE item.status = 'pending' AND a.deleted_at IS NULL";
 }
 
 function pendingCommentCount(): int
@@ -420,7 +439,7 @@ function pendingCommentCount(): int
 
     try {
         return (int)db_connect()->query(
-            "SELECT COUNT(*) FROM cms_comments WHERE status = 'pending'"
+            'SELECT COUNT(*) ' . pendingCommentFromSql()
         )->fetchColumn();
     } catch (\PDOException $e) {
         try {

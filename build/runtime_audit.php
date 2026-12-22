@@ -24711,10 +24711,27 @@ foreach ([
         }
     }
 }
-foreach (['admin/review_queue.php', 'lib/messages.php'] as $file) {
+$queueRegistry = (string)file_get_contents(dirname(__DIR__) . '/lib/messages.php');
+foreach (['articles', 'news', 'pages', 'faq', 'board', 'downloads', 'events', 'places', 'podcast_shows', 'podcasts',
+    'gallery_albums', 'gallery_photos', 'food', 'recipes'] as $key) {
+    if (!str_contains($queueRegistry, "'{$key}' => [")) {
+        $faqIntegrityIssues[] = 'Missing review source: ' . $key;
+    }
+}
+foreach ([
+    'lib/messages.php' => ['adminContentApprovalCapability($key)', 'adminContentModuleKey($key)',
+        "item.status = 'pending' AND item.deleted_at IS NULL", 'pendingContentParentSql($key)', 'ORDER BY created_at DESC, source_key, id DESC'],
+    'admin/approve.php' => ['pendingContentParentSql($module)'],
+    'admin/review_queue.php' => ['pendingReviewRows(', 'paginateArray(', 'renderPager(', 'name="expected_status" value="pending"',
+        'class="table-responsive" tabindex="0"', 'res_booking_detail.php?id=', 'Zkontrolovat a rozhodnout'],
+    'lib/comments.php' => ['WHERE id = ? AND status = ?', '$update->rowCount()', "'blog_id' => \$comment['blog_id']"],
+    'build/http_integration.php' => ['rc2ReviewQueueHttpChecks('],
+] as $file => $fragments) {
     $source = (string)file_get_contents(dirname(__DIR__) . '/' . $file);
-    if (preg_match_all("~WHERE (?:[a-z]\\.)?status = 'pending' AND (?:[a-z]\\.)?deleted_at IS NULL~", $source) < 10) {
-        $faqIntegrityIssues[] = $file . ' does not consistently exclude trash from pending content';
+    foreach ($fragments as $fragment) {
+        if (!str_contains($source, $fragment)) {
+            $faqIntegrityIssues[] = $file . ' missing moderation guard: ' . $fragment;
+        }
     }
 }
 if ($faqIntegrityIssues === []) {

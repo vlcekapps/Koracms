@@ -1,5 +1,17 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Fronta ke schválení, 2026-12-22
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-149 | P2 | Počty a výpisy vynechávaly alba, fotografie, pořady podcastů a recepty. Pevné limity schovávaly starší záznamy. | Sdílené zdroje podle oprávnění a modulů, přímý filtr typu a stránkování po 20. Recepty se publikují přes editor. |
+| RC2-150 | P1 | Ve frontě šlo rozhodovat o položkách i po přesunu nadřazeného alba či pořadu do koše. | Dostupnost rodiče se ověřuje i při schválení. Při vypnutém blogu zůstávají jen globální stránky. |
+| RC2-151 | P2 | Akce rezervací z fronty postrádaly potvrzení vyžadované serverem a tiše selhávaly. | Rozhoduje se na detailu včetně povinného potvrzení a návratu do fronty. |
+| RC2-152 | P1 | Komentář se zobrazoval zkráceně, odkaz mohl mířit na výchozí blog a stará karta přepsat rozhodnutí kolegy. | Celý text, blog článku i v oznámení, ověření stavu při jednotlivé moderaci a hlášení konfliktu. |
+| RC2-153 | P2 | Opakovaným akcím chyběl kontext; široké tabulky neměly vlastní místo pro posun. | Kontext v přístupných názvech, popsané oblasti tabulek, rozlišené stránkování. |
+
+Důkazy: `rc2_review_queue_http`, runtime audit a ruční protokol ACR. Beze změny schématu.
+
 ## Titulky administrace a společná historie revizí, 2026-12-22
 
 | ID | Priorita | Nález | Oprava |

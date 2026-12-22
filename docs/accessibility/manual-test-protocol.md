@@ -213,6 +213,14 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 3. S pomocí vývojáře připravte starší koncept s `__chk_confirm_newsletter_send_1: "1"` nebo jiným původním potvrzením. Obnova nesmí převzít souhlas ani přepsat odesílanou hodnotu checkboxu přímým starším klíčem; musí vyžadovat čerstvou kontrolu i při existujícím zaškrtnutí. Ověřte také vlastní název označený `data-autosave-confirmation` a potvrzení připojené atributem `form`; samostatné formuláře na stejné stránce nesmí změnit stav.
 4. Po obnově bez nového potvrzení vyvolejte pouze bezpečné serverové odmítnutí, například prázdné nebo nepotvrzené odeslání testovacího newsletteru. Musí se oznámit field-level chyba a nesmí vzniknout rozesílka ani historie. Zopakujte obnovu po návratu z přihlášení; ověřte zachovaný obsah, nepřevzaté potvrzení a možnost jej vědomě zaškrtnout znovu.
 
+### Fronta ke schválení (RC2-149 až RC2-153)
+
+1. Připravte více než 20 čekajících stránek, dvě se stejným názvem, fotografii a recept. V NVDA s Firefoxem projděte odkazy nástěnky a rychlého přehledu. Ověřte, že znáte cíl i mimo kontext řádku.
+2. Klávesnicí otevřete stránku 2 typu Stránky, rozlište tlačítka podle čísla, schvalte jednu položku a ověřte hlášení i zachování filtru. Po poslední položce se zobrazí poslední dostupná strana. Zrušte filtr.
+3. V okně širokém 320 CSS px a při zvětšení 200 až 400 % vyzkoušejte posun uvnitř každé pojmenované tabulky šipkami, viditelnost fokusu a odchod Tab i Shift+Tab.
+4. Jako moderátor přečtěte celý dlouhý komentář a ověřte správný blog i oznámení nového okna. Ve druhé kartě změňte stav, v původní zkuste jinou akci. Ověřte oznámení konfliktu a zachování prvního rozhodnutí.
+5. Jako správce rezervací otevřete detail z fronty. Bez zaškrtnutí potvrzení musí změna selhat s chybou u pole. Ověřte návrat do původního seznamu.
+
 ### Historie změn a titulky administrace (RC2-144 až RC2-148)
 
 1. V testovacím článku použijte v názvu uvozovky, znak & a text v lomených závorkách. Ověřte v názvu okna a v nadpisu historie totožný název bez zdvojených entit.

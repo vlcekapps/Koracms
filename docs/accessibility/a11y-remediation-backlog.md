@@ -21,6 +21,10 @@ Poznámka 2026-10-03: RC2-16 až RC2-19 Receptů jsou opravené v kódu: souběh
 
 Audit 2026-09-05 opravil potvrzené P1 problémy: autosave mohl zaměnit perex a tělo, odmítnuté změny médií/podcastů mohly smazat originály nebo předčasně změnit jejich veřejnost. Opravená je také ztráta hodnot po odmítnutí editorů a chybné hlášení schránky. Stav každého nálezu a automatizované důkazy jsou v [RC registru](../rc-audit-2026-09.md), zejména RC-10/11/18/19/20/25/26/27/30/40. Změna platnosti přihlášení a 2FA (RC-02/03, WCAG 2.2.1) byla výslovně schválena; před aktualizací je nutné uložit rozepsaný obsah, protože staré relace vyžadují nové přihlášení. Otevřenou podmínkou RC zůstává ruční průchod obnovy editorů, chybových stavů a opakovaného přihlášení s NVDA/Firefox a klávesnicí. Zelené automatické testy samy o sobě neuzavírají globální WCAG/ACR kritéria.
 
+## Fronta ke schválení, 2026-12-22
+
+P2, otevřeno pro ruční ověření RC2-149 až RC2-153: postup „Fronta ke schválení“ v ručním protokolu. Zejména ověřit čtení shodných názvů, konflikt dvou moderátorů, pohyb mezi stránkami, posun tabulek a návrat z detailu rezervace (NVDA/Firefox, klávesnice, zoom, mobilní šířka).
+
 ## Historie změn, 2026-12-22
 
 RC2-144 až RC2-148: zobrazení úplných hodnot, textových popisků a návratu do historie. **P2, otevřené ruční ověření:** skoky a návrat s NVDA, viditelnost fokusu, čitelnost barevných režimů a reflow při zvětšení. Viz [protokol](manual-test-protocol.md).

@@ -536,7 +536,7 @@ if (isSuperAdmin()) {
     }
 }
 
-adminHeader('Přehled');
+adminHeader('Přehled', $pendingReviewTotal);
 ?>
 
 <p>
@@ -593,7 +593,7 @@ if (isSuperAdmin()) {
     <?php foreach ($pendingReviewItems as $item): ?>
       <li>
         <?= h($item['label']) ?>: <strong><?= (int)$item['count'] ?></strong>
-        <a href="<?= h($item['url']) ?>">zobrazit <span aria-hidden="true">→</span></a>
+        <a href="<?= h($item['url']) ?>">zobrazit<span class="sr-only">: <?= h($item['label']) ?></span> <span aria-hidden="true">→</span></a>
       </li>
     <?php endforeach; ?>
   </ul>

@@ -11,6 +11,8 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- **Ke schválení:** fronta a počty zahrnují i pořady podcastů, alba, fotografie a recepty. Starší položky zpřístupňuje stránkování a filtr typu. Rezervace se potvrzují na detailu. Moderátor přečte celý komentář, odkazy vedou na správný blog a starší karta nepřepíše novější rozhodnutí při jednotlivé moderaci.
+
 - **Historie revizí a titulky administrace:** názvy záznamů se v titulku i nadpisu zobrazují jako text. Historie zpřístupňuje i změny starší než posledních 50, uvádí skutečný počet změněných polí a místo zkráceného výpisu nabízí celé původní a nové znění se skoky na rozdíly. U účtu bez jména se již nezobrazuje e-mail.
 - Převod článků a stránek kontroluje aktuálnost zdroje, výslednou adresu a stav zveřejnění. Změněný přehled vyžaduje nové potvrzení. Cíl má vlastní odkaz na náhled, při kolizi s přesměrováním ani při riziku zkrácení textu se převod neprovede. Z kontroly lze přejít přímo k opravě zdroje.
 - **Statické stránky a stránky blogů:** administrace rozlišuje naplánované, ukončené a skryté stránky a nabízí veřejný odkaz jen u dostupné stránky. Hledání nemění zobrazené pořadí v navigaci. Opraveny jsou také obnova rozepsaného obsahu ve více kartách, návrat po chybě zápisu, kontrola termínů a kopírování dlouhých názvů. Historie už nezahrnuje náhledové tokeny. Po záloze databáze spusťte při aktualizaci `migrate.php` pro úklid jejich starých technických záznamů.

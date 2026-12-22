@@ -848,77 +848,196 @@ function deleteChatMessage(PDO $pdo, int $messageId, ?string $retentionCutoff = 
     }
 }
 
+/** Extra conditions shared by the queue and the final approval UPDATE. */
+function pendingContentParentSql(string $key): string
+{
+    return match ($key) {
+        'articles' => ' AND EXISTS (SELECT 1 FROM cms_blogs b WHERE b.id = item.blog_id)',
+        'pages' => isModuleEnabled('blog')
+            ? ' AND (item.blog_id IS NULL OR EXISTS (SELECT 1 FROM cms_blogs b WHERE b.id = item.blog_id))'
+            : ' AND item.blog_id IS NULL',
+        'gallery_photos' => ' AND EXISTS (SELECT 1 FROM cms_gallery_albums a WHERE a.id = item.album_id AND a.deleted_at IS NULL)',
+        'podcasts' => ' AND EXISTS (SELECT 1 FROM cms_podcast_shows s WHERE s.id = item.show_id AND s.deleted_at IS NULL)',
+        default => '',
+    };
+}
+
+/**
+ * SQL fragments and destinations are internal constants, never supplied by a filter.
+ * @return array<string,array{label:string,category:string,from:string,details:string,edit:string,manage:string,fields:string}>
+ */
+function pendingReviewSources(): array
+{
+    $author = "CONCAT('Autor: ', COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),'')))";
+    $userJoin = ' LEFT JOIN cms_users u ON u.id = item.author_id';
+    $blogJoin = ' LEFT JOIN cms_blogs b ON b.id = item.blog_id';
+    $content = [
+        'articles' => ['Články blogu', 'cms_articles', 'blog_form.php', 'blog.php',
+            "item.title, CONCAT_WS(' · ', b.name, {$author}) AS meta", $userJoin . $blogJoin],
+        'news' => ['Novinky', 'cms_news', 'news_form.php', 'news.php',
+            "item.title, COALESCE({$author}, item.slug) AS meta, LEFT(item.content, 500) AS excerpt", $userJoin],
+        'pages' => ['Stránky', 'cms_pages', 'page_form.php', 'pages.php',
+            "item.title, CONCAT_WS(' · ', COALESCE(b.name, 'Globální stránka'), item.slug) AS meta", $blogJoin],
+        'faq' => ['FAQ', 'cms_faqs', 'faq_form.php', 'faq.php',
+            'item.question AS title, c.name AS meta, item.excerpt, LEFT(item.answer, 500) AS answer',
+            ' LEFT JOIN cms_faq_categories c ON c.id = item.category_id'],
+        'board' => [boardModulePublicLabel(), 'cms_board', 'board_form.php', 'board.php',
+            "item.title, CONCAT_WS(' · ', item.posted_date, {$author}) AS meta", $userJoin],
+        'downloads' => ['Ke stažení', 'cms_downloads', 'download_form.php', 'downloads.php',
+            "item.title, COALESCE(NULLIF(item.original_name,''), {$author}) AS meta", $userJoin],
+        'events' => ['Události', 'cms_events', 'event_form.php', 'events.php',
+            "item.title, CONCAT_WS(' · ', item.event_date, NULLIF(item.location,'')) AS meta", ''],
+        'places' => ['Zajímavá místa', 'cms_places', 'place_form.php', 'places.php', 'item.name AS title, item.category AS meta', ''],
+        'podcast_shows' => ['Pořady podcastů', 'cms_podcast_shows', 'podcast_show_form.php', 'podcast_shows.php',
+            'item.title, item.slug AS meta', ''],
+        'podcasts' => ['Epizody podcastů', 'cms_podcasts', 'podcast_form.php', 'podcast.php',
+            'item.title, s.title AS meta, item.show_id', ' JOIN cms_podcast_shows s ON s.id = item.show_id'],
+        'gallery_albums' => ['Alba galerie', 'cms_gallery_albums', 'gallery_album_form.php', 'gallery_albums.php',
+            'item.name AS title, item.slug AS meta', ''],
+        'gallery_photos' => ['Fotografie', 'cms_gallery_photos', 'gallery_photo_form.php', 'gallery_photos.php',
+            "COALESCE(NULLIF(TRIM(item.title),''), NULLIF(TRIM(item.caption),''), item.slug) AS title, a.name AS meta, item.album_id",
+            ' JOIN cms_gallery_albums a ON a.id = item.album_id'],
+        'food' => ['Jídelní lístky', 'cms_food_cards', 'food_form.php', 'food.php',
+            "item.title, CONCAT_WS(' · ', IF(item.type = 'beverage', 'Nápojový lístek', 'Jídelní lístek'), item.valid_from, {$author}) AS meta", $userJoin],
+        'recipes' => ['Recepty', 'cms_recipes', 'recipe_form.php', 'recipes.php',
+            'item.title, c.name AS meta', ' LEFT JOIN cms_recipe_categories c ON c.id = item.category_id'],
+    ];
+    $sources = [];
+    foreach ($content as $key => [$label, $table, $edit, $manage, $fields, $join]) {
+        $module = adminContentModuleKey($key);
+        if (!currentUserHasCapability(adminContentApprovalCapability($key)) || ($module !== null && !isModuleEnabled($module))) {
+            continue;
+        }
+        $where = " WHERE item.status = 'pending' AND item.deleted_at IS NULL" . pendingContentParentSql($key);
+        $from = "FROM {$table} item" . $where;
+        $details = "FROM {$table} item" . $join . $where;
+        $sources[$key] = compact('label', 'from', 'details', 'edit', 'manage', 'fields') + ['category' => 'content'];
+    }
+    if (isModuleEnabled('blog') && currentUserHasCapability('comments_manage')) {
+        $sources['comments'] = [
+            'label' => 'Komentáře', 'category' => 'comments', 'edit' => '', 'manage' => 'comments.php?filter=pending',
+            'fields' => 'item.author_name, item.content, item.article_id, a.title AS article_title, a.slug AS article_slug, a.blog_id, b.slug AS blog_slug',
+            'from' => pendingCommentFromSql(),
+            'details' => pendingCommentFromSql(),
+        ];
+    }
+    if (isModuleEnabled('reservations') && currentUserHasCapability('bookings_manage')) {
+        $sources['reservations'] = [
+            'label' => 'Rezervace', 'category' => 'reservations', 'edit' => '', 'manage' => 'res_bookings.php?status=pending',
+            'fields' => "item.booking_date, item.start_time, item.end_time, item.party_size, r.name AS resource_name,
+                         COALESCE(NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),''), NULLIF(item.guest_name,''), u.email, item.guest_email) AS customer_name",
+            'from' => "FROM cms_res_bookings item WHERE item.status = 'pending'",
+            'details' => "FROM cms_res_bookings item LEFT JOIN cms_res_resources r ON r.id = item.resource_id
+                          LEFT JOIN cms_users u ON u.id = item.user_id WHERE item.status = 'pending'",
+        ];
+    }
+
+    return $sources;
+}
+
 /**
  * @return list<array{key:string, label:string, category:string, count:int, url:string}>
  */
 function pendingReviewSummary(PDO $pdo): array
 {
-    $summary = [];
-
-    $addSummaryItem = static function (string $key, string $label, string $category, string $url, string $sql) use ($pdo, &$summary): void {
-        try {
-            $count = (int)$pdo->query($sql)->fetchColumn();
-        } catch (\PDOException $e) {
-            $count = 0;
-        }
-
-        if ($count < 1) {
-            return;
-        }
-
-        $summary[$key] = [
-            'key' => $key,
-            'label' => $label,
-            'category' => $category,
-            'count' => $count,
-            'url' => $url,
-        ];
-    };
-
-    if (isModuleEnabled('blog') && currentUserHasCapability('blog_approve')) {
-        $addSummaryItem('articles', 'Články blogu', 'content', BASE_URL . '/admin/blog.php', "SELECT COUNT(*) FROM cms_articles WHERE status = 'pending' AND deleted_at IS NULL");
+    $sources = pendingReviewSources();
+    if ($sources === []) {
+        return [];
     }
-
-    if (isModuleEnabled('news') && currentUserHasCapability('news_approve')) {
-        $addSummaryItem('news', 'Novinky', 'content', BASE_URL . '/admin/news.php', "SELECT COUNT(*) FROM cms_news WHERE status = 'pending' AND deleted_at IS NULL");
+    $queries = [];
+    foreach ($sources as $key => $source) {
+        $queries[$key] = "SELECT '{$key}', COUNT(*) " . $source['from'];
     }
-
-    if (currentUserHasCapability('content_approve_shared')) {
-        $sharedModules = [
-            ['key' => 'pages', 'enabled' => true, 'label' => 'Stránky', 'url' => BASE_URL . '/admin/pages.php', 'sql' => "SELECT COUNT(*) FROM cms_pages WHERE status = 'pending' AND deleted_at IS NULL"],
-            ['key' => 'faq', 'enabled' => isModuleEnabled('faq'), 'label' => 'FAQ', 'url' => BASE_URL . '/admin/faq.php', 'sql' => "SELECT COUNT(*) FROM cms_faqs WHERE status = 'pending' AND deleted_at IS NULL"],
-            ['key' => 'board', 'enabled' => isModuleEnabled('board'), 'label' => boardModulePublicLabel(), 'url' => BASE_URL . '/admin/board.php', 'sql' => "SELECT COUNT(*) FROM cms_board WHERE status = 'pending' AND deleted_at IS NULL"],
-            ['key' => 'downloads', 'enabled' => isModuleEnabled('downloads'), 'label' => 'Ke stažení', 'url' => BASE_URL . '/admin/downloads.php', 'sql' => "SELECT COUNT(*) FROM cms_downloads WHERE status = 'pending' AND deleted_at IS NULL"],
-            ['key' => 'events', 'enabled' => isModuleEnabled('events'), 'label' => 'Události', 'url' => BASE_URL . '/admin/events.php', 'sql' => "SELECT COUNT(*) FROM cms_events WHERE status = 'pending' AND deleted_at IS NULL"],
-            ['key' => 'places', 'enabled' => isModuleEnabled('places'), 'label' => 'Zajímavá místa', 'url' => BASE_URL . '/admin/places.php', 'sql' => "SELECT COUNT(*) FROM cms_places WHERE status = 'pending' AND deleted_at IS NULL"],
-            ['key' => 'podcasts', 'enabled' => isModuleEnabled('podcast'), 'label' => 'Podcasty', 'url' => BASE_URL . '/admin/podcast_shows.php', 'sql' => "SELECT COUNT(*) FROM cms_podcasts WHERE status = 'pending' AND deleted_at IS NULL"],
-            ['key' => 'food', 'enabled' => isModuleEnabled('food'), 'label' => 'Jídelní lístky', 'url' => BASE_URL . '/admin/food.php', 'sql' => "SELECT COUNT(*) FROM cms_food_cards WHERE status = 'pending' AND deleted_at IS NULL"],
-        ];
-
-        foreach ($sharedModules as $moduleItem) {
-            if (!$moduleItem['enabled']) {
+    try {
+        $counts = $pdo->query(implode(' UNION ALL ', $queries))->fetchAll(PDO::FETCH_KEY_PAIR);
+    } catch (PDOException $e) {
+        // Keep working modules available during partial upgrades.
+        $counts = [];
+        foreach ($queries as $key => $query) {
+            try {
+                $counts[$key] = $pdo->query($query)->fetchColumn(1);
+            } catch (PDOException $unavailable) {
                 continue;
             }
-
-            $addSummaryItem(
-                $moduleItem['key'],
-                $moduleItem['label'],
-                'content',
-                $moduleItem['url'],
-                $moduleItem['sql']
-            );
+        }
+    }
+    $summary = [];
+    foreach ($sources as $key => $source) {
+        $count = (int)($counts[$key] ?? 0);
+        if ($count > 0) {
+            $category = $source['category'];
+            $summary[] = [
+                'key' => $key, 'label' => $source['label'], 'category' => $category, 'count' => $count,
+                'url' => BASE_URL . '/admin/review_queue.php?scope=' . $category . ($category === 'content' ? '&type=' . $key : ''),
+            ];
         }
     }
 
-    if (isModuleEnabled('blog') && currentUserHasCapability('comments_manage')) {
-        $addSummaryItem('comments', 'Komentáře', 'comments', BASE_URL . '/admin/comments.php?filter=pending', "SELECT COUNT(*) FROM cms_comments WHERE status = 'pending'");
+    return $summary;
+}
+
+/**
+ * Page only IDs and dates across modules; fetch text for this page only.
+ * @param list<string> $nonEmptyKeys
+ * @return list<array<string,mixed>>
+ */
+function pendingReviewRows(PDO $pdo, string $category, array $nonEmptyKeys, int $offset, int $limit): array
+{
+    $sources = pendingReviewSources();
+    $queries = [];
+    $offset = max(0, $offset);
+    $limit = max(1, min(100, $limit));
+    foreach ($sources as $key => $source) {
+        if ($category !== $source['category'] || !in_array($key, $nonEmptyKeys, true)) {
+            continue;
+        }
+        if ($category !== 'content') {
+            $order = $key === 'reservations' ? 'item.booking_date, item.start_time, item.id' : 'item.created_at DESC, item.id DESC';
+            return $pdo->query("SELECT item.id, item.created_at, {$source['fields']} {$source['details']}
+                ORDER BY {$order} LIMIT {$limit} OFFSET {$offset}")->fetchAll(PDO::FETCH_ASSOC);
+        }
+        $queries[] = "SELECT '{$key}' AS source_key, item.id, item.created_at {$source['from']}";
+    }
+    if ($queries === []) {
+        return [];
     }
 
-    if (isModuleEnabled('reservations') && currentUserHasCapability('bookings_manage')) {
-        $addSummaryItem('reservations', 'Rezervace', 'reservations', BASE_URL . '/admin/res_bookings.php?status=pending', "SELECT COUNT(*) FROM cms_res_bookings WHERE status = 'pending'");
+    $page = $pdo->query(implode(' UNION ALL ', $queries)
+        . " ORDER BY created_at DESC, source_key, id DESC LIMIT {$limit} OFFSET {$offset}")->fetchAll(PDO::FETCH_ASSOC);
+    $ids = [];
+    foreach ($page as $entry) {
+        $ids[$entry['source_key']][] = (int)$entry['id'];
+    }
+    $rows = [];
+    foreach ($ids as $key => $selected) {
+        $source = $sources[$key];
+        $marks = implode(',', array_fill(0, count($selected), '?'));
+        $stmt = $pdo->prepare("SELECT item.id, item.created_at, {$source['fields']} {$source['details']} AND item.id IN ({$marks})");
+        $stmt->execute($selected);
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $id = (int)$row['id'];
+            $params = array_intersect_key($row, ['album_id' => true, 'show_id' => true]);
+            $title = $key === 'news' ? newsTitleCandidate((string)$row['title'], (string)$row['excerpt']) : trim((string)$row['title']);
+            $meta = trim((string)$row['meta']);
+            $rows[$key][$id] = [
+                'id' => $id, 'module_label' => $source['label'], 'approval_module' => $key,
+                'title' => $title !== '' ? $title : 'Bez názvu č. ' . $id,
+                'date' => $row['created_at'], 'meta' => $key === 'faq' && $meta === '' ? faqExcerpt($row, 80) : $meta,
+                'edit_url' => appendUrlQuery($source['edit'], ['id' => $id] + $params),
+                'manage_url' => appendUrlQuery($source['manage'], $params),
+            ];
+        }
     }
 
-    return array_values($summary);
+    $result = [];
+    foreach ($page as $entry) {
+        $item = $rows[$entry['source_key']][$entry['id']] ?? null;
+        if ($item !== null) {
+            $result[] = $item;
+        }
+    }
+
+    return $result;
 }
 
 function pendingReviewTotalCount(PDO $pdo): int

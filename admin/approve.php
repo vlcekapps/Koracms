@@ -44,8 +44,8 @@ if ($id !== null && isset($moduleConfig[$module])) {
         }
         $visibility = $config['has_published'] ? ', is_published = 1' : '';
         $approve = $pdo->prepare(
-            "UPDATE {$config['table']} SET status = 'published'{$visibility}
-             WHERE id = ? AND deleted_at IS NULL AND status = 'pending'"
+            "UPDATE {$config['table']} item SET status = 'published'{$visibility}
+             WHERE id = ? AND deleted_at IS NULL AND status = 'pending'" . pendingContentParentSql($module)
         );
         $approve->execute([$id]);
         if ($approve->rowCount() !== 1) {
@@ -76,6 +76,7 @@ if ($id !== null && isset($moduleConfig[$module])) {
         sendBoardNoticeAfterCommit($pdo, $notice);
     }
     logAction('approve', "module={$module} id={$id}");
+    $_SESSION['admin_content_status'] = 'Položka č. ' . $id . ' byla schválena.';
 }
 
 header('Location: ' . $redirect);

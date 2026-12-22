@@ -598,6 +598,14 @@ Trvalé smazání odkazu otevřete přes jeho editaci. Kontrolní blok ukáže n
 
 V přehledech `Statické stránky` a `Články` se pro převod obsahu dál zobrazuje šipka jako vizuální vodítko, ale pro čtečky obrazovky je nově skrytá. Asistivní technologie tak hlásí jen samotnou akci `Článek` nebo `Stránka`, ne dekorativní symbol před ní.
 
+### Fronta ke schválení
+
+Na nástěnce zvolte v části **Co potřebuje pozornost** příslušný seznam, nebo otevřete **Ke schválení**. Počty v hlavičce, na nástěnce i ve frontě vycházejí ze zapnutých modulů a vašich oprávnění. Přehled **Vše** ukazuje první stranu každé dostupné části. Další strany se otevírají v dané části po 20 záznamech.
+
+- **Obsah webu:** nejnověji vytvořené položky jsou první. Odkaz v rychlém přehledu vybere jen jeden typ, například fotografie nebo epizody. Položky alba či pořadu v koši se nenabízejí. U receptů otevře **Zkontrolovat a zveřejnit** editor, kde ověříte údaje a uložíte stav publikace.
+- **Komentáře:** před rozhodnutím lze přečíst celý text a otevřít článek v novém okně. Pokud mezitím jiný moderátor změnil stav, jednotlivá akce ho nepřepíše. Zkontrolujte aktuální seznam.
+- **Rezervace:** nejbližší termíny jsou první. Odkaz **Zkontrolovat a rozhodnout** otevře detail, kde si přečtete údaje a potvrdíte schválení či zamítnutí. Volba **Zpět do fronty ke schválení** zachová původní filtr i stránku.
+
 ### Historie revizí
 
 V editoru otevřete **Historii revizí** (u některých modulů **Historii změn**). Najdete zde změny jednotlivých polí, nikoli souhrnné verze celého záznamu. Když současně upravíte název a text článku, uvidíte dvě změny. Přehled řadí nejnovější změny nahoru a zobrazuje jich dvacet na stránce. Odkaz **Starší změny** vede dál do historie.

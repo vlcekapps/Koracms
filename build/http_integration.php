@@ -727,6 +727,7 @@ try {
     httpIntegrationClearLocalRateLimits($pdo, ['login_2fa']);
     httpIntegrationPrintResult('rc_session_security_http', rcSessionSecurityHttpChecks($pdo, $baseUrl), $failures);
     httpIntegrationPrintResult('rc2_module_revisions_http', rc2ModuleRevisionHttpChecks($pdo, $baseUrl), $failures);
+    httpIntegrationPrintResult('rc2_review_queue_http', rc2ReviewQueueHttpChecks($pdo, $baseUrl), $failures);
     $pdo->exec(
         "CREATE TABLE IF NOT EXISTS cms_admin_shortcuts (
             id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,

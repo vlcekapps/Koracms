@@ -7,11 +7,11 @@ $pdo = db_connect();
 $statusDefinitions = commentStatusDefinitions();
 $validFilters = array_merge(array_keys($statusDefinitions), ['all']);
 
-$filter = trim($_GET['filter'] ?? 'pending');
+$filter = is_string($_GET['filter'] ?? null) ? trim($_GET['filter']) : 'pending';
 if (!in_array($filter, $validFilters, true)) {
     $filter = 'pending';
 }
-$q = trim($_GET['q'] ?? '');
+$q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
 
 $statusCounts = array_fill_keys(array_keys($statusDefinitions), 0);
 try {
@@ -49,7 +49,7 @@ $comments = [];
 try {
     $stmt = $pdo->prepare(
         "SELECT c.id, c.author_name, c.author_email, c.content, c.status, c.created_at,
-                a.title AS article_title, a.id AS article_id, a.slug AS article_slug
+                a.title AS article_title, a.id AS article_id, a.slug AS article_slug, a.blog_id
          FROM cms_comments c
          LEFT JOIN cms_articles a ON a.id = c.article_id
          {$where}
@@ -71,7 +71,7 @@ try {
     $stmt = $pdo->prepare(
         "SELECT c.id, c.author_name, c.author_email, c.content,
                 CASE WHEN c.is_approved = 1 THEN 'approved' ELSE 'pending' END AS status,
-                c.created_at, a.title AS article_title, a.id AS article_id, a.slug AS article_slug
+                c.created_at, a.title AS article_title, a.id AS article_id, a.slug AS article_slug, a.blog_id
          FROM cms_comments c
          LEFT JOIN cms_articles a ON a.id = c.article_id
          {$legacyWhere}
@@ -243,7 +243,7 @@ adminHeader('Komentáře');
             </td>
             <td>
               <?php if (!empty($comment['article_id'])): ?>
-                <a href="<?= h(articlePublicPath(['id' => (int)$comment['article_id'], 'slug' => (string)($comment['article_slug'] ?? '')])) ?>">
+                <a href="<?= h(articlePublicPath(['id' => (int)$comment['article_id'], 'slug' => (string)($comment['article_slug'] ?? ''), 'blog_id' => $comment['blog_id']])) ?>">
                   <?= h((string)$comment['article_title_display']) ?>
                 </a>
               <?php else: ?>
@@ -267,7 +267,11 @@ adminHeader('Komentáře');
                   <input type="hidden" name="filter" value="<?= h($filter) ?>">
                   <input type="hidden" name="redirect" value="<?= h($currentRedirect) ?>">
                   <input type="hidden" name="action" value="<?= h($actionKey) ?>">
-                  <button type="submit" class="btn"><?= h($actionLabel) ?></button>
+                  <input type="hidden" name="expected_status" value="<?= h($comment['normalized_status']) ?>">
+                  <fieldset class="admin-inline-fieldset">
+                    <legend class="sr-only">Moderace komentáře</legend>
+                    <button type="submit" class="btn"><?= h($actionLabel) ?><span class="sr-only">: komentář č. <?= $commentId ?> od <?= h($comment['author_name']) ?></span></button>
+                  </fieldset>
                 </form>
               <?php endforeach; ?>
               <form method="post" action="<?= BASE_URL ?>/admin/comment_action.php" id="comment-delete-form-<?= $commentId ?>" class="admin-inline-form" novalidate

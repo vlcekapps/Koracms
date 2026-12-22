@@ -258,7 +258,7 @@ function adminRegisterNavUrls(array $items, array &$knownUrls): void
     }
 }
 
-function adminHeader(string $pageTitle): void
+function adminHeader(string $pageTitle, ?int $pendingReviewTotal = null): void
 {
     // Callers supply plain text, including titles entered by editors.
     $pageTitle = h($pageTitle);
@@ -277,8 +277,7 @@ function adminHeader(string $pageTitle): void
         ? newsletterSubscriberCounts($pdo)
         : ['confirmed' => 0, 'pending' => 0];
     $pendingNewsletterSubscribers = $newsletterCounts['pending'];
-    $pendingReviewItems = canAccessReviewQueue() ? pendingReviewSummary($pdo) : [];
-    $pendingReviewTotal = array_sum(array_column($pendingReviewItems, 'count'));
+    $pendingReviewTotal ??= canAccessReviewQueue() ? pendingReviewTotalCount($pdo) : 0;
     $pendingCommentsLabel = $pendingComments === 1
         ? 'čekající komentář'
         : ($pendingComments < 5 ? 'čekající komentáře' : 'čekajících komentářů');

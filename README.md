@@ -447,6 +447,7 @@ Administrace používá capability model – uživatelé vidí jen to, co potře
 | **Admin** | Plná správa webu |
 
 Fronta **Ke schválení** sjednocuje čekající obsah, komentáře a rezervace na jednom místě.
+Z nástěnky se dostanete přímo k čekajícím položkám vybraného typu. [Jak pracovat s frontou](docs/admin-guide.md#fronta-ke-schválení).
 
 ### Historie změn
 
