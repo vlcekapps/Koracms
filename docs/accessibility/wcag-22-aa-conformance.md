@@ -221,6 +221,8 @@ RC2-167 (2.4.1, 2.4.3, 2.4.7): ve výchozí šabloně, administraci, přihláše
 
 ## Kontakt a zpracování zpráv (2026-12-22)
 
+RC2-168 až RC2-173: [Chat](modules/chat.md) doplňuje důkazy k 1.3.1, 2.1.1, 2.4.6, 3.2.1, 3.3.1 až 3.3.4, 3.3.7, 4.1.2 a 4.1.3. Stav kritérií za celý produkt se tím nemění.
+
 RC2-160 až RC2-166: vazby nápovědy, viditelné popisky, pojmenované tabulky a navigace, kontext opakovaných akcí (1.3.1, 2.4.4, 2.4.6, 4.1.2). Explicitní změna stavu, zachování návrhu, potvrzení smazání a odeslání, hlášení konfliktu a počtu vybraných řádků (3.3.1 až 3.3.4, 4.1.3). Automatické pokrytí v [příloze Kontakt](modules/contact.md). Ruční ověření klávesnice, reflow a výstupu odečítače zůstává otevřené.
 
 ## Diskuse a moderace komentářů (2026-12-22)

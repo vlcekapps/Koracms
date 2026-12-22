@@ -120,11 +120,18 @@
       <div id="form-errors" class="status-message status-message--error" role="alert" aria-atomic="true" aria-labelledby="chat-errors-heading">
         <p id="chat-errors-heading" class="sr-only">Zprávu do chatu se nepodařilo odeslat</p>
         <ul>
-          <?php foreach ($errors as $error): ?><li><?= h($error) ?></li><?php endforeach; ?>
+          <?php foreach ($errors as $key => $error): ?><li id="chat-error-<?= h((string)$key) ?>"><?= h($error) ?></li><?php endforeach; ?>
         </ul>
       </div>
     <?php endif; ?>
 
+    <?php
+    $chatField = static function (string $key, string $help = '') use ($errors): string {
+        $invalid = isset($errors[$key]);
+        $ids = trim($help . ($invalid ? ' chat-error-' . $key : ''));
+        return ($invalid ? ' aria-invalid="true"' : '') . ($ids === '' ? '' : ' aria-describedby="' . h($ids) . '"');
+    };
+    ?>
     <form method="post" novalidate class="form-stack"<?php if (!empty($errors)): ?> aria-describedby="form-errors"<?php endif; ?>>
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <?= honeypotField() ?>
@@ -132,7 +139,7 @@
       <fieldset class="form-fieldset">
         <legend>Přidat zprávu</legend>
 
-        <fieldset class="form-fieldset form-fieldset--nested">
+        <fieldset class="form-fieldset form-fieldset--nested"<?= $chatField('type', 'chat-type-help') ?>>
           <legend>Typ zprávy</legend>
           <label class="checkbox-label" for="conversation_type_public">
             <input id="conversation_type_public" type="radio" name="conversation_type" value="public"<?= ($formData['conversation_type'] ?? 'public') === 'public' ? ' checked' : '' ?>>
@@ -142,13 +149,13 @@
             <input id="conversation_type_support" type="radio" name="conversation_type" value="support"<?= ($formData['conversation_type'] ?? 'public') === 'support' ? ' checked' : '' ?>>
             Soukromý dotaz správci
           </label>
-          <p class="help-text">Soukromý dotaz se veřejně nezobrazí a vyžaduje e-mail pro odpověď.</p>
+          <p id="chat-type-help" class="help-text">Soukromý dotaz se veřejně nezobrazí a vyžaduje e-mail pro odpověď.</p>
         </fieldset>
 
         <?php if (!empty($topics)): ?>
           <div class="field">
             <label for="topic_id">Téma</label>
-            <select id="topic_id" name="topic_id" class="form-control">
+            <select id="topic_id" name="topic_id" class="form-control"<?= $chatField('topic') ?>>
               <option value="">Bez tématu</option>
               <?php foreach ($topics as $topic): ?>
                 <option value="<?= (int)$topic['id'] ?>"<?= (string)($formData['topic_id'] ?? '') === (string)(int)$topic['id'] ? ' selected' : '' ?>>
@@ -162,28 +169,29 @@
         <div class="field">
           <label for="name">Jméno <span aria-hidden="true">*</span></label>
           <input type="text" id="name" name="name" class="form-control" required maxlength="100"
-                 aria-required="true" autocomplete="name" value="<?= h($formData['name']) ?>">
+                 aria-required="true" autocomplete="name" value="<?= h($formData['name']) ?>"<?= $chatField('name') ?>>
         </div>
 
         <div class="field">
           <label for="email">E-mail</label>
           <input type="email" id="email" name="email" class="form-control" maxlength="255"
-                 aria-describedby="chat-email-help" autocomplete="email"
+                 <?= $chatField('email', 'chat-email-help') ?> autocomplete="email"
                  value="<?= h($formData['email']) ?>">
-          <small id="chat-email-help" class="help-text">Nepovinné pole. Slouží jen pro případnou odpověď správce a veřejně se nezobrazuje.</small>
+          <small id="chat-email-help" class="help-text">U soukromého dotazu je e-mail povinný, u veřejné zprávy volitelný. Slouží k odpovědi správce a nezveřejňuje se.</small>
         </div>
 
         <div class="field">
           <label for="message">Zpráva <span aria-hidden="true">*</span></label>
           <textarea id="message" name="message" class="form-control" required
-                    aria-required="true"><?= h($formData['message']) ?></textarea>
+                    aria-required="true"<?= $chatField('message', 'chat-message-help') ?>><?= h($formData['message']) ?></textarea>
+          <small class="help-text" id="chat-message-help">Do zprávy nevkládejte odkazy.</small>
         </div>
 
         <div class="field">
           <input type="hidden" name="captcha_id" value="<?= h((string)($captchaId ?? '')) ?>">
           <label for="captcha">Ověření: kolik je <?= h($captchaExpr) ?>? <span aria-hidden="true">*</span></label>
           <input type="text" id="captcha" name="captcha" class="form-control form-control--compact" required
-                 aria-required="true" inputmode="numeric" autocomplete="off">
+                 aria-required="true" inputmode="numeric" autocomplete="off"<?= $chatField('captcha') ?>>
         </div>
 
         <div class="button-row button-row--start">

@@ -659,6 +659,130 @@ function rc2ContactInboxHttpChecks(PDO $pdo, string $baseUrl): array
 }
 
 /** @return list<string> */
+function rc2ChatInboxHttpChecks(PDO $pdo, string $baseUrl): array
+{
+    $issues = [];
+    $check = static function (bool $ok, string $message) use (&$issues): void {
+        if (!$ok) {
+            $issues[] = $message;
+        }
+    };
+    $prefix = 'rc2-chat-' . bin2hex(random_bytes(6));
+    $email = $prefix . '@example.test';
+    $root = $baseUrl . BASE_URL . '/admin/';
+    $moderator = $topic = 0;
+    $ids = [];
+    $oldSetting = getSetting('module_chat', '0');
+    try {
+        saveSetting('module_chat', '1');
+        clearSettingsCache();
+        $pdo->prepare("INSERT INTO cms_users (email,password,first_name,last_name,role,is_superadmin,is_confirmed)
+            VALUES (?,?,'RC2','Chat','moderator',0,1)")
+            ->execute([$email, password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT)]);
+        $moderator = (int)$pdo->lastInsertId();
+        $session = koraPrimeTestSession(['cms_logged_in' => true, 'cms_user_id' => $moderator,
+            'cms_user_role' => 'moderator', 'cms_superadmin' => false]);
+        $pdo->prepare('INSERT INTO cms_chat_topics (name,slug) VALUES (?,?)')->execute([$prefix, $prefix]);
+        $topic = (int)$pdo->lastInsertId();
+        foreach (['public', 'support'] as $type) {
+            $ids[] = chatCreateSubmission($pdo, $topic, $prefix, $type, $prefix, $email, $prefix . '-' . $type)['id'];
+        }
+        [$public, $private] = $ids;
+        $get = static fn (string $path): array => fetchUrl($root . $path, $session['cookie'], 0);
+        $path = 'chat.php?q=' . $prefix;
+        $state = static function (int $id) use ($pdo): array {
+            $stmt = $pdo->prepare('SELECT * FROM cms_chat WHERE id = ?');
+            $stmt->execute([$id]);
+            return $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+        };
+        $post = static function (string $handler, array $fields) use ($root, $get, $session, $check, $path): array {
+            $csrf = extractHiddenInputValue($get($path)['body'], 'csrf_token');
+            $response = postUrl($root . $handler . '.php', ['csrf_token' => $csrf] + $fields, $session['cookie'], 0);
+            $check(httpIntegrationStatusCode($response) === 302, 'Chat action must redirect: ' . $handler);
+            return $response;
+        };
+        $first = $get($path)['body'];
+        $supportOnly = $get($path . '&type=support')['body'];
+        $publicPath = 'chat_message.php?id=' . $public;
+        $privatePath = 'chat_message.php?id=' . $private;
+        $detail = $get($privatePath)['body'];
+        $privateBefore = $state($private);
+        $publicBefore = $state($public);
+        $revisions = [];
+        foreach ($ids as $id) {
+            $revisions[$id] = extractHiddenInputValue($first, 'thread_revision[' . $id . ']');
+            $check($revisions[$id] === '1' && str_contains($first, 'Vybrat zprávu č. ' . $id . ' od ' . $prefix), 'Chat row lacks revision or distinct name');
+        }
+        $check(str_contains($first, 'Všechny (2)') && str_contains($first, '?status=read&amp;q=' . $prefix)
+            && str_contains($first, 'aria-labelledby="chat-table-caption"') && str_contains($first, 'href="#chat-bulk-form"')
+            && !preg_match('~<button[^>]*bulk-action-btn[^>]*disabled~', $first)
+            && str_contains($supportOnly, $prefix . '-support') && !str_contains($supportOnly, $prefix . '-public'),
+            'Chat filters, accessible table or non-scripted selection broke');
+        $check($privateBefore['status'] === 'new' && str_contains($detail, 'Označit jako přečtené')
+            && !str_contains($detail, 'name="conversation_type"') && !str_contains($detail, 'name="is_pinned"')
+            && !str_contains($detail, 'value="approve"'), 'Reading a private message must not mark it read or offer publication');
+        $post('chat_update', ['id' => $private, 'thread_revision' => '1', 'status' => 'handled', 'topic_id' => $topic,
+            'internal_note' => 'Should not save', 'conversation_type' => 'public', 'public_visibility' => 'approved', 'is_pinned' => '1']);
+        $post('chat_bulk', ['ids' => $ids, 'thread_revision' => $revisions, 'action' => 'approve']);
+        $check($state($private) === $privateBefore && $state($public) === $publicBefore, 'Mixed approval or changed private type was accepted');
+        $post('chat_action', ['id' => $public, 'action' => 'approve', 'thread_revision' => '1']);
+        $check(str_contains($get($path)['body'], 'name="action" value="pin"'), 'Approved message needs a pin action');
+        $post('chat_update', ['id' => $public, 'thread_revision' => '2', 'topic_id' => $topic, 'status' => 'read',
+            'internal_note' => 'Correct my date', 'public_visibility' => 'approved', 'is_pinned' => '1',
+            'pinned_until' => '2000-01-01T10:00', 'redirect' => BASE_URL . '/admin/' . $publicPath]);
+        $review = $get($publicPath . '&edit_error=1')['body'];
+        $check(str_contains($review, 'value="2000-01-01T10:00" aria-invalid="true" aria-describedby="chat-pin-help chat-pin-error"')
+            && str_contains($review, 'id="chat-pin-error"') && str_contains($review, 'Correct my date')
+            && str_contains($review, 'value="read" selected') && $state($public)['status'] === 'new',
+            'Invalid pin date must retain the draft with a linked field error, without a partial save');
+        $post('chat_action', ['id' => $public, 'action' => 'pin', 'thread_revision' => '2']);
+        $check((int)($state($public)['is_pinned'] ?? 0) === 1, 'Pin failed');
+        $old = extractHiddenInputValue($get($publicPath)['body'], 'thread_revision');
+        $check($old === '3' && chatCreatePublicReply($pdo, $public, $prefix, '', 'More context'), 'New public reply failed');
+        $withReply = $state($public);
+        $post('chat_bulk', ['ids' => $ids, 'action' => 'delete', 'thread_revision' => [$public => $old, $private => '1'], 'confirm_chat_bulk_delete' => '1']);
+        $post('chat_update', ['id' => $public, 'thread_revision' => $old, 'topic_id' => $topic, 'status' => 'handled',
+            'internal_note' => 'Remember this draft', 'public_visibility' => 'hidden', 'redirect' => BASE_URL . '/admin/' . $publicPath]);
+        $conflict = $get($publicPath . '&edit_error=1')['body'];
+        $check($state($private) === $privateBefore && $state($public) === $withReply
+            && str_contains($conflict, 'id="chat-previous-note" readonly') && str_contains($conflict, 'Remember this draft'),
+            'New reply must invalidate bulk deletion and preserve the conflicting note separately');
+        $post('chat_action', ['id' => $public, 'thread_revision' => '4', 'action' => 'hide']);
+        $hidden = $state($public);
+        $check(($hidden['public_visibility'] ?? '') === 'hidden' && !(int)$hidden['is_pinned'] && $hidden['pinned_by_user_id'] === null,
+            'Hiding a thread must remove its pin');
+        $post('chat_action', ['id' => $private, 'thread_revision' => '1', 'action' => 'read']);
+        $post('chat_action', ['id' => $private, 'thread_revision' => '2', 'action' => 'new']);
+        $get($privatePath);
+        $new = $state($private);
+        $check(($new['status'] ?? '') === 'new' && (int)$new['thread_revision'] === 3, 'Explicit unread state did not survive opening detail');
+        $post('chat_topics', ['id' => $topic, 'action' => 'delete', 'confirm_chat_topic_delete_' . $topic => '1']);
+        $detached = $state($private);
+        $check((int)($detached['thread_revision'] ?? 0) === 4 && $detached['topic_id'] === null, 'Removing a topic should invalidate the open editor');
+        $reply = $post('chat_reply', ['id' => $private, 'thread_revision' => '3', 'subject' => 'Draft', 'message' => 'Stale message',
+            'confirm_chat_reply_send_' . $private => '1', 'redirect' => BASE_URL . '/admin/' . $privatePath]);
+        $retry = $get($privatePath . '&reply=conflict')['body'];
+        $check(str_contains(responseLocationHeaderValue($reply['headers']), 'reply=conflict')
+            && str_contains($retry, 'Stale message') && $state($private) === $detached, 'Stale outbound reply must not send or discard the draft');
+    } finally {
+        saveSetting('module_chat', $oldSetting);
+        clearSettingsCache();
+        foreach ($ids as $id) {
+            deleteChatMessage($pdo, $id);
+        }
+        if ($topic) {
+            $pdo->prepare('DELETE FROM cms_chat_topics WHERE id = ? AND slug = ?')->execute([$topic, $prefix]);
+        }
+        if ($moderator) {
+            $pdo->prepare('DELETE FROM cms_log WHERE user_id = ?')->execute([$moderator]);
+            $pdo->prepare('DELETE FROM cms_users WHERE id = ?')->execute([$moderator]);
+        }
+    }
+
+    return $issues;
+}
+
+/** @return list<string> */
 function rc2CommentModerationHttpChecks(PDO $pdo, string $baseUrl): array
 {
     $issues = [];

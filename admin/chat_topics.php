@@ -32,8 +32,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 exit;
             }
 
-            $pdo->prepare("UPDATE cms_chat SET topic_id = NULL WHERE topic_id = ?")->execute([$deleteId]);
-            $pdo->prepare("DELETE FROM cms_chat_topics WHERE id = ?")->execute([$deleteId]);
+            $pdo->beginTransaction();
+            try {
+                $remove = $pdo->prepare("DELETE FROM cms_chat_topics WHERE id = ?");
+                $remove->execute([$deleteId]);
+                if (!$remove->rowCount()) {
+                    $pdo->rollBack();
+                    $_SESSION['admin_content_error'] = 'Téma již neexistuje. Zkontrolujte aktuální seznam.';
+                    header('Location: ' . BASE_URL . '/admin/chat_topics.php');
+                    exit;
+                }
+                $pdo->prepare("UPDATE cms_chat SET topic_id = NULL, thread_revision = thread_revision + 1 WHERE topic_id = ?")->execute([$deleteId]);
+                $pdo->commit();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                throw $e;
+            }
             logAction('chat_topic_delete', 'id=' . $deleteId);
             header('Location: ' . BASE_URL . '/admin/chat_topics.php?ok=delete');
             exit;

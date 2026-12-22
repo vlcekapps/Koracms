@@ -3775,7 +3775,7 @@ foreach ($pages as $page) {
             'chat_topics.php',
             'name="action" value="approve"',
             'name="action" value="hide"',
-            'name="action" value="pin"',
+            'name="thread_revision"',
             'Označit jako přečtené',
             'Označit jako vyřízené',
             'Odpovědi ke schválení',
@@ -3789,14 +3789,14 @@ foreach ($pages as $page) {
     }
 
     if ($page['label'] === 'admin_chat_message') {
-        if (!str_contains($result['body'], 'Označit jako nové')) {
-            $issues[] = 'admin chat detail is missing "mark as new" action label';
+        if (!str_contains($result['body'], 'Označit jako přečtené') || str_contains($result['body'], 'name="conversation_type"')) {
+            $issues[] = 'admin chat detail must preserve unread status and visitor privacy choice';
         }
         if (str_contains($result['body'], 'Vrátit jako nové')) {
             $issues[] = 'admin chat detail still contains outdated "return as new" wording';
         }
         foreach ([
-            'name="conversation_type"',
+            'name="thread_revision"',
             'name="topic_id"',
             'name="is_pinned"',
             'Veřejné odpovědi ve vlákně',
@@ -10184,7 +10184,7 @@ foreach ([
         && str_contains($sitemapSource, "c.public_visibility = 'approved'"),
     'chat export includes topics and replies' => str_contains($exportAdminSource, "'chat_topics'")
         && str_contains($exportAdminSource, "'chat_replies'"),
-    'chat import includes fallback conversation type' => str_contains($importAdminSource, "normalizeChatConversationType((string)(\$row['conversation_type'] ?? 'public'))")
+    'chat import includes fallback conversation type' => str_contains($importAdminSource, 'chatImportedType($row)')
         && str_contains($importAdminSource, "normalizeChatReplyStatus((string)(\$row['status'] ?? 'pending'))"),
     'chat cron cleanup removes replies' => str_contains($cronSource, 'deleteChatMessage($pdo, $expiredChatId, $chatRetentionCutoff)')
         && str_contains($messagesSource, 'DELETE FROM cms_chat_replies WHERE chat_id = ?'),
@@ -11865,7 +11865,7 @@ $adminBulkSelectLabelExpectations = [
     'admin/blog.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
     'admin/blog_cats.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
     'admin/board.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
-    'admin/chat.php' => ['<label for="chat-check-all" class="sr-only">Vybrat všechny chat zprávy</label><input type="checkbox" id="chat-check-all" form="chat-bulk-form">'],
+    'admin/chat.php' => ['<label for="chat-check-all" class="sr-only">Vybrat všechny chat zprávy na této stránce</label><input type="checkbox" id="chat-check-all" form="chat-bulk-form" aria-describedby="chat-selection-help">'],
     'admin/comments.php' => ['<label for="check-all" class="sr-only">Vybrat všechny komentáře na této stránce</label><input type="checkbox" id="check-all" form="bulk-form" aria-describedby="comment-selection-help">', 'id="comment-selection-help"'],
     'admin/contact.php' => ['<label for="contact-check-all" class="sr-only">Vybrat všechny kontaktní zprávy na této stránce</label><input type="checkbox" id="contact-check-all" form="contact-bulk-form" aria-describedby="contact-selection-help">', 'id="contact-selection-help"'],
     'admin/downloads.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
@@ -11920,7 +11920,7 @@ $adminBulkRowLabelExpectations = [
     'admin/blog.php' => ['<label for="article-select-<?= $articleId ?>" class="sr-only">Vybrat článek', '<input type="checkbox" id="article-select-<?= $articleId ?>" name="ids[]"'],
     'admin/blog_cats.php' => ['<label for="blog-category-select-<?= $categoryId ?>" class="sr-only">Vybrat', '<input type="checkbox" id="blog-category-select-<?= $categoryId ?>" name="ids[]"'],
     'admin/board.php' => ['<label for="board-document-select-<?= (int)$document[\'id\'] ?>" class="sr-only">Vybrat', '<input type="checkbox" id="board-document-select-<?= (int)$document[\'id\'] ?>" name="ids[]"'],
-    'admin/chat.php' => ['<label for="chat-message-select-<?= (int)$message[\'id\'] ?>" class="sr-only">Vybrat chat zprávu od', '<input type="checkbox" id="chat-message-select-<?= (int)$message[\'id\'] ?>" name="ids[]"'],
+    'admin/chat.php' => ['<label for="chat-message-select-<?= (int)$message[\'id\'] ?>" class="sr-only">Vybrat<?= h($context) ?></label>', '<input type="checkbox" id="chat-message-select-<?= (int)$message[\'id\'] ?>" name="ids[]"'],
     'admin/comments.php' => ['<label for="comment-select-<?= (int)$comment[\'id\'] ?>" class="sr-only">Vybrat komentář č. <?= $commentId ?> od <?= h($comment[\'author_name\']) ?>', '<input type="checkbox" id="comment-select-<?= (int)$comment[\'id\'] ?>" name="ids[]"'],
     'admin/contact.php' => ['<label for="contact-message-select-<?= (int)$message[\'id\'] ?>" class="sr-only">Vybrat zprávu č. <?= $messageId ?> od', '<input type="checkbox" id="contact-message-select-<?= (int)$message[\'id\'] ?>" name="ids[]"'],
     'admin/downloads.php' => ['<label for="download-select-<?= (int)$download[\'id\'] ?>" class="sr-only">Vybrat', '<input type="checkbox" id="download-select-<?= (int)$download[\'id\'] ?>" name="ids[]"'],
@@ -14830,8 +14830,8 @@ foreach ([
 foreach ([
     '$contactDefaults = currentUserContactDefaults($pdo);',
     '$isPostRequest = $_SERVER[\'REQUEST_METHOD\'] === \'POST\';',
-    '\'name\' => $isPostRequest ? trim((string)($_POST[\'name\'] ?? \'\')) : $contactDefaults[\'name\'],',
-    '\'email\' => $isPostRequest ? trim((string)($_POST[\'email\'] ?? \'\')) : $contactDefaults[\'email\'],',
+    '\'name\' => $isPostRequest ? $name : $contactDefaults[\'name\'],',
+    '\'email\' => $isPostRequest ? $email : $contactDefaults[\'email\'],',
 ] as $redundantEntryChatFragment) {
     if (!str_contains($chatIndexSource, $redundantEntryChatFragment)) {
         $redundantEntryIssues[] = 'chat index controller is missing redundant-entry fragment: ' . $redundantEntryChatFragment;
@@ -15809,7 +15809,7 @@ foreach ([
     ],
     'chat admin reflow anchors' => [
         $adminMobileChatSource,
-        ['<div class="table-responsive">', '<caption>Chat zprávy</caption>', 'class="actions"'],
+        ['<div class="table-responsive" role="region" aria-labelledby="chat-table-caption" tabindex="0">', '<caption id="chat-table-caption">Chat zprávy</caption>', 'class="actions"'],
     ],
     'reservations admin reflow anchors' => [
         $adminMobileReservationsSource,
@@ -16066,10 +16066,10 @@ foreach ([
     'form submission reply detail' => $formSubmissionDetailSource,
 ] as $adminReplyDetailLabel => $adminReplyDetailSource) {
     foreach ([
-        $adminReplyDetailLabel === 'contact reply detail' ? '$replyStatus = is_string($_GET[\'reply\']' : '$replyStatus = trim((string)($_GET[\'reply\'] ?? \'\'));',
+        $adminReplyDetailLabel !== 'form submission reply detail' ? '$replyStatus = is_string($_GET[\'reply\']' : '$replyStatus = trim((string)($_GET[\'reply\'] ?? \'\'));',
         'adminReplyFlashPull(',
         '\'confirm_required\' =>',
-        $adminReplyDetailLabel === 'contact reply detail'
+        $adminReplyDetailLabel !== 'form submission reply detail'
             ? '$replyHasFormError = in_array($replyStatus, [\'invalid\', \'confirm_required\', \'failed\', \'conflict\', \'uncertain\'], true);'
             : '$replyHasFormError = in_array($replyStatus, [\'invalid\', \'confirm_required\', \'failed\'], true);',
         $adminReplyDetailLabel === 'contact reply detail' ? 'contactReplyErrors($replySubjectValue, $replyMessageValue)' : '\'reply_subject\' => \'Zadejte předmět odpovědi, aby příjemce poznal,',
@@ -19201,12 +19201,14 @@ if (!str_contains($chatOverviewSource, 'name="confirm_chat_bulk_delete"')
 }
 if (!str_contains($chatActionSource, "\$confirmFieldName = 'confirm_chat_delete_' . \$messageId;")
     || !str_contains($chatActionSource, "'error' => 'chat_delete_confirm_required'")
-    || !str_contains($chatActionSource, "internalRedirectTarget(trim((string)(\$_POST['success_redirect']")
-    || !str_contains($chatBulkSource, "isset(\$_POST['confirm_chat_bulk_delete'])")
+    || !str_contains($chatActionSource, "internalRedirectTarget(\$postedText('success_redirect')")
+    || !str_contains($chatBulkSource, "(\$_POST['confirm_chat_bulk_delete'] ?? null) !== '1'")
     || !str_contains($chatBulkSource, "'error' => 'chat_bulk_delete_confirm_required'")
-    || !str_contains($chatBulkSource, '$pdo->beginTransaction();')
-    || !str_contains($chatDeleteSource, "\$confirmFieldName = 'confirm_chat_delete_' . \$messageId;")
-    || !str_contains($chatDeleteSource, "'error' => 'chat_delete_confirm_required'")
+    || !str_contains($chatBulkSource, 'applyChatInboxAction(')
+    || !str_contains($chatActionSource, 'applyChatInboxAction(')
+    || !str_contains($messagesSource, 'function lockChatThreads(')
+    || !str_contains($chatDeleteSource, "require __DIR__ . '/chat_action.php';")
+    || !str_contains($chatDeleteSource, "\$_POST['action'] = 'delete';")
     || !str_contains($chatReplyActionSource, "\$confirmFieldName = 'confirm_chat_reply_delete_' . \$replyId;")
     || !str_contains($chatReplyActionSource, "'error' => 'chat_reply_delete_confirm_required'")
     || !str_contains($chatReplyActionSource, '$pdo->beginTransaction();')
@@ -24417,15 +24419,26 @@ echo "=== rc2_chat_write_integrity_contract ===\n";
 $chatIntegrityIssues = [];
 foreach ([
     'lib/messages.php' => ['function chatCreateSubmission(', 'function chatCreatePublicReply(',
+        'function chatImportedType(', 'function chatThreadSelection(', 'function lockChatThreads(',
+        'function applyChatInboxAction(', 'chatActionAllowed($thread, $action)',
         '$pdo->beginTransaction()', '$pdo->rollBack()', 'FOR UPDATE',
         "AND conversation_type = 'public' AND public_visibility = 'approved'",
-        'UPDATE cms_chat SET updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+        'UPDATE cms_chat SET updated_at = CURRENT_TIMESTAMP, thread_revision = thread_revision + 1 WHERE id = ?',
         "AND status = 'handled' AND updated_at < ?"],
     'chat/index.php' => ['chatCreateSubmission(', 'chat submission insert failed'],
     'chat/message.php' => ['chatCreatePublicReply(', 'http_response_code(409)', "'threadAvailable' => \$threadAvailable", 'Rozepsaný obsah zůstal zachovaný'],
     'cron.php' => ['deleteChatMessage($pdo, $expiredChatId, $chatRetentionCutoff)'],
     'themes/default/views/modules/chat-message.php' => ['if ($threadAvailable)', 'chat-reply-errors', "!\$threadAvailable ? ' disabled'"],
-    'build/http_integration.php' => ['rcChatIntegrityHttpChecks('],
+    'admin/chat_action.php' => ['verifyCsrf()', 'chatThreadSelection(', 'applyChatInboxAction('],
+    'admin/chat_bulk.php' => ['verifyCsrf()', 'chatThreadSelection(', 'applyChatInboxAction('],
+    'admin/chat_update.php' => ['verifyCsrf()', 'chatThreadSelection(', 'lockChatThreads(', 'thread_revision = thread_revision + 1'],
+    'admin/chat_reply.php' => ['verifyCsrf()', 'chatThreadSelection(', 'lockChatThreads(', 'thread_revision = thread_revision + 1'],
+    'admin/chat_reply_action.php' => ['verifyCsrf()', 'lockChatThreads(', 'WHERE chat_id = ? AND id = ? FOR UPDATE'],
+    'admin/chat_topics.php' => ['thread_revision = thread_revision + 1'],
+    'admin/chat_message.php' => ['name="thread_revision"', 'chat-previous-note', 'chat-pin-error'],
+    'admin/import.php' => ['$ins->rowCount() === 1', '$importedChats[$chatId] = $type', 'if (!isset($importedChats[$chatId]))', "(\$importedChats[\$chatId] ?? null) !== 'public'"],
+    'themes/default/views/modules/chat.php' => ["\$chatField('email', 'chat-email-help')", 'id="chat-error-'],
+    'build/http_integration.php' => ['rcChatIntegrityHttpChecks(', 'rc2ChatInboxHttpChecks(', '$chatImportProbe'],
     'build/rc_chat_integrity_http.php' => ['Owned reply history failure', '$read($parentId) === $parentBefore', '$checkAria('],
     'build/rc_chat_integrity_selftest.php' => ['chatCreateSubmission(', 'chatCreatePublicReply(', 'deleteChatMessage('],
     'build/rc_chat_mysql_selftest.php' => ['REPEATABLE READ', 'PROCESSLIST', 'hidden-support', 'retention'],

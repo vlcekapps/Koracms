@@ -150,10 +150,13 @@ final class FixturePdo extends PDO
 function fixture(bool $stringify, bool $mysqlLockSql): FixturePdo
 {
     $pdo = new FixturePdo($stringify, $mysqlLockSql);
+    $pdo->exec("CREATE TABLE cms_chat_topics (id INTEGER PRIMARY KEY, name TEXT, is_active INTEGER);
+        INSERT INTO cms_chat_topics VALUES (7, 'Soukromé dotazy', 1), (8, 'Archiv', 0)");
     // Match install.php column nullability/defaults and ENUM domains. Canonical
     // chat tables have no foreign keys; intentional orphans must remain testable.
     $pdo->exec("CREATE TABLE cms_chat (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        thread_revision INTEGER NOT NULL DEFAULT 1,
         topic_id INTEGER NULL DEFAULT NULL,
         topic_label TEXT NOT NULL DEFAULT '' CHECK(length(topic_label) <= 255),
         conversation_type TEXT NOT NULL DEFAULT 'public' CHECK(conversation_type IN ('public','support')),
@@ -304,6 +307,16 @@ function assertTimestamp(string $value, string $label): void
 
 function submissionTests(bool $stringify, bool $mysqlLockSql): void
 {
+    $pdo = fixture($stringify, $mysqlLockSql);
+    $before = snapshot($pdo);
+    try {
+        chatCreateSubmission($pdo, 8, 'Archiv', 'support', 'A', 'a@example.test', 'Body');
+        throw new RuntimeException('An inactive topic accepted a new message');
+    } catch (\DomainException $e) {
+        same($e->getMessage(), 'Chat topic unavailable', 'Reject stale topic selection');
+    }
+    same(snapshot($pdo), $before, 'A topic disabled during submission must not receive the message');
+    same($pdo->inTransaction(), false, 'An unavailable topic releases the transaction');
     foreach (['public', 'support'] as $type) {
         $pdo = fixture($stringify, $mysqlLockSql);
         $pdo->exec("CREATE TRIGGER fail_history BEFORE INSERT ON cms_chat_history
@@ -477,9 +490,10 @@ function replyTests(bool $stringify, bool $mysqlLockSql): void
     );
     $expected = $before;
     $expected['cms_chat'][0]['updated_at'] = $updatedAt;
+    $expected['cms_chat'][0]['thread_revision'] = $stringify ? '2' : 2;
     $expected['cms_chat_replies'][] = $reply;
     $expected['cms_chat_history'][] = $history;
-    same($after, $expected, 'Successful reply changes only the parent timestamp and one reply/history pair');
+    same($after, $expected, 'A reply advances the parent timestamp and revision and creates one reply/history pair');
     assertTimestamp((string)$reply['created_at'], 'Reply creation timestamp is populated');
     same($reply['updated_at'], $reply['created_at'], 'Reply update timestamp receives its canonical default');
     same(

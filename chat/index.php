@@ -44,33 +44,41 @@ if ($isPostRequest) {
     verifyCsrf();
 
     if (!captchaVerify('chat')) {
-        $errors[] = 'Nesprávná odpověď na ověřovací příklad.';
+        $errors['captcha'] = 'Nesprávná odpověď na ověřovací příklad.';
     }
 
-    $name = trim((string)($_POST['name'] ?? ''));
-    $email = trim((string)($_POST['email'] ?? ''));
-    $message = trim((string)($_POST['message'] ?? ''));
-    $conversationType = normalizeChatConversationType((string)($_POST['conversation_type'] ?? 'public'));
+    $field = static fn (string $key): string => is_string($_POST[$key] ?? null) ? trim($_POST[$key]) : '';
+    $name = $field('name');
+    $email = $field('email');
+    $message = $field('message');
+    $conversationType = array_key_exists('conversation_type', $_POST) ? $field('conversation_type') : 'public';
+    if (!isset(chatConversationTypeDefinitions()[$conversationType])) {
+        $errors['type'] = 'Zvolte veřejnou zprávu nebo soukromý dotaz.';
+    }
     $topicId = inputInt('post', 'topic_id');
     $selectedTopic = $topicId !== null ? chatTopicById($pdo, $topicId, true) : null;
 
     if ($name === '') {
-        $errors[] = 'Jméno je povinný údaj.';
+        $errors['name'] = 'Jméno je povinný údaj.';
+    } elseif (mb_strlen($name) > 100) {
+        $errors['name'] = 'Zkraťte jméno na nejvýše 100 znaků.';
     }
     if ($message === '') {
-        $errors[] = 'Zpráva je povinný údaj.';
+        $errors['message'] = 'Zpráva je povinný údaj.';
+    } elseif (strlen($message) > 65535) {
+        $errors['message'] = 'Zpráva je příliš dlouhá. Zkraťte ji prosím.';
     }
     if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-        $errors[] = 'Neplatná e-mailová adresa.';
+        $errors['email'] = 'Neplatná e-mailová adresa.';
     }
     if ($conversationType === 'support' && ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL))) {
-        $errors[] = 'U soukromého dotazu zadejte platnou e-mailovou adresu pro odpověď.';
+        $errors['email'] = 'U soukromého dotazu zadejte platnou e-mailovou adresu pro odpověď.';
     }
-    if ($topicId !== null && $selectedTopic === null) {
-        $errors[] = 'Vybrané téma chatu není dostupné.';
+    if (($_POST['topic_id'] ?? '') !== '' && $selectedTopic === null) {
+        $errors['topic'] = 'Vybrané téma chatu není dostupné.';
     }
     if ($message !== '' && chatMessageContainsUrl($message)) {
-        $errors[] = 'Do textu zprávy nevkládejte webové adresy ani odkazy.';
+        $errors['message'] = 'Do textu zprávy nevkládejte webové adresy ani odkazy.';
     }
 
     if (empty($errors)) {
@@ -86,6 +94,8 @@ if ($isPostRequest) {
                 $email,
                 $message
             );
+        } catch (DomainException $e) {
+            $errors['topic'] = 'Vybrané téma chatu není dostupné.';
         } catch (\Throwable $e) {
             koraLog('warning', 'chat submission insert failed', ['exception' => $e]);
             $errors[] = 'Zprávu se nepodařilo uložit. Zkuste to prosím později.';
@@ -182,11 +192,11 @@ renderPublicPage([
         'pagination' => $pagination,
         'pagerBaseUrl' => $pagerBaseUrl,
         'formData' => [
-            'name' => $isPostRequest ? trim((string)($_POST['name'] ?? '')) : $contactDefaults['name'],
-            'email' => $isPostRequest ? trim((string)($_POST['email'] ?? '')) : $contactDefaults['email'],
-            'message' => trim((string)($_POST['message'] ?? '')),
-            'conversation_type' => normalizeChatConversationType((string)($_POST['conversation_type'] ?? 'public')),
-            'topic_id' => trim((string)($_POST['topic_id'] ?? ($activeTopic['id'] ?? ''))),
+            'name' => $isPostRequest ? $name : $contactDefaults['name'],
+            'email' => $isPostRequest ? $email : $contactDefaults['email'],
+            'message' => $message ?? '',
+            'conversation_type' => $conversationType ?? 'public',
+            'topic_id' => $isPostRequest ? $field('topic_id') : (string)($activeTopic['id'] ?? ''),
         ],
     ],
     'current_nav' => 'chat',

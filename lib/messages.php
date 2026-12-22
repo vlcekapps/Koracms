@@ -139,7 +139,13 @@ const CONTACT_INBOX_PAGE_SIZE = 20;
 /** @return array<int,int> Message ID to displayed revision, in lock order. */
 function contactInboxSelection(mixed $ids, mixed $revisions): array
 {
-    if (!is_array($ids) || !is_array($revisions) || count($ids) > CONTACT_INBOX_PAGE_SIZE) {
+    return inboxRevisionSelection($ids, $revisions, CONTACT_INBOX_PAGE_SIZE);
+}
+
+/** @return array<int,int> */
+function inboxRevisionSelection(mixed $ids, mixed $revisions, int $limit): array
+{
+    if (!is_array($ids) || !is_array($revisions) || count($ids) > $limit) {
         return [];
     }
     $positive = static function (mixed $value): int {
@@ -222,6 +228,12 @@ function applyContactInboxAction(PDO $pdo, array $selection, string $action): ?i
 
 /** @return array{reply_subject?:string,reply_message?:string} */
 function contactReplyErrors(string $subject, string $body): array
+{
+    return inboxReplyErrors($subject, $body);
+}
+
+/** @return array{reply_subject?:string,reply_message?:string} */
+function inboxReplyErrors(string $subject, string $body): array
 {
     $errors = [];
     if ($subject === '') {
@@ -367,27 +379,128 @@ function uniqueContactReferenceCode(PDO $pdo): string
     return $code;
 }
 
-function setChatMessageStatus(PDO $pdo, int $messageId, string $status): bool
+/** @return array<int,int> */
+function chatThreadSelection(mixed $ids, mixed $revisions): array
 {
-    $normalizedStatus = normalizeMessageStatus($status);
+    return inboxRevisionSelection($ids, $revisions, chatAdminMessagesPerPage());
+}
 
-    try {
-        $stmt = $pdo->prepare(
-            "UPDATE cms_chat
-             SET status = ?, updated_at = CURRENT_TIMESTAMP
-             WHERE id = ?"
-        );
-        $stmt->execute([$normalizedStatus, $messageId]);
-        if ($stmt->rowCount() > 0) {
-            return true;
+/**
+ * Lock parents before replies/history. A stale selection must refuse the entire batch.
+ * @param array<int,int> $selection
+ * @return array<int,array<string,mixed>>
+ */
+function lockChatThreads(PDO $pdo, array $selection): array
+{
+    if (!$pdo->inTransaction() || !$selection || count($selection) > chatAdminMessagesPerPage()) {
+        return [];
+    }
+    $marks = implode(',', array_fill(0, count($selection), '?'));
+    $stmt = $pdo->prepare(
+        "SELECT id, thread_revision, name, email, status, conversation_type, public_visibility,
+                is_pinned, pinned_until, pinned_at, pinned_by_user_id, internal_note, topic_id, topic_label,
+                approved_at, approved_by_user_id
+         FROM cms_chat WHERE id IN ({$marks}) ORDER BY id FOR UPDATE"
+    );
+    $stmt->execute(array_keys($selection));
+    $rows = [];
+    while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+        $id = (int)$row['id'];
+        if (($selection[$id] ?? null) !== (int)$row['thread_revision']) {
+            return [];
         }
-    } catch (\PDOException $e) {
+        $rows[$id] = $row;
+    }
+    return count($rows) === count($selection) ? $rows : [];
+}
+
+/** @param array<string,mixed> $thread */
+function chatActionAllowed(array $thread, string $action): bool
+{
+    if (isset(messageStatusDefinitions()[$action]) || $action === 'delete') {
+        return true;
+    }
+    if ($thread['conversation_type'] !== 'public') {
         return false;
     }
+    return in_array($action, ['approve', 'hide'], true)
+        || ($thread['public_visibility'] === 'approved' && in_array($action, ['pin', 'unpin'], true));
+}
 
-    $exists = $pdo->prepare("SELECT COUNT(*) FROM cms_chat WHERE id = ?");
-    $exists->execute([$messageId]);
-    return (int)$exists->fetchColumn() > 0;
+/** @param array<int,int> $selection */
+function applyChatInboxAction(PDO $pdo, array $selection, string $action, ?int $actor): ?int
+{
+    try {
+        $pdo->beginTransaction();
+        $threads = lockChatThreads($pdo, $selection);
+        if (!$threads) {
+            $pdo->rollBack();
+            return null;
+        }
+        foreach ($threads as $thread) {
+            if (!chatActionAllowed($thread, $action)) {
+                $pdo->rollBack();
+                return null;
+            }
+        }
+        $changed = 0;
+        foreach ($threads as $id => $thread) {
+            if ($action === 'delete') {
+                if (!deleteChatMessage($pdo, $id)) {
+                    throw new RuntimeException('Chat thread not deleted.');
+                }
+                $changed++;
+                continue;
+            }
+            $clearPin = 'is_pinned = 0, pinned_until = NULL, pinned_at = NULL, pinned_by_user_id = NULL';
+            $params = [];
+            if (isset(messageStatusDefinitions()[$action])) {
+                if ($thread['status'] === $action) {
+                    continue;
+                }
+                $set = 'status = ?';
+                $params[] = $action;
+                $event = 'workflow';
+                $text = 'Stav zprávy byl změněn na „' . messageStatusLabel($action) . '“.';
+            } elseif ($action === 'approve' || $action === 'hide') {
+                $approve = $action === 'approve';
+                if ($thread['public_visibility'] === ($approve ? 'approved' : 'hidden')) {
+                    continue;
+                }
+                $set = $approve
+                    ? "public_visibility = 'approved', approved_at = NOW(), approved_by_user_id = ?"
+                    : "public_visibility = 'hidden', approved_at = NULL, approved_by_user_id = NULL, " . $clearPin;
+                if ($approve) {
+                    $params[] = $actor;
+                }
+                $event = 'visibility';
+                $text = $approve ? 'Zpráva byla schválena pro veřejný chat.' : 'Zpráva byla skryta z veřejného chatu.';
+            } else {
+                $pin = $action === 'pin';
+                if ($pin === chatMessageIsPinned($thread)) {
+                    continue;
+                }
+                $set = $pin ? 'is_pinned = 1, pinned_at = NOW(), pinned_by_user_id = ?, pinned_until = NULL' : $clearPin;
+                if ($pin) {
+                    $params[] = $actor;
+                }
+                $event = 'pin';
+                $text = $pin ? 'Zpráva byla připnuta ve veřejném chatu.' : 'Zpráva byla odepnuta z veřejného chatu.';
+            }
+            $pdo->prepare("UPDATE cms_chat SET {$set}, updated_at = NOW(), thread_revision = thread_revision + 1 WHERE id = ?")
+                ->execute([...$params, $id]);
+            chatHistoryCreate($pdo, $id, $actor, $event, $text);
+            $changed++;
+        }
+        $pdo->commit();
+        return $changed;
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        koraLog('warning', 'chat moderation failed', ['code' => $e->getCode()]);
+        return null;
+    }
 }
 
 function chatTopicSlug(string $value): string
@@ -520,6 +633,16 @@ function normalizeChatConversationType(string $conversationType): string
     return array_key_exists($normalized, chatConversationTypeDefinitions()) ? $normalized : 'public';
 }
 
+/** @param array<string,mixed> $row */
+function chatImportedType(array $row): string
+{
+    // Older exports predate support messages. Never guess public for an unknown explicit type.
+    if (!array_key_exists('conversation_type', $row)) {
+        return empty($row['reference_code']) ? 'public' : 'support';
+    }
+    return $row['conversation_type'] === 'public' ? 'public' : 'support';
+}
+
 function chatConversationTypeLabel(string $conversationType): string
 {
     $normalized = normalizeChatConversationType($conversationType);
@@ -563,6 +686,16 @@ function chatCreateSubmission(
     $conversationType = normalizeChatConversationType($conversationType);
     $pdo->beginTransaction();
     try {
+        if ($topicId !== null) {
+            $lock = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+            $topic = $pdo->prepare('SELECT name FROM cms_chat_topics WHERE id = ? AND is_active = 1' . $lock);
+            $topic->execute([$topicId]);
+            $currentLabel = $topic->fetchColumn();
+            if ($currentLabel === false) {
+                throw new \DomainException('Chat topic unavailable');
+            }
+            $topicLabel = (string)$currentLabel;
+        }
         $referenceCode = $conversationType === 'support' ? uniqueChatReferenceCode($pdo) : '';
         $pdo->prepare(
             "INSERT INTO cms_chat
@@ -611,7 +744,7 @@ function chatCreatePublicReply(PDO $pdo, int $chatId, string $name, string $emai
              VALUES (?, ?, ?, ?, 'pending')"
         )->execute([$chatId, $name, $email, $body]);
         chatHistoryCreate($pdo, $chatId, null, 'reply_submitted', 'Veřejná odpověď byla přijata a čeká na schválení.');
-        $pdo->prepare('UPDATE cms_chat SET updated_at = CURRENT_TIMESTAMP WHERE id = ?')->execute([$chatId]);
+        $pdo->prepare('UPDATE cms_chat SET updated_at = CURRENT_TIMESTAMP, thread_revision = thread_revision + 1 WHERE id = ?')->execute([$chatId]);
         $pdo->commit();
         return true;
     } catch (\Throwable $e) {
@@ -779,32 +912,28 @@ function chatPublicVisibilityCounts(PDO $pdo): array
     return $counts;
 }
 
-function setChatMessagePublicVisibility(PDO $pdo, int $messageId, string $visibility, ?int $actorUserId = null): bool
+function chatWebsiteUrl(string $value): string
 {
-    $normalizedVisibility = normalizeChatPublicVisibility($visibility);
-    $approvalTimestamp = $normalizedVisibility === 'approved' ? date('Y-m-d H:i:s') : null;
-    $approvalActorId = $normalizedVisibility === 'approved' ? $actorUserId : null;
-
-    try {
-        $stmt = $pdo->prepare(
-            "UPDATE cms_chat
-             SET public_visibility = ?,
-                 approved_at = ?,
-                 approved_by_user_id = ?,
-                 updated_at = CURRENT_TIMESTAMP
-             WHERE id = ?"
-        );
-        $stmt->execute([$normalizedVisibility, $approvalTimestamp, $approvalActorId, $messageId]);
-        if ($stmt->rowCount() > 0) {
-            return true;
-        }
-    } catch (\PDOException $e) {
-        return false;
+    $url = trim($value);
+    if (!preg_match('~^https?://~i', $url) || !filter_var($url, FILTER_VALIDATE_URL) || parse_url($url, PHP_URL_USER) !== null) {
+        return '';
     }
+    return $url;
+}
 
-    $exists = $pdo->prepare("SELECT COUNT(*) FROM cms_chat WHERE id = ?");
-    $exists->execute([$messageId]);
-    return (int)$exists->fetchColumn() > 0;
+function chatPinUntil(string $raw, ?DateTimeImmutable $now = null): ?string
+{
+    $now ??= new DateTimeImmutable();
+    $date = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $raw, $now->getTimezone());
+    if (!$date || $date->format('Y-m-d\TH:i') !== $raw || $date <= $now) {
+        return null;
+    }
+    return $date->format('Y-m-d H:i:s');
+}
+
+function chatEmailHistory(string $subject, string $body): string
+{
+    return "Odeslána odpověď.\nPředmět: {$subject}\n\n{$body}";
 }
 
 function chatMessageContainsUrl(string $message): bool

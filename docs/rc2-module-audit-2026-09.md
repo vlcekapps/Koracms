@@ -1,5 +1,18 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Chat a soukromé dotazy, 2026-12-22
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-168 | P1 | Správce mohl změnit soukromý dotaz na veřejný. | Typ zůstává podle volby návštěvníka. Moderace a připnutí ověřují typ i stav na serveru. |
+| RC2-169 | P1 | Zastaralý detail i výběr mohly zasáhnout vlákno s novou odpovědí. | Revize, zamykání rodiče před potomky a společná transakce pro celý výběr včetně historie. |
+| RC2-170 | P1 | Opakovaná odpověď ze staré karty mohla znovu odejít. | Kontrola revize a příjemce před odesláním, návrh bez souhlasu, upozornění na nejistý výsledek. SMTP a databáze nejsou jedna atomická služba. |
+| RC2-171 | P2 | Otevření detailu měnilo stav. Ovladače stejného jména a výběr bez skriptů nebyly jednoznačné. | Čtení beze změny, výslovné akce, kontext čísla zprávy, ovladatelné tabulky a reset potvrzení. |
+| RC2-172 | P2 | Formulář označoval e-mail vždy jako volitelný. Téma mohlo během odeslání zaniknout. | Nápověda pro oba režimy, chyby u polí a ověření tématu také uvnitř transakce. |
+| RC2-173 | P1 | Při kolizi ID import přeskočil rodiče, nikoli jeho historii a odpovědi. | Vazby jen pro skutečně vložené rodiče a upozornění na citlivost souboru. |
+
+Důkazy: `rc2_chat_inbox_http`, `chat_topics_threads_support_http`, `messaging_delete_error_prevention_http`, testy integrity chatu, JS a schema parity, [příloha ACR](accessibility/modules/chat.md). Instalace i migrace doplňují `cms_chat.thread_revision`; staré formuláře vyžadují obnovu.
+
 ## Kontakt a zpracování zpráv, 2026-12-22
 
 | ID | Priorita | Nález | Oprava |

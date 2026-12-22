@@ -2,41 +2,25 @@
 
 require_once __DIR__ . '/../db.php';
 requireCapability('messages_manage', 'Přístup odepřen. Pro správu chat zpráv nemáte potřebné oprávnění.');
+requireModuleEnabled('chat');
+requireHttpMethods(['POST']);
 verifyCsrf();
 
+$postedText = static fn (string $key): string => is_string($_POST[$key] ?? null) ? trim($_POST[$key]) : '';
+$redirect = internalRedirectTarget($postedText('redirect'), BASE_URL . '/admin/chat.php');
 $messageId = inputInt('post', 'id');
-$redirect = internalRedirectTarget(trim((string)($_POST['redirect'] ?? '')), BASE_URL . '/admin/chat.php');
-
 if ($messageId === null) {
     header('Location: ' . $redirect);
     exit;
 }
 
-$subject = trim((string)($_POST['subject'] ?? ''));
-$replyMessage = trim((string)($_POST['message'] ?? ''));
+$subject = $postedText('subject');
+$replyMessage = $postedText('message');
 $confirmFieldName = 'confirm_chat_reply_send_' . $messageId;
-$confirmed = isset($_POST[$confirmFieldName]) && (string)$_POST[$confirmFieldName] === '1';
-$pdo = db_connect();
-$chatStmt = $pdo->prepare(
-    "SELECT id, name, email, status, public_visibility
-     FROM cms_chat
-     WHERE id = ?"
-);
-$chatStmt->execute([$messageId]);
-$message = $chatStmt->fetch() ?: null;
-
-if (!$message) {
-    header('Location: ' . $redirect);
-    exit;
-}
-
-$recipient = trim((string)($message['email'] ?? ''));
-if (!filter_var($recipient, FILTER_VALIDATE_EMAIL)) {
-    header('Location: ' . appendUrlQuery($redirect, ['reply' => 'missing']));
-    exit;
-}
-
+$confirmed = isset($_POST[$confirmFieldName]) && $_POST[$confirmFieldName] === '1';
 $errorFields = adminReplyValidationErrorFields($subject, $replyMessage, $confirmFieldName, $confirmed);
+$history = chatEmailHistory($subject, $replyMessage);
+$errorFields = array_values(array_unique(array_merge($errorFields, array_keys(inboxReplyErrors($subject, $history)))));
 if ($errorFields !== []) {
     adminReplyFlashStore('chat', $messageId, $subject, $replyMessage, $errorFields);
     $errorCode = in_array('reply_subject', $errorFields, true) || in_array('reply_message', $errorFields, true)
@@ -46,37 +30,42 @@ if ($errorFields !== []) {
     exit;
 }
 
-if (!sendChatReply($recipient, (string)($message['name'] ?? ''), $subject, $replyMessage)) {
-    adminReplyFlashStore('chat', $messageId, $subject, $replyMessage);
-    header('Location: ' . appendUrlQuery($redirect, ['reply' => 'failed']));
-    exit;
+$selection = chatThreadSelection([$messageId], [$messageId => $_POST['thread_revision'] ?? null]);
+$pdo = db_connect();
+$result = 'conflict';
+$sent = false;
+try {
+    $pdo->beginTransaction();
+    $thread = lockChatThreads($pdo, $selection)[$messageId] ?? null;
+    if ($thread) {
+        $recipient = trim((string)$thread['email']);
+        if (filter_var($recipient, FILTER_VALIDATE_EMAIL)) {
+            $pdo->prepare("UPDATE cms_chat SET replied_at = NOW(), replied_by_user_id = ?, replied_subject = ?,
+                    replied_to_email = ?, replied_body = ?, updated_at = NOW(), thread_revision = thread_revision + 1
+                WHERE id = ?")->execute([currentUserId(), $subject, $recipient, $replyMessage, $messageId]);
+            chatHistoryCreate($pdo, $messageId, currentUserId(), 'reply', $history);
+            $sent = sendChatReply($recipient, (string)$thread['name'], $subject, $replyMessage);
+            $result = $sent ? 'sent' : 'failed';
+        } else {
+            $result = 'missing';
+        }
+    }
+    if ($sent) {
+        $pdo->commit();
+        logAction('chat_reply', 'id=' . $messageId);
+    } else {
+        $pdo->rollBack();
+    }
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    $result = $sent ? 'uncertain' : 'failed';
+    koraLog('warning', 'chat reply failed', ['id' => $messageId, 'code' => $e->getCode(), 'result' => $result]);
 }
 
-$pdo->prepare(
-    "UPDATE cms_chat
-     SET replied_at = NOW(),
-         replied_by_user_id = ?,
-         replied_subject = ?,
-         replied_to_email = ?,
-         replied_body = ?,
-         updated_at = NOW()
-     WHERE id = ?"
-)->execute([
-    currentUserId(),
-    $subject,
-    $recipient,
-    $replyMessage,
-    $messageId,
-]);
-
-chatHistoryCreate(
-    $pdo,
-    $messageId,
-    currentUserId(),
-    'reply',
-    "Odeslána odpověď na {$recipient}.\nPředmět: {$subject}\n\n{$replyMessage}"
-);
-logAction('chat_reply', 'id=' . $messageId . ';recipient=' . $recipient);
-
-header('Location: ' . appendUrlQuery($redirect, ['reply' => 'sent']));
+if ($result !== 'sent') {
+    adminReplyFlashStore('chat', $messageId, $subject, $replyMessage);
+}
+header('Location: ' . appendUrlQuery($redirect, ['reply' => $result]));
 exit;

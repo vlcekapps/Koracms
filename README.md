@@ -311,7 +311,7 @@ Moduly se zapínají a vypínají v administraci: **Obecná nastavení → Sprá
 | **Rezervace** | Zdroje, kategorie, lokality, kalendáře, schvalování, připomínky, ICS pozvánky, historie změn a storno přes token |
 | **Statické stránky** | Vlastní stránky se slug URL, volitelným zobrazením v navigaci a blogovými stránkami se slugem unikátním jen v rámci konkrétního blogu |
 | **Kontakt** | Kontaktní formulář s tématy dotazů, CAPTCHA, honeypotem, rate limitingem, referenčními kódy a odpověďmi z administrace |
-| **Chat** | Moderovaná veřejná nástěnka s tématy, připnutými zprávami, vlákny a soukromým podpůrným inboxem |
+| **Chat** | Moderovaná veřejná vlákna a oddělené soukromé dotazy. Správce mění stav výslovně, stará karta nepřepíše novější změny. [Přístupnost chatu](docs/accessibility/modules/chat.md) |
 | **Newsletter** | Odběr e-mailem s potvrzením, odhlášením a historií rozesílek |
 | **Digitální obchod** | Virtuální produkty, host i stávající účet, bankovní převod/QR, faktury a chráněné doručení po úhradě |
 

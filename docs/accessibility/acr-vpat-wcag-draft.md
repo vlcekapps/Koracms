@@ -188,6 +188,8 @@ Process evidence, 2026-07-10: a retrospective found that earlier podcast expansi
 
 ## Doplnění důkazů 2026-12-22: Kontakt
 
+RC2-168 až RC2-173: [Chat](modules/chat.md) rozlišuje soukromé a veřejné zprávy, vrací návrh po konfliktu, pojmenovává výběr a chrání změny před opakováním. Dílčí důkaz, nikoliv změna klasifikace celého produktu.
+
 RC2-160 až RC2-166: zachování textu po zrušení tématu, samostatné potvrzení odeslání, ovladatelné tabulky a výběr zpráv, oddělené nevratné akce, ochrana rozepsané odpovědi při konfliktu. [Důkazy a omezení](modules/contact.md). Automatické kontroly nenahrazují ruční zkoušky a nemění hodnocení shody celého produktu.
 
 ## Doplnění důkazů 2026-12-22: diskuse a moderace

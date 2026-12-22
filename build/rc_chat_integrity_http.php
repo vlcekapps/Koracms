@@ -93,6 +93,16 @@ function rcChatIntegrityHttpChecks(PDO $pdo, string $baseUrl, array $adminSessio
         $newName = $prefix . '-new';
         $newBody = $prefix . ' retained new message';
         $newEmail = $prefix . '@example.test';
+        $privateDraft = $post(BASE_URL . '/chat/index.php', ['name' => $newName, 'email' => '', 'message' => $newBody, 'conversation_type' => 'support']);
+        $check(httpIntegrationStatusCode($privateDraft) === 200
+            && httpIntegrationInputHasAttributes($privateDraft['body'], 'email', [
+                'aria-invalid' => 'true', 'aria-describedby' => 'chat-email-help chat-error-email',
+            ])
+            && str_contains($privateDraft['body'], 'value="support" checked')
+            && str_contains($privateDraft['body'], h($newBody))
+            && $checkAria($privateDraft['body'])
+            && $count('SELECT COUNT(*) FROM cms_chat WHERE name = ?', [$newName]) === 0,
+            'A private draft needs a linked email error without changing privacy or losing text');
         $pdo->exec("CREATE TRIGGER {$trigger} BEFORE INSERT ON cms_chat_history FOR EACH ROW
             BEGIN
               IF NEW.event_type = 'submitted' AND
@@ -171,6 +181,7 @@ function rcChatIntegrityHttpChecks(PDO $pdo, string $baseUrl, array $adminSessio
         $check(httpIntegrationStatusCode($detail) === 200 && $token !== '', 'Cannot obtain current admin deletion review');
         $deleted = postUrl($baseUrl . BASE_URL . '/admin/chat_delete.php', [
             'csrf_token' => $token, 'id' => (string)$parentId,
+            'thread_revision' => extractHiddenInputValue($detail['body'], 'thread_revision'),
             'confirm_chat_delete_' . $parentId => '1', 'redirect' => $deletePath,
         ], $adminSession['cookie'], 0);
         $check(httpIntegrationStatusCode($deleted) === 302 && $read($parentId) === ['cms_chat' => [], 'cms_chat_replies' => [], 'cms_chat_history' => []]

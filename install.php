@@ -192,6 +192,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             replied_body TEXT,
             created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            thread_revision INT UNSIGNED NOT NULL DEFAULT 1,
             KEY idx_cms_chat_public (conversation_type, public_visibility, topic_id, created_at),
             KEY idx_cms_chat_reference (reference_code),
             KEY idx_cms_chat_pinned (is_pinned, pinned_until)

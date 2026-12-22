@@ -179,7 +179,7 @@ final class FixturePdo extends PDO
             DELETE_LOCK => 'delete-lock', RETENTION_LOCK => 'retention-lock',
             "INSERT INTO cms_chat_replies (chat_id, name, email, message, status) VALUES (?, ?, ?, ?, 'pending')" => 'reply',
             'INSERT INTO cms_chat_history (chat_id, actor_user_id, event_type, message) VALUES (?, ?, ?, ?)' => 'history',
-            'UPDATE cms_chat SET updated_at = CURRENT_TIMESTAMP WHERE id = ?' => 'touch',
+            'UPDATE cms_chat SET updated_at = CURRENT_TIMESTAMP, thread_revision = thread_revision + 1 WHERE id = ?' => 'touch',
             'DELETE FROM cms_chat_replies WHERE chat_id = ?' => 'delete-replies',
             'DELETE FROM cms_chat_history WHERE chat_id = ?' => 'delete-history',
             'DELETE FROM cms_chat WHERE id = ?' => 'delete-parent',

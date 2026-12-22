@@ -1059,7 +1059,9 @@ Každá schválená veřejná zpráva má detail `/chat/zprava/{id}`. Návštěv
 
 ### Jak funguje moderace
 
-Nová zpráva se po odeslání uloží jako:
+Typ zprávy volí návštěvník a správce ho nemění. Soukromý dotaz vyžaduje e-mail, je vždy skrytý a nelze ho připnout. U veřejné zprávy je e-mail volitelný. Při chybě zkontrolujte souhrn nad formulářem a označená pole. Po zrušení tématu vyberte jiné nebo pokračujte bez tématu.
+
+Nová veřejná zpráva se po odeslání uloží jako:
 
 - inbox stav `Nové`
 - veřejná viditelnost `Ke schválení`
@@ -1105,7 +1107,11 @@ Detail zprávy přidává:
 
 E-mailová odpověď se odešle až po kontrole příjemce, předmětu a textu a po zaškrtnutí samostatného potvrzení. Bez něj server nezmění metadata odpovědi, historii ani audit log; validační chyba nebo selhání doručení zachová rozepsaný obsah pro opravu a nový kontrolovaný pokus.
 
-Samotné otevření detailu označí zprávu jako přečtenou, ale automaticky ji nezveřejní.
+Otevření ani obnovení detailu nemění stav. Použijte **Označit jako přečtené**, případně **Označit jako nové**. Přehled na začátku zahrnuje i soukromé dotazy. Výběr se týká aktuální stránky; jednotlivá zaškrtávací pole a tlačítka fungují i bez JavaScriptu. Schvalování a skrývání platí jen pro veřejná vlákna. Skrytím zprávy se ruší její připnutí.
+
+Pokud se mezitím změní vlákno (například přijde odpověď nebo správce odstraní téma), staré potvrzení už nestačí. Při hromadné akci se nezmění ani část výběru. Znovu zkontrolujte aktuální obsah a výběr. Při střetu poznámek porovnejte svůj neuložený návrh s aktuální poznámkou. U e-mailu je nutné nové potvrzení; při nejistém výsledku odeslání nejprve ověřte doručení, neopakujte akci naslepo.
+
+**Aktualizace:** spusťte `migrate.php` a otevřené formuláře po uložení rozepsaného textu obnovte. Revize vlákna je místní provozní údaj. JSON export naopak obsahuje i citlivou korespondenci, adresy a interní poznámky. Uchovávejte ho neveřejně. Import připojí historii jen k nově vloženým zprávám, veřejné odpovědi jen k veřejným vláknům. Shodné ID již existující zprávy není pokynem ke sloučení.
 
 ### Automatický úklid přes cron
 

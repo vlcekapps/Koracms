@@ -34,6 +34,7 @@ function renderJsonExportForm(bool $confirmExportError = false): void
         <legend>Export dat</legend>
         <p id="json-export-review-help" class="field-help field-help--flush">
           JSON export obsahuje články, stránky, média metadata, chatové zprávy, komentáře, odběratele, tokeny odběru a další provozní údaje.
+          U chatu zahrnuje i soukromé dotazy, e-mailové adresy, interní poznámky a historii odpovědí.
           Heslo administrátora, osobní rezervace a historie rezervací se neexportují, přesto soubor ukládejte jen do oprávněného a bezpečného úložiště.
         </p>
         <label for="confirm_json_export" class="admin-checkbox-label">

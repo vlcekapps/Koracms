@@ -2,9 +2,10 @@
 require_once __DIR__ . '/layout.php';
 requireCapability('messages_manage', 'Přístup odepřen. Pro správu chat zpráv nemáte potřebné oprávnění.');
 
+requireModuleEnabled('chat');
 $pdo = db_connect();
 $messageId = inputInt('get', 'id');
-$redirect = internalRedirectTarget(trim((string)($_GET['redirect'] ?? '')), BASE_URL . '/admin/chat.php');
+$redirect = internalRedirectTarget(is_string($_GET['redirect'] ?? null) ? $_GET['redirect'] : '', BASE_URL . '/admin/chat.php');
 
 if ($messageId === null) {
     header('Location: ' . $redirect);
@@ -12,7 +13,7 @@ if ($messageId === null) {
 }
 
 $stmt = $pdo->prepare(
-    "SELECT c.id, c.topic_id, c.topic_label, c.conversation_type, c.reference_code,
+    "SELECT c.id, c.thread_revision, c.topic_id, c.topic_label, c.conversation_type, c.reference_code,
             c.name, c.email, c.web, c.message, c.status, c.public_visibility, c.created_at, c.updated_at,
             c.is_pinned, c.pinned_until, c.pinned_at, c.pinned_by_user_id,
             c.approved_at, c.approved_by_user_id, c.internal_note, c.replied_at, c.replied_by_user_id,
@@ -30,23 +31,47 @@ $stmt->execute([$messageId]);
 $message = $stmt->fetch() ?: null;
 
 if (!$message) {
+    $_SESSION['admin_content_error'] = 'Zpráva už není dostupná. Zkontrolujte aktuální seznam.';
     header('Location: ' . $redirect);
     exit;
 }
 
 $messageStatus = normalizeMessageStatus((string)($message['status'] ?? 'new'));
-if ($messageStatus === 'new') {
-    if (setChatMessageStatus($pdo, $messageId, 'read')) {
-        chatHistoryCreate($pdo, $messageId, currentUserId(), 'workflow', 'Zpráva byla při otevření detailu označena jako přečtená.');
+$isPublic = $message['conversation_type'] === 'public';
+$editFlash = [];
+if (isset($_GET['edit_error']) && ($_SESSION['chat_edit_error']['id'] ?? null) === $messageId) {
+    $editFlash = $_SESSION['chat_edit_error'];
+    unset($_SESSION['chat_edit_error']);
+}
+$editErrors = $editFlash['errors'] ?? [];
+if ($editFlash && ($editFlash['revision'] ?? 0) !== (int)$message['thread_revision']) {
+    $editErrors = ['conflict' => 'Vlákno se změnilo. Zkontrolujte aktuální údaje a porovnejte poznámky.'];
+}
+$editFields = array_keys($editErrors);
+$noteValue = (string)($message['internal_note'] ?? '');
+$noteConflict = isset($editErrors['conflict']) && $editFlash['note'] !== $noteValue;
+$pinActive = $isPublic && $message['public_visibility'] === 'approved' && chatMessageIsPinned($message);
+$pinValue = $pinActive ? substr(str_replace(' ', 'T', (string)$message['pinned_until']), 0, 16) : '';
+$editStatus = $messageStatus;
+$editVisibility = $message['public_visibility'];
+$editTopic = $message['topic_id'];
+if ($editFlash && !isset($editErrors['conflict'])) {
+    $noteValue = $editFlash['note'];
+    if (!isset($editErrors['status'])) {
+        $editStatus = $editFlash['status'];
     }
-    $message['status'] = 'read';
-    $messageStatus = 'read';
-    $message['updated_at'] = date('Y-m-d H:i:s');
+    if (!isset($editErrors['topic_id'])) {
+        $editTopic = $editFlash['topic'];
+    }
+    if ($isPublic && !isset($editErrors['visibility'])) {
+        $editVisibility = $editFlash['visibility'];
+        $pinActive = $editFlash['pin'];
+        $pinValue = $editFlash['until'];
+    }
 }
 
 $visibilityDefinitions = chatPublicVisibilityDefinitions();
 $statusDefinitions = messageStatusDefinitions();
-$conversationTypes = chatConversationTypeDefinitions();
 $topics = chatTopics($pdo, false);
 $historyEntries = chatHistoryEntries($pdo, $messageId);
 $threadReplies = chatAdminReplies($pdo, $messageId);
@@ -67,14 +92,15 @@ $repliedByLabel = trim((string)($message['replied_by_email'] ?? '')) !== ''
         'nickname' => (string)($message['replied_by_nickname'] ?? ''),
     ])
     : '–';
-$replyStatus = trim((string)($_GET['reply'] ?? ''));
+$replyStatus = is_string($_GET['reply'] ?? null) ? $_GET['reply'] : '';
 $replyConfirmField = 'confirm_chat_reply_send_' . $messageId;
 $replyConfirmId = 'confirm-chat-reply-send-' . $messageId;
 $replyReviewId = 'chat-reply-review-' . $messageId;
 $replyConfirmErrorId = 'confirm-chat-reply-send-' . $messageId . '-error';
 $replyFormErrorId = 'chat-reply-form-error';
-$replyFlash = adminReplyFlashPull('chat', $messageId);
-$replyHasFlash = in_array($replyStatus, ['invalid', 'confirm_required', 'failed'], true) && $replyFlash !== [];
+$replyHasFormError = in_array($replyStatus, ['invalid', 'confirm_required', 'failed', 'conflict', 'uncertain'], true);
+$replyFlash = $replyHasFormError ? adminReplyFlashPull('chat', $messageId) : [];
+$replyHasFlash = $replyFlash !== [];
 $replyFlashErrorFields = $replyHasFlash ? $replyFlash['error_fields'] : [];
 $replyFieldErrors = match ($replyStatus) {
     'invalid' => $replyFlashErrorFields !== [] ? $replyFlashErrorFields : ['reply_subject', 'reply_message'],
@@ -89,8 +115,7 @@ $replySubjectValue = $replyHasFlash
 $replyMessageValue = $replyHasFlash
     ? (string)$replyFlash['message']
     : "Dobrý den,\n\nděkujeme za vaši zprávu v chatu.\n\n";
-$replyHasFormError = in_array($replyStatus, ['invalid', 'confirm_required', 'failed'], true);
-$replyFieldErrorMessages = [
+$replyFieldErrorMessages = inboxReplyErrors($replySubjectValue, $replyMessageValue === '' ? '' : chatEmailHistory($replySubjectValue, $replyMessageValue)) + [
     'reply_subject' => 'Zadejte předmět odpovědi, aby příjemce poznal, k jaké zprávě se vracíte.',
     'reply_message' => 'Doplňte text odpovědi. Nestačí prázdná zpráva.',
     $replyConfirmField => 'Před odesláním potvrďte, že jste zkontrolovali příjemce, předmět a text odpovědi.',
@@ -106,9 +131,16 @@ $replyDeleteConfirmError = trim((string)($_GET['error'] ?? '')) === 'chat_reply_
 $replyDeleteErrorId = inputInt('get', 'delete_reply_id');
 $feedbackCode = trim((string)($_GET['ok'] ?? ''));
 
-adminHeader('Chat zpráva');
+adminHeader('Chat zpráva č. ' . $messageId);
 ?>
 
+<?php if ($editErrors): ?>
+  <div role="alert" class="error" id="chat-edit-error">
+    <p>Nastavení se nepodařilo uložit. Zkontrolujte aktuální hodnoty před dalším uložením.</p>
+    <ul><?php foreach ($editErrors as $problem): ?><li><?= h($problem) ?></li><?php endforeach; ?></ul>
+    <a href="#chat-workflow">Přejít k nastavení zprávy</a>
+  </div>
+<?php endif; ?>
 <?php if ($messageDeleteConfirmError): ?>
   <p id="chat-message-delete-error" class="error" role="alert" aria-atomic="true">Chat zprávu nelze trvale smazat bez potvrzení. U pole Potvrzení trvalého smazání je konkrétní nápověda.</p>
 <?php elseif ($replyDeleteConfirmError): ?>
@@ -127,6 +159,10 @@ adminHeader('Chat zpráva');
   <p id="<?= h($replyFormErrorId) ?>" class="error" role="alert" aria-atomic="true">Odpověď nejde odeslat, protože chybí povinný obsah nebo potvrzení kontroly. U zvýrazněných polí je konkrétní nápověda.</p>
 <?php elseif ($replyStatus === 'confirm_required'): ?>
   <p id="<?= h($replyFormErrorId) ?>" class="error" role="alert" aria-atomic="true">Odpověď nejde odeslat bez potvrzení kontroly příjemce a obsahu. U pole Potvrzení odeslání je konkrétní nápověda.</p>
+<?php elseif ($replyStatus === 'conflict'): ?>
+  <p id="<?= h($replyFormErrorId) ?>" class="error" role="alert" aria-atomic="true">Vlákno se změnilo. Odpověď se neodeslala. Zkontrolujte historii a svůj návrh.</p>
+<?php elseif ($replyStatus === 'uncertain'): ?>
+  <p id="<?= h($replyFormErrorId) ?>" class="error" role="alert" aria-atomic="true">Pošta převzala odpověď, ale zápis se nepodařilo potvrdit. Neodesílejte ji znovu bez ověření.</p>
 <?php elseif ($replyStatus === 'failed'): ?>
   <p id="<?= h($replyFormErrorId) ?>" class="error" role="alert" aria-atomic="true">Odpověď se nepodařilo odeslat. Rozepsaný obsah zůstal zachovaný; před dalším pokusem jej zkontrolujte a znovu potvrďte odeslání.</p>
 <?php endif; ?>
@@ -136,8 +172,9 @@ adminHeader('Chat zpráva');
   <a href="<?= h(BASE_URL . '/chat/index.php') ?>" class="btn" target="_blank" rel="noopener noreferrer">Zobrazit veřejný chat<?= newWindowLinkSrOnlySuffix() ?></a>
 </div>
 
+<div class="table-responsive" role="region" aria-labelledby="chat-detail-caption" tabindex="0">
 <table>
-  <caption class="sr-only">Detail chat zprávy</caption>
+  <caption id="chat-detail-caption" class="sr-only">Detail chat zprávy</caption>
   <tbody>
     <tr>
       <th scope="row">Jméno</th>
@@ -158,7 +195,7 @@ adminHeader('Chat zpráva');
     <tr>
       <th scope="row">E-mail</th>
       <td>
-        <?php if ((string)$message['email'] !== ''): ?>
+        <?php if (filter_var($message['email'], FILTER_VALIDATE_EMAIL)): ?>
           <a href="mailto:<?= h((string)$message['email']) ?>"><?= h((string)$message['email']) ?></a>
         <?php else: ?>
           –
@@ -168,7 +205,7 @@ adminHeader('Chat zpráva');
     <tr>
       <th scope="row">Web</th>
       <td>
-        <?php if ((string)$message['web'] !== ''): ?>
+        <?php if (chatWebsiteUrl((string)$message['web']) !== ''): ?>
           <a href="<?= h((string)$message['web']) ?>" target="_blank" rel="nofollow noopener noreferrer"><?= h((string)$message['web']) ?><?= newWindowLinkSrOnlySuffix() ?></a>
         <?php else: ?>
           –
@@ -244,22 +281,25 @@ adminHeader('Chat zpráva');
     <?php endif; ?>
   </tbody>
 </table>
+</div>
 
 <h2>Rychlé kroky</h2>
 <div class="button-row">
-  <?php if ((string)$message['public_visibility'] !== 'approved'): ?>
+  <?php if ($isPublic && (string)$message['public_visibility'] !== 'approved'): ?>
     <form method="post" action="<?= BASE_URL ?>/admin/chat_action.php">
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <input type="hidden" name="id" value="<?= (int)$message['id'] ?>">
+      <input type="hidden" name="thread_revision" value="<?= (int)$message['thread_revision'] ?>">
       <input type="hidden" name="action" value="approve">
       <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
       <button type="submit" class="btn">Schválit pro veřejný web</button>
     </form>
   <?php endif; ?>
-  <?php if ((string)$message['public_visibility'] !== 'hidden'): ?>
+  <?php if ($isPublic && (string)$message['public_visibility'] !== 'hidden'): ?>
     <form method="post" action="<?= BASE_URL ?>/admin/chat_action.php">
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <input type="hidden" name="id" value="<?= (int)$message['id'] ?>">
+      <input type="hidden" name="thread_revision" value="<?= (int)$message['thread_revision'] ?>">
       <input type="hidden" name="action" value="hide">
       <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
       <button type="submit" class="btn">Skrýt z veřejného webu</button>
@@ -269,6 +309,7 @@ adminHeader('Chat zpráva');
     <form method="post" action="<?= BASE_URL ?>/admin/chat_action.php">
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <input type="hidden" name="id" value="<?= (int)$message['id'] ?>">
+      <input type="hidden" name="thread_revision" value="<?= (int)$message['thread_revision'] ?>">
       <input type="hidden" name="action" value="new">
       <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
       <button type="submit" class="btn">Označit jako nové</button>
@@ -278,6 +319,7 @@ adminHeader('Chat zpráva');
     <form method="post" action="<?= BASE_URL ?>/admin/chat_action.php">
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <input type="hidden" name="id" value="<?= (int)$message['id'] ?>">
+      <input type="hidden" name="thread_revision" value="<?= (int)$message['thread_revision'] ?>">
       <input type="hidden" name="action" value="read">
       <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
       <button type="submit" class="btn">Označit jako přečtené</button>
@@ -287,6 +329,7 @@ adminHeader('Chat zpráva');
     <form method="post" action="<?= BASE_URL ?>/admin/chat_action.php">
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <input type="hidden" name="id" value="<?= (int)$message['id'] ?>">
+      <input type="hidden" name="thread_revision" value="<?= (int)$message['thread_revision'] ?>">
       <input type="hidden" name="action" value="handled">
       <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
       <button type="submit" class="btn">Označit jako vyřízené</button>
@@ -296,6 +339,7 @@ adminHeader('Chat zpráva');
         data-confirm="Smazat tuto chat zprávu trvale?"<?= $messageDeleteConfirmError ? ' aria-describedby="chat-message-delete-error"' : '' ?>>
     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
     <input type="hidden" name="id" value="<?= (int)$message['id'] ?>">
+    <input type="hidden" name="thread_revision" value="<?= (int)$message['thread_revision'] ?>">
     <input type="hidden" name="action" value="delete">
     <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
     <input type="hidden" name="success_redirect" value="<?= h($redirect) ?>">
@@ -312,62 +356,71 @@ adminHeader('Chat zpráva');
   </form>
 </div>
 
-<h2>Workflow zprávy</h2>
-<form method="post" action="<?= BASE_URL ?>/admin/chat_update.php">
+<h2 id="chat-workflow" tabindex="-1">Workflow zprávy</h2>
+<form method="post" action="<?= BASE_URL ?>/admin/chat_update.php"<?= $editErrors ? ' aria-describedby="chat-edit-error"' : '' ?>>
   <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
   <input type="hidden" name="id" value="<?= (int)$message['id'] ?>">
+  <input type="hidden" name="thread_revision" value="<?= (int)$message['thread_revision'] ?>">
   <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
   <fieldset>
     <legend>Nastavení workflow</legend>
 
     <label for="chat-status">Stav inboxu</label>
-    <select id="chat-status" name="status">
+    <select id="chat-status" name="status"<?= adminFieldAttributes('status', $editFields, [], [], 'chat-status-error') ?>>
       <?php foreach ($statusDefinitions as $statusKey => $definition): ?>
-        <option value="<?= h($statusKey) ?>"<?= $statusKey === (string)$message['status'] ? ' selected' : '' ?>>
+        <option value="<?= h($statusKey) ?>"<?= $statusKey === $editStatus ? ' selected' : '' ?>>
           <?= h((string)$definition['label']) ?>
         </option>
       <?php endforeach; ?>
     </select>
 
+    <?php adminRenderFieldError('status', $editFields, [], $editErrors['status'] ?? '', 'chat-status-error'); ?>
+    <?php if ($isPublic): ?>
     <label for="chat-visibility">Veřejná viditelnost</label>
-    <select id="chat-visibility" name="public_visibility">
+    <select id="chat-visibility" name="public_visibility"<?= adminFieldAttributes('visibility', $editFields, [], [], 'chat-visibility-error') ?>>
       <?php foreach ($visibilityDefinitions as $visibilityKey => $definition): ?>
-        <option value="<?= h($visibilityKey) ?>"<?= $visibilityKey === (string)$message['public_visibility'] ? ' selected' : '' ?>>
+        <option value="<?= h($visibilityKey) ?>"<?= $visibilityKey === $editVisibility ? ' selected' : '' ?>>
           <?= h((string)$definition['label']) ?>
         </option>
       <?php endforeach; ?>
     </select>
 
-    <label for="chat-type">Typ zprávy</label>
-    <select id="chat-type" name="conversation_type">
-      <?php foreach ($conversationTypes as $typeKey => $definition): ?>
-        <option value="<?= h($typeKey) ?>"<?= $typeKey === (string)($message['conversation_type'] ?? 'public') ? ' selected' : '' ?>>
-          <?= h((string)$definition['label']) ?>
-        </option>
-      <?php endforeach; ?>
-    </select>
+    <?php adminRenderFieldError('visibility', $editFields, [], $editErrors['visibility'] ?? '', 'chat-visibility-error'); ?>
+    <?php else: ?>
+      <p>Soukromý dotaz zůstane neveřejný. Odpovědět můžete e-mailem.</p>
+    <?php endif; ?>
 
     <label for="chat-topic">Téma</label>
-    <select id="chat-topic" name="topic_id">
+    <select id="chat-topic" name="topic_id"<?= adminFieldAttributes('topic_id', $editFields, [], [], 'chat-topic-error') ?>>
       <option value="">Bez tématu</option>
       <?php foreach ($topics as $topic): ?>
-        <option value="<?= (int)$topic['id'] ?>"<?= (int)($message['topic_id'] ?? 0) === (int)$topic['id'] ? ' selected' : '' ?>>
+        <option value="<?= (int)$topic['id'] ?>"<?= (int)$editTopic === (int)$topic['id'] ? ' selected' : '' ?>>
           <?= h((string)$topic['name']) ?><?= (int)$topic['is_active'] !== 1 ? ' (vypnuté)' : '' ?>
         </option>
       <?php endforeach; ?>
     </select>
 
+    <?php adminRenderFieldError('topic_id', $editFields, [], $editErrors['topic_id'] ?? '', 'chat-topic-error'); ?>
+    <?php if ($isPublic): ?>
+    <p id="chat-pin-help" class="field-help">Připnutí platí pouze pro zveřejněné zprávy. Skrytím se zruší. Bez data platí do odvolání.</p>
     <label class="checkbox-label">
-      <input type="checkbox" name="is_pinned" value="1"<?= (int)($message['is_pinned'] ?? 0) === 1 ? ' checked' : '' ?>>
+      <input type="checkbox" name="is_pinned" value="1" aria-describedby="chat-pin-help"<?= $pinActive ? ' checked' : '' ?>>
       Připnout zprávu ve veřejném chatu
     </label>
 
     <label for="chat-pinned-until">Připnout do</label>
     <input type="datetime-local" id="chat-pinned-until" name="pinned_until"
-           value="<?= h(trim((string)($message['pinned_until'] ?? '')) !== '' ? date('Y-m-d\TH:i', strtotime((string)$message['pinned_until'])) : '') ?>">
+           value="<?= h($pinValue) ?>"<?= adminFieldAttributes('pinned_until', $editFields, [], ['chat-pin-help'], 'chat-pin-error') ?>>
+    <?php adminRenderFieldError('pinned_until', $editFields, [], $editErrors['pinned_until'] ?? '', 'chat-pin-error'); ?>
+    <?php endif; ?>
 
     <label for="chat-note">Interní poznámka</label>
-    <textarea id="chat-note" name="internal_note" rows="4"><?= h((string)($message['internal_note'] ?? '')) ?></textarea>
+    <textarea id="chat-note" name="internal_note" rows="4"<?= adminFieldAttributes('internal_note', $editFields, [], [], 'chat-note-error') ?>><?= h($noteValue) ?></textarea>
+    <?php adminRenderFieldError('internal_note', $editFields, [], $editErrors['internal_note'] ?? '', 'chat-note-error'); ?>
+    <?php if ($noteConflict): ?>
+      <label for="chat-previous-note">Váš neuložený návrh poznámky pro porovnání</label>
+      <textarea id="chat-previous-note" readonly rows="4"><?= h($editFlash['note']) ?></textarea>
+    <?php endif; ?>
 
     <button type="submit" class="btn">Uložit workflow</button>
   </fieldset>
@@ -377,8 +430,9 @@ adminHeader('Chat zpráva');
 <?php if ($threadReplies === []): ?>
   <p>Zatím tu nejsou žádné odpovědi.</p>
 <?php else: ?>
+  <div class="table-responsive" role="region" aria-labelledby="chat-replies-caption" tabindex="0">
   <table>
-    <caption>Odpovědi na chat zprávu</caption>
+    <caption id="chat-replies-caption">Odpovědi na chat zprávu</caption>
     <thead>
       <tr>
         <th scope="col">Autor</th>
@@ -411,29 +465,36 @@ adminHeader('Chat zpráva');
           <td><time datetime="<?= h(str_replace(' ', 'T', (string)$reply['created_at'])) ?>"><?= formatCzechDate((string)$reply['created_at']) ?></time></td>
           <td class="actions">
             <?php foreach (['approve' => 'Schválit', 'hide' => 'Skrýt'] as $replyAction => $replyLabel): ?>
+              <?php if (($replyAction === 'approve' && (!$isPublic || $message['public_visibility'] !== 'approved' || $reply['status'] === 'approved')) || ($replyAction === 'hide' && $reply['status'] === 'hidden')) {
+                  continue;
+              } ?>
               <form method="post" action="<?= BASE_URL ?>/admin/chat_reply_action.php">
                 <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
                 <input type="hidden" name="id" value="<?= $replyId ?>">
+                <input type="hidden" name="chat_id" value="<?= $messageId ?>">
+                <input type="hidden" name="thread_revision" value="<?= (int)$message['thread_revision'] ?>">
                 <input type="hidden" name="action" value="<?= h($replyAction) ?>">
                 <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
-                <button type="submit" class="btn"><?= h($replyLabel) ?></button>
+                <button type="submit" class="btn"><?= h($replyLabel) ?><span class="sr-only"> odpověď č. <?= $replyId ?> od <?= h((string)$reply['name']) ?></span></button>
               </form>
             <?php endforeach; ?>
             <form method="post" action="<?= BASE_URL ?>/admin/chat_reply_action.php" id="chat-reply-delete-form-<?= $replyId ?>" class="admin-inline-form" novalidate
                   data-confirm="Smazat tuto odpověď trvale?"<?= $replyDeleteHasError ? ' aria-describedby="chat-reply-delete-error"' : '' ?>>
               <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
               <input type="hidden" name="id" value="<?= $replyId ?>">
+              <input type="hidden" name="chat_id" value="<?= $messageId ?>">
+              <input type="hidden" name="thread_revision" value="<?= (int)$message['thread_revision'] ?>">
               <input type="hidden" name="action" value="delete">
               <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
               <fieldset class="admin-inline-fieldset">
-                <legend class="sr-only">Trvalé smazání chatové odpovědi od <?= h((string)$reply['name']) ?></legend>
+                <legend class="sr-only">Trvalé smazání chatové odpovědi č. <?= $replyId ?> od <?= h((string)$reply['name']) ?></legend>
                 <p id="<?= h($replyDeleteReviewId) ?>" class="field-help field-help--flush">Odstraní text odpovědi, kontaktní údaje autora a stav moderace. Ve workflow historii zůstane záznam o smazání. Akci nelze vrátit.</p>
                 <label for="<?= h($replyDeleteConfirmId) ?>" class="admin-checkbox-label">
                   <input type="checkbox" id="<?= h($replyDeleteConfirmId) ?>" name="<?= h($replyDeleteConfirmField) ?>" value="1" required aria-required="true"<?= adminFieldAttributes($replyDeleteConfirmField, $replyDeleteErrorFields, [], [$replyDeleteReviewId], $replyDeleteFieldErrorId) ?>>
                   Potvrzuji trvalé smazání této chatové odpovědi.
                 </label>
                 <?php adminRenderFieldError($replyDeleteConfirmField, $replyDeleteErrorFields, [], 'Před trvalým smazáním potvrďte, že jste zkontrolovali odpověď a nevratnost akce.', $replyDeleteFieldErrorId); ?>
-                <button type="submit" class="btn btn-danger">Smazat</button>
+                <button type="submit" class="btn btn-danger">Smazat<span class="sr-only"> odpověď č. <?= $replyId ?> od <?= h((string)$reply['name']) ?></span></button>
               </fieldset>
             </form>
           </td>
@@ -441,6 +502,7 @@ adminHeader('Chat zpráva');
       <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
 <?php endif; ?>
 
 <h2>Odpověď odesílateli</h2>
@@ -450,12 +512,13 @@ adminHeader('Chat zpráva');
   <form method="post" action="<?= BASE_URL ?>/admin/chat_reply.php" novalidate<?= $replyHasFormError ? ' aria-describedby="' . h($replyFormErrorId) . '"' : '' ?>>
     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
     <input type="hidden" name="id" value="<?= (int)$message['id'] ?>">
+    <input type="hidden" name="thread_revision" value="<?= (int)$message['thread_revision'] ?>">
     <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
     <fieldset>
       <legend>Obsah e-mailové odpovědi</legend>
 
       <label for="reply-to">Komu</label>
-      <input type="email" id="reply-to" value="<?= h((string)$message['email']) ?>" disabled>
+      <input type="email" id="reply-to" value="<?= h((string)$message['email']) ?>" readonly>
 
       <label for="reply-subject">Předmět</label>
       <input type="text" id="reply-subject" name="subject" maxlength="255" required aria-required="true"

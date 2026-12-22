@@ -730,6 +730,7 @@ try {
     httpIntegrationPrintResult('rc2_review_queue_http', rc2ReviewQueueHttpChecks($pdo, $baseUrl), $failures);
     httpIntegrationPrintResult('rc2_comment_moderation_http', rc2CommentModerationHttpChecks($pdo, $baseUrl), $failures);
     httpIntegrationPrintResult('rc2_contact_inbox_http', rc2ContactInboxHttpChecks($pdo, $baseUrl), $failures);
+    httpIntegrationPrintResult('rc2_chat_inbox_http', rc2ChatInboxHttpChecks($pdo, $baseUrl), $failures);
     $pdo->exec(
         "CREATE TABLE IF NOT EXISTS cms_admin_shortcuts (
             id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -3267,7 +3268,7 @@ try {
         chatHistoryCreate($pdo, $chatDeleteHistoryId, $adminUserId, 'workflow', 'HTTP historie před trvalým smazáním.');
     }
 
-    $chatDeleteOverviewPath = BASE_URL . '/admin/chat.php?status=all&visibility=all&type=all';
+    $chatDeleteOverviewPath = BASE_URL . '/admin/chat.php?status=all&visibility=all&type=all&q=http-chat-delete-';
     $chatDeleteOverviewPage = fetchUrl($baseUrl . $chatDeleteOverviewPath, $messagingDeleteSession['cookie'], 0);
     if (httpIntegrationStatusCode($chatDeleteOverviewPage) !== 200
         || !str_contains($chatDeleteOverviewPage['body'], 'Trvalé smazání odstraní vybrané zprávy, kontaktní údaje, interní workflow historii a všechny veřejné odpovědi.')
@@ -3313,6 +3314,8 @@ try {
         $baseUrl . BASE_URL . '/admin/chat_reply_action.php',
         [
             'csrf_token' => $chatDetailDeleteCsrf,
+            'chat_id' => $chatDetailDeleteId,
+            'thread_revision' => extractHiddenInputValue($chatDetailDeletePage['body'], 'thread_revision'),
             'id' => (string)$chatReplyDeleteId,
             'action' => 'delete',
             'redirect' => $chatDetailDeletePath,
@@ -3354,6 +3357,8 @@ try {
         $baseUrl . BASE_URL . '/admin/chat_reply_action.php',
         [
             'csrf_token' => extractHiddenInputValue($chatReplyErrorPage['body'], 'csrf_token'),
+            'chat_id' => $chatDetailDeleteId,
+            'thread_revision' => extractHiddenInputValue($chatReplyErrorPage['body'], 'thread_revision'),
             'id' => (string)$chatReplyDeleteId,
             'action' => 'delete',
             'redirect' => $chatDetailDeletePath,
@@ -3430,6 +3435,7 @@ try {
         $baseUrl . BASE_URL . '/admin/chat_action.php',
         [
             'csrf_token' => extractHiddenInputValue($chatMessageErrorPage['body'], 'csrf_token'),
+            'thread_revision' => extractHiddenInputValue($chatMessageErrorPage['body'], 'thread_revision'),
             'id' => (string)$chatDetailDeleteId,
             'action' => 'delete',
             'redirect' => $chatDetailDeletePath,
@@ -3495,6 +3501,7 @@ try {
         $baseUrl . BASE_URL . '/admin/chat_bulk.php',
         [
             'csrf_token' => extractHiddenInputValue($chatBulkErrorPage['body'], 'csrf_token'),
+            'thread_revision' => [$chatBulkDeleteId => extractHiddenInputValue($chatBulkErrorPage['body'], 'thread_revision[' . $chatBulkDeleteId . ']')],
             'ids' => [(string)$chatBulkDeleteId],
             'action' => 'delete',
             'redirect' => $chatDeleteOverviewPath,
@@ -3554,6 +3561,7 @@ try {
         $baseUrl . BASE_URL . '/admin/chat_delete.php',
         [
             'csrf_token' => extractHiddenInputValue($chatLegacyErrorPage['body'], 'csrf_token'),
+            'thread_revision' => extractHiddenInputValue($chatLegacyErrorPage['body'], 'thread_revision'),
             'id' => (string)$chatLegacyDeleteId,
             'redirect' => $chatLegacyDetailPath,
             'success_redirect' => $chatDeleteOverviewPath,
@@ -5969,7 +5977,25 @@ try {
     $importSeriesSlug = 'http-import-serie-' . bin2hex(random_bytes(4));
     $importNewsletterSubject = 'HTTP import newsletter ' . bin2hex(random_bytes(4));
     $importNewsletterBody = "Dobrý den,\n\nImport newsletteru funguje.";
+    $chatImportMarker = 'import-chat-' . bin2hex(random_bytes(6));
+    $chatFixture = $pdo->prepare("INSERT INTO cms_chat (name,email,web,message) VALUES (?,'','','Original')");
+    $chatImportIds = [];
+    foreach (['existing', 'legacy', 'support'] as $variant) {
+        $chatFixture->execute([$chatImportMarker]);
+        $chatImportIds[$variant] = (int)$pdo->lastInsertId();
+        $createdChatMessageIds[] = $chatImportIds[$variant];
+    }
+    $pdo->prepare('DELETE FROM cms_chat WHERE id IN (?,?) AND name = ?')
+        ->execute([$chatImportIds['legacy'], $chatImportIds['support'], $chatImportMarker]);
     $validImportPayload = [
+        'chat' => [
+            ['id' => $chatImportIds['existing'], 'name' => $chatImportMarker, 'message' => 'Unrelated'],
+            ['id' => $chatImportIds['legacy'], 'name' => $chatImportMarker, 'message' => 'Legacy'],
+            ['id' => $chatImportIds['support'], 'name' => $chatImportMarker, 'message' => 'Private',
+                'conversation_type' => 'support', 'public_visibility' => 'approved', 'is_pinned' => 1],
+        ],
+        'chat_replies' => array_map(static fn (int $id): array => ['chat_id' => $id, 'name' => $chatImportMarker, 'message' => 'Reply'], array_values($chatImportIds)),
+        'chat_history' => array_map(static fn (int $id): array => ['chat_id' => $id, 'message' => 'History'], array_values($chatImportIds)),
         'site' => 'cms',
         'settings' => [
             [
@@ -6095,6 +6121,20 @@ try {
         $jsonImportIssues[] = 'validní UTF-8 JSON import neuložil českou diakritiku do nastavení';
     }
     $importedNewsletterStmt = $pdo->prepare('SELECT subject, body, recipient_count, sent_at FROM cms_newsletters WHERE id = ? LIMIT 1');
+    $chatImportProbe = $pdo->prepare("SELECT c.id, c.message, c.conversation_type, c.public_visibility, c.is_pinned,
+        (SELECT COUNT(*) FROM cms_chat_replies WHERE chat_id = c.id) AS replies,
+        (SELECT COUNT(*) FROM cms_chat_history WHERE chat_id = c.id) AS history_count
+        FROM cms_chat c WHERE c.name = ? ORDER BY c.id");
+    $chatImportProbe->execute([$chatImportMarker]);
+    $importedChats = $chatImportProbe->fetchAll(PDO::FETCH_ASSOC);
+    if (count($importedChats) !== 3 || $importedChats[0]['message'] !== 'Original'
+        || (int)$importedChats[0]['replies'] !== 0 || (int)$importedChats[0]['history_count'] !== 0
+        || $importedChats[1]['conversation_type'] !== 'public' || (int)$importedChats[1]['replies'] !== 1
+        || (int)$importedChats[1]['history_count'] !== 1 || $importedChats[2]['conversation_type'] !== 'support'
+        || $importedChats[2]['public_visibility'] !== 'hidden' || (int)$importedChats[2]['is_pinned'] !== 0
+        || (int)$importedChats[2]['replies'] !== 0 || (int)$importedChats[2]['history_count'] !== 1) {
+        $jsonImportIssues[] = 'Import chatu nesmí sloučit vlákna se shodným ID ani zveřejnit soukromý dotaz.';
+    }
     $importedNewsletterStmt->execute([$importNewsletterId]);
     $importedNewsletter = $importedNewsletterStmt->fetch();
     if (!is_array($importedNewsletter)
@@ -8547,6 +8587,8 @@ try {
                         $baseUrl . BASE_URL . '/admin/chat_reply_action.php',
                         [
                             'csrf_token' => $chatDetailCsrf,
+                            'chat_id' => $approvedChatId,
+                            'thread_revision' => extractHiddenInputValue($chatDetailAdmin['body'], 'thread_revision'),
                             'id' => (string)$replyId,
                             'action' => 'approve',
                             'redirect' => BASE_URL . '/admin/chat_message.php?id=' . $approvedChatId,
@@ -8697,6 +8739,7 @@ try {
                     $baseUrl . BASE_URL . '/admin/chat_reply.php',
                     [
                         'csrf_token' => $supportReplyCsrf,
+                        'thread_revision' => extractHiddenInputValue($supportConfirmDetail['body'], 'thread_revision'),
                         'id' => (string)$supportId,
                         'redirect' => BASE_URL . '/admin/chat_message.php?id=' . $supportId,
                         'subject' => $supportReplySubject,

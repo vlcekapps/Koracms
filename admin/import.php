@@ -487,6 +487,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $summary[] = 'Témata chatu importována.';
                 }
 
+                // INSERT IGNORE may skip a parent already owned by this installation.
+                $importedChats = [];
                 if (!empty($data['chat']) && is_array($data['chat'])) {
                     $ins = $pdo->prepare(
                         "INSERT IGNORE INTO cms_chat
@@ -498,24 +500,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
                     );
                     foreach ($data['chat'] as $row) {
+                        $chatId = (int)($row['id'] ?? 0);
+                        if ($chatId <= 0 || isset($importedChats[$chatId])) {
+                            continue;
+                        }
+                        $type = chatImportedType($row);
+                        $visibility = $type === 'public' ? normalizeChatPublicVisibility((string)($row['public_visibility'] ?? 'pending')) : 'hidden';
+                        $approved = $visibility === 'approved';
+                        $pinned = $approved && !empty($row['is_pinned']);
                         $ins->execute([
-                            (int)($row['id'] ?? 0),
+                            $chatId,
                             !empty($row['topic_id']) ? (int)$row['topic_id'] : null,
                             trim((string)($row['topic_label'] ?? '')),
-                            normalizeChatConversationType((string)($row['conversation_type'] ?? 'public')),
+                            $type,
                             trim((string)($row['reference_code'] ?? '')),
                             trim((string)($row['name'] ?? '')),
                             trim((string)($row['email'] ?? '')),
                             trim((string)($row['web'] ?? '')),
                             (string)($row['message'] ?? ''),
                             normalizeMessageStatus((string)($row['status'] ?? 'new')),
-                            normalizeChatPublicVisibility((string)($row['public_visibility'] ?? 'pending')),
-                            !empty($row['is_pinned']) ? 1 : 0,
-                            !empty($row['pinned_until']) ? $row['pinned_until'] : null,
-                            !empty($row['pinned_at']) ? $row['pinned_at'] : null,
-                            !empty($row['pinned_by_user_id']) ? (int)$row['pinned_by_user_id'] : null,
-                            !empty($row['approved_at']) ? $row['approved_at'] : null,
-                            !empty($row['approved_by_user_id']) ? (int)$row['approved_by_user_id'] : null,
+                            $visibility,
+                            (int)$pinned,
+                            $pinned && !empty($row['pinned_until']) ? $row['pinned_until'] : null,
+                            $pinned && !empty($row['pinned_at']) ? $row['pinned_at'] : null,
+                            $pinned && !empty($row['pinned_by_user_id']) ? (int)$row['pinned_by_user_id'] : null,
+                            $approved && !empty($row['approved_at']) ? $row['approved_at'] : null,
+                            $approved && !empty($row['approved_by_user_id']) ? (int)$row['approved_by_user_id'] : null,
                             (string)($row['internal_note'] ?? ''),
                             !empty($row['replied_at']) ? $row['replied_at'] : null,
                             !empty($row['replied_by_user_id']) ? (int)$row['replied_by_user_id'] : null,
@@ -525,8 +535,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $row['created_at'] ?? date('Y-m-d H:i:s'),
                             $row['updated_at'] ?? ($row['created_at'] ?? date('Y-m-d H:i:s')),
                         ]);
+                        if ($ins->rowCount() === 1) {
+                            $importedChats[$chatId] = $type;
+                        }
                     }
-                    $summary[] = 'Chat zprávy importovány.';
+                    $summary[] = 'Chat zprávy importovány: ' . count($importedChats) . '. Přeskočeno: ' . (count($data['chat']) - count($importedChats)) . '.';
                 }
 
                 if (!empty($data['chat_replies']) && is_array($data['chat_replies'])) {
@@ -537,7 +550,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     );
                     foreach ($data['chat_replies'] as $row) {
                         $chatId = (int)($row['chat_id'] ?? 0);
-                        if ($chatId <= 0) {
+                        if (($importedChats[$chatId] ?? null) !== 'public') {
                             continue;
                         }
                         $ins->execute([
@@ -563,7 +576,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     );
                     foreach ($data['chat_history'] as $row) {
                         $chatId = (int)($row['chat_id'] ?? 0);
-                        if ($chatId <= 0) {
+                        if (!isset($importedChats[$chatId])) {
                             continue;
                         }
                         $ins->execute([

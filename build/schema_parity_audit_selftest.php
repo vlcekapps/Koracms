@@ -291,6 +291,7 @@ CREATE TABLE IF NOT EXISTS cms_chat_topics (
 ) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS cms_chat (
   id INT,
+  thread_revision INT UNSIGNED NOT NULL DEFAULT 1,
   topic_id INT,
   topic_label VARCHAR(255),
   conversation_type VARCHAR(20),
@@ -583,6 +584,9 @@ CREATE TABLE IF NOT EXISTS cms_stats_content_daily (
 PHP,
         'migrate.php' => <<<'PHP'
 <?php
+CREATE TABLE IF NOT EXISTS cms_chat (
+  thread_revision INT UNSIGNED NOT NULL DEFAULT 1
+) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS cms_contact (
   inbox_revision INT UNSIGNED NOT NULL DEFAULT 1,
   KEY idx_cms_contact_inbox (status, created_at, id)
@@ -719,6 +723,8 @@ if (!$indexExists('cms_rate_limit', 'idx_rate_limit_expires_at')) {
 // uq_cms_chat_topics_slug
 // idx_cms_chat_topics_active_order
 // cms_chat.topic_id
+// cms_chat.thread_revision
+// ALTER TABLE cms_chat ADD COLUMN thread_revision INT UNSIGNED NOT NULL DEFAULT 1
 // cms_chat.conversation_type
 // cms_chat.reference_code
 // idx_cms_chat_public
@@ -1407,6 +1413,11 @@ foreach (['install.php', 'migrate.php'] as $sourceName) {
         );
         $rateLimitMutationCount++;
     }
+}
+foreach (['install.php', 'migrate.php'] as $file) {
+    $mutatedFiles = $validFiles;
+    $mutatedFiles[$file] = str_replace('thread_revision INT UNSIGNED NOT NULL DEFAULT 1', 'missing', $mutatedFiles[$file]);
+    assertSchemaParityAuditFails('Chat thread revision', $mutatedFiles, $file . ' must define cms_chat.thread_revision.');
 }
 foreach (['inbox_revision INT UNSIGNED NOT NULL DEFAULT 1', 'KEY idx_cms_contact_inbox (status, created_at, id)'] as $required) {
     foreach (['install.php', 'migrate.php'] as $file) {

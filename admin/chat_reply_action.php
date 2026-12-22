@@ -1,88 +1,73 @@
 <?php
 
 require_once __DIR__ . '/../db.php';
-requireCapability('messages_manage', 'Přístup odepřen. Pro správu odpovědí chatu nemáte potřebné oprávnění.');
+requireCapability('messages_manage', 'Přístup odepřen. Pro správu chat zpráv nemáte potřebné oprávnění.');
 requireModuleEnabled('chat');
+requireHttpMethods(['POST']);
 verifyCsrf();
 
-$pdo = db_connect();
+$postedText = static fn (string $key): string => is_string($_POST[$key] ?? null) ? trim($_POST[$key]) : '';
+$redirect = internalRedirectTarget($postedText('redirect'), BASE_URL . '/admin/chat.php');
 $replyId = inputInt('post', 'id');
-$action = trim((string)($_POST['action'] ?? ''));
-$redirect = internalRedirectTarget(trim((string)($_POST['redirect'] ?? '')), BASE_URL . '/admin/chat.php');
-
-if ($replyId === null || !in_array($action, ['approve', 'hide', 'delete'], true)) {
+$chatId = inputInt('post', 'chat_id');
+$action = $postedText('action');
+if ($replyId === null || $chatId === null || !in_array($action, ['approve', 'hide', 'delete'], true)) {
     header('Location: ' . $redirect);
     exit;
 }
-
-$stmt = $pdo->prepare("SELECT id, chat_id FROM cms_chat_replies WHERE id = ?");
-$stmt->execute([$replyId]);
-$reply = $stmt->fetch() ?: null;
-
-if (!$reply) {
-    header('Location: ' . $redirect);
-    exit;
-}
-
-$chatId = (int)$reply['chat_id'];
-
 if ($action === 'delete') {
     $confirmFieldName = 'confirm_chat_reply_delete_' . $replyId;
-    $confirmedDelete = isset($_POST[$confirmFieldName]) && (string)$_POST[$confirmFieldName] === '1';
-    if (!$confirmedDelete) {
+    if (($_POST[$confirmFieldName] ?? null) !== '1') {
         header('Location: ' . appendUrlQuery($redirect, [
             'error' => 'chat_reply_delete_confirm_required',
             'delete_reply_id' => $replyId,
         ]));
         exit;
     }
-
-    $deleted = false;
-    $pdo->beginTransaction();
-    try {
-        $deleteStmt = $pdo->prepare("DELETE FROM cms_chat_replies WHERE id = ?");
-        $deleteStmt->execute([$replyId]);
-        $deleted = $deleteStmt->rowCount() > 0;
-        if ($deleted) {
-            chatHistoryCreate($pdo, $chatId, currentUserId(), 'reply', 'Veřejná odpověď byla smazána.');
-        }
-        $pdo->commit();
-    } catch (\Throwable $e) {
-        if ($pdo->inTransaction()) {
-            $pdo->rollBack();
-        }
-        throw $e;
-    }
-
-    if ($deleted) {
-        logAction('chat_reply_delete', 'id=' . $replyId . ';chat_id=' . $chatId);
-    }
-    header('Location: ' . appendUrlQuery($redirect, ['ok' => 'reply_deleted']));
-    exit;
 }
 
-$targetStatus = $action === 'approve' ? 'approved' : 'hidden';
-$pdo->prepare(
-    "UPDATE cms_chat_replies
-     SET status = ?, approved_at = ?, approved_by_user_id = ?, updated_at = NOW()
-     WHERE id = ?"
-)->execute([
-    $targetStatus,
-    $targetStatus === 'approved' ? date('Y-m-d H:i:s') : null,
-    $targetStatus === 'approved' ? currentUserId() : null,
-    $replyId,
-]);
-
-chatHistoryCreate(
-    $pdo,
-    $chatId,
-    currentUserId(),
-    'reply',
-    $targetStatus === 'approved'
-        ? 'Veřejná odpověď byla schválena.'
-        : 'Veřejná odpověď byla skryta.'
-);
-logAction('chat_reply_status', 'id=' . $replyId . ';chat_id=' . $chatId . ';status=' . $targetStatus);
-
-header('Location: ' . appendUrlQuery($redirect, ['ok' => 1]));
+$pdo = db_connect();
+$selection = chatThreadSelection([$chatId], [$chatId => $_POST['thread_revision'] ?? null]);
+$changed = false;
+try {
+    $pdo->beginTransaction();
+    $thread = lockChatThreads($pdo, $selection)[$chatId] ?? null;
+    $reply = $pdo->prepare('SELECT status FROM cms_chat_replies WHERE chat_id = ? AND id = ? FOR UPDATE');
+    $reply->execute([$chatId, $replyId]);
+    $status = $reply->fetchColumn();
+    $approve = $action === 'approve';
+    if (!$thread || $status === false || ($approve && ($thread['conversation_type'] !== 'public' || $thread['public_visibility'] !== 'approved'))) {
+        $pdo->rollBack();
+        $_SESSION['admin_content_error'] = 'Zkontrolujte aktuální vlákno. Odpověď lze schválit jen u zveřejněné zprávy.';
+    } elseif ($action !== 'delete' && $status === ($approve ? 'approved' : 'hidden')) {
+        $pdo->rollBack();
+        $_SESSION['admin_content_status'] = 'Odpověď už má požadovaný stav.';
+    } else {
+        if ($action === 'delete') {
+            $pdo->prepare('DELETE FROM cms_chat_replies WHERE chat_id = ? AND id = ?')->execute([$chatId, $replyId]);
+            $text = 'Veřejná odpověď byla smazána.';
+        } else {
+            $pdo->prepare('UPDATE cms_chat_replies SET status = ?, approved_at = ?, approved_by_user_id = ?, updated_at = NOW()
+                WHERE chat_id = ? AND id = ?')->execute([
+                    $approve ? 'approved' : 'hidden', $approve ? date('Y-m-d H:i:s') : null, $approve ? currentUserId() : null, $chatId, $replyId,
+                ]);
+            $text = $approve ? 'Veřejná odpověď byla schválena.' : 'Veřejná odpověď byla skryta.';
+        }
+        chatHistoryCreate($pdo, $chatId, currentUserId(), 'reply', $text);
+        $pdo->prepare('UPDATE cms_chat SET thread_revision = thread_revision + 1, updated_at = NOW() WHERE id = ?')->execute([$chatId]);
+        $pdo->commit();
+        $changed = true;
+    }
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    koraLog('warning', 'chat reply moderation failed', ['code' => $e->getCode()]);
+    $_SESSION['admin_content_error'] = 'Změnu odpovědi se nepodařilo potvrdit. Zkontrolujte vlákno.';
+}
+if ($changed) {
+    logAction($action === 'delete' ? 'chat_reply_delete' : 'chat_reply_status', 'id=' . $replyId . ';chat_id=' . $chatId . ';action=' . $action);
+    $redirect = appendUrlQuery($redirect, ['ok' => $action === 'delete' ? 'reply_deleted' : 1]);
+}
+header('Location: ' . $redirect);
 exit;

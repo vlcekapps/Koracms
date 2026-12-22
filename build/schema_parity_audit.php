@@ -357,6 +357,7 @@ $criticalInstallColumns = [
     'cms_chat.is_pinned' => ['cms_chat', 'is_pinned'],
     'cms_chat.pinned_until' => ['cms_chat', 'pinned_until'],
     'cms_chat.replied_body' => ['cms_chat', 'replied_body'],
+    'cms_chat.thread_revision' => ['cms_chat', 'thread_revision'],
     'cms_chat_replies.chat_id' => ['cms_chat_replies', 'chat_id'],
     'cms_chat_replies.status' => ['cms_chat_replies', 'status'],
     'cms_contact_topics.slug' => ['cms_contact_topics', 'slug'],
@@ -655,6 +656,8 @@ $criticalMigrationSnippets = [
     'idx_cms_chat_topics_active_order',
     'cms_chat.topic_id',
     'cms_chat.conversation_type',
+    'cms_chat.thread_revision',
+    'ALTER TABLE cms_chat ADD COLUMN thread_revision INT UNSIGNED NOT NULL DEFAULT 1',
     'cms_chat.reference_code',
     'idx_cms_chat_public',
     'idx_cms_chat_reference',
@@ -821,6 +824,11 @@ foreach ($criticalMigrationSnippets as $snippet) {
 }
 
 foreach (['install.php' => $installSource, 'migrate.php' => $migrateSource] as $sourceName => $source) {
+    schemaParityRequire(
+        schemaParityTableContains(preg_replace('/\s+/', ' ', $source) ?? '', 'cms_chat', 'thread_revision INT UNSIGNED NOT NULL DEFAULT 1'),
+        $sourceName . ' must define cms_chat.thread_revision.',
+        $issues
+    );
     foreach (['inbox_revision INT UNSIGNED NOT NULL DEFAULT 1', 'KEY idx_cms_contact_inbox (status, created_at, id)'] as $required) {
         schemaParityRequire(
             schemaParityTableContains(preg_replace('/\s+/', ' ', $source) ?? '', 'cms_contact', $required),

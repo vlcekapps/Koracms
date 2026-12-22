@@ -1027,6 +1027,15 @@ assert_equals('support', normalizeChatConversationType('support'), 'support chat
 assert_equals('pending', normalizeChatReplyStatus('bad-value'), 'invalid chat reply status falls back to pending');
 assert_equals('approved', normalizeChatReplyStatus('approved'), 'approved chat reply status accepted');
 assert_true(chatMessageIsPinned(['is_pinned' => 1, 'pinned_until' => null]), 'chat pinned message without expiration is pinned');
+assert_false(chatActionAllowed(['conversation_type' => 'support'], 'approve'), 'Private chat cannot be made public');
+assert_true(chatImportedType([]) === 'public' && chatImportedType(['conversation_type' => 'public']) === 'public', 'Public legacy chat import');
+assert_true(chatImportedType(['reference_code' => 'CHT-123']) === 'support' && chatImportedType(['conversation_type' => 'unknown']) === 'support', 'Never assume public for private or unknown chat imports');
+assert_false(chatActionAllowed(['conversation_type' => 'public', 'public_visibility' => 'pending'], 'pin'), 'Chat pin requires approval');
+assert_true(chatThreadSelection(['7','9'], [7 => '3', 9 => '1', 18 => '1']) === [7 => 3, 9 => 1], 'Only selected chat revisions are used');
+assert_true(chatThreadSelection(['7','9'], [7 => '3']) === [], 'Missing revision rejects the entire selection');
+assert_true(chatPinUntil('2027-02-29T11:00', new DateTimeImmutable('2026-04-01')) === null, 'Invalid chat pin date is not silently shifted');
+assert_true(chatPinUntil('2026-04-01T11:00', new DateTimeImmutable('2026-04-01 11:00')) === null, 'Pin expiry must be in the future');
+assert_true(chatWebsiteUrl('https://example.test/a') === 'https://example.test/a' && chatWebsiteUrl('https://sender@example.test') === '', 'Only web links without credentials are offered');
 assert_true(chatMessageIsPinned(['is_pinned' => 1, 'pinned_until' => '2026-04-02 12:00:00'], new DateTimeImmutable('2026-04-01 12:00:00')), 'chat pinned message before expiration is pinned');
 assert_false(chatMessageIsPinned(['is_pinned' => 1, 'pinned_until' => '2026-04-01 11:00:00'], new DateTimeImmutable('2026-04-01 12:00:00')), 'chat pinned message after expiration is not pinned');
 assert_equals('/chat/tema/obecne', str_replace(BASE_URL, '', chatTopicPath(['slug' => 'obecne'])), 'chat topic path uses clean URL');

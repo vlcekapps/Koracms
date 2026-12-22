@@ -213,6 +213,7 @@ $tables = [
         replied_body TEXT,
         created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        thread_revision INT UNSIGNED NOT NULL DEFAULT 1,
         KEY idx_cms_chat_public (conversation_type, public_visibility, topic_id, created_at),
         KEY idx_cms_chat_reference (reference_code),
         KEY idx_cms_chat_pinned (is_pinned, pinned_until)
@@ -1708,6 +1709,7 @@ $addColumns = [
     'cms_chat.approved_at'           => "ALTER TABLE cms_chat ADD COLUMN approved_at DATETIME NULL DEFAULT NULL",
     'cms_chat.approved_by_user_id'   => "ALTER TABLE cms_chat ADD COLUMN approved_by_user_id INT NULL DEFAULT NULL",
     'cms_chat.internal_note'         => "ALTER TABLE cms_chat ADD COLUMN internal_note TEXT",
+    'cms_chat.thread_revision'       => "ALTER TABLE cms_chat ADD COLUMN thread_revision INT UNSIGNED NOT NULL DEFAULT 1",
     'cms_chat.replied_at'            => "ALTER TABLE cms_chat ADD COLUMN replied_at DATETIME NULL DEFAULT NULL",
     'cms_chat.replied_by_user_id'    => "ALTER TABLE cms_chat ADD COLUMN replied_by_user_id INT NULL DEFAULT NULL",
     'cms_chat.replied_subject'       => "ALTER TABLE cms_chat ADD COLUMN replied_subject VARCHAR(255) NOT NULL DEFAULT ''",
@@ -3601,14 +3603,14 @@ try {
             "UPDATE cms_chat
              SET public_visibility = 'approved',
                  approved_at = COALESCE(approved_at, created_at)
-             WHERE public_visibility <> 'approved' OR approved_at IS NULL"
+             WHERE conversation_type = 'public' AND (public_visibility <> 'approved' OR approved_at IS NULL)"
         );
         $log[] = "✓ Veřejná viditelnost chat zpráv nastavena pro starší instalace – OK ({$approvedChat} záznamů)";
     } else {
         $syncedApprovedChat = $pdo->exec(
             "UPDATE cms_chat
              SET approved_at = COALESCE(approved_at, created_at)
-             WHERE public_visibility = 'approved' AND approved_at IS NULL"
+             WHERE conversation_type = 'public' AND public_visibility = 'approved' AND approved_at IS NULL"
         );
         if ($syncedApprovedChat > 0) {
             $log[] = "✓ Doplněno datum schválení u {$syncedApprovedChat} chat zpráv";
@@ -3618,6 +3620,18 @@ try {
     }
 } catch (\PDOException $e) {
     $log[] = "✗ Migrace veřejné viditelnosti chat zpráv – CHYBA: " . h($e->getMessage());
+}
+
+try {
+    // Keep the retention clock intact while repairing legacy moderation flags.
+    $pdo->exec("UPDATE cms_chat SET public_visibility = 'hidden', approved_at = NULL, approved_by_user_id = NULL,
+                thread_revision = thread_revision + 1, updated_at = updated_at
+                WHERE conversation_type = 'support' AND (public_visibility <> 'hidden' OR approved_at IS NOT NULL OR approved_by_user_id IS NOT NULL)");
+    $pdo->exec("UPDATE cms_chat SET is_pinned = 0, pinned_at = NULL, pinned_by_user_id = NULL, pinned_until = NULL,
+                thread_revision = thread_revision + 1, updated_at = updated_at
+                WHERE public_visibility <> 'approved' AND (is_pinned <> 0 OR pinned_at IS NOT NULL OR pinned_by_user_id IS NOT NULL OR pinned_until IS NOT NULL)");
+} catch (\PDOException $e) {
+    $log[] = '✗ Sjednocení viditelnosti a připnutí chatu – CHYBA: ' . h($e->getMessage());
 }
 
 try {

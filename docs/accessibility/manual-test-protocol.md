@@ -217,6 +217,13 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 
 Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
 
+### Chat a soukromé dotazy (RC2-168 až RC2-173)
+
+1. V NVDA s Firefoxem vyberte soukromý dotaz, nechte prázdný e-mail a odešlete. Ověřte souhrn, konkrétní chybu při návratu na pole, zachovaný text i soukromý režim.
+2. Bez myši otevřete dva stejnojmenné odesílatele. Odlište čísla zpráv i odpovědí a zkontrolujte, že čtení nemění stav. Soukromá zpráva nesmí nabízet zveřejnění.
+3. Ve dvou kartách změňte poznámku, ověřte srovnání obou verzí. Po nové veřejné odpovědi nesmí projít staré smazání. Při návratu z historie požadujte nový souhlas.
+4. Bez skriptů vyberte jednotlivé řádky a změňte stav. V Chrome při 200 a 400 % a šířce 320 CSS px ověřte posun tabulky, viditelný fokus, tlačítka a zprávy o výsledku.
+
 ### Kontakt a zpracování zpráv (RC2-160 až RC2-166)
 
 Na testovací instalaci použijte klávesnici bez myši, NVDA s Firefoxem, mobilní šířku 320 CSS px a zvětšení 200–400 %. Odpovědi směrujte výhradně na testovací adresy.
