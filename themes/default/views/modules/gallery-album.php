@@ -35,9 +35,9 @@ $clearUrl = (string)($clearUrl ?? galleryAlbumPublicPath($album));
       <p class="section-subtitle"><?= h((string)$album['description']) ?></p>
     <?php endif; ?>
 
-    <form class="filter-bar filter-bar--stack" action="<?= h(galleryAlbumPublicPath($album)) ?>" method="get">
+    <form class="filter-bar filter-bar--stack" action="<?= h(galleryAlbumPublicPath($album)) ?>" method="get" role="search" aria-labelledby="gallery-album-search-title">
       <fieldset class="filter-bar__fieldset">
-        <legend class="filter-bar__legend">Hledat v albu</legend>
+        <legend id="gallery-album-search-title" class="filter-bar__legend">Hledat v albu</legend>
 
         <div class="filter-grid">
           <div class="form-group">

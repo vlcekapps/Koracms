@@ -88,72 +88,10 @@ trackPageView('gallery_photo', (int)$photo['id']);
 
 $albumId = (int)$album['id'];
 
-$sequenceStmt = $pdo->prepare(
-    "SELECT id
-     FROM cms_gallery_photos p
-     WHERE p.album_id = ?
-       AND " . galleryPhotoPublicVisibilitySql('p') . "
-     ORDER BY p.sort_order, p.id"
-);
-$sequenceStmt->execute([$albumId]);
-$orderedIds = array_map(static fn ($value): int => (int)$value, $sequenceStmt->fetchAll(PDO::FETCH_COLUMN));
-$photoIndex = array_search((int)$photo['id'], $orderedIds, true);
-$photoPosition = $photoIndex === false ? null : $photoIndex + 1;
-$photoCount = count($orderedIds);
-
-$stmtPrev = $pdo->prepare(
-    "SELECT id, album_id, filename, title, slug, alt_text, caption, description, credit,
-            license_label, license_url, taken_at, location_label, sort_order, created_at
-     FROM cms_gallery_photos p
-     WHERE p.album_id = ?
-       AND (p.sort_order < ? OR (p.sort_order = ? AND p.id < ?))
-       AND " . galleryPhotoPublicVisibilitySql('p') . "
-     ORDER BY p.sort_order DESC, p.id DESC
-     LIMIT 1"
-);
-$stmtPrev->execute([$albumId, $photo['sort_order'], $photo['sort_order'], $photo['id']]);
-$prevPhoto = $stmtPrev->fetch() ?: null;
-if ($prevPhoto !== null) {
-    $prevPhoto = hydrateGalleryPhotoPresentation($prevPhoto);
-    $prevPhoto['public_path'] = galleryPhotoPublicPath($prevPhoto, $listingQuery);
-}
-
-$stmtNext = $pdo->prepare(
-    "SELECT id, album_id, filename, title, slug, alt_text, caption, description, credit,
-            license_label, license_url, taken_at, location_label, sort_order, created_at
-     FROM cms_gallery_photos p
-     WHERE p.album_id = ?
-       AND (p.sort_order > ? OR (p.sort_order = ? AND p.id > ?))
-       AND " . galleryPhotoPublicVisibilitySql('p') . "
-     ORDER BY p.sort_order ASC, p.id ASC
-     LIMIT 1"
-);
-$stmtNext->execute([$albumId, $photo['sort_order'], $photo['sort_order'], $photo['id']]);
-$nextPhoto = $stmtNext->fetch() ?: null;
-if ($nextPhoto !== null) {
-    $nextPhoto = hydrateGalleryPhotoPresentation($nextPhoto);
-    $nextPhoto['public_path'] = galleryPhotoPublicPath($nextPhoto, $listingQuery);
-}
-
-$relatedStmt = $pdo->prepare(
-    "SELECT id, album_id, filename, title, slug, alt_text, caption, description, credit,
-            license_label, license_url, taken_at, location_label, sort_order, created_at
-     FROM cms_gallery_photos p
-     WHERE p.album_id = ?
-       AND p.id <> ?
-       AND " . galleryPhotoPublicVisibilitySql('p') . "
-     ORDER BY ABS(p.sort_order - ?) ASC, ABS(p.id - ?) ASC
-     LIMIT 6"
-);
-$relatedStmt->execute([$albumId, $photo['id'], $photo['sort_order'], $photo['id']]);
-$relatedPhotos = array_map(
-    static function (array $relatedPhoto) use ($listingQuery): array {
-        $relatedPhoto = hydrateGalleryPhotoPresentation($relatedPhoto);
-        $relatedPhoto['public_path'] = galleryPhotoPublicPath($relatedPhoto, $listingQuery);
-        return $relatedPhoto;
-    },
-    $relatedStmt->fetchAll()
-);
+$navigation = galleryPhotoNavigation($pdo, $photo, $searchQuery);
+$photoPosition = $navigation['position'];
+$listingQuery = galleryPhotoListingQuery($navigation['search'], $photoPosition ?? 1);
+$relatedPhotos = $navigation['related'];
 
 $trail = gallery_breadcrumb($albumId);
 $photoTitle = (string)$photo['label'];
@@ -178,13 +116,15 @@ renderPublicPage([
         'album' => $album,
         'trail' => $trail,
         'photoTitle' => $photoTitle,
-        'prevPhoto' => $prevPhoto,
-        'nextPhoto' => $nextPhoto,
+        'prevPhoto' => $navigation['previous'],
+        'nextPhoto' => $navigation['next'],
         'relatedPhotos' => $relatedPhotos,
         'copyUrl' => $copyUrl,
         'backPath' => $backPath,
         'photoPosition' => $photoPosition,
-        'photoCount' => $photoCount,
+        'photoCount' => $navigation['count'],
+        'photoSearch' => $navigation['search'],
+        'searchExpired' => $navigation['search'] !== $searchQuery,
     ],
     'current_nav' => 'gallery',
     'body_class' => 'page-gallery-photo',

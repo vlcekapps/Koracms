@@ -11891,7 +11891,7 @@ $adminBulkSelectLabelExpectations = [
     'admin/food.php' => ['<label for="check-all-<?= h($type) ?>" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all-<?= h($type) ?>" data-check-all="bulk-form">'],
     'admin/form_submissions.php' => ['<label for="form-submissions-check-all" class="sr-only">Vybrat všechny odpovědi formuláře na této stránce</label><input type="checkbox" id="form-submissions-check-all" form="form-submission-bulk-form" aria-describedby="form-selection-help">'],
     'admin/gallery_albums.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
-    'admin/gallery_photos.php' => ['<label for="gallery-photos-check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="gallery-photos-check-all" class="bulk-select-all">'],
+    'admin/gallery_photos.php' => ['<label for="gallery-photos-check-all" class="sr-only">Vybrat všechny fotografie na této stránce</label><input type="checkbox" id="gallery-photos-check-all" class="bulk-select-all">'],
     'admin/news.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
     'admin/newsletter.php' => ['<label for="newsletter-check-all" class="sr-only">Vybrat všechny odběratele newsletteru na této stránce</label><input type="checkbox" id="newsletter-check-all" form="newsletter-bulk-form">'],
     'admin/pages.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
@@ -17320,8 +17320,13 @@ foreach ([
             'class="admin-search-input"',
             'class="admin-thumb"',
             'class="table-meta"',
-            '$reorderDisabledReason = \'Rychlé přesuny fungují při řazení podle pořadí.\';',
-            '<span class="sr-only"> – <?= h($reorderDisabledReason) ?></span>',
+            '$canReorder = !$filtered && $sortFilter === \'position\';',
+            'zrušte filtry a zobrazte celé album podle pořadí',
+            'aria-labelledby="gallery-photo-filter-title"',
+            'id="gallery-photo-filter-title"',
+            'Stránkování fotografií v administraci',
+            '<span class="sr-only">: <?= h($actionLabel) ?> na pozici',
+            'name="neighbor_<?= $direction ?>"',
         ],
     ],
     'gallery photo form' => [
@@ -17647,8 +17652,15 @@ foreach ([
     }
 }
 
-if (str_contains($galleryPhotosOverviewSource, 'title="Rychlé přesuny fungují při řazení podle pořadí."')) {
-    $adminFieldErrorIssues[] = 'admin gallery photo reorder buttons still use title instead of hidden button text';
+if (!str_contains($galleryPhotoFormSource, 'name="photo_review"')
+    || !str_contains($galleryPhotoFormSource, 'data-autosave-revision')
+    || !str_contains($galleryPhotoFormSource, "adminFieldAttributes('photos'")
+    || !str_contains($galleryPhotoFormSource, "adminFieldAttributes('sort_order'")
+    || !str_contains($galleryPhotoSaveSource, 'hash_equals(galleryPhotoReview($existingPhoto), $review)')
+    || !str_contains($galleryPhotoSaveSource, 'galleryLockAlbum($pdo, $albumId)')
+    || !str_contains($galleryPhotoControllerSource, 'galleryPhotoNavigation(')
+    || !str_contains($galleryAlbumControllerSource, 'galleryPhotoSelection(')) {
+    $adminFieldErrorIssues[] = 'Gallery review, upload errors or shared photo navigation missing';
 }
 if (str_contains($formSubmissionDetailSource, '<style') || str_contains($formSubmissionDetailSource, 'style=')) {
     $adminFieldErrorIssues[] = 'admin form submission detail still contains local style blocks or inline style attributes';

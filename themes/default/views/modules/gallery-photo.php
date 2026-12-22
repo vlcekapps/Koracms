@@ -1,5 +1,6 @@
 <?php
 $photo = $photo ?? [];
+$photoSearch = (string)($photoSearch ?? '');
 $album = $album ?? [];
 $trail = $trail ?? [];
 $photoTitle = (string)($photoTitle ?? ($photo['label'] ?? 'Fotografie'));
@@ -30,9 +31,13 @@ $photoCount = (int)($photoCount ?? 0);
     <p class="meta-row meta-row--tight">
       <span>Album <?= h((string)($album['name'] ?? 'Galerie')) ?></span>
       <?php if ($photoPosition !== null && $photoCount > 0): ?>
-        <span>Fotografie <?= (int)$photoPosition ?> z <?= $photoCount ?></span>
+        <span>Fotografie <?= (int)$photoPosition ?> z <?= $photoCount ?><?= $photoSearch !== '' ? ' ve výsledcích hledání „' . h($photoSearch) . '“' : '' ?></span>
       <?php endif; ?>
     </p>
+
+    <?php if (!empty($searchExpired)): ?>
+      <p>Fotografie už neodpovídá hledání. Navigace teď prochází celé album.</p>
+    <?php endif; ?>
 
     <figure class="photo-figure" aria-labelledby="gallery-photo-caption">
       <img class="photo-figure__image" src="<?= h((string)$photo['image_url']) ?>" alt="<?= h((string)$photo['alt_text_resolved']) ?>">
@@ -41,7 +46,7 @@ $photoCount = (int)($photoCount ?? 0);
       </figcaption>
     </figure>
 
-    <?php if ((string)($photo['description'] ?? '') !== '' || (string)($photo['credit'] ?? '') !== '' || (string)($photo['license_label'] ?? '') !== '' || (string)($photo['taken_at_label'] ?? '') !== '' || (string)($photo['location_label'] ?? '') !== ''): ?>
+    <?php if ((string)($photo['description'] ?? '') !== '' || (string)($photo['credit'] ?? '') !== '' || (string)($photo['license_label'] ?? '') !== '' || (string)($photo['license_url'] ?? '') !== '' || (string)($photo['taken_at_label'] ?? '') !== '' || (string)($photo['location_label'] ?? '') !== ''): ?>
       <section class="gallery-photo-info" aria-labelledby="gallery-photo-info-heading">
         <h2 id="gallery-photo-info-heading" class="section-title">Informace o fotografii</h2>
         <?php if ((string)($photo['description'] ?? '') !== ''): ?>
@@ -85,18 +90,21 @@ $photoCount = (int)($photoCount ?? 0);
     <h2 id="gallery-photo-nav-heading" class="sr-only">Navigace mezi fotografiemi</h2>
     <nav class="button-row button-row--start" aria-labelledby="gallery-photo-nav-heading">
       <?php if ($prevPhoto !== null): ?>
-        <a class="button-secondary" href="<?= h((string)$prevPhoto['public_path']) ?>">← Předchozí</a>
+        <a class="button-secondary" href="<?= h((string)$prevPhoto['public_path']) ?>"><span aria-hidden="true">← </span>Předchozí<span class="sr-only"> fotografie: <?= h((string)$prevPhoto['label']) ?></span></a>
       <?php else: ?>
         <span class="button-secondary button-secondary--disabled" aria-hidden="true">← Předchozí</span>
       <?php endif; ?>
 
       <?php if ($nextPhoto !== null): ?>
-        <a class="button-secondary" href="<?= h((string)$nextPhoto['public_path']) ?>">Následující →</a>
+        <a class="button-secondary" href="<?= h((string)$nextPhoto['public_path']) ?>">Následující<span class="sr-only"> fotografie: <?= h((string)$nextPhoto['label']) ?></span><span aria-hidden="true"> →</span></a>
       <?php else: ?>
         <span class="button-secondary button-secondary--disabled" aria-hidden="true">Následující →</span>
       <?php endif; ?>
 
-      <a class="button-secondary" href="<?= h($backPath) ?>">Zpět do alba</a>
+      <a class="button-secondary" href="<?= h($backPath) ?>"><?= $photoSearch !== '' ? 'Zpět na výsledky v albu' : 'Zpět do alba' ?> <span class="sr-only"><?= h((string)$album['name']) ?></span></a>
+      <?php if ($photoSearch !== ''): ?>
+        <a class="button-secondary" href="<?= h(galleryAlbumPublicPath($album)) ?>">Celé album</a>
+      <?php endif; ?>
       <?php if ($copyUrl !== ''): ?>
         <button type="button" class="button-secondary js-copy-link" data-url="<?= h($copyUrl) ?>">Kopírovat odkaz<span class="sr-only"> na fotografii</span></button>
       <?php endif; ?>
@@ -107,7 +115,7 @@ $photoCount = (int)($photoCount ?? 0);
     <section class="surface" aria-labelledby="gallery-related-title">
       <div class="section-heading">
         <div>
-          <h2 id="gallery-related-title" class="section-title">Další fotografie v albu</h2>
+          <h2 id="gallery-related-title" class="section-title"><?= $photoSearch !== '' ? 'Další fotografie ve výsledcích' : 'Další fotografie v albu' ?></h2>
         </div>
       </div>
 

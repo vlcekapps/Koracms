@@ -2,17 +2,23 @@
 require_once __DIR__ . '/layout.php';
 requireCapability('content_manage_shared', 'Přístup odepřen. Pro správu galerie nemáte potřebné oprávnění.');
 
+requireModuleEnabled('gallery');
 $pdo = db_connect();
 $id = inputInt('get', 'id');
 $albumId = inputInt('get', 'album_id');
-$errorKey = trim($_GET['err'] ?? '');
+$errorKey = is_string($_GET['err'] ?? null) ? $_GET['err'] : '';
 $errorMap = [
+    'changed' => 'Fotografie se mezitím změnila. Načetli jsme aktuální údaje. Zkontrolujte je a změny zadejte znovu.',
+    'save' => 'Změny fotografie se nepodařilo uložit. Zkontrolujte údaje a zkuste to znovu.',
+    'sort_order' => 'Pořadí fotografie musí být nezáporné celé číslo.',
     'slug' => 'Slug fotografie už používá jiná fotografie. U pole Slug adresy je konkrétní nápověda.',
     'license_url' => 'Adresa licence fotografie není použitelná. U pole Adresa licence je konkrétní nápověda.',
     'taken_at' => 'Datum pořízení fotografie není použitelné. U pole Datum pořízení je konkrétní nápověda.',
 ];
 $formError = $errorMap[$errorKey] ?? '';
 $fieldErrorMap = [
+    'sort_order' => ['sort_order'],
+    'photos' => ['photos'],
     'slug' => ['slug'],
     'license_url' => ['license_url'],
     'taken_at' => ['taken_at'],
@@ -24,11 +30,15 @@ $fieldErrorMessages = [
 ];
 
 $photo = null;
+$review = '';
+$publicPhoto = false;
 if ($id !== null) {
     $stmt = $pdo->prepare("SELECT * FROM cms_gallery_photos WHERE id = ? AND deleted_at IS NULL");
     $stmt->execute([$id]);
     $photo = $stmt->fetch();
     if ($photo) {
+        $review = galleryPhotoReview($photo);
+        $publicPhoto = (int)($photo['is_published'] ?? 1) === 1 && ($photo['status'] ?? 'published') === 'published';
         $photo = hydrateGalleryPhotoPresentation($photo);
         $albumId = (int)$photo['album_id'];
     } elseif ($albumId !== null) {
@@ -45,7 +55,7 @@ if ($albumId === null) {
     exit;
 }
 
-$albumStmt = $pdo->prepare("SELECT * FROM cms_gallery_albums WHERE id = ? AND deleted_at IS NULL");
+$albumStmt = $pdo->prepare("SELECT *, (" . galleryAlbumPublicVisibilitySql() . ") AS visible_on_web FROM cms_gallery_albums WHERE id = ? AND deleted_at IS NULL");
 $albumStmt->execute([$albumId]);
 $album = $albumStmt->fetch();
 if (!$album) {
@@ -54,8 +64,24 @@ if (!$album) {
 }
 $album = hydrateGalleryAlbumPresentation($album);
 
+$filters = galleryAdminPhotoFilters($_GET);
+$listUrl = galleryAdminPhotosUrl($albumId, $filters);
+$uploadErrors = [];
 if ($photo) {
-    $photo = array_replace($photo, adminEditorFormFlashTake('gallery_photo', $id, $albumId));
+    $flash = adminEditorFormFlashTake('gallery_photo', $id, $albumId);
+    if ($flash && ($flash['photo_review'] ?? null) !== $review) {
+        $errorKey = 'changed';
+        $formError = $errorMap[$errorKey];
+    } else {
+        $photo = array_replace($photo, $flash);
+    }
+} else {
+    $uploadErrors = $_SESSION['gallery_upload_errors'][$albumId] ?? [];
+    unset($_SESSION['gallery_upload_errors'][$albumId]);
+    if ($uploadErrors) {
+        $errorKey = 'photos';
+        $formError = 'Některé soubory se nepodařilo nahrát. Vyberte znovu jen neuložené fotografie.';
+    }
 }
 
 $pageTitle = $id ? 'Upravit fotografii' : 'Nahrát fotografie do alba';
@@ -63,7 +89,7 @@ adminHeader($pageTitle);
 ?>
 
 <p>
-  <a href="<?= BASE_URL ?>/admin/gallery_photos.php?album_id=<?= (int)$album['id'] ?>"><span aria-hidden="true">←</span> Zpět na fotografie v albu</a>
+  <a href="<?= h($listUrl) ?>"><span aria-hidden="true">←</span> Zpět na fotografie v albu</a>
 </p>
 
 <?php if ($formError !== ''): ?>
@@ -74,14 +100,18 @@ adminHeader($pageTitle);
 
 <?php if ($id !== null): ?>
   <form method="post" action="<?= BASE_URL ?>/admin/gallery_photo_save.php" novalidate<?= $formError !== '' ? ' aria-describedby="form-errors"' : '' ?>>
+    <?php foreach ($filters as $key => $value): ?>
+      <input type="hidden" name="<?= h($key) ?>" value="<?= h((string)$value) ?>">
+    <?php endforeach; ?>
     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
     <input type="hidden" name="id" value="<?= (int)$photo['id'] ?>">
     <input type="hidden" name="album_id" value="<?= (int)$album['id'] ?>">
     <input type="hidden" name="mode" value="edit">
+    <input type="hidden" name="photo_review" value="<?= h($review) ?>" data-autosave-revision>
 
     <div class="admin-stack-sm">
       <img src="<?= h((string)$photo['thumb_url']) ?>"
-           alt="<?= h((string)$photo['label']) ?>"
+           alt="<?= h((string)($photo['alt_text_resolved'] ?? $photo['label'])) ?>"
            class="admin-image-preview admin-image-preview--medium">
     </div>
 
@@ -100,8 +130,9 @@ adminHeader($pageTitle);
       <?php adminRenderFieldError('slug', $errorKey, $fieldErrorMap, $fieldErrorMessages['slug']); ?>
 
       <label for="sort_order">Pořadí</label>
-      <input type="number" id="sort_order" name="sort_order" min="0" value="<?= (int)$photo['sort_order'] ?>">
-      <small class="field-help">Pořadí můžete rychle upravit i přímo v přehledu fotografií pomocí tlačítek Nahoru a Dolů.</small>
+      <input type="number" id="sort_order" name="sort_order" min="0" max="2147483647" value="<?= h((string)$photo['sort_order']) ?>"<?= adminFieldAttributes('sort_order', $errorKey, $fieldErrorMap, ['photo-order-help']) ?>>
+      <?php adminRenderFieldError('sort_order', $errorKey, $fieldErrorMap, 'Zadejte celé číslo od 0 do 2147483647.'); ?>
+      <small id="photo-order-help" class="field-help">Pořadí můžete rychle upravit i přímo v přehledu fotografií pomocí tlačítek Nahoru a Dolů.</small>
 
       <fieldset class="admin-fieldset-spaced">
         <legend>Popis a práva</legend>
@@ -140,18 +171,24 @@ adminHeader($pageTitle);
         <input type="text" id="location_label" name="location_label" maxlength="255" value="<?= h((string)($photo['location_label'] ?? '')) ?>">
       </fieldset>
 
+      <?php if (currentUserHasCapability('content_approve_shared')): ?>
       <div class="admin-field-row">
         <label class="admin-checkbox-label">
           <input type="checkbox" name="is_published" value="1"<?= (int)($photo['is_published'] ?? 1) === 1 ? ' checked' : '' ?>>
-          Publikováno (viditelné na webu)
+          Zveřejnit po schválení fotografie ve veřejném albu
         </label>
       </div>
+      <?php else: ?>
+        <p>Viditelnost může změnit uživatel s oprávněním schvalovat obsah.</p>
+      <?php endif; ?>
 
       <div class="button-row admin-fieldset-spaced">
         <button type="submit">Uložit změny</button>
-        <a href="<?= BASE_URL ?>/admin/gallery_photos.php?album_id=<?= (int)$album['id'] ?>">Zrušit</a>
+        <a href="<?= h($listUrl) ?>">Zrušit</a>
         <a href="<?= BASE_URL ?>/admin/revisions.php?type=gallery_photo&amp;id=<?= (int)$photo['id'] ?>">Historie revizí</a>
-        <a href="<?= h((string)$photo['public_path']) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
+        <?php if ($publicPhoto && !empty($album['visible_on_web'])): ?>
+          <a href="<?= h((string)$photo['public_path']) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
+        <?php endif; ?>
       </div>
     </fieldset>
   </form>
@@ -188,6 +225,9 @@ adminHeader($pageTitle);
 <?php else: ?>
   <form method="post" action="<?= BASE_URL ?>/admin/gallery_photo_save.php"
         enctype="multipart/form-data" novalidate>
+    <?php foreach ($filters as $key => $value): ?>
+      <input type="hidden" name="<?= h($key) ?>" value="<?= h((string)$value) ?>">
+    <?php endforeach; ?>
     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
     <input type="hidden" name="album_id" value="<?= (int)$album['id'] ?>">
     <input type="hidden" name="mode" value="upload">
@@ -198,17 +238,24 @@ adminHeader($pageTitle);
       <label for="photos">Vyberte fotografie</label>
       <input type="file" id="photos" name="photos[]"
              accept="image/jpeg,image/png,image/gif,image/webp"
-             multiple required aria-required="true" aria-describedby="gallery-photos-help">
+             multiple required aria-required="true"<?= adminFieldAttributes('photos', $errorKey, $fieldErrorMap, ['gallery-photos-help']) ?>>
+      <?php if ($uploadErrors): ?>
+        <ul class="error" id="<?= h(adminFieldErrorId('photos')) ?>">
+          <?php foreach ($uploadErrors as $reason): ?>
+            <li><?= h((string)$reason) ?></li>
+          <?php endforeach; ?>
+        </ul>
+      <?php endif; ?>
       <small id="gallery-photos-help" class="field-help">Můžete vybrat více fotografií najednou. Povolené jsou JPEG, PNG, GIF a WebP do <?= h(koraUploadMaxSizeLabel()) ?> na soubor.</small>
 
       <p class="admin-description admin-description--muted admin-action-row">Slug se při hromadném nahrání vytvoří automaticky z názvu souboru.</p>
-      <?php if ((string)($album['default_credit'] ?? '') !== '' || (string)($album['default_license_label'] ?? '') !== ''): ?>
+      <?php if ((string)($album['default_credit'] ?? '') !== '' || (string)($album['default_license_label'] ?? '') !== '' || (string)($album['default_license_url'] ?? '') !== ''): ?>
         <p class="admin-description admin-description--muted admin-action-row">Nově nahrané fotografie převezmou výchozí kredit nebo licenci nastavenou u alba.</p>
       <?php endif; ?>
 
       <div class="button-row admin-fieldset-spaced">
         <button type="submit">Nahrát fotografie</button>
-        <a href="<?= BASE_URL ?>/admin/gallery_photos.php?album_id=<?= (int)$album['id'] ?>">Zrušit</a>
+        <a href="<?= h($listUrl) ?>">Zrušit</a>
       </div>
     </fieldset>
   </form>

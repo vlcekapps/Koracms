@@ -23,6 +23,8 @@ Audit 2026-09-05 opravil potvrzené P1 problémy: autosave mohl zaměnit perex a
 
 ## Kontakt a zpracování zpráv, 2026-12-22
 
+RC2-204 až RC2-208: [Galerie](modules/gallery.md). **P2, ručně ověřit:** návrat mezi stránkami přesunutého snímku, rozpoznatelnost jmenovitých akcí v tabulce a čtení výsledku částečného nahrání pomocí NVDA. Testovat i při 400% zvětšení. Automatická kontrola HTML sama neověří místo čtecího kurzoru.
+
 RC2-199 až RC2-203: [Správa účtů](modules/accounts.md). **P2, ručně ověřit:** průchod druhou stranou filtrovaného seznamu, rozlišení akcí konkrétního účtu a návrat po konfliktu. Ve čtečce zkontrolovat délku popisů u opakovaného potvrzení a na úzkém displeji dostupnost všech akcí.
 
 RC2-194 až RC2-198: [Účty a přihlášení](modules/accounts.md). **P2, ručně ověřit:** nový klíč po vypršení, opravy vstupů a návrat k přihlášení v NVDA, navigaci s vypnutým skriptováním a při 400% zvětšení.

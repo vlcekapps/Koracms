@@ -13,6 +13,10 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- Galerie při procházení fotografií dodržuje výsledky hledání a vrací čtenáře na správnou stránku alba. Odkaz na licenci se zobrazí i bez samostatného názvu.
+- Správa fotografií zachovává filtry a stránku při editaci, rozlišuje akce jednotlivých snímků a chrání pořadí i úpravy před přepsáním ze staré karty. Starší texty konceptu lze porovnat bez změny formuláře. Přesuny fungují i mezi stránkami úplného pořadí.
+- Při částečném nahrání Galerie označí neuložené soubory. U velmi úzkých fotografií už nevzniká miniatura s nulovým rozměrem.
+
 - Správa účtů umožňuje založit více veřejných uživatelů bez autorského slugu. Při souběžné úpravě nedovolí přepsat změny ze starší karty. Původní avatar odstraňuje až po uložení a kontrole, že ho nepoužívá jiný účet.
 - Smazání účtu kontroluje platné rezervace pro dnešek a další dny. Vazby účtu se nyní mění společně v jedné transakci, bez ztráty objednávek, rezervací nebo odpovědí formulářů. Týmy blogů, Rezervace a Obchod před zápisem znovu ověřují vybraný účet.
 

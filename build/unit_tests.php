@@ -1848,6 +1848,48 @@ assert_equals('', renderContentPodcastEpisodeShortcode('example', 'first'), 'No 
 
 test_section('gallery photo metadata helpers');
 
+assert_equals(['q' => '0', 'strana' => 2], galleryAdminPhotoFilters(['q' => ' 0 ', 'strana' => '2', 'sort' => [], 'status' => 'other', 'redirect' => '/ignored']), 'Gallery return filters are typed and allow a literal zero');
+assert_equals(BASE_URL . '/admin/gallery_photos.php?album_id=4', galleryAdminPhotosUrl(4, ['redirect' => '//example.test', 'album_id' => 5]), 'Gallery return stays in the selected album');
+assert_equals(['q' => 'les', 'strana' => null], galleryPhotoListingQuery('les', 18), 'Photo on the first album page');
+assert_equals(['q' => 'les', 'strana' => 2], galleryPhotoListingQuery('les', 19), 'Photo links follow page boundaries');
+assert_equals(galleryPhotoReview(['id' => 1, 'sort_order' => 0]), galleryPhotoReview(['id' => '1', 'sort_order' => '0']), 'Gallery edit check ignores PDO numeric types');
+assert_true(galleryPhotoReview(['id' => 1, 'status' => 'pending']) !== galleryPhotoReview(['id' => 1, 'status' => 'published']), 'Gallery check includes approval');
+if (in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+    $galleryDb = new class ('sqlite::memory:') extends PDO {
+        /** @param array<int,mixed> $options */
+        public function prepare(string $query, array $options = []): PDOStatement|false
+        {
+            if (!$this->inTransaction()) {
+                throw new RuntimeException('Photo order queries must be transactional.');
+            }
+            return parent::prepare(str_replace(' FOR UPDATE', '', $query), $options);
+        }
+    };
+    $galleryDb->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+    $galleryDb->exec("CREATE TABLE cms_gallery_albums (id INTEGER, deleted_at TEXT);
+        INSERT INTO cms_gallery_albums VALUES (1,NULL),(2,'yesterday');
+        CREATE TABLE cms_gallery_photos (id INTEGER PRIMARY KEY, album_id INTEGER, sort_order INTEGER, deleted_at TEXT);
+        INSERT INTO cms_gallery_photos VALUES (1,1,7,NULL),(2,1,7,NULL),(3,1,9,NULL),(4,1,7,'yesterday'),(5,2,7,NULL),(6,2,8,NULL);
+        CREATE TRIGGER reject_move BEFORE UPDATE ON cms_gallery_photos WHEN OLD.id = 1 BEGIN SELECT RAISE(ABORT, 'fixture rejection'); END;");
+    $readPositions = static fn (): array => array_map('intval', $galleryDb->query('SELECT sort_order FROM cms_gallery_photos ORDER BY id')->fetchAll(PDO::FETCH_COLUMN));
+    assert_equals(null, galleryMovePhoto($galleryDb, 2, 5, 6, 1, 'down'), 'No reorder in a trashed album');
+    assert_equals(null, galleryMovePhoto($galleryDb, 1, 1, 5, 1, 'down'), 'No reorder across albums');
+    assert_equals(null, galleryMovePhoto($galleryDb, 1, 1, 2, 1, 'up'), 'No move above the first photo');
+    try {
+        galleryMovePhoto($galleryDb, 1, 1, 2, 1, 'down');
+        assert_true(false, 'Fixture must fail on the second update');
+    } catch (PDOException $e) {
+        assert_true(str_contains($e->getMessage(), 'fixture rejection'), 'Simulated failure halfway through reorder');
+    }
+    assert_equals(false, $galleryDb->inTransaction(), 'Failed gallery reorder rolls back');
+    assert_equals([7, 7, 9, 7, 7, 8], $readPositions(), 'Order fully restored after failure');
+    $galleryDb->exec('DROP TRIGGER reject_move');
+    assert_equals(2, galleryMovePhoto($galleryDb, 1, 1, 2, 1, 'down'), 'Adjacent reorder with ties');
+    assert_equals([1, 0, 2, 7, 7, 8], $readPositions(), 'Ties resolved without touching trash or other albums');
+    assert_equals(null, galleryMovePhoto($galleryDb, 1, 1, 2, 1, 'down'), 'No replay of old order');
+    unset($readPositions, $galleryDb);
+}
+
 $galleryPhotoWithAlt = [
     'id' => 10,
     'filename' => 'hodiny.jpg',

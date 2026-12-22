@@ -954,6 +954,18 @@ Modulová příloha [accessibility/modules/recipes.md](accessibility/modules/rec
 
 ## Galerie
 
+### Jak projít výsledky a změnit pořadí
+
+Na webu se předchozí a další fotografie i okolní snímky vybírají ze stejného hledání. Návrat do alba otevře stránku s právě prohlíženou fotografií. Pokud se veřejný snímek po úpravě už neshoduje s dotazem ve starém odkazu, detail to vysvětlí a nabídne procházení celého alba. Pro zobrazení odkazu na licenci stačí vyplnit její adresu.
+
+V administraci je na stránce nejvýše 25 fotografií. Hromadný výběr se týká jen zobrazené stránky. Chcete-li použít **Nahoru** nebo **Dolů**, přejděte na úplný seznam alba bez filtrů seřazený podle pořadí. Poslední snímek na stránce můžete přesunout i na začátek další stránky a naopak. Po přesunu odkaz míří na nový řádek fotografie.
+
+Editor si pamatuje výběr a stránku přehledu. Do **Pořadí** zadejte celé číslo od nuly. Změnil-li mezitím fotografii někdo jiný, editor místo přepsání zobrazí aktuální údaje. Porovnejte je a potřebnou úpravu zadejte znovu. Pokud se při přesunu změnila sousední fotografie, zkontrolujte aktuální seznam a teprve poté přesun zopakujte.
+
+Pokud má prohlížeč koncept ke stejné verzi snímku, lze ho obnovit. U jiné nebo neznámé verze zvolte **Zobrazit starší texty**. Do pole pouze pro čtení se vypíší původní texty k porovnání a zkopírování. Pořadí ani zveřejnění se z takového konceptu nepřenesou.
+
+Při nahrání více fotografií se každý soubor zpracovává samostatně. Pokud uspěje jen část dávky, zkontrolujte počet uložených fotografií a názvy neuložených souborů u výběru fotografií. Opravte a vyberte znovu **jen neuložené soubory**, jinak vzniknou kopie. Nezdaří-li se vytvoření miniatury, snímek se neuloží.
+
 ### Jak dočasně skrýt celou větev
 
 U nadřazeného alba zrušte volbu **Publikováno**. Fotografie a podalba zůstanou v administraci, jejich vlastní nastavení se nezmění. V přehledu je najdete mezi skrytými. Text „Skryto kvůli nadřazenému albu“ nebo „Skryto kvůli albu“ odlišuje tuto situaci od vlastního skrytí položky. Veřejný odkaz se v takovém případě nenabízí.

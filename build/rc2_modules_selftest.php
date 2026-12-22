@@ -91,6 +91,17 @@ function requireModuleEnabled(string $module): void
         throw new Response('forbidden');
     }
 }
+function requireHttpMethods(array $methods): string
+{
+    if (!in_array('POST', $methods, true)) {
+        throw new RuntimeException('Unexpected method in fixture');
+    }
+    return 'POST';
+}
+function galleryAlbumPublicVisibilitySql(): string
+{
+    return 'deleted_at IS NULL';
+}
 function verifyCsrf(): void
 {
     if (($_POST['csrf_token'] ?? '') !== 'test-csrf') {
@@ -470,6 +481,10 @@ try {
     $testDb->exec("INSERT INTO cms_polls (id,question,slug,status) VALUES (2,'Bulk','bulk','active')");
     same(pollDeletePermanently($testDb, 2, false), true, 'Explicit bulk purge accepts active poll');
 
+    foreach (['galleryPhotoReview', 'galleryAdminPhotoFilters', 'galleryAdminPhotosUrl'] as $function) {
+        loadFunction('lib/gallery.php', $function);
+    }
+    $capabilities = ['content_manage_shared', 'content_approve_shared'];
     $testDb->exec('CREATE TABLE cms_gallery_albums (id INTEGER PRIMARY KEY, name TEXT, deleted_at TEXT)');
     $testDb->exec("INSERT INTO cms_gallery_albums (id,name) VALUES (1,'Album'),(2,'Other')");
     $testDb->exec('CREATE TABLE cms_gallery_photos (id INTEGER PRIMARY KEY, album_id INTEGER, title TEXT, slug TEXT,
@@ -477,6 +492,7 @@ try {
         taken_at TEXT, location_label TEXT, sort_order INTEGER, is_published INTEGER, deleted_at TEXT)');
     $testDb->exec("INSERT INTO cms_gallery_photos VALUES (1,1,'Original','original','','','','','','',NULL,'',0,1,NULL)");
     $_POST = ['csrf_token' => 'test-csrf', 'mode' => 'edit', 'id' => '1', 'album_id' => '1', 'title' => 'Nový titulek',
+        'photo_review' => galleryPhotoReview($testDb->query('SELECT * FROM cms_gallery_photos')->fetch()), 'sort_order' => '0',
         'slug' => 'new', 'alt_text' => 'Výstižný alternativní text', 'caption' => 'Nový popisek', 'description' => 'Dlouhý popis',
         'credit' => 'Autor', 'license_url' => 'javascript:bad', 'taken_at' => '2026-09-05'];
     $_SESSION = [];
@@ -490,6 +506,18 @@ try {
     same($xpath->query('//textarea[@name="description"]')->item(0)->textContent, $_POST['description'], 'Photo description survives redirect');
     same($xpath->query('//input[@name="is_published" and @checked]')->length, 0, 'Unchecked publication survives redirect');
     same(adminEditorFormFlashTake('gallery_photo', 1, 1), [], 'Metadata flash consumed once');
+    $_POST['sort_order'] = '-3';
+    same(str_contains(runFile('admin/gallery_photo_save.php'), 'err=sort_order'), true, 'Invalid order is not coerced to zero');
+    $_GET['err'] = 'sort_order';
+    $xpath = assertAriaReferences(runFile('admin/gallery_photo_form.php'));
+    same($xpath->query('//input[@id="sort_order" and @aria-invalid="true" and @value="-3"]')->length, 1, 'Invalid position is retained and labelled');
+    $_POST['sort_order'] = '0';
+    runFile('admin/gallery_photo_save.php');
+    $testDb->exec("UPDATE cms_gallery_photos SET title = 'Revised' WHERE id = 1");
+    $xpath = assertAriaReferences(runFile('admin/gallery_photo_form.php'));
+    same($xpath->query('//input[@name="title" and @value="Revised"]')->length, 1, 'Stale flash cannot mask changes by another editor');
+    same(str_contains(runFile('admin/gallery_photo_save.php'), 'err=changed'), true, 'Stale photo edit rejected');
+    $testDb->exec("UPDATE cms_gallery_photos SET title = 'Original' WHERE id = 1");
     $testDb->exec("UPDATE cms_gallery_photos SET deleted_at='2026-12-12' WHERE id=1");
     $_POST['license_url'] = '';
     runFile('admin/gallery_photo_save.php');

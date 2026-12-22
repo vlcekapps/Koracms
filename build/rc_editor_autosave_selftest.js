@@ -57,6 +57,7 @@ function environment(fields, editorBindings, options = {}) {
     const form = {
         elements: [...fields, ...(options.associatedFields || [])],
         querySelector(selector) {
+            if (selector === 'input[type=hidden][data-autosave-revision]') return options.revision || null;
             if (selector === 'textarea') return fields.find(item => item.tagName === 'TEXTAREA') || null;
             const name = selector.match(/\[name="([^"]+)"\]/)?.[1];
             const value = selector.match(/\[value="([^"]+)"\]/)?.[1];
@@ -84,12 +85,17 @@ function environment(fields, editorBindings, options = {}) {
             },
             getElementById(id) { return id === 'a11y-live' ? live : null; },
             createElement(tag) {
+                if (tag === 'label') return { append(child) { this.child = child; } };
+                if (tag === 'textarea') return { focus() { this.focused = true; } };
                 assert.equal(tag, 'div');
                 const buttons = [0, 1].map(() => ({
                     addEventListener(event, callback) { assert.equal(event, 'click'); this.click = callback; }
                 }));
                 return {
                     attributes: {}, removed: false,
+                    span: {},
+                    append(label) { this.label = label; },
+                    querySelector(selector) { return selector === 'span' ? this.span : this.label?.child; },
                     setAttribute(name, value) { this.attributes[name] = value; },
                     querySelectorAll(selector) { assert.equal(selector, 'button'); return buttons; },
                     remove() { this.removed = true; },
@@ -297,6 +303,45 @@ const enabled = choice('submitter_confirmation_enabled', true);
 const unchecked = choice('is_featured', false);
 const visibility = choice('visibility', true, 'public', 'radio');
 const draftKey = 'kora_autosave_/admin/blog_form.php42';
+const revision = field('photo_review', 'first', 'INPUT');
+const caption = field('caption', 'Původní popisek');
+caption.labels = [{ textContent: 'Popisek' }];
+const sortOrder = { ...field('sort_order', '5', 'INPUT'), type: 'number' };
+const photoFields = [revision, caption, sortOrder, choice('is_published', true)];
+const photo = environment(photoFields, [], { revision });
+photo.timers[0]();
+assert.equal(photo.storage.size, 0, 'idle photo editor must not overwrite recovery data');
+caption.value = '<b>Nový popisek</b>';
+sortOrder.value = '7';
+photo.submitListeners[0]();
+const submitted = JSON.parse(photo.storage.get(draftKey + '_submitted'));
+assert.equal(submitted._revision, 'first');
+assert.equal(environment(photoFields, [], {
+    revision, storage: { [draftKey]: JSON.stringify(submitted) }
+}).banners.length, 0, 'do not offer recovery for unchanged saved fields');
+caption.value = 'Původní popisek';
+sortOrder.value = '5';
+const samePhoto = environment(photoFields, [], { revision, storage: { [draftKey]: JSON.stringify(submitted) } });
+samePhoto.banners[0].buttons[0].click();
+assert.equal(caption.value, '<b>Nový popisek</b>');
+assert.equal(sortOrder.value, '7');
+revision.value = 'second';
+caption.value = 'Aktuální popisek';
+sortOrder.value = '10';
+for (const version of ['first', undefined]) {
+    const old = { ...submitted, _revision: version, photo_review: 'first', __chk_is_published_1: '0' };
+    const changed = environment(photoFields, [], { revision, storage: { [draftKey]: JSON.stringify(old) } });
+    const banner = changed.banners[0];
+    assert.equal(banner.buttons[0].textContent, 'Zobrazit starší texty');
+    banner.buttons[0].click();
+    assert.equal(banner.label.child.value, 'Popisek: <b>Nový popisek</b>');
+    assert.ok(banner.label.child.readOnly && banner.label.child.focused);
+    changed.api.restore(old);
+    assert.equal(caption.value, 'Aktuální popisek');
+    assert.equal(sortOrder.value, '10');
+    assert.equal(revision.value, 'second');
+    assert.equal(photoFields[3].checked, true);
+}
 const fresh = environment([field('content', 'Content'), confirmation, customConfirmation, confirmationRadio, enabled, unchecked, visibility], []);
 for (const save of [fresh.timers[0], fresh.submitListeners[0]]) {
     save();

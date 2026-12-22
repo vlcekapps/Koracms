@@ -217,6 +217,12 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 
 Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
 
+### Galerie (RC2-204 až RC2-208)
+
+1. Bez myši otevřete 18. výsledek hledání v albu, pokračujte na další snímek a vraťte se do alba. Ověřte druhou stranu, zachovaný dotaz, název odkazu na licenci bez popisku a nepřítomnost skrytých fotografií.
+2. S NVDA a Firefoxem projděte záhlaví, výběr stránky, názvy akcí a přechod 25. snímku dolů na další stránku. Zkontrolujte cíl a čtecí kurzor. S filtrem má být vysvětleno, jak se k řazení vrátit.
+3. Vraťte starou kartu po souběžné úpravě. Zkuste i chybu pořadí a společné nahrání platného a chybného obrázku. Ověřte srozumitelnost zprávy, vazbu chyby na pole a možnost opravit jen chybný soubor. Opakujte při 200 % a 400 % a šířce 320 CSS px. [Rozsah a důkazy](modules/gallery.md).
+
 ### Adresář uživatelů (RC2-199 až RC2-203)
 
 Bez myši vyhledejte účty, zvolte roli a stav, přejděte na druhou stránku. V NVDA/Firefox ověřte rozlišení odkazů „Upravit“ a tlačítek „Smazat“ podle e-mailu a názvy týmů. Upravte účet, vraťte se a zkontrolujte výběr. Ve dvou kartách změňte údaje nebo členství, v původní kartě zkuste uložit či smazat. Ověřte oznámení chyby, aktuální hodnoty a nutnost nového potvrzení. Opakujte pro účet s budoucí rezervací. Při zvětšení 200–400 % ověřte dosažitelnost filtrů, hlaviček a akcí. Použijte jen testovací účty.

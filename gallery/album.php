@@ -18,7 +18,7 @@ if ($albumId === null && $albumSlug === '') {
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 $searchQuery = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
-$perPage = 18;
+$perPage = GALLERY_ALBUM_PAGE_SIZE;
 
 if ($albumSlug !== '') {
     $stmt = $pdo->prepare(
@@ -56,9 +56,10 @@ if ($album === null) {
 }
 
 $album = hydrateGalleryAlbumPresentation($album);
+$requestedPage = inputInt('get', 'strana') ?? 1;
 $listingQuery = array_filter([
     'q' => $searchQuery !== '' ? $searchQuery : null,
-    'strana' => null,
+    'strana' => $requestedPage > 1 ? $requestedPage : null,
 ], static fn ($value): bool => $value !== null);
 
 if ($albumSlug === '') {
@@ -104,24 +105,13 @@ foreach ($subAlbums as &$subAlbum) {
 }
 unset($subAlbum);
 
-$photoWhereParts = [
-    'album_id = ?',
-    galleryPhotoPublicVisibilitySql(),
-];
-$photoParams = [(int)$album['id']];
-if ($searchQuery !== '') {
-    $photoWhereParts[] = '(title LIKE ? OR caption LIKE ? OR description LIKE ? OR slug LIKE ? OR filename LIKE ?)';
-    $photoParams[] = '%' . $searchQuery . '%';
-    $photoParams[] = '%' . $searchQuery . '%';
-    $photoParams[] = '%' . $searchQuery . '%';
-    $photoParams[] = '%' . $searchQuery . '%';
-    $photoParams[] = '%' . $searchQuery . '%';
-}
-$photoWhereSql = 'WHERE ' . implode(' AND ', $photoWhereParts);
+$selection = galleryPhotoSelection((int)$album['id'], $searchQuery);
+$photoWhereSql = 'WHERE ' . $selection['sql'];
+$photoParams = $selection['params'];
 $photoPagination = paginate(
     $pdo,
     "SELECT COUNT(*)
-     FROM cms_gallery_photos
+     FROM cms_gallery_photos p
      {$photoWhereSql}",
     $photoParams,
     $perPage
@@ -131,7 +121,7 @@ $photoPagination = paginate(
 $photosStmt = $pdo->prepare(
     "SELECT id, album_id, filename, title, slug, alt_text, caption, description, credit,
             license_label, license_url, taken_at, location_label, sort_order, created_at
-     FROM cms_gallery_photos
+     FROM cms_gallery_photos p
      {$photoWhereSql}
      ORDER BY sort_order, id
      LIMIT ? OFFSET ?"
@@ -192,7 +182,7 @@ renderPublicPage([
     'meta' => [
         'title' => $metaTitle,
         'description' => $album['excerpt'] !== '' ? $album['excerpt'] : '',
-        'url' => galleryAlbumPublicUrl($album, ['q' => $searchQuery !== '' ? $searchQuery : null]),
+        'url' => galleryAlbumPublicUrl($album, $albumListingQuery),
     ],
     'view' => 'modules/gallery-album',
     'view_data' => [

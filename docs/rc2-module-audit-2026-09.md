@@ -1,5 +1,17 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Galerie, 2026-12-22
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-204 | P2 | Sousední fotografie opouštěly výsledky hledání, návrat i stará adresa alba mohly ztratit stránku. | Shodné podmínky výběru, pořadí ve výsledcích, nejvýše sedm okolních snímků včetně aktuálního a návrat na správnou stránku. |
+| RC2-205 | P2 | Licence bez názvu se nezobrazila. Odkazy a akce nerozlišovaly dostatečně své cíle. | Viditelná licence i jen s URL, názvy cílů, záhlaví řádků a přesný rozsah výběru. |
+| RC2-206 | P1 | Ve filtrovaném seznamu šlo zaměnit snímek s nezobrazeným sousedem, zápisy nebyly atomické. | Přesun pouze v úplném pořadí, kontrola polohy a souseda pod zámkem, transakce a přechod přes hranici stránky. |
+| RC2-207 | P1 | Starší editor nebo obnovený koncept mohl vrátit dřívější pořadí a přepsat změny. | Ověření načteného stavu při zápisu, společná transakce s revizí a přesměrováním, zachování filtrů přehledu. Starší texty konceptu lze porovnat bez přepsání formuláře. |
+| RC2-208 | P2 | Neúspěšné soubory mohly být přeskočeny bez vysvětlení, miniaturní rozměr se mohl zaokrouhlit na nulu. | Výsledek po souborech, minimální rozměr jeden bod, kontrola miniatury a úklid při chybě zápisu. |
+
+[Důkazy a zbývající ruční zkoušky](accessibility/modules/gallery.md). Beze změny databázového schématu.
+
 ## Správa účtů a návazné moduly, 2026-12-22
 
 | ID | Priorita | Nález | Oprava |

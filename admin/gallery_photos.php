@@ -20,16 +20,13 @@ if (!$album) {
 $albumVisible = (bool)$album['visible_on_web'];
 $album = hydrateGalleryAlbumPresentation($album);
 
-$q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
-$statusFilter = in_array($_GET['status'] ?? '', ['all', 'pending', 'published', 'hidden'], true)
-    ? (string)$_GET['status']
-    : 'all';
-$sortFilter = in_array($_GET['sort'] ?? '', ['position', 'newest', 'title'], true)
-    ? (string)$_GET['sort']
-    : 'position';
-$metadataFilter = in_array($_GET['metadata'] ?? '', ['all', 'missing_alt'], true)
-    ? (string)$_GET['metadata']
-    : 'all';
+$filters = galleryAdminPhotoFilters($_GET);
+$q = (string)($filters['q'] ?? '');
+$statusFilter = $filters['status'] ?? 'all';
+$sortFilter = $filters['sort'] ?? 'position';
+$metadataFilter = $filters['metadata'] ?? 'all';
+$filtered = $q !== '' || $statusFilter !== 'all' || $metadataFilter !== 'all';
+$canReorder = !$filtered && $sortFilter === 'position';
 
 $whereSql = 'WHERE deleted_at IS NULL AND album_id = ?';
 $params = [$albumId];
@@ -59,38 +56,41 @@ $orderBySql = match ($sortFilter) {
     default => 'ORDER BY sort_order, id',
 };
 
+$pagination = paginate($pdo, "SELECT COUNT(*) FROM cms_gallery_photos {$whereSql}", $params, GALLERY_ADMIN_PAGE_SIZE);
+$offset = $pagination['offset'];
+$start = max(0, $offset - 1);
+$limit = GALLERY_ADMIN_PAGE_SIZE + 2;
 $photosStmt = $pdo->prepare(
-    "SELECT * FROM cms_gallery_photos {$whereSql} {$orderBySql}"
+    "SELECT * FROM cms_gallery_photos {$whereSql} {$orderBySql} LIMIT {$limit} OFFSET {$start}"
 );
 $photosStmt->execute($params);
+// One neighboring row on each side keeps cross-page moves explicit.
+$window = $photosStmt->fetchAll(PDO::FETCH_ASSOC);
 $photos = array_map(
     static fn (array $photo): array => hydrateGalleryPhotoPresentation($photo),
-    $photosStmt->fetchAll()
+    array_slice($window, $offset - $start, GALLERY_ADMIN_PAGE_SIZE)
 );
-
+unset($filters['strana']);
+$pagerBase = galleryAdminPhotosUrl($albumId, $filters);
+if ($pagination['page'] > 1) {
+    $filters['strana'] = $pagination['page'];
+}
+$currentUrl = galleryAdminPhotosUrl($albumId, $filters);
+$editorUrl = BASE_URL . '/admin/gallery_photo_form.php';
+$addUrl = appendUrlQuery($editorUrl, ['album_id' => $albumId] + $filters);
 adminHeader('Galerie – ' . $album['name']);
-
-$currentUrl = BASE_URL . '/admin/gallery_photos.php?' . http_build_query(array_filter([
-    'album_id' => (int)$album['id'],
-    'q' => $q,
-    'status' => $statusFilter !== 'all' ? $statusFilter : null,
-    'metadata' => $metadataFilter !== 'all' ? $metadataFilter : null,
-    'sort' => $sortFilter !== 'position' ? $sortFilter : null,
-], static fn ($value): bool => $value !== null && $value !== ''));
-$reorderDisabled = $sortFilter !== 'position';
-$reorderDisabledReason = 'Rychlé přesuny fungují při řazení podle pořadí.';
 ?>
 
 <p><a href="<?= BASE_URL ?>/admin/gallery_albums.php"><span aria-hidden="true">←</span> Zpět na seznam alb</a></p>
 
-<p><a href="<?= BASE_URL ?>/admin/gallery_photo_form.php?album_id=<?= (int)$album['id'] ?>" class="btn">+ Přidat fotografie</a></p>
+<p><a href="<?= h($addUrl) ?>" class="btn">+ Přidat fotografie</a></p>
 
-<form method="get">
+<form method="get" role="search" aria-labelledby="gallery-photo-filter-title">
   <fieldset class="admin-filter-fieldset button-row button-row--baseline admin-stack-sm">
-    <legend class="sr-only">Filtrování fotografií v albu</legend>
+    <legend id="gallery-photo-filter-title">Filtrování fotografií v albu</legend>
   <input type="hidden" name="album_id" value="<?= (int)$album['id'] ?>">
   <div>
-    <label for="q" class="visually-hidden">Hledat ve fotografiích</label>
+    <label for="q" >Hledat ve fotografiích</label>
     <input type="search" id="q" name="q" placeholder="Hledat ve fotografiích..." value="<?= h($q) ?>" class="admin-search-input">
   </div>
   <div>
@@ -118,29 +118,33 @@ $reorderDisabledReason = 'Rychlé přesuny fungují při řazení podle pořadí
     </select>
   </div>
   <button type="submit" class="btn">Použít filtr</button>
-  <?php if ($q !== '' || $statusFilter !== 'all' || $metadataFilter !== 'all' || $sortFilter !== 'position'): ?>
+  <?php if (!$canReorder): ?>
     <a href="<?= BASE_URL ?>/admin/gallery_photos.php?album_id=<?= (int)$album['id'] ?>" class="btn">Zrušit filtr</a>
   <?php endif; ?>
   </fieldset>
 </form>
 
 <?php if (empty($photos)): ?>
-  <p>
-    <?php if ($q !== ''): ?>
+  <p role="status">
+    <?php if ($filtered): ?>
       Pro zvolený filtr tu teď nejsou žádné fotografie.
     <?php else: ?>
       V tomto albu zatím nejsou žádné fotografie.
-      <a href="<?= BASE_URL ?>/admin/gallery_photo_form.php?album_id=<?= (int)$album['id'] ?>">Přidat první fotografie</a>.
+      <a href="<?= h($addUrl) ?>">Přidat první fotografie</a>.
     <?php endif; ?>
   </p>
 <?php else: ?>
+  <p>Počet fotografií: <?= $pagination['total'] ?>. Stránka <?= $pagination['page'] ?> z <?= $pagination['totalPages'] ?>.</p>
+  <?php if (!$canReorder): ?>
+    <p>Pro přesun fotografií nahoru nebo dolů <a href="<?= h(galleryAdminPhotosUrl($albumId, [])) ?>">zrušte filtry a zobrazte celé album podle pořadí</a>.</p>
+  <?php endif; ?>
   <?= bulkActions('gallery_photos', $currentUrl, 'Hromadné akce s fotografiemi', 'fotografie') ?>
   <div class="table-responsive">
   <table>
     <caption>Fotografie v albu „<?= h($album['name']) ?>”</caption>
     <thead>
       <tr>
-        <th scope="col"><label for="gallery-photos-check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="gallery-photos-check-all" class="bulk-select-all"></th>
+        <th scope="col"><label for="gallery-photos-check-all" class="sr-only">Vybrat všechny fotografie na této stránce</label><input type="checkbox" id="gallery-photos-check-all" class="bulk-select-all"></th>
         <th scope="col">Náhled</th>
         <th scope="col">Fotografie</th>
         <th scope="col">Pořadí</th>
@@ -149,21 +153,26 @@ $reorderDisabledReason = 'Rychlé přesuny fungují při řazení podle pořadí
       </tr>
     </thead>
     <tbody>
-      <?php foreach ($photos as $photo): ?>
-        <tr>
-          <td><label for="gallery-photo-select-<?= (int)$photo['id'] ?>" class="sr-only">Vybrat <?= h((string)$photo['label']) ?></label><input type="checkbox" id="gallery-photo-select-<?= (int)$photo['id'] ?>" name="ids[]" value="<?= (int)$photo['id'] ?>" form="bulk-form"></td>
+      <?php foreach ($photos as $index => $photo): ?>
+        <?php
+        $photoId = (int)$photo['id'];
+          $position = $offset + $index + 1;
+          $actionLabel = (string)$photo['label'] . ' (číslo ' . $photoId . ')';
+          ?>
+        <tr id="photo-<?= $photoId ?>" tabindex="-1">
+          <td><label for="gallery-photo-select-<?= (int)$photo['id'] ?>" class="sr-only">Vybrat <?= h($actionLabel) ?></label><input type="checkbox" id="gallery-photo-select-<?= (int)$photo['id'] ?>" name="ids[]" value="<?= (int)$photo['id'] ?>" form="bulk-form"></td>
           <td>
             <img src="<?= h((string)$photo['thumb_url']) ?>"
-                 alt="<?= h((string)$photo['label']) ?>"
+                 alt="<?= h((string)$photo['alt_text_resolved']) ?>"
                  class="admin-thumb">
           </td>
-          <td>
+          <th scope="row">
             <strong><?= h((string)$photo['label']) ?></strong><br>
             <small class="table-meta"><?= h(parse_url((string)$photo['public_path'], PHP_URL_PATH) ?: (string)$photo['public_path']) ?></small>
             <?php if ((string)($photo['alt_text'] ?? '') === ''): ?>
               <br><small class="table-meta"><strong>Chybí alt text</strong> – veřejně se použije popisek, titulek nebo název souboru.</small>
             <?php endif; ?>
-          </td>
+          </th>
           <td><?= (int)$photo['sort_order'] ?></td>
           <td>
             <?php $photoStatus = (string)($photo['status'] ?? 'published'); ?>
@@ -178,43 +187,46 @@ $reorderDisabledReason = 'Rychlé přesuny fungují při řazení podle pořadí
             <?php endif; ?>
           </td>
           <td class="actions">
-            <a href="<?= BASE_URL ?>/admin/gallery_photo_form.php?id=<?= (int)$photo['id'] ?>&amp;album_id=<?= (int)$album['id'] ?>" class="btn">Upravit</a>
-            <a href="<?= BASE_URL ?>/admin/revisions.php?type=gallery_photo&amp;id=<?= (int)$photo['id'] ?>">Historie revizí</a>
+            <a href="<?= h(appendUrlQuery($editorUrl, ['id' => $photoId, 'album_id' => $albumId] + $filters)) ?>" class="btn">Upravit<span class="sr-only"> fotografii <?= h($actionLabel) ?></span></a>
+            <a href="<?= BASE_URL ?>/admin/revisions.php?type=gallery_photo&amp;id=<?= $photoId ?>">Historie revizí<span class="sr-only"> fotografie <?= h($actionLabel) ?></span></a>
             <?php if ($albumVisible && (int)($photo['is_published'] ?? 1) === 1 && $photoStatus === 'published'): ?>
-              <a href="<?= h((string)$photo['public_path']) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
+              <a href="<?= h((string)$photo['public_path']) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<span class="sr-only"> fotografii <?= h($actionLabel) ?></span><?= newWindowLinkSrOnlySuffix() ?></a>
             <?php endif; ?>
-            <form method="post" action="<?= BASE_URL ?>/admin/gallery_photo_reorder.php">
-              <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
-              <input type="hidden" name="id" value="<?= (int)$photo['id'] ?>">
-              <input type="hidden" name="album_id" value="<?= (int)$album['id'] ?>">
-              <input type="hidden" name="direction" value="up">
-              <input type="hidden" name="redirect" value="<?= h($currentUrl) ?>">
-              <button type="submit" class="btn"<?= $reorderDisabled ? ' disabled aria-disabled="true"' : '' ?>>Nahoru<?php if ($reorderDisabled): ?><span class="sr-only"> – <?= h($reorderDisabledReason) ?></span><?php endif; ?></button>
-            </form>
-            <form method="post" action="<?= BASE_URL ?>/admin/gallery_photo_reorder.php">
-              <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
-              <input type="hidden" name="id" value="<?= (int)$photo['id'] ?>">
-              <input type="hidden" name="album_id" value="<?= (int)$album['id'] ?>">
-              <input type="hidden" name="direction" value="down">
-              <input type="hidden" name="redirect" value="<?= h($currentUrl) ?>">
-              <button type="submit" class="btn"<?= $reorderDisabled ? ' disabled aria-disabled="true"' : '' ?>>Dolů<?php if ($reorderDisabled): ?><span class="sr-only"> – <?= h($reorderDisabledReason) ?></span><?php endif; ?></button>
-            </form>
+            <?php if ($canReorder && $pagination['total'] > 1): ?>
+              <form method="post" action="<?= BASE_URL ?>/admin/gallery_photo_reorder.php">
+                <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
+                <input type="hidden" name="id" value="<?= $photoId ?>">
+                <input type="hidden" name="album_id" value="<?= $albumId ?>">
+                <input type="hidden" name="position" value="<?= $position ?>">
+                <fieldset class="admin-inline-fieldset">
+                  <legend class="sr-only">Pořadí fotografie <?= h($actionLabel) ?></legend>
+                  <?php foreach ([-1 => 'up', 1 => 'down'] as $step => $direction): ?>
+                    <?php $neighbor = $window[$position - 1 - $start + $step] ?? null; ?>
+                    <?php if ($neighbor !== null): ?>
+                      <input type="hidden" name="neighbor_<?= $direction ?>" value="<?= (int)$neighbor['id'] ?>">
+                      <button type="submit" class="btn" name="direction" value="<?= $direction ?>"><?= $step < 0 ? 'Nahoru' : 'Dolů' ?><span class="sr-only">: <?= h($actionLabel) ?> na pozici <?= $position + $step ?></span></button>
+                    <?php endif; ?>
+                  <?php endforeach; ?>
+                </fieldset>
+              </form>
+            <?php endif; ?>
             <?php if (($photo['status'] ?? 'published') === 'pending' && currentUserHasCapability('content_approve_shared')): ?>
               <form action="<?= BASE_URL ?>/admin/approve.php" method="post">
                 <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
                 <input type="hidden" name="module" value="gallery_photos">
                 <input type="hidden" name="id" value="<?= (int)$photo['id'] ?>">
                 <input type="hidden" name="redirect" value="<?= h($currentUrl) ?>">
-                <button type="submit" class="btn btn-success">Schválit</button>
+                <button type="submit" class="btn btn-success">Schválit<span class="sr-only"> fotografii <?= h($actionLabel) ?></span></button>
               </form>
             <?php endif; ?>
-            <?php adminRenderTrashForm('gallery_photo', (int)$photo['id'], (string)$photo['label'], $currentUrl); ?>
+            <?php adminRenderTrashForm('gallery_photo', $photoId, $actionLabel, $currentUrl); ?>
           </td>
         </tr>
       <?php endforeach; ?>
     </tbody>
   </table>
   </div>
+  <?= renderPager($pagination['page'], $pagination['totalPages'], $pagerBase . '&', 'Stránkování fotografií v administraci') ?>
   <?= bulkCheckboxJs() ?>
 <?php endif; ?>
 

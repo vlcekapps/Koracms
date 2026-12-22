@@ -9759,6 +9759,9 @@ try {
     $galleryMetadataPhotoTitle = 'HTTP metadata fotografie';
     $galleryMetadataPhotoFilename = 'http-gallery-export-' . bin2hex(random_bytes(4)) . '.png';
     $galleryMetadataPhotoFixturePath = httpIntegrationCreatePngFixtureFile('kora-gallery-export-', $createdTempFiles);
+    require_once __DIR__ . '/rc_gallery_http.php';
+    $galleryTallFixture = httpIntegrationCreatePngFixtureFile('kora-gallery-tall-', $createdTempFiles, 1, 1200);
+    httpIntegrationPrintResult('rc_gallery_navigation_http', rcGalleryNavigationChecks($pdo, $baseUrl, $adminSession['cookie'], $galleryTallFixture), $failures);
     $galleryMetadataStoredPhotoPath = dirname(__DIR__) . '/uploads/gallery/' . $galleryMetadataPhotoFilename;
     if (!is_dir(dirname($galleryMetadataStoredPhotoPath))) {
         mkdir(dirname($galleryMetadataStoredPhotoPath), 0775, true);

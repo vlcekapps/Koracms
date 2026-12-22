@@ -6830,9 +6830,29 @@ function uploadGalleryPhotoImage(array $file): array
         ];
     }
 
-    gallery_make_thumb((string)$storedUpload['path'], $thumbDirectory . $filename, 300);
-    generateWebp((string)$storedUpload['path']);
-    generateWebp($thumbDirectory . $filename);
+    $original = (string)$storedUpload['path'];
+    $thumbnail = $thumbDirectory . $filename;
+    try {
+        $ready = gallery_make_thumb($original, $thumbnail, 300) && is_file($thumbnail) && filesize($thumbnail) > 0;
+    } catch (Throwable $e) {
+        $ready = false;
+        koraLog('warning', 'gallery thumbnail failed', ['exception_class' => get_class($e)]);
+    }
+    if (!$ready) {
+        deleteGalleryPhotoFile($filename);
+        return [
+            'filename' => '',
+            'original_name' => '',
+            'uploaded' => false,
+            'error' => 'Nepodařilo se vytvořit miniaturu. Zkontrolujte obrázek a zkuste jej nahrát znovu.',
+        ];
+    }
+    try {
+        generateWebp($original);
+        generateWebp($thumbnail);
+    } catch (Throwable $e) {
+        koraLog('warning', 'gallery optional WebP conversion failed', ['exception_class' => get_class($e)]);
+    }
 
     return [
         'filename' => $filename,

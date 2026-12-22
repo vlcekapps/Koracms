@@ -4,6 +4,171 @@
 
 // ─────────────────────────────── Galerie ──────────────────────────────────
 
+const GALLERY_ALBUM_PAGE_SIZE = 18;
+const GALLERY_ADMIN_PAGE_SIZE = 25;
+
+/** @param array<string,mixed> $input
+ * @return array<string,string|int>
+ */
+function galleryAdminPhotoFilters(array $input): array
+{
+    $filters = [];
+    if (is_string($input['q'] ?? null) && trim($input['q']) !== '') {
+        $filters['q'] = mb_substr(trim($input['q']), 0, 255);
+    }
+    foreach (['status' => ['pending', 'published', 'hidden'], 'sort' => ['newest', 'title'], 'metadata' => ['missing_alt']] as $name => $allowed) {
+        $value = $input[$name] ?? null;
+        if (is_string($value) && in_array($value, $allowed, true)) {
+            $filters[$name] = $value;
+        }
+    }
+    $page = filter_var($input['strana'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 2]]);
+    if ($page !== false) {
+        $filters['strana'] = $page;
+    }
+    return $filters;
+}
+
+/** @param array<string,mixed> $input */
+function galleryAdminPhotosUrl(int $albumId, array $input): string
+{
+    $base = BASE_URL . '/admin/gallery_photos.php?album_id=' . $albumId;
+    return internalRedirectTarget(appendUrlQuery($base, galleryAdminPhotoFilters($input)), $base);
+}
+
+/** @param array<string,mixed> $photo */
+function galleryPhotoReview(array $photo): string
+{
+    $values = [];
+    foreach (['id', 'album_id', 'filename', 'title', 'slug', 'alt_text', 'caption', 'description',
+        'credit', 'license_label', 'license_url', 'taken_at', 'location_label', 'sort_order', 'status', 'is_published'] as $name) {
+        $values[] = (string)($photo[$name] ?? '');
+    }
+    return hash('sha256', serialize($values));
+}
+
+/** @return array<string,mixed>|null */
+function galleryLockAlbum(PDO $pdo, int $albumId): ?array
+{
+    $stmt = $pdo->prepare('SELECT * FROM cms_gallery_albums WHERE id = ? AND deleted_at IS NULL FOR UPDATE');
+    $stmt->execute([$albumId]);
+    return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+
+/**
+ * Check the exact adjacent pair seen by the editor, including across page boundaries.
+ * @return int|null New one-based position, or null if the displayed order is stale.
+ */
+function galleryMovePhoto(PDO $pdo, int $albumId, int $photoId, int $neighborId, int $position, string $direction): ?int
+{
+    if (!in_array($direction, ['up', 'down'], true) || $position < 1) {
+        return null;
+    }
+    $pdo->beginTransaction();
+    try {
+        if (galleryLockAlbum($pdo, $albumId) === null) {
+            return null;
+        }
+        $stmt = $pdo->prepare('SELECT id, sort_order FROM cms_gallery_photos
+            WHERE album_id = ? AND deleted_at IS NULL ORDER BY sort_order, id FOR UPDATE');
+        $stmt->execute([$albumId]);
+        $order = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
+        $ids = array_map('intval', array_keys($order));
+        $from = $position - 1;
+        $to = $from + ($direction === 'up' ? -1 : 1);
+        if (($ids[$from] ?? null) !== $photoId || ($ids[$to] ?? null) !== $neighborId) {
+            return null;
+        }
+        [$ids[$to], $ids[$from]] = [$photoId, $neighborId];
+        // Keep manual gaps when possible. Tied positions need deterministic renumbering.
+        $positions = array_values($order);
+        $renumber = count(array_unique($positions)) !== count($positions);
+        $update = $pdo->prepare('UPDATE cms_gallery_photos SET sort_order = ? WHERE id = ? AND album_id = ? AND deleted_at IS NULL');
+        foreach ($ids as $index => $id) {
+            $newOrder = $renumber ? $index : (int)$positions[$index];
+            if ($newOrder !== (int)$order[$id]) {
+                $update->execute([$newOrder, $id, $albumId]);
+                if ($update->rowCount() !== 1) {
+                    throw new RuntimeException('Photo order changed during save.');
+                }
+            }
+        }
+        $pdo->commit();
+        return $to + 1;
+    } finally {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+    }
+}
+
+
+/** @return array{sql:string,params:list<string|int>} Shared by album pages and photo navigation. */
+function galleryPhotoSelection(int $albumId, string $search): array
+{
+    $sql = 'p.album_id = ? AND ' . galleryPhotoPublicVisibilitySql('p');
+    $params = [$albumId];
+    if ($search !== '') {
+        $sql .= ' AND (p.title LIKE ? OR p.caption LIKE ? OR p.description LIKE ? OR p.slug LIKE ? OR p.filename LIKE ?)';
+        $params = array_merge($params, array_fill(0, 5, '%' . $search . '%'));
+    }
+    return ['sql' => $sql, 'params' => $params];
+}
+
+/** @return array{q:?string,strana:?int} */
+function galleryPhotoListingQuery(string $search, int $position): array
+{
+    $page = intdiv(max(0, $position - 1), GALLERY_ALBUM_PAGE_SIZE) + 1;
+    return ['q' => $search !== '' ? $search : null, 'strana' => $page > 1 ? $page : null];
+}
+
+/**
+ * Fetch a bounded window, including the current photo, without loading every ID.
+ * @param array<string,mixed> $photo
+ * @return array{position:?int,count:int,search:string,previous:?array<string,mixed>,next:?array<string,mixed>,related:list<array<string,mixed>>}
+ */
+function galleryPhotoNavigation(PDO $pdo, array $photo, string $search): array
+{
+    $id = (int)$photo['id'];
+    $order = (int)$photo['sort_order'];
+    $selection = galleryPhotoSelection((int)$photo['album_id'], $search);
+    $rank = $pdo->prepare("SELECT COUNT(*) AS total,
+        COUNT(CASE WHEN p.sort_order < ? OR (p.sort_order = ? AND p.id < ?) THEN 1 END) AS preceding_count,
+        COUNT(CASE WHEN p.id = ? THEN 1 END) AS included
+        FROM cms_gallery_photos p WHERE {$selection['sql']}");
+    $rank->execute(array_merge([$order, $order, $id, $id], $selection['params']));
+    $row = $rank->fetch(PDO::FETCH_ASSOC);
+    if (!$row || !(int)$row['included']) {
+        if ($search !== '') {
+            return galleryPhotoNavigation($pdo, $photo, '');
+        }
+        return ['position' => null, 'count' => 0, 'search' => '', 'previous' => null, 'next' => null, 'related' => []];
+    }
+    $position = (int)$row['preceding_count'] + 1;
+    $total = (int)$row['total'];
+    $offset = max(0, min($position - 4, $total - 7));
+    $nearby = $pdo->prepare("SELECT p.* FROM cms_gallery_photos p WHERE {$selection['sql']}
+        ORDER BY p.sort_order, p.id LIMIT 7 OFFSET {$offset}");
+    $nearby->execute($selection['params']);
+    $related = [];
+    $previous = $next = null;
+    foreach ($nearby->fetchAll(PDO::FETCH_ASSOC) as $index => $other) {
+        if ((int)$other['id'] === $id) {
+            continue;
+        }
+        $number = $offset + $index + 1;
+        $other = hydrateGalleryPhotoPresentation($other);
+        $other['public_path'] = galleryPhotoPublicPath($other, galleryPhotoListingQuery($search, $number));
+        if ($number === $position - 1) {
+            $previous = $other;
+        } elseif ($number === $position + 1) {
+            $next = $other;
+        }
+        $related[] = $other;
+    }
+    return ['position' => $position, 'count' => $total, 'search' => $search, 'previous' => $previous, 'next' => $next, 'related' => $related];
+}
+
 /**
  * The caller has locked and trashed the selected roots in this transaction.
  * Mark children before visiting them, even for overlapping roots or cycles.
@@ -273,7 +438,7 @@ function gallery_make_thumb(string $src, string $dst, int $maxDim = 300): bool
         return false;
     }
     [$w, $h, $type] = $info;
-    if ($w <= 0 || $h <= 0) {
+    if ($w <= 0 || $h <= 0 || $maxDim < 1) {
         return false;
     }
 
@@ -293,10 +458,10 @@ function gallery_make_thumb(string $src, string $dst, int $maxDim = 300): bool
         $newH = $h;
     } elseif ($w >= $h) {
         $newW = $maxDim;
-        $newH = (int)round($h * $maxDim / $w);
+        $newH = max(1, (int)round($h * $maxDim / $w));
     } else {
         $newH = $maxDim;
-        $newW = (int)round($w * $maxDim / $h);
+        $newW = max(1, (int)round($w * $maxDim / $h));
     }
 
     $thumb = imagecreatetruecolor($newW, $newH);
