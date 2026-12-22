@@ -659,6 +659,152 @@ function rc2ContactInboxHttpChecks(PDO $pdo, string $baseUrl): array
 }
 
 /** @return list<string> */
+function rc2FormsInboxHttpChecks(PDO $pdo, string $baseUrl): array
+{
+    $issues = [];
+    $check = static function (bool $ok, string $message) use (&$issues): void {
+        if (!$ok) {
+            $issues[] = $message;
+        }
+    };
+    $prefix = 'rc2-forms-' . bin2hex(random_bytes(6));
+    $root = $baseUrl . BASE_URL . '/admin/';
+    $oldSetting = getSetting('module_forms', '0');
+    $adminId = 0;
+    $forms = [];
+    $fileName = $prefix . '.txt';
+    $file = formUploadDirectory() . $fileName;
+    try {
+        saveSetting('module_forms', '1');
+        clearSettingsCache();
+        $pdo->prepare("INSERT INTO cms_users (email,password,first_name,last_name,role,is_superadmin,is_confirmed)
+            VALUES (?,?,'RC2','Forms','admin',1,1)")
+            ->execute([$prefix . '@example.test', password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT)]);
+        $adminId = (int)$pdo->lastInsertId();
+        $session = koraPrimeTestSession(['cms_logged_in' => true, 'cms_user_id' => $adminId,
+            'cms_user_role' => 'admin', 'cms_superadmin' => true]);
+        $get = static fn (string $path): array => fetchUrl($root . $path, $session['cookie'], 0);
+        foreach (['one','two'] as $name) {
+            $pdo->prepare("INSERT INTO cms_forms (title,slug,submitter_email_field) VALUES (?,?,'email')")
+                ->execute([$prefix, $prefix . '-' . $name]);
+            $forms[] = (int)$pdo->lastInsertId();
+        }
+        [$formId, $other] = $forms;
+        $overview = $get('forms.php?q=' . $prefix)['body'];
+        $deleteReview = extractHiddenInputValue($overview, 'form_delete_review_' . $formId);
+        $data = ['email' => 'report@example.test', 'second' => 'other@example.test'];
+        $insert = $pdo->prepare('INSERT INTO cms_form_submissions (form_id,reference_code,status,data) VALUES (?,?,?,?)');
+        $insert->execute([$other, 'OTHER', 'new', json_encode($data)]);
+        $foreign = (int)$pdo->lastInsertId();
+        $insert->execute([$formId, 'EXCLUDED', 'closed', json_encode($data)]);
+        $insert->execute([$formId, $prefix . '-last', 'resolved', json_encode($data)]);
+        for ($i = 1; $i < FORM_INBOX_PAGE_SIZE; $i++) {
+            $insert->execute([$formId, $prefix . '-' . $i, 'new', json_encode($data)]);
+        }
+        if (!is_dir(formUploadDirectory())) {
+            mkdir(formUploadDirectory(), 0750, true);
+        }
+        file_put_contents($file, $prefix);
+        $data['attachment'] = ['stored_name' => $fileName, 'original_name' => 'demo.txt'];
+        $insert->execute([$formId, $prefix . '-first', 'new', json_encode($data)]);
+        $id = (int)$pdo->lastInsertId();
+        $list = 'form_submissions.php?id=' . $formId . '&status=all&q=' . $prefix;
+        $detailPath = 'form_submission.php?id=' . $id . '&form_id=' . $formId;
+        $staleDelete = postUrl($root . 'form_delete.php', [
+            'csrf_token' => extractHiddenInputValue($overview, 'csrf_token'),
+            'id' => $formId, 'confirm_form_delete_' . $formId => '1',
+            'form_delete_review_' . $formId => $deleteReview,
+        ], $session['cookie'], 0);
+        $check(strlen($deleteReview) === 64 && str_contains(responseLocationHeaderValue($staleDelete['headers']), 'delete_error=changed')
+            && (int)$pdo->query("SELECT COUNT(*) FROM cms_form_submissions WHERE form_id=$formId")->fetchColumn() === 27,
+            'A new submission must invalidate a previous form deletion review');
+        $check(str_contains($get('forms.php?q=' . $prefix)['body'], 'form_submissions.php?id=' . $formId . '&amp;status=all'),
+            'Form overview count must link to all answers');
+        $post = static function (string $handler, array $fields) use ($root, $get, $session, $check, $list, $formId): array {
+            $csrf = extractHiddenInputValue($get($list)['body'], 'csrf_token');
+            $response = postUrl($root . 'form_submission_' . $handler . '.php',
+                ['csrf_token' => $csrf, 'form_id' => $formId] + $fields + ['redirect' => BASE_URL . '/admin/' . $list],
+                $session['cookie'], 0);
+            $check(httpIntegrationStatusCode($response) === 302, 'Form inbox action must redirect: ' . $handler);
+            return $response;
+        };
+        $first = $get($list)['body'];
+        $second = $get($list . '&strana=2')['body'];
+        $review = extractHiddenInputValue($first, 'submission_review[' . $id . ']');
+        $check(strlen($review) === 64 && preg_match_all('~<input[^>]+name="ids\[\]"~', $first) === FORM_INBOX_PAGE_SIZE,
+            'Form inbox must paginate and carry a review per row');
+        $check(str_contains($first, 'Všechny (26)') && str_contains($first, 'Vyřešené (1)')
+            && str_contains($first, 'aria-labelledby="form-inbox-caption"') && str_contains($first, 'href="#form-submission-bulk-form"')
+            && !preg_match('~<button[^>]*bulk-action-btn[^>]*disabled~', $first),
+            'Form inbox must show filtered counts and allow keyboard selection without JavaScript');
+        $check(str_contains($second, $prefix . '-last') && !str_contains($second, $prefix . '-first')
+            && str_contains($second, 'status%3Dall') && str_contains($second, 'strana%3D2'),
+            'Form inbox must retain all filters and the page on return from detail');
+        $export = $list . '&strana=2&export=csv';
+        $csvReview = $get($export)['body'];
+        $csv = postUrl($root . $export, ['csrf_token' => extractHiddenInputValue($csvReview, 'csrf_token'),
+            'confirm_form_submissions_csv_export' => '1'], $session['cookie'], 0);
+        $check(str_contains($second, 'status=all&amp;q=' . $prefix . '&amp;strana=2&amp;export=csv')
+            && str_contains($csvReview, 'Export zahrne 26 z 27') && str_contains($csv['body'], $prefix . '-first')
+            && str_contains($csv['body'], $prefix . '-last') && !str_contains($csv['body'], 'EXCLUDED'),
+            'CSV must include the complete filter, not only new records or one page');
+        $download = 'form_submission_file.php?id=' . $id . '&field=attachment&index=';
+        $check($get($download . '0')['body'] === $prefix && httpIntegrationStatusCode($get($download . '-1')) === 404
+            && httpIntegrationStatusCode($get($download . 'invalid')) === 404, 'Invalid index must not select the first attachment');
+        $otherList = $get('form_submissions.php?id=' . $other)['body'];
+        $foreignReview = extractHiddenInputValue($otherList, 'submission_review[' . $foreign . ']');
+        $bulk = ['ids' => [$id], 'submission_review' => [$id => $review], 'confirm_form_submissions_bulk_action' => '1'];
+        $post('bulk', ['action' => 'delete', 'ids' => [$id, $foreign],
+            'submission_review' => [$id => $review, $foreign => $foreignReview]] + $bulk);
+        $check(strlen($foreignReview) === 64 && is_file($file)
+            && (int)$pdo->query("SELECT COUNT(*) FROM cms_form_submissions WHERE id IN ($id,$foreign)")->fetchColumn() === 2,
+            'Mixed form deletion must keep both rows and the attachment');
+        $post('bulk', ['action' => 'new'] + $bulk);
+        $historyCount = static fn (): int => (int)$pdo->query("SELECT COUNT(*) FROM cms_form_submission_history WHERE submission_id=$id")->fetchColumn();
+        $check($historyCount() === 0, 'Unchanged status must not create history');
+        $post('action', ['id' => $id, 'quick_action' => 'start', 'submission_review' => $review]);
+        $post('bulk', ['action' => 'delete'] + $bulk);
+        $post('delete', ['id' => $id, 'submission_review' => $review, 'confirm_form_submission_delete_' . $id => '1']);
+        $post('action', ['id' => $id, 'submission_review' => $review, 'internal_note' => 'Draft note', 'labels' => 'Draft label',
+            'status' => 'closed', 'priority' => 'medium', 'assigned_user_id' => '', 'redirect' => BASE_URL . '/admin/' . $detailPath]);
+        $updated = $get($detailPath)['body'];
+        $check($historyCount() === 1 && is_file($file) && str_contains($updated, 'Draft note')
+            && (string)$pdo->query("SELECT status FROM cms_form_submissions WHERE id=$id")->fetchColumn() === 'in_progress',
+            'Stale updates and deletes must preserve history, files and the draft');
+        $replyReview = extractHiddenInputValue($updated, 'reply_review');
+        $pdo->prepare("UPDATE cms_forms SET submitter_email_field='second' WHERE id=?")->execute([$formId]);
+        $reply = $post('reply', ['id' => $id, 'subject' => 'Draft subject', 'message' => 'Draft body', 'reply_review' => $replyReview,
+            'confirm_form_submission_reply_send_' . $id => '1', 'redirect' => BASE_URL . '/admin/' . $detailPath]);
+        $retry = $get($detailPath . '&reply=conflict')['body'];
+        $check(strlen($replyReview) === 64 && str_contains(responseLocationHeaderValue($reply['headers']), 'reply=conflict')
+            && str_contains($retry, 'Draft body') && str_contains($retry, 'other@example.test') && $historyCount() === 1,
+            'Changed recipient must stop delivery without losing reply text');
+        $fresh = extractHiddenInputValue($retry, 'submission_review');
+        $post('bulk', ['action' => 'delete', 'submission_review' => [$id => $fresh]] + $bulk);
+        clearstatcache(true, $file);
+        $check(!is_file($file) && $historyCount() === 0
+            && !(int)$pdo->query("SELECT COUNT(*) FROM cms_form_submissions WHERE id=$id")->fetchColumn(),
+            'Fresh reviewed deletion must clean up row, history and file');
+    } finally {
+        saveSetting('module_forms', $oldSetting);
+        clearSettingsCache();
+        foreach ($forms as $formId) {
+            $pdo->prepare('DELETE h FROM cms_form_submission_history h INNER JOIN cms_form_submissions s ON h.submission_id=s.id WHERE s.form_id=?')->execute([$formId]);
+            $pdo->prepare('DELETE FROM cms_form_submissions WHERE form_id=?')->execute([$formId]);
+            $pdo->prepare('DELETE FROM cms_forms WHERE id=?')->execute([$formId]);
+        }
+        if ($adminId) {
+            $pdo->prepare('DELETE FROM cms_log WHERE user_id = ?')->execute([$adminId]);
+            $pdo->prepare('DELETE FROM cms_users WHERE id = ?')->execute([$adminId]);
+        }
+        if (is_file($file)) {
+            unlink($file);
+        }
+    }
+    return $issues;
+}
+
+/** @return list<string> */
 function rc2ChatInboxHttpChecks(PDO $pdo, string $baseUrl): array
 {
     $issues = [];

@@ -731,6 +731,7 @@ try {
     httpIntegrationPrintResult('rc2_comment_moderation_http', rc2CommentModerationHttpChecks($pdo, $baseUrl), $failures);
     httpIntegrationPrintResult('rc2_contact_inbox_http', rc2ContactInboxHttpChecks($pdo, $baseUrl), $failures);
     httpIntegrationPrintResult('rc2_chat_inbox_http', rc2ChatInboxHttpChecks($pdo, $baseUrl), $failures);
+    httpIntegrationPrintResult('rc2_forms_inbox_http', rc2FormsInboxHttpChecks($pdo, $baseUrl), $failures);
     $pdo->exec(
         "CREATE TABLE IF NOT EXISTS cms_admin_shortcuts (
             id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -4482,6 +4483,7 @@ try {
         $baseUrl . BASE_URL . '/admin/form_submission_bulk.php',
         [
             'csrf_token' => extractHiddenInputValue($formSubmissionsBulkErrorPage['body'], 'csrf_token'),
+            'submission_review' => [$formSubmissionsCsvSubmissionId => extractHiddenInputValue($formSubmissionsBulkErrorPage['body'], 'submission_review[' . $formSubmissionsCsvSubmissionId . ']')],
             'form_id' => (string)$formSubmissionsCsvFormId,
             'redirect' => $formSubmissionsBulkRedirect,
             'action' => 'delete',
@@ -4654,6 +4656,7 @@ try {
         $baseUrl . BASE_URL . '/admin/form_submission_delete.php',
         [
             'csrf_token' => extractHiddenInputValue($formSubmissionDeleteDetailErrorPage['body'], 'csrf_token'),
+            'submission_review' => extractHiddenInputValue($formSubmissionDeleteDetailErrorPage['body'], 'submission_review'),
             'id' => (string)$formSubmissionDeleteId,
             'form_id' => (string)$formSubmissionsCsvFormId,
             'redirect' => $formSubmissionDeleteRedirect,
@@ -9313,7 +9316,7 @@ try {
                 || !str_contains($formReplyDetail['body'], 'href="https://github.com/owner/repo/issues/123"')
                 || !str_contains($formReplyDetail['body'], 'name="confirm_form_submission_reply_send_' . $issuePresetSubmissionId . '"')
                 || !str_contains($formReplyDetail['body'], 'id="form-submission-reply-review-' . $issuePresetSubmissionId . '"')
-                || !str_contains($formReplyDetail['body'], 'odpověď se uloží do interní historie')) {
+                || !str_contains($formReplyDetail['body'], 'do interní historie se uloží příjemce a předmět')) {
                 $formPresetIssues[] = 'detail odpovědi Form Builderu nezobrazil review odeslání e-mailu';
             } else {
                 $formReplySubject = 'Re: HTTP issue bridge validation';
@@ -9399,6 +9402,8 @@ try {
                     $baseUrl . BASE_URL . '/admin/form_submission_reply.php',
                     [
                         'csrf_token' => $formReplyCsrf,
+                        'form_id' => extractHiddenInputValue($formConfirmReplyDetail['body'], 'form_id'),
+                        'reply_review' => extractHiddenInputValue($formConfirmReplyDetail['body'], 'reply_review'),
                         'id' => (string)$issuePresetSubmissionId,
                         'redirect' => BASE_URL . '/admin/form_submission.php?id=' . $issuePresetSubmissionId,
                         'subject' => $formReplySubject,
@@ -9653,6 +9658,7 @@ try {
         [
             'csrf_token' => extractHiddenInputValue($formDeleteErrorPage['body'], 'csrf_token'),
             'id' => (string)$deleteFormId,
+            'form_delete_review_' . $deleteFormId => extractHiddenInputValue($formDeleteErrorPage['body'], 'form_delete_review_' . $deleteFormId),
             'redirect' => BASE_URL . '/admin/forms.php',
             'confirm_form_delete_' . $deleteFormId => '1',
         ],

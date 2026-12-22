@@ -1,5 +1,20 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Příchozí odpovědi formulářů, 2026-12-22
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-174 | P1 | Hromadná změna přijala i ID jiného formuláře, přílohy mazala před zápisem. | Celý výběr se ověřuje pod zámkem. Změny a historie tvoří jednu transakci, soubory se uklízejí až po potvrzení. |
+| RC2-175 | P1 | Při práci ve dvou kartách mohl správce přepsat změny nebo znovu odeslat e-mail. | Kontrola revize včetně historie, příjemce a webhooku, obnova textu bez potvrzení. Doručení e-mailu a zápis do databáze nelze zaručit jednou atomickou operací. |
+| RC2-176 | P1 | Webhooky mimo GitHub předávaly interní poznámku a hash IP. | Obě pole odstraněna ze společného datového přenosu. Změna smlouvy pro napojené služby. |
+| RC2-177 | P2 | Návrat a CSV zapomínaly explicitní stav Všechny, počty ignorovaly další filtry. | Stránkování v databázi, počty po filtraci, export celého filtru až po potvrzení. |
+| RC2-178 | P2 | Bez skriptů nebyly hromadné akce dostupné. Změna výběru ponechávala staré potvrzení. | Aktivní tlačítka v HTML, potvrzení se při změně výběru a návratu z historie ruší, pojmenované řádky a oblast tabulky. |
+| RC2-179 | P2 | Neplatné pořadí přílohy mohlo stáhnout první soubor. | Záporný nebo nečíselný index vrací 404. |
+| RC2-180 | P1 | Veřejná odpověď mohla zůstat bez reference nebo historie. Definice formuláře se ukládala po částech. | Kontrola aktivního formuláře a polí pod zámkem při ukládání odpovědi, transakce pro oba zápisy, oznámení až po potvrzení. |
+| RC2-181 | P1 | Potvrzení smazání formuláře mohlo zahrnout novou odpověď. Odkaz s celkovým počtem otevíral jen nové. | Porovnání rozsahu pod zámkem, při změně nutná nová kontrola. Odkaz otevírá všechny stavy. |
+
+Důkazy: `rc2_forms_inbox_http`, jednotkové testy webhooků a výběru, `build/rc_comment_selection_selftest.js`, runtime audit a [ACR Formuláře](accessibility/modules/forms.md). Bez změny schématu. Skutečné doručení e-mailu a přijetí webhooku je nutné ověřit na cílovém prostředí.
+
 ## Chat a soukromé dotazy, 2026-12-22
 
 | ID | Priorita | Nález | Oprava |

@@ -2,112 +2,87 @@
 
 require_once __DIR__ . '/../db.php';
 requireCapability('content_manage_shared', 'Přístup odepřen.');
+requireModuleEnabled('forms');
+requireHttpMethods(['POST']);
 verifyCsrf();
 
 $formId = inputInt('post', 'form_id');
-$redirect = internalRedirectTarget(
-    trim((string)($_POST['redirect'] ?? '')),
-    $formId !== null ? BASE_URL . '/admin/form_submissions.php?id=' . $formId : BASE_URL . '/admin/forms.php'
-);
-$action = trim((string)($_POST['action'] ?? ''));
-$ids = array_values(array_filter(
-    array_map(static fn ($value): int => (int)$value, (array)($_POST['ids'] ?? [])),
-    static fn (int $value): bool => $value > 0
-));
+$redirect = internalRedirectTarget(is_string($_POST['redirect'] ?? null) ? $_POST['redirect'] : '', BASE_URL . '/admin/forms.php');
+$action = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
+$selection = formInboxSelection($_POST['ids'] ?? null, $_POST['submission_review'] ?? null);
 $bulkActionConfirmed = isset($_POST['confirm_form_submissions_bulk_action'])
-    && (string)$_POST['confirm_form_submissions_bulk_action'] === '1';
-
-if ($ids === []) {
-    header('Location: ' . $redirect);
-    exit;
-}
-
-$statusDefinitions = formSubmissionStatusDefinitions();
-if ($action !== 'delete' && !isset($statusDefinitions[$action])) {
-    header('Location: ' . $redirect);
-    exit;
-}
+    && $_POST['confirm_form_submissions_bulk_action'] === '1';
 
 if (!$bulkActionConfirmed) {
     header('Location: ' . appendUrlQuery($redirect, ['error' => 'bulk_confirm_required']));
     exit;
 }
-
-$pdo = db_connect();
-$placeholders = implode(',', array_fill(0, count($ids), '?'));
-$form = null;
-$fieldsByName = [];
-if ($formId !== null) {
-    $formStmt = $pdo->prepare("SELECT * FROM cms_forms WHERE id = ?");
-    $formStmt->execute([$formId]);
-    $form = $formStmt->fetch() ?: null;
-    if ($form) {
-        $fieldsStmt = $pdo->prepare("SELECT * FROM cms_form_fields WHERE form_id = ? ORDER BY sort_order, id");
-        $fieldsStmt->execute([$formId]);
-        foreach ($fieldsStmt->fetchAll() as $field) {
-            $fieldName = trim((string)($field['name'] ?? ''));
-            if ($fieldName !== '') {
-                $fieldsByName[$fieldName] = $field;
-            }
-        }
-    }
-}
-
-if ($action === 'delete') {
-    $submissionStmt = $pdo->prepare("SELECT id, data FROM cms_form_submissions WHERE id IN ({$placeholders})");
-    $submissionStmt->execute($ids);
-    foreach ($submissionStmt->fetchAll() as $submission) {
-        $submissionData = json_decode((string)($submission['data'] ?? ''), true);
-        formDeleteUploadedFilesFromSubmissionData($submissionData);
-    }
-
-    $pdo->prepare("DELETE FROM cms_form_submission_history WHERE submission_id IN ({$placeholders})")->execute($ids);
-    $deleteStmt = $pdo->prepare("DELETE FROM cms_form_submissions WHERE id IN ({$placeholders})");
-    $deleteStmt->execute($ids);
-    logAction('form_submission_bulk_delete', 'ids=' . implode(',', $ids));
-    header('Location: ' . appendUrlQuery($redirect, ['ok' => 1]));
+if (!$selection || !$formId || ($action !== 'delete' && !isset(formSubmissionStatusDefinitions()[$action]))) {
+    $_SESSION['admin_content_error'] = 'Zkontrolujte výběr odpovědí na aktuální stránce a zvolenou akci. Nic se nezměnilo.';
+    header('Location: ' . $redirect);
     exit;
 }
 
-$statusUpdateParams = array_merge([$action], $ids);
-$statusUpdateStmt = $pdo->prepare(
-    "UPDATE cms_form_submissions
-     SET status = ?, updated_at = NOW()
-     WHERE id IN ({$placeholders})"
-);
-$statusUpdateStmt->execute($statusUpdateParams);
-
-foreach ($ids as $submissionId) {
-    formSubmissionHistoryCreate(
-        $pdo,
-        $submissionId,
-        currentUserId(),
-        'bulk_workflow',
-        'Stav odpovědi byl hromadně změněn na „' . formSubmissionStatusLabel($action) . '“.'
-    );
-
-    if ($form) {
-        $submissionWebhookStmt = $pdo->prepare("SELECT * FROM cms_form_submissions WHERE id = ?");
-        $submissionWebhookStmt->execute([$submissionId]);
-        $submissionRow = $submissionWebhookStmt->fetch() ?: null;
-        if ($submissionRow) {
-            $submissionData = json_decode((string)($submissionRow['data'] ?? ''), true) ?: [];
-            dispatchFormWebhook(
-                $form,
-                'workflow_updated',
-                $submissionRow,
-                $fieldsByName,
-                $submissionData,
-                [
-                    'bulk' => true,
-                    'status' => $action,
-                ]
+$pdo = db_connect();
+$changed = [];
+try {
+    $pdo->beginTransaction();
+    $inbox = lockFormInbox($pdo, $formId, $selection);
+    if ($inbox === null) {
+        $pdo->rollBack();
+        $_SESSION['admin_content_error'] = 'Některá odpověď se změnila, není dostupná nebo patří jinému formuláři. Nic se nezměnilo. Vyberte odpovědi znovu.';
+        header('Location: ' . $redirect);
+        exit;
+    }
+    if ($action === 'delete') {
+        $changed = $inbox['rows'];
+        $ids = array_keys($changed);
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $pdo->prepare("DELETE FROM cms_form_submission_history WHERE submission_id IN ($marks)")->execute($ids);
+        $stmt = $pdo->prepare("DELETE FROM cms_form_submissions WHERE form_id = ? AND id IN ($marks)");
+        $stmt->execute([$formId, ...$ids]);
+        if ($stmt->rowCount() !== count($ids)) {
+            throw new RuntimeException('Unexpected form delete count');
+        }
+        logAction('form_submission_bulk_delete', 'form_id=' . $formId . ' ids=' . implode(',', $ids));
+    } else {
+        $stmt = $pdo->prepare('UPDATE cms_form_submissions SET status = ?, updated_at = NOW() WHERE id = ? AND form_id = ?');
+        foreach ($inbox['rows'] as $id => $row) {
+            if ($row['status'] === $action) {
+                continue;
+            }
+            $stmt->execute([$action, $id, $formId]);
+            formSubmissionHistoryCreate(
+                $pdo,
+                $id,
+                currentUserId(),
+                'bulk_workflow',
+                'Stav odpovědi byl hromadně změněn na „' . formSubmissionStatusLabel($action) . '“.'
             );
+            $changed[$id] = array_merge($row, ['status' => $action, 'updated_at' => date('Y-m-d H:i:s')]);
+        }
+        if ($changed) {
+            logAction('form_submission_bulk_update', 'status=' . $action . ' ids=' . implode(',', array_keys($changed)));
         }
     }
+    $pdo->commit();
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    $_SESSION['admin_content_error'] = 'Hromadnou akci se nepodařilo dokončit. Zkontrolujte stav odpovědí.';
+    header('Location: ' . $redirect);
+    exit;
 }
 
-logAction('form_submission_bulk_update', 'status=' . $action . ' ids=' . implode(',', $ids));
-
+foreach ($changed as $row) {
+    if ($action === 'delete') {
+        formDeleteUploadedFilesFromSubmissionData(json_decode((string)$row['data'], true));
+    } else {
+        formInboxNotify($inbox['form'], 'workflow_updated', $row, $inbox['fields'], ['bulk' => true, 'status' => $action]);
+    }
+}
+$_SESSION['admin_content_status'] = !$changed ? 'Všechny vybrané odpovědi už mají zvolený stav.'
+    : ($action === 'delete' ? 'Počet smazaných odpovědí: ' : 'Počet změněných odpovědí: ') . count($changed) . '.';
 header('Location: ' . appendUrlQuery($redirect, ['ok' => 1]));
 exit;

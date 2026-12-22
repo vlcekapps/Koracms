@@ -23,6 +23,8 @@ Audit 2026-09-05 opravil potvrzené P1 problémy: autosave mohl zaměnit perex a
 
 ## Kontakt a zpracování zpráv, 2026-12-22
 
+RC2-174 až RC2-181: [Odpovědi formulářů](modules/forms.md). **P2, ručně ověřit:** klávesnicí a v NVDA návrat z detailu na druhou stranu, oznámení změny výběru a konfliktu dvou karet, čtení návrhu a ovládání tabulky při 400% zvětšení.
+
 RC2-168 až RC2-173: [Chat](modules/chat.md). **P2, ručně ověřit:** čtení nápovědy a chyb, kontext opakovaných ovladačů, návrat z historie, střet dvou karet a přístup k tabulce při zvětšení.
 
 RC2-160 až RC2-166: [opravy a automatické testy](modules/contact.md). **P2, ručně ověřit:** nápovědu témat a chování při zrušení tématu, oznámení potvrzení a konfliktů, fokus při návratu, rozlišení akcí stejných odesílatelů, výběr bez skriptů a tabulky při zvětšení podle [protokolu](manual-test-protocol.md).

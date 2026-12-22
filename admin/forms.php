@@ -29,15 +29,10 @@ try {
 
     $whereSql = $where !== [] ? 'WHERE ' . implode(' AND ', $where) : '';
     $stmt = $pdo->prepare(
-        "SELECT f.id, f.title, f.slug, f.is_active, f.show_in_nav, f.created_at,
-                (SELECT COUNT(*) FROM cms_form_fields WHERE form_id = f.id) AS field_count,
-                (SELECT COUNT(*) FROM cms_form_submissions WHERE form_id = f.id) AS submission_count,
+        "SELECT f.id, f.title, f.slug, f.is_active, f.show_in_nav, f.created_at, f.updated_at,
+                " . formDeleteImpactSql() . ",
                 (SELECT COUNT(*) FROM cms_form_submissions WHERE form_id = f.id AND status = 'new') AS new_submission_count,
-                (SELECT COUNT(*) FROM cms_form_submissions WHERE form_id = f.id AND status IN ('new', 'in_progress')) AS open_submission_count,
-                (SELECT COUNT(*)
-                   FROM cms_form_submission_history h
-                   INNER JOIN cms_form_submissions s ON s.id = h.submission_id
-                  WHERE s.form_id = f.id) AS history_count
+                (SELECT COUNT(*) FROM cms_form_submissions WHERE form_id = f.id AND status IN ('new', 'in_progress')) AS open_submission_count
          FROM cms_forms f
          {$whereSql}
          ORDER BY f.created_at DESC"
@@ -60,6 +55,8 @@ $deleteError = trim((string)($_GET['delete_error'] ?? ''));
 $deleteErrorFormId = inputInt('get', 'delete_error_id');
 $deleteErrorMessage = match ($deleteError) {
     'confirm_required' => 'Formulář nejde smazat bez potvrzení kontroly dopadu. U pole Potvrzení smazání je konkrétní nápověda.',
+    'changed' => 'Formulář, odpovědi nebo historie se mezitím změnily. Nic nebylo smazáno. Zkontrolujte aktuální počty a znovu potvrďte smazání.',
+    'failed' => 'Smazání se nepodařilo dokončit. Zkontrolujte aktuální stav formuláře.',
     'invalid' => 'Formulář nejde smazat, protože už není dostupný. Vyberte formulář ze seznamu znovu.',
     default => '',
 };
@@ -155,12 +152,13 @@ adminHeader('Formuláře');
           <td class="actions">
             <a href="form_form.php?id=<?= $formId ?>" class="btn">Upravit</a>
             <?php if ((int)$form['submission_count'] > 0): ?>
-              <a href="form_submissions.php?id=<?= $formId ?>">Odpovědi (<?= (int)$form['submission_count'] ?>)</a>
+              <a href="form_submissions.php?id=<?= $formId ?>&amp;status=all">Odpovědi (<?= (int)$form['submission_count'] ?>)<span class="sr-only">: <?= h((string)$form['title']) ?></span></a>
             <?php endif; ?>
             <a href="<?= h(formPublicPath($form)) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
             <form action="form_delete.php" method="post" class="admin-inline-form" novalidate<?= $deleteHasError ? ' aria-describedby="form-delete-error"' : '' ?>>
               <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
               <input type="hidden" name="id" value="<?= $formId ?>">
+              <input type="hidden" name="form_delete_review_<?= $formId ?>" value="<?= h(formDeleteReview($form)) ?>">
               <input type="hidden" name="redirect" value="<?= h($currentRedirect) ?>">
               <fieldset class="admin-inline-fieldset">
                 <legend class="sr-only">Smazání formuláře <?= h((string)$form['title']) ?></legend>

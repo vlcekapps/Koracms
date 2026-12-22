@@ -3,12 +3,13 @@
 require_once __DIR__ . '/../db.php';
 $isHeadRequest = requireReadOnlyHttpMethod();
 requireCapability('content_manage_shared', 'Přístup odepřen.');
+requireModuleEnabled('forms');
 
 $submissionId = inputInt('get', 'id');
-$fieldName = trim((string)($_GET['field'] ?? ''));
-$fileIndex = max(0, (int)($_GET['index'] ?? 0));
+$fieldName = is_string($_GET['field'] ?? null) ? trim($_GET['field']) : '';
+$fileIndex = filter_var($_GET['index'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
 
-if ($submissionId === null || $fieldName === '') {
+if ($submissionId === null || $fieldName === '' || $fileIndex === false) {
     sendFileDownloadNotFound('Příloha nebyla nalezena.', $isHeadRequest);
 }
 

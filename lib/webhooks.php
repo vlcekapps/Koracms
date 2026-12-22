@@ -221,11 +221,9 @@ function formWebhookPayload(
             'priority' => normalizeFormSubmissionPriority((string)($submission['priority'] ?? 'medium')),
             'priority_label' => formSubmissionPriorityLabel((string)($submission['priority'] ?? 'medium')),
             'labels' => formSubmissionLabelsFromString((string)($submission['labels'] ?? '')),
-            'internal_note' => trim((string)($submission['internal_note'] ?? '')),
             'summary' => formSubmissionSummary($fieldsByName, $submissionData, 3),
             'created_at' => (string)($submission['created_at'] ?? ''),
             'updated_at' => (string)($submission['updated_at'] ?? ($submission['created_at'] ?? '')),
-            'ip_hash' => trim((string)($submission['ip_hash'] ?? '')),
             'assignee' => formWebhookAssigneePayload($submission),
             'github_issue' => formSubmissionGitHubIssue($submission),
             'admin_url' => siteUrl('/admin/form_submission.php?id=' . (int)($submission['id'] ?? 0) . '&form_id=' . (int)($form['id'] ?? 0)),
@@ -233,9 +231,6 @@ function formWebhookPayload(
         'fields' => $displayValues,
         'context' => $context,
     ];
-    if (in_array($event, ['github_issue_created', 'github_issue_linked'], true)) {
-        unset($payload['submission']['internal_note'], $payload['submission']['ip_hash']);
-    }
     return $payload;
 }
 

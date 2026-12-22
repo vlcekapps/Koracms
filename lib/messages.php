@@ -249,6 +249,141 @@ function inboxReplyErrors(string $subject, string $body): array
     return $errors;
 }
 
+const FORM_INBOX_PAGE_SIZE = 25;
+
+/** Counts and last IDs distinguish replacement rows even when the totals stay the same. */
+function formDeleteImpactSql(): string
+{
+    return "(SELECT COUNT(*) FROM cms_form_fields WHERE form_id = f.id) AS field_count,
+            (SELECT MAX(id) FROM cms_form_fields WHERE form_id = f.id) AS last_field,
+            (SELECT COUNT(*) FROM cms_form_submissions WHERE form_id = f.id) AS submission_count,
+            (SELECT MAX(id) FROM cms_form_submissions WHERE form_id = f.id) AS last_submission,
+            (SELECT COUNT(*) FROM cms_form_submission_history h INNER JOIN cms_form_submissions s ON s.id = h.submission_id
+             WHERE s.form_id = f.id) AS history_count,
+            (SELECT MAX(h.id) FROM cms_form_submission_history h INNER JOIN cms_form_submissions s ON s.id = h.submission_id
+             WHERE s.form_id = f.id) AS last_history";
+}
+
+/** @param array<string,mixed> $form */
+function formDeleteReview(array $form): string
+{
+    $snapshot = [];
+    foreach (['id', 'slug', 'title', 'updated_at', 'field_count', 'last_field', 'submission_count', 'last_submission', 'history_count', 'last_history'] as $key) {
+        $snapshot[] = (string)($form[$key] ?? '');
+    }
+    return hash('sha256', serialize($snapshot));
+}
+
+/**
+ * Include the last history entry: even two replies within one second are distinct.
+ * @param array<string,mixed> $form
+ * @param array<string,mixed> $row
+ */
+function formInboxReview(array $form, array $row, ?string $recipient = null): string
+{
+    $event = $recipient === null ? 'workflow_updated' : 'reply_sent';
+    $snapshot = [(int)$form['id'], $event, $recipient, githubIssueWebhookReview($form, $event, (int)$row['id'])];
+    foreach (['id', 'history_revision', 'reference_code', 'data', 'status', 'priority', 'labels', 'assigned_user_id', 'internal_note', 'github_issue_url', 'updated_at'] as $key) {
+        $snapshot[] = (string)($row[$key] ?? '');
+    }
+    return hash('sha256', serialize($snapshot));
+}
+
+/** @return array<int,string> */
+function formInboxSelection(mixed $ids, mixed $reviews): array
+{
+    if (!is_array($ids) || !is_array($reviews) || count($ids) > FORM_INBOX_PAGE_SIZE) {
+        return [];
+    }
+    $selection = [];
+    foreach ($ids as $raw) {
+        if (!is_int($raw) && !is_string($raw)) {
+            return [];
+        }
+        $id = (int)$raw;
+        if ($id < 1 || (string)$id !== (string)$raw || isset($selection[$id])
+            || !is_string($reviews[$id] ?? null) || !preg_match('/^[a-f0-9]{64}$/D', $reviews[$id])) {
+            return [];
+        }
+        $selection[$id] = $reviews[$id];
+    }
+    return $selection;
+}
+
+/**
+ * Lock the parent first, then verify the entire selection before any side effects.
+ * @param array<int,string> $selection
+ * @return array{form:array<string,mixed>,rows:array<int,array<string,mixed>>,fields:array<string,array<string,mixed>>,recipient:string}|null
+ */
+function lockFormInbox(PDO $pdo, int $formId, array $selection, bool $reply = false): ?array
+{
+    if (!$pdo->inTransaction() || $formId < 1 || !$selection || ($reply && count($selection) !== 1)) {
+        return null;
+    }
+    $stmt = $pdo->prepare('SELECT * FROM cms_forms WHERE id = ? FOR UPDATE');
+    $stmt->execute([$formId]);
+    $form = $stmt->fetch();
+    if (!$form) {
+        return null;
+    }
+    $marks = implode(',', array_fill(0, count($selection), '?'));
+    $stmt = $pdo->prepare(
+        "SELECT s.*, (SELECT COALESCE(MAX(h.id),0) FROM cms_form_submission_history h WHERE h.submission_id = s.id) AS history_revision
+         FROM cms_form_submissions s WHERE s.form_id = ? AND s.id IN ($marks) ORDER BY s.id FOR UPDATE"
+    );
+    $stmt->execute([$formId, ...array_keys($selection)]);
+    $rows = [];
+    foreach ($stmt->fetchAll() as $row) {
+        $rows[(int)$row['id']] = $row;
+    }
+    if (count($rows) !== count($selection)) {
+        return null;
+    }
+    $fields = [];
+    $stmt = $pdo->prepare('SELECT * FROM cms_form_fields WHERE form_id = ? ORDER BY sort_order, id FOR UPDATE');
+    $stmt->execute([$formId]);
+    foreach ($stmt->fetchAll() as $field) {
+        $fields[trim((string)$field['name'])] = $field;
+    }
+    $recipient = '';
+    foreach ($rows as $id => $row) {
+        if ($reply) {
+            $data = json_decode((string)$row['data'], true);
+            $address = formSubmissionRecipient($form, $fields, is_array($data) ? $data : []);
+            $recipient = (string)($address['email'] ?? '');
+            if ($recipient === '') {
+                return null;
+            }
+        }
+        if (!hash_equals(formInboxReview($form, $row, $reply ? $recipient : null), $selection[$id])) {
+            return null;
+        }
+    }
+    return ['form' => $form, 'rows' => $rows, 'fields' => $fields, 'recipient' => $recipient];
+}
+
+/**
+ * @param array<string,mixed> $form
+ * @param array<string,mixed> $row
+ * @param array<string,array<string,mixed>> $fields
+ * @param array<string,mixed> $context
+ */
+function formInboxNotify(array $form, string $event, array $row, array $fields, array $context): void
+{
+    if (githubIssueWebhookReview($form, $event, (int)$row['id']) === '') {
+        return;
+    }
+    $data = json_decode((string)$row['data'], true);
+    try {
+        if (dispatchFormWebhook($form, $event, $row, $fields, is_array($data) ? $data : [], $context)) {
+            return;
+        }
+    } catch (Throwable $e) {
+        error_log('Form webhook failed for submission ' . (int)$row['id']);
+    }
+    $_SESSION['admin_content_error'] = 'Akce proběhla, ale doručení webhooku se nepodařilo ověřit. Akci neopakujte, zkontrolujte externí službu.';
+}
+
 function contactTopicSlug(string $value): string
 {
     return slugify($value);

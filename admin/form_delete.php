@@ -12,7 +12,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 verifyCsrf();
 
 $id = inputInt('post', 'id');
-$redirect = internalRedirectTarget($_POST['redirect'] ?? '', BASE_URL . '/admin/forms.php');
+$redirect = internalRedirectTarget(is_string($_POST['redirect'] ?? null) ? $_POST['redirect'] : '', BASE_URL . '/admin/forms.php');
 
 $redirectWithDeleteState = static function (array $params) use ($redirect): void {
     header('Location: ' . appendUrlQuery($redirect, $params));
@@ -23,45 +23,34 @@ if ($id === null) {
     $redirectWithDeleteState(['delete_error' => 'invalid']);
 }
 
-$pdo = db_connect();
-$formStmt = $pdo->prepare(
-    "SELECT f.id, f.title, f.slug,
-            (SELECT COUNT(*) FROM cms_form_fields WHERE form_id = f.id) AS field_count,
-            (SELECT COUNT(*) FROM cms_form_submissions WHERE form_id = f.id) AS submission_count,
-            (SELECT COUNT(*)
-               FROM cms_form_submission_history h
-               INNER JOIN cms_form_submissions s ON s.id = h.submission_id
-              WHERE s.form_id = f.id) AS history_count
-     FROM cms_forms f
-     WHERE f.id = ?"
-);
-$formStmt->execute([$id]);
-$form = $formStmt->fetch();
-if (!$form) {
-    $redirectWithDeleteState(['delete_error' => 'invalid', 'delete_error_id' => $id]);
-}
-
 $confirmFieldName = 'confirm_form_delete_' . $id;
 $confirmedFormDelete = isset($_POST[$confirmFieldName])
-    && (string)$_POST[$confirmFieldName] === '1';
+    && $_POST[$confirmFieldName] === '1';
 if (!$confirmedFormDelete) {
     $redirectWithDeleteState(['delete_error' => 'confirm_required', 'delete_error_id' => $id]);
 }
 
-$submissionIdsStmt = $pdo->prepare("SELECT id, data FROM cms_form_submissions WHERE form_id = ?");
-$submissionIdsStmt->execute([$id]);
-$submissionRows = $submissionIdsStmt->fetchAll();
-$submissionIds = [];
-foreach ($submissionRows as $submission) {
-    $submissionIds[] = (int)($submission['id'] ?? 0);
-}
-
-$pdo->beginTransaction();
+$review = $_POST['form_delete_review_' . $id] ?? null;
+$pdo = db_connect();
 try {
-    if ($submissionIds !== []) {
-        $placeholders = implode(',', array_fill(0, count($submissionIds), '?'));
-        $pdo->prepare("DELETE FROM cms_form_submission_history WHERE submission_id IN ({$placeholders})")->execute($submissionIds);
+    $pdo->beginTransaction();
+    $lock = $pdo->prepare('SELECT id FROM cms_forms WHERE id = ? FOR UPDATE');
+    $lock->execute([$id]);
+    if (!$lock->fetchColumn()) {
+        $pdo->rollBack();
+        $redirectWithDeleteState(['delete_error' => 'invalid', 'delete_error_id' => $id]);
     }
+    $submissionIdsStmt = $pdo->prepare("SELECT id, data FROM cms_form_submissions WHERE form_id = ? ORDER BY id FOR UPDATE");
+    $submissionIdsStmt->execute([$id]);
+    $submissionRows = $submissionIdsStmt->fetchAll();
+    $formStmt = $pdo->prepare("SELECT f.id, f.title, f.slug, f.updated_at, " . formDeleteImpactSql() . " FROM cms_forms f WHERE f.id = ?");
+    $formStmt->execute([$id]);
+    $form = $formStmt->fetch();
+    if (!$form || !is_string($review) || !hash_equals(formDeleteReview($form), $review)) {
+        $pdo->rollBack();
+        $redirectWithDeleteState(['delete_error' => 'changed', 'delete_error_id' => $id]);
+    }
+    $pdo->prepare('DELETE h FROM cms_form_submission_history h INNER JOIN cms_form_submissions s ON s.id = h.submission_id WHERE s.form_id = ?')->execute([$id]);
     $pdo->prepare("DELETE FROM cms_form_submissions WHERE form_id = ?")->execute([$id]);
     $pdo->prepare("DELETE FROM cms_form_fields WHERE form_id = ?")->execute([$id]);
     $pdo->prepare("DELETE FROM cms_forms WHERE id = ?")->execute([$id]);
@@ -77,7 +66,7 @@ try {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
-    throw $e;
+    $redirectWithDeleteState(['delete_error' => 'failed', 'delete_error_id' => $id]);
 }
 
 foreach ($submissionRows as $submission) {

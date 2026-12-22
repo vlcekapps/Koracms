@@ -306,7 +306,7 @@ Moduly se zapínají a vypínají v administraci: **Obecná nastavení → Sprá
 | **Recepty** | Strukturované recepty s přesnými množstvími, přepočtem porcí, nákupním seznamem, vratnou historií postupu, veřejnými filtry, Recipe JSON-LD a kuchařkou EPUB |
 | **Ankety** | Jedno- i vícevýběrové hlasování s plánováním, řízenou viditelností výsledků, CSV exportem, fulltextem, slug URL, SEO fallbacky a revizemi |
 | **Znalostní báze** | FAQ s veřejnými kategoriemi, hledáním, stránkováním, SEO, zpětnou vazbou a FAQPage strukturovanými daty |
-| **Formuláře** | Form Builder s přílohami, podmínkami, helpdesk workflow, webhooky a GitHub issue bridge |
+| **Formuláře** | Form Builder s přílohami, podmínkami, stránkovaným přehledem odpovědí, kontrolou souběžných změn, exportem celého filtru, webhooky a GitHub issue bridge |
 | **Vývěska** | Úřední deska s typem položky, datem vyvěšení, připnutím, filtrováním, archivem, kategoriovými landing stránkami, evidencí zveřejnění a bezpečným odběrem |
 | **Rezervace** | Zdroje, kategorie, lokality, kalendáře, schvalování, připomínky, ICS pozvánky, historie změn a storno přes token |
 | **Statické stránky** | Vlastní stránky se slug URL, volitelným zobrazením v navigaci a blogovými stránkami se slugem unikátním jen v rámci konkrétního blogu |

@@ -217,6 +217,14 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 
 Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
 
+### Odpovědi formulářů (RC2-174 až RC2-181)
+
+1. V NVDA a Firefoxu projděte klávesnicí filtr Všechny, druhou stránku, detail a návrat. Porovnejte počty a rozsah kontroly CSV. Ověřte pojmenování tlačítek v různých řádcích.
+2. S JavaScriptem změňte výběr po potvrzení a vraťte se historií prohlížeče. Potvrzení musí být zrušené. Bez JavaScriptu použijte jednotlivé řádky a odkaz zpět k akcím.
+3. V druhé kartě změňte stav nebo adresáta. Ověřte čitelnost chyby, dostupnost návrhu a nutnost nové kontroly. Neposílejte poštu reálným návštěvníkům.
+4. Při 200 a 400 % a šířce 320 CSS px zkontrolujte viditelnost fokusu a vodorovný posun v oblasti tabulky.
+5. Na testovacím formuláři otevřete přehled, ve druhé relaci odešlete odpověď a zkuste staré potvrzení odstranění formuláře. Ověřte oznámení chyby i dostupnost nové odpovědi. Při řízeném pozastavení zápisu veřejné odpovědi změňte pole před získáním zámku a ověřte pokyn k zachování textu.
+
 ### Chat a soukromé dotazy (RC2-168 až RC2-173)
 
 1. V NVDA s Firefoxem vyberte soukromý dotaz, nechte prázdný e-mail a odešlete. Ověřte souhrn, konkrétní chybu při návratu na pole, zachovaný text i soukromý režim.

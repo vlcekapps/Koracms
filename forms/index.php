@@ -169,7 +169,7 @@ $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 $isEmbedded = (string)($_GET['embed'] ?? '') === '1';
 
-$slug = formSlug(trim($_GET['slug'] ?? ''));
+$slug = formSlug(is_string($_GET['slug'] ?? null) ? trim($_GET['slug']) : '');
 $id = inputInt('get', 'id');
 
 if ($slug === '' && $id === null) {
@@ -407,11 +407,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $savedSubmission = null;
             $submissionPriority = formSubmissionInferPriority($fieldsByName, $submissionData);
             try {
+                $pdo->beginTransaction();
+                $currentForm = $pdo->prepare("SELECT * FROM cms_forms WHERE id = ? AND is_active = 1 FOR UPDATE");
+                $currentForm->execute([(int)$form['id']]);
+                $currentFields = $pdo->prepare("SELECT * FROM cms_form_fields WHERE form_id = ? ORDER BY sort_order, id FOR UPDATE");
+                $currentFields->execute([(int)$form['id']]);
+                if ($currentForm->fetch() !== $form || $currentFields->fetchAll() !== $fields) {
+                    throw new DomainException('Form changed during submission');
+                }
                 $pdo->prepare(
                     "INSERT INTO cms_form_submissions (form_id, data, ip_hash, priority, labels) VALUES (?, ?, ?, ?, '')"
                 )->execute([
                     (int)$form['id'],
-                    json_encode($submissionData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                    json_encode($submissionData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
                     $ipHash,
                     $submissionPriority,
                 ]);
@@ -435,7 +443,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'created',
                     'Odpověď byla přijata přes veřejný formulář.'
                 );
-            } catch (\PDOException $e) {
+                $pdo->commit();
+            } catch (DomainException $e) {
+                $pdo->rollBack();
+                $errors[] = 'Formulář se mezitím změnil nebo již není dostupný. Odpověď se neuložila. Před obnovením stránky si zkopírujte rozepsaný text.';
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
                 koraLog('warning', 'public form submission insert failed', [
                     'form_id' => (int)$form['id'],
                     'exception' => $e,

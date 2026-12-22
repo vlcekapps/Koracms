@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/layout.php';
 requireCapability('content_manage_shared', 'Přístup odepřen.');
+requireModuleEnabled('forms');
 
 /**
  * @param array<string, mixed> $field
@@ -72,7 +73,7 @@ $formId = inputInt('get', 'form_id');
 $defaultRedirect = $formId !== null
     ? BASE_URL . '/admin/form_submissions.php?id=' . $formId
     : BASE_URL . '/admin/forms.php';
-$redirect = internalRedirectTarget(trim((string)($_GET['redirect'] ?? '')), $defaultRedirect);
+$redirect = internalRedirectTarget(is_string($_GET['redirect'] ?? null) ? trim($_GET['redirect']) : '', $defaultRedirect);
 
 if ($submissionId === null) {
     header('Location: ' . $redirect);
@@ -81,6 +82,7 @@ if ($submissionId === null) {
 
 $submissionStmt = $pdo->prepare(
     "SELECT s.*,
+            (SELECT COALESCE(MAX(h.id),0) FROM cms_form_submission_history h WHERE h.submission_id = s.id) AS history_revision,
             f.title AS form_title,
             f.slug AS form_slug,
             f.is_active AS form_is_active,
@@ -102,7 +104,7 @@ $submissionStmt = $pdo->prepare(
 $submissionStmt->execute([$submissionId]);
 $submission = $submissionStmt->fetch() ?: null;
 
-if (!$submission) {
+if (!$submission || (isset($_GET['form_id']) && (int)$submission['form_id'] !== $formId)) {
     header('Location: ' . $redirect);
     exit;
 }
@@ -161,7 +163,11 @@ $formMeta = [
     'webhook_url' => (string)($submission['form_webhook_url'] ?? ''),
     'webhook_events' => (string)($submission['form_webhook_events'] ?? ''),
 ];
-$replyWebhookEnabled = formWebhookWantsEvent($formMeta, 'reply_sent');
+$review = formInboxReview($formMeta, $submission);
+$workflowDraft = $_SESSION['form_inbox_draft'][$submissionId] ?? null;
+unset($_SESSION['form_inbox_draft'][$submissionId]);
+$replyWebhookEnabled = githubIssueWebhookReview($formMeta, 'reply_sent', $submissionId) !== '';
+$replyReview = formInboxReview($formMeta, $submission, (string)($replyRecipient['email'] ?? ''));
 $githubIssueDraftRepository = githubIssueBridgeRepository();
 $githubIssueDraftLabels = githubIssueLabelsCsv(githubIssueLabelsFromSubmission($submission));
 $githubIssueDraftTitle = githubIssueDefaultTitle($formMeta, $submission, $fieldsByName, $submissionData);
@@ -170,14 +176,14 @@ $linkedIssue = formSubmissionGitHubIssue($submission);
 $invalidIssueLink = $linkedIssue === null && formSubmissionHasGitHubIssueData($submission);
 $currentAdminUserId = currentUserId();
 $canManageFormIntegrations = currentUserHasCapability('settings_manage');
-$replyStatus = trim((string)($_GET['reply'] ?? ''));
+$replyStatus = is_string($_GET['reply'] ?? null) ? $_GET['reply'] : '';
 $replyConfirmField = 'confirm_form_submission_reply_send_' . $submissionId;
 $replyConfirmId = 'confirm-form-submission-reply-send-' . $submissionId;
 $replyReviewId = 'form-submission-reply-review-' . $submissionId;
 $replyConfirmErrorId = 'confirm-form-submission-reply-send-' . $submissionId . '-error';
 $replyFormErrorId = 'form-submission-reply-form-error';
 $replyFlash = adminReplyFlashPull('form_submission', $submissionId);
-$replyHasFlash = in_array($replyStatus, ['invalid', 'confirm_required', 'failed'], true) && $replyFlash !== [];
+$replyHasFlash = in_array($replyStatus, ['invalid', 'confirm_required', 'failed', 'conflict', 'uncertain'], true) && $replyFlash !== [];
 $replyFlashErrorFields = $replyHasFlash ? $replyFlash['error_fields'] : [];
 $replyFieldErrors = match ($replyStatus) {
     'invalid' => $replyFlashErrorFields !== [] ? $replyFlashErrorFields : ['reply_subject', 'reply_message'],
@@ -188,7 +194,7 @@ if ($replyHasFlash) {
     $replySubject = (string)$replyFlash['subject'];
     $replyMessage = (string)$replyFlash['message'];
 }
-$replyHasFormError = in_array($replyStatus, ['invalid', 'confirm_required', 'failed'], true);
+$replyHasFormError = in_array($replyStatus, ['invalid', 'confirm_required', 'failed', 'conflict', 'uncertain'], true);
 $issueStatus = is_string($_GET['issue'] ?? null) ? trim($_GET['issue']) : '';
 $issueConfirmField = 'confirm_form_submission_issue_create_' . $submissionId;
 $issueConfirmId = 'confirm-form-submission-issue-create-' . $submissionId;
@@ -222,7 +228,7 @@ $existingIssueFieldErrors = match ($issueStatus) {
     'link_confirm_required' => [$linkConfirmField],
     default => [],
 };
-$replyFieldErrorMessages = [
+$replyFieldErrorMessages = inboxReplyErrors($replySubject, $replyMessage) + [
     'reply_subject' => 'Zadejte předmět odpovědi, aby příjemce poznal, k jakému hlášení se vracíte.',
     'reply_message' => 'Doplňte text odpovědi. Nestačí prázdná zpráva.',
     $replyConfirmField => 'Před odesláním potvrďte, že jste zkontrolovali příjemce, předmět, text a uvedené externí účinky.',
@@ -235,10 +241,12 @@ $issueFieldErrorMessages = [
     $linkConfirmField => 'Potvrďte kontrolu adresy a odeslání údajů externí službě.',
     $issueConfirmField => 'Před přímým odesláním potvrďte kontrolu repozitáře, názvu, textu, štítků a uvedených externích účinků.',
 ];
-$deleteError = trim((string)($_GET['delete_error'] ?? ''));
+$deleteError = is_string($_GET['delete_error'] ?? null) ? trim($_GET['delete_error']) : '';
 $deleteConfirmError = $deleteError === 'confirm_required';
 $deleteErrorMessage = match ($deleteError) {
     'confirm_required' => 'Odpověď formuláře nejde smazat bez potvrzení kontroly dopadu. U pole Potvrzení smazání je konkrétní nápověda.',
+    'changed' => 'Odpověď se změnila nebo už není dostupná. Nic nebylo smazáno. Zkontrolujte aktuální údaje.',
+    'failed' => 'Smazání se nepodařilo dokončit. Zkontrolujte aktuální stav odpovědi.',
     'invalid' => 'Odpověď formuláře nejde smazat, protože už není dostupná. Vraťte se na seznam odpovědí a vyberte položku znovu.',
     default => '',
 };
@@ -265,6 +273,10 @@ adminHeader('Detail odpovědi formuláře');
   <p id="<?= h($replyFormErrorId) ?>" class="error" role="alert" aria-atomic="true">Odpověď nejde odeslat, protože chybí povinný obsah nebo potvrzení kontroly. U zvýrazněných polí je konkrétní nápověda.</p>
 <?php elseif ($replyStatus === 'confirm_required'): ?>
   <p id="<?= h($replyFormErrorId) ?>" class="error" role="alert" aria-atomic="true">Odpověď nejde odeslat bez potvrzení kontroly příjemce, obsahu a uvedených externích účinků. U pole Potvrzení odeslání je konkrétní nápověda.</p>
+<?php elseif ($replyStatus === 'conflict'): ?>
+  <p id="<?= h($replyFormErrorId) ?>" class="error" role="alert" aria-atomic="true">Odpověď, příjemce nebo nastavení formuláře se změnily. E-mail nebyl odeslán. Než odeslání znovu potvrdíte, zkontrolujte historii a příjemce.</p>
+<?php elseif ($replyStatus === 'uncertain'): ?>
+  <p id="<?= h($replyFormErrorId) ?>" class="error" role="alert" aria-atomic="true">E-mail již mohl odejít. Před opakováním ověřte doručení u příjemce.</p>
 <?php elseif ($replyStatus === 'failed'): ?>
   <p id="<?= h($replyFormErrorId) ?>" class="error" role="alert" aria-atomic="true">Odpověď se nepodařilo odeslat. Rozepsaný obsah zůstal zachovaný; před dalším pokusem jej zkontrolujte a znovu potvrďte odeslání.</p>
 <?php endif; ?>
@@ -406,11 +418,24 @@ adminHeader('Detail odpovědi formuláře');
 </table>
 
 <h2>Rychlé kroky</h2>
+<?php if (githubIssueWebhookReview($formMeta, 'workflow_updated', $submissionId) !== ''): ?>
+  <p>Při změně údajů v rychlých krocích nebo ve workflow odešle webhook údaje z odpovědi na server <?= h($issueWebhookHost) ?>. Interní poznámka se nepřenáší.</p>
+<?php endif; ?>
+<?php if ($workflowDraft !== null): ?>
+  <section aria-labelledby="workflow-draft-heading">
+    <h3 id="workflow-draft-heading">Neuložený text pro porovnání</h3>
+    <p>V editačních polích jsou aktuální uložené údaje. Před odchodem ze stránky si zkopírujte vlastní úpravy.</p>
+    <p>Štítky: <?= h($workflowDraft['labels']) ?></p>
+    <p>Interní poznámka: <?= nl2br(h($workflowDraft['note'])) ?></p>
+  </section>
+<?php endif; ?>
 <div class="button-row">
   <?php if ($currentAdminUserId !== null && (int)($submission['assigned_user_id'] ?? 0) !== (int)$currentAdminUserId): ?>
     <form method="post" action="<?= BASE_URL ?>/admin/form_submission_action.php" class="admin-inline-form">
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <input type="hidden" name="id" value="<?= (int)$submission['id'] ?>">
+      <input type="hidden" name="form_id" value="<?= (int)$formId ?>">
+      <input type="hidden" name="submission_review" value="<?= h($review) ?>">
       <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
       <button type="submit" name="quick_action" value="take" class="btn">Převzít řešení</button>
     </form>
@@ -419,6 +444,8 @@ adminHeader('Detail odpovědi formuláře');
     <form method="post" action="<?= BASE_URL ?>/admin/form_submission_action.php" class="admin-inline-form">
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <input type="hidden" name="id" value="<?= (int)$submission['id'] ?>">
+      <input type="hidden" name="form_id" value="<?= (int)$formId ?>">
+      <input type="hidden" name="submission_review" value="<?= h($review) ?>">
       <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
       <button type="submit" name="quick_action" value="start" class="btn">Označit jako rozpracované</button>
     </form>
@@ -427,6 +454,8 @@ adminHeader('Detail odpovědi formuláře');
     <form method="post" action="<?= BASE_URL ?>/admin/form_submission_action.php" class="admin-inline-form">
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <input type="hidden" name="id" value="<?= (int)$submission['id'] ?>">
+      <input type="hidden" name="form_id" value="<?= (int)$formId ?>">
+      <input type="hidden" name="submission_review" value="<?= h($review) ?>">
       <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
       <button type="submit" name="quick_action" value="resolve" class="btn">Označit jako vyřešené</button>
     </form>
@@ -435,6 +464,8 @@ adminHeader('Detail odpovědi formuláře');
     <form method="post" action="<?= BASE_URL ?>/admin/form_submission_action.php" class="admin-inline-form">
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <input type="hidden" name="id" value="<?= (int)$submission['id'] ?>">
+      <input type="hidden" name="form_id" value="<?= (int)$formId ?>">
+      <input type="hidden" name="submission_review" value="<?= h($review) ?>">
       <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
       <button type="submit" name="quick_action" value="close" class="btn">Uzavřít hlášení</button>
     </form>
@@ -445,6 +476,8 @@ adminHeader('Detail odpovědi formuláře');
 <form method="post" action="<?= BASE_URL ?>/admin/form_submission_action.php">
   <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
   <input type="hidden" name="id" value="<?= (int)$submission['id'] ?>">
+  <input type="hidden" name="form_id" value="<?= (int)$formId ?>">
+  <input type="hidden" name="submission_review" value="<?= h($review) ?>">
   <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
   <fieldset>
     <legend>Workflow hlášení</legend>
@@ -482,8 +515,8 @@ adminHeader('Detail odpovědi formuláře');
       </div>
       <div>
         <label for="submission-labels">Štítky</label>
-        <input type="text" id="submission-labels" name="labels" value="<?= h($normalizedLabels) ?>" class="form-submission-control" aria-describedby="submission-labels-help">
-        <small id="submission-labels-help" class="field-help">Oddělujte je čárkou. Hodí se třeba pro modul, oblast nebo typ požadavku.</small>
+        <input type="text" id="submission-labels" name="labels" maxlength="500" value="<?= h($normalizedLabels) ?>" class="form-submission-control" aria-describedby="submission-labels-help">
+        <small id="submission-labels-help" class="field-help">Nejvýše 500 znaků. Oddělujte je čárkou. Hodí se třeba pro modul, oblast nebo typ požadavku.</small>
       </div>
     </div>
     <div class="form-submission-field--top">
@@ -708,6 +741,8 @@ adminHeader('Detail odpovědi formuláře');
   <form method="post" action="<?= BASE_URL ?>/admin/form_submission_reply.php" novalidate<?= $replyHasFormError ? ' aria-describedby="' . h($replyFormErrorId) . '"' : '' ?>>
     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
     <input type="hidden" name="id" value="<?= (int)$submission['id'] ?>">
+    <input type="hidden" name="form_id" value="<?= (int)$formId ?>">
+    <input type="hidden" name="reply_review" value="<?= h($replyReview) ?>">
     <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
     <fieldset>
       <legend>Obsah e-mailové odpovědi</legend>
@@ -720,14 +755,14 @@ adminHeader('Detail odpovědi formuláře');
       <div class="form-submission-field">
         <label for="reply-message">Text odpovědi</label>
         <textarea id="reply-message" name="message" rows="8" required aria-required="true" class="form-submission-control form-submission-control--md"<?= adminFieldAttributes('reply_message', $replyFieldErrors, [], ['reply-message-help'], 'reply-message-error') ?>><?= h($replyMessage) ?></textarea>
-        <small id="reply-message-help" class="field-help">Tato odpověď se zároveň uloží do interní historie hlášení.</small>
+        <small id="reply-message-help" class="field-help">Do interní historie se uloží příjemce a předmět, nikoli text odpovědi.</small>
         <?php adminRenderFieldError('reply_message', $replyFieldErrors, [], $replyFieldErrorMessages['reply_message'], 'reply-message-error'); ?>
       </div>
     </fieldset>
 
     <fieldset class="admin-fieldset-card admin-fieldset-spaced" aria-describedby="<?= h($replyReviewId) ?>">
       <legend>Kontrola odeslání</legend>
-      <p id="<?= h($replyReviewId) ?>" class="field-help field-help--flush">E-mail se po potvrzení nevratně odešle na <strong><?= h((string)$replyRecipient['email']) ?></strong> a odpověď se uloží do interní historie.<?php if ($replyWebhookEnabled): ?> Současně se do nastavené externí služby odešle webhook události <code>reply_sent</code>.<?php endif; ?> Před odesláním zkontrolujte všechny uvedené účinky.</p>
+      <p id="<?= h($replyReviewId) ?>" class="field-help field-help--flush">E-mail se po potvrzení nevratně odešle na <strong><?= h((string)$replyRecipient['email']) ?></strong> a do interní historie se uloží příjemce a předmět.<?php if ($replyWebhookEnabled): ?> Současně se do nastavené externí služby odešle webhook události <code>reply_sent</code> včetně e-mailu příjemce, předmětu a textu odpovědi na server <?= h($issueWebhookHost) ?>.<?php endif; ?> Před odesláním zkontrolujte všechny uvedené účinky.</p>
       <label for="<?= h($replyConfirmId) ?>" class="admin-checkbox-label">
         <input type="checkbox" id="<?= h($replyConfirmId) ?>" name="<?= h($replyConfirmField) ?>" value="1" required aria-required="true"<?= adminFieldAttributes($replyConfirmField, $replyFieldErrors, [], [$replyReviewId], $replyConfirmErrorId) ?>>
         Potvrzuji, že jsem zkontroloval(a) příjemce, předmět, text a uvedené externí účinky.
@@ -739,6 +774,10 @@ adminHeader('Detail odpovědi formuláře');
       <button type="submit" class="btn btn-primary" data-confirm="Opravdu odeslat tuto odpověď na <?= h((string)$replyRecipient['email']) ?>?">Poslat odpověď</button>
     </div>
   </form>
+<?php elseif ($replyHasFlash): ?>
+  <h2>Rozepsaná odpověď bez dostupného příjemce</h2>
+  <p>Předmět: <?= h($replySubject) ?></p>
+  <p><?= nl2br(h($replyMessage)) ?></p>
 <?php endif; ?>
 
 <h2>Interní historie</h2>
@@ -759,6 +798,7 @@ adminHeader('Detail odpovědi formuláře');
 <form method="post" action="<?= BASE_URL ?>/admin/form_submission_delete.php" class="form-submission-delete-form" novalidate<?= $deleteConfirmError ? ' aria-describedby="form-submission-delete-error"' : '' ?>>
   <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
   <input type="hidden" name="id" value="<?= (int)$submission['id'] ?>">
+  <input type="hidden" name="submission_review" value="<?= h($review) ?>">
   <input type="hidden" name="form_id" value="<?= (int)$formId ?>">
   <input type="hidden" name="redirect" value="<?= h($redirect) ?>">
   <input type="hidden" name="error_redirect" value="<?= h($selfRedirect) ?>">

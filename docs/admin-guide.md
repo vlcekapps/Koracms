@@ -243,7 +243,7 @@ Z detailu odpovědi lze:
 
 **Připojit existující issue.** Správce s oprávněním `settings_manage` zadá např. `https://github.com/vlastnik/projekt/issues/123`. CMS ověří tvar adresy, ne existenci issue. Uloží ji bez parametrů a fragmentu. Bez webhooku pro `github_issue_linked` jde pouze o místní zápis, i bez GitHub tokenu. Při chybě lze adresu opravit, potvrzení se neobnovuje.
 
-**Co odchází webhookem?** Události `github_issue_linked` a `github_issue_created` předávají data původní odpovědi, včetně vyplněných kontaktů a údajů o přílohách, i když je odstraníte z návrhu issue. Interní poznámka a hash IP se u těchto dvou událostí neposílají. Před potvrzením zkontrolujte cíl a obsah odpovědi. Po změně cíle nebo zapnutí webhooku v jiné kartě je potřeba nová kontrola.
+**Co odchází webhookem?** Události `github_issue_linked` a `github_issue_created` předávají data původní odpovědi včetně vyplněných kontaktů a údajů o přílohách, i když je odstraníte z návrhu issue. Před potvrzením zkontrolujte cíl a obsah odpovědi. Po změně cíle nebo zapnutí webhooku v jiné kartě je potřeba nová kontrola.
 
 **Po chybě:** Pokud issue vzniklo, ale vazbu se nepodařilo uložit, zkontrolujte nabídnutou adresu a připojte ji místo dalšího vytváření. Pokud je odkaz již uložen a selhalo jen doručení webhooku, ověřte příjem v cílové službě. Další odeslání nepřepíše vazbu ani nezopakuje webhook.
 
@@ -253,7 +253,17 @@ Z detailu odpovědi lze:
 
 Formulář může po odeslání, změně workflow, odpovědi odesílateli nebo po vytvoření/napojení GitHub issue poslat JSON payload na vlastní endpoint.
 
+**Změna pro integrace:** žádná z těchto událostí neposílá pole `submission.internal_note` ani `submission.ip_hash`. Pokud je příjemce vyžadoval, upravte jej před aktualizací. Vyplněná data formuláře se předávají dál. Událost `reply_sent` obsahuje i adresu, předmět a text e-mailu, zatímco do interní historie se zapisují jen příjemce a předmět. Při chybě webhooku neopakujte již provedenou akci, ověřte doručení v cílové službě.
+
 Webhook URL musí být zadaná jako explicitní veřejná `https://` adresa. CMS z bezpečnostních důvodů nebere holou doménu jako webhook, odmítá interní nebo lokální hosty, jiné schéma než HTTPS, řídicí znaky i URL s uživatelským jménem nebo heslem. Ostatní běžná externí URL pole v administraci mohou holou doménu doplnit na `https://`, ale používají stejný zákaz nebezpečných schémat, protocol-relative adres a přihlašovacích údajů v URL.
+
+### Výběr, souběžná práce a export odpovědí
+
+Odkaz s počtem odpovědí v seznamu formulářů otevře **Všechny** stavy. Při smazání celého formuláře zkontrolujte počet polí, odpovědí a záznamů historie. Pokud od zobrazení přehledu přibyla odpověď, CMS smazání zastaví. Projděte nové odpovědi a teprve poté případně potvrďte smazání znovu. Uložení formuláře i jeho polí proběhne společně. Pokud se nastavení během zpracování veřejné odpovědi změnilo, návštěvník uvidí pokyn zkopírovat si rozepsaný text před obnovením stránky.
+
+Při vstupu z editoru se jako první zobrazí stav **Nové**. Odkaz **Všechny** ponechá ostatní filtry a zahrne i vyřízené odpovědi. Počty u stavů odpovídají právě těmto filtrům. Přehled má nejvýše 25 odpovědí na stránce. Hromadná akce mění jen označené odpovědi na této stránce. Bez JavaScriptu označte řádky jednotlivě a použijte odkaz **Zpět k hromadným akcím**. Po změně výběru znovu potvrďte kontrolu. **CSV zahrne všechny stránky aktuálního filtru**, bez ohledu na zaškrtnuté řádky, včetně interních poznámek.
+
+Pokud někdo odpověď mezitím upravil, obnovte výběr. Při konfliktu se neprovede ani část hromadné akce. V detailu porovnejte neuloženou poznámku a štítky s aktuálními poli, než stránku opustíte. Při změně adresáta nebo cíle webhooku zkontrolujte rozepsaný e-mail a znovu potvrďte odeslání. Pokud nelze ověřit, zda e-mail již odešel, nejprve ověřte doručení, abyste neposlali kopii.
 
 ### Hotové šablony formulářů
 

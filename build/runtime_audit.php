@@ -11872,7 +11872,7 @@ $adminBulkSelectLabelExpectations = [
     'admin/events.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
     'admin/faq.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
     'admin/food.php' => ['<label for="check-all-<?= h($type) ?>" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all-<?= h($type) ?>" data-check-all="bulk-form">'],
-    'admin/form_submissions.php' => ['<label for="form-submissions-check-all" class="sr-only">Vybrat všechny odpovědi formuláře</label><input type="checkbox" id="form-submissions-check-all" form="form-submission-bulk-form">'],
+    'admin/form_submissions.php' => ['<label for="form-submissions-check-all" class="sr-only">Vybrat všechny odpovědi formuláře na této stránce</label><input type="checkbox" id="form-submissions-check-all" form="form-submission-bulk-form" aria-describedby="form-selection-help">'],
     'admin/gallery_albums.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
     'admin/gallery_photos.php' => ['<label for="gallery-photos-check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="gallery-photos-check-all" class="bulk-select-all">'],
     'admin/news.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
@@ -16066,12 +16066,10 @@ foreach ([
     'form submission reply detail' => $formSubmissionDetailSource,
 ] as $adminReplyDetailLabel => $adminReplyDetailSource) {
     foreach ([
-        $adminReplyDetailLabel !== 'form submission reply detail' ? '$replyStatus = is_string($_GET[\'reply\']' : '$replyStatus = trim((string)($_GET[\'reply\'] ?? \'\'));',
+        '$replyStatus = is_string($_GET[\'reply\']',
         'adminReplyFlashPull(',
         '\'confirm_required\' =>',
-        $adminReplyDetailLabel !== 'form submission reply detail'
-            ? '$replyHasFormError = in_array($replyStatus, [\'invalid\', \'confirm_required\', \'failed\', \'conflict\', \'uncertain\'], true);'
-            : '$replyHasFormError = in_array($replyStatus, [\'invalid\', \'confirm_required\', \'failed\'], true);',
+        '$replyHasFormError = in_array($replyStatus, [\'invalid\', \'confirm_required\', \'failed\', \'conflict\', \'uncertain\'], true);',
         $adminReplyDetailLabel === 'contact reply detail' ? 'contactReplyErrors($replySubjectValue, $replyMessageValue)' : '\'reply_subject\' => \'Zadejte předmět odpovědi, aby příjemce poznal,',
         $adminReplyDetailLabel === 'contact reply detail' ? 'name="inbox_revision"' : '\'reply_message\' => \'Doplňte text odpovědi. Nestačí prázdná zpráva.\',',
         'class="error" role="alert" aria-atomic="true">Odpověď nejde odeslat',
@@ -16148,8 +16146,8 @@ foreach ([
     }
 }
 $formReplyValidationPosition = strpos($formSubmissionReplySource, 'adminReplyValidationErrorFields(');
-$formReplyWebhookPosition = strpos($formSubmissionReplySource, 'dispatchFormWebhook(');
-if (!str_contains($formSubmissionDetailSource, 'formWebhookWantsEvent($formMeta, \'reply_sent\')')
+$formReplyWebhookPosition = strpos($formSubmissionReplySource, 'formInboxNotify(');
+if (!str_contains($formSubmissionDetailSource, 'githubIssueWebhookReview($formMeta, \'reply_sent\', $submissionId)')
     || !str_contains($formSubmissionDetailSource, 'webhook události <code>reply_sent</code>')
     || !is_int($formReplyValidationPosition)
     || !is_int($formReplyWebhookPosition)
@@ -18671,7 +18669,13 @@ foreach ([
 if (!str_contains($formDeleteSource, "\$confirmFieldName = 'confirm_form_delete_' . \$id;")
     || !str_contains($formDeleteSource, "'delete_error' => 'confirm_required'")
     || !str_contains($formDeleteSource, '$pdo->beginTransaction();')
-    || !str_contains($formDeleteSource, 'DELETE FROM cms_form_submission_history WHERE submission_id IN')
+    || !str_contains($formDeleteSource, 'DELETE h FROM cms_form_submission_history h INNER JOIN cms_form_submissions')
+    || !str_contains($formDeleteSource, 'hash_equals(formDeleteReview($form), $review)')
+    || !str_contains($formDeleteSource, 'FROM cms_forms WHERE id = ? FOR UPDATE')
+    || !str_contains($formsIndexSource, 'AND is_active = 1 FOR UPDATE')
+    || !str_contains($formsIndexSource, '$pdo->rollBack();')
+    || !str_contains($formsIndexSource, '$pdo->commit();')
+    || strpos($formsIndexSource, '$pdo->commit();') > strpos($formsIndexSource, 'notifyFormSubmission(')
     || !str_contains($formDeleteSource, 'DELETE FROM cms_form_submissions WHERE form_id = ?')
     || !str_contains($formDeleteSource, 'DELETE FROM cms_form_fields WHERE form_id = ?')
     || !str_contains($formDeleteSource, 'formDeleteUploadedFilesFromSubmissionData($submissionData)')
@@ -18679,7 +18683,7 @@ if (!str_contains($formDeleteSource, "\$confirmFieldName = 'confirm_form_delete_
     $adminFieldErrorIssues[] = 'Form Builder delete handler is missing server-side review-and-confirm guardrails';
 }
 foreach ([
-    '$deleteError = trim((string)($_GET[\'delete_error\'] ?? \'\'));',
+    '$deleteError = is_string($_GET[\'delete_error\'] ?? null) ? trim($_GET[\'delete_error\']) : \'\';',
     'Odpověď formuláře nejde smazat bez potvrzení kontroly dopadu.',
     '$deleteConfirmField = \'confirm_form_submission_delete_\' . $submissionId;',
     'form-submission-delete-review-',
@@ -18704,7 +18708,7 @@ foreach ([
         $adminFieldErrorIssues[] = 'Form Builder submission detail is missing individual delete error-prevention fragment: ' . $formSubmissionDetailDeleteFragment;
     }
 }
-if (!str_contains($formSubmissionDeleteSource, 'internalRedirectTarget($_POST[\'error_redirect\']')
+if (!str_contains($formSubmissionDeleteSource, 'internalRedirectTarget(is_string($_POST[\'error_redirect\']')
     || !str_contains($formSubmissionDeleteSource, "\$confirmFieldName = 'confirm_form_submission_delete_' . \$id;")
     || !str_contains($formSubmissionDeleteSource, "'delete_error' => 'confirm_required'")
     || !str_contains($formSubmissionDeleteSource, 'formCollectUploadedFilesFromSubmissionData($submissionData)')
@@ -20254,6 +20258,9 @@ if (!str_contains($formSaveSource, 'adminAvailableSubmitterEmailFields') || !str
     $adminFieldErrorIssues[] = 'form save is missing fallback resolution for submitter confirmation email field';
 }
 if (!str_contains($formSaveSource, 'function formFlashSet(array $flash): void')
+    || !str_contains($formSaveSource, 'SELECT * FROM cms_forms WHERE id = ? FOR UPDATE')
+    || !str_contains($formSaveSource, '$pdo->beginTransaction();')
+    || substr_count($formSaveSource, '$pdo->commit();') < 2
     || substr_count($formSaveSource, 'formFlashSet([') < 2
     || substr_count($formSaveSource, "header('Location: ' . BASE_URL . '/admin/form_form.php?id=' .") < 2) {
     $adminFieldErrorIssues[] = 'form save is missing PRG success flash for create and edit flow';
@@ -20310,6 +20317,19 @@ foreach ([
 ] as $userDeleteFragment) {
     if (!str_contains($userDeleteSource, $userDeleteFragment)) {
         $adminFieldErrorIssues[] = 'user delete flow is missing error-prevention fragment: ' . $userDeleteFragment;
+    }
+}
+foreach (['action', 'bulk', 'delete', 'reply'] as $formInboxAction) {
+    $handler = (string)file_get_contents(dirname(__DIR__) . '/admin/form_submission_' . $formInboxAction . '.php');
+    foreach (['verifyCsrf();', "requireModuleEnabled('forms')", 'lockFormInbox(', 'internalRedirectTarget(', '$pdo->commit();'] as $guard) {
+        if (!str_contains($handler, $guard)) {
+            $adminFieldErrorIssues[] = 'Form inbox ' . $formInboxAction . ' missing ' . $guard;
+        }
+    }
+    foreach (['formDeleteUploadedFilesFromSubmissionData(', 'formInboxNotify('] as $effect) {
+        if (str_contains($handler, $effect) && strpos($handler, $effect) < strpos($handler, '$pdo->commit();')) {
+            $adminFieldErrorIssues[] = 'Form inbox ' . $formInboxAction . ' runs ' . $effect . ' before commit';
+        }
     }
 }
 foreach ([

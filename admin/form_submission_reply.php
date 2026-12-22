@@ -3,64 +3,24 @@
 require_once __DIR__ . '/../db.php';
 require_once __DIR__ . '/../lib/mail.php';
 requireCapability('content_manage_shared', 'Přístup odepřen.');
+requireModuleEnabled('forms');
+requireHttpMethods(['POST']);
 verifyCsrf();
 
 $submissionId = inputInt('post', 'id');
-$redirect = internalRedirectTarget(trim((string)($_POST['redirect'] ?? '')), BASE_URL . '/admin/forms.php');
+$redirect = internalRedirectTarget(is_string($_POST['redirect'] ?? null) ? $_POST['redirect'] : '', BASE_URL . '/admin/forms.php');
 
 if ($submissionId === null) {
     header('Location: ' . appendUrlQuery($redirect, ['reply' => 'missing']));
     exit;
 }
 
-$pdo = db_connect();
-$submissionStmt = $pdo->prepare(
-    "SELECT s.*, f.title AS form_title, f.slug AS form_slug, f.submitter_email_field
-     FROM cms_form_submissions s
-     INNER JOIN cms_forms f ON f.id = s.form_id
-     WHERE s.id = ?"
-);
-$submissionStmt->execute([$submissionId]);
-$submission = $submissionStmt->fetch() ?: null;
-
-if (!$submission) {
-    header('Location: ' . appendUrlQuery($redirect, ['reply' => 'missing']));
-    exit;
-}
-
-$fieldsStmt = $pdo->prepare("SELECT * FROM cms_form_fields WHERE form_id = ? ORDER BY sort_order, id");
-$fieldsStmt->execute([(int)$submission['form_id']]);
-$fields = $fieldsStmt->fetchAll();
-$fieldsByName = [];
-foreach ($fields as $field) {
-    $fieldName = trim((string)($field['name'] ?? ''));
-    if ($fieldName !== '') {
-        $fieldsByName[$fieldName] = $field;
-    }
-}
-
-$submissionData = json_decode((string)($submission['data'] ?? ''), true) ?: [];
-$recipient = formSubmissionRecipient([
-    'submitter_email_field' => (string)($submission['submitter_email_field'] ?? ''),
-], $fieldsByName, $submissionData);
-$formStmt = $pdo->prepare("SELECT * FROM cms_forms WHERE id = ?");
-$formStmt->execute([(int)$submission['form_id']]);
-$form = $formStmt->fetch() ?: [
-    'id' => (int)$submission['form_id'],
-    'title' => (string)($submission['form_title'] ?? ''),
-    'slug' => (string)($submission['form_slug'] ?? ''),
-];
-
-if ($recipient === []) {
-    header('Location: ' . appendUrlQuery($redirect, ['reply' => 'missing']));
-    exit;
-}
-
-$subject = trim((string)($_POST['subject'] ?? ''));
-$message = trim((string)($_POST['message'] ?? ''));
+$subject = is_string($_POST['subject'] ?? null) ? trim($_POST['subject']) : '';
+$message = is_string($_POST['message'] ?? null) ? trim($_POST['message']) : '';
 $confirmFieldName = 'confirm_form_submission_reply_send_' . $submissionId;
-$confirmed = isset($_POST[$confirmFieldName]) && (string)$_POST[$confirmFieldName] === '1';
+$confirmed = isset($_POST[$confirmFieldName]) && $_POST[$confirmFieldName] === '1';
 $errorFields = adminReplyValidationErrorFields($subject, $message, $confirmFieldName, $confirmed);
+$errorFields = array_unique(array_merge($errorFields, array_keys(inboxReplyErrors($subject, $message))));
 if ($errorFields !== []) {
     adminReplyFlashStore('form_submission', $submissionId, $subject, $message, $errorFields);
     $errorCode = in_array('reply_subject', $errorFields, true) || in_array('reply_message', $errorFields, true)
@@ -70,34 +30,44 @@ if ($errorFields !== []) {
     exit;
 }
 
-if (!sendFormSubmissionReply((string)$recipient['email'], $subject, $message)) {
+$formId = inputInt('post', 'form_id');
+$selection = formInboxSelection([$submissionId], [$submissionId => $_POST['reply_review'] ?? null]);
+$pdo = db_connect();
+$deliveryStarted = false;
+try {
+    $pdo->beginTransaction();
+    $inbox = lockFormInbox($pdo, (int)$formId, $selection, true);
+    if ($inbox === null) {
+        $pdo->rollBack();
+        adminReplyFlashStore('form_submission', $submissionId, $subject, $message);
+        header('Location: ' . appendUrlQuery($redirect, ['reply' => 'conflict']));
+        exit;
+    }
+    $recipient = $inbox['recipient'];
+    formSubmissionHistoryCreate(
+        $pdo,
+        $submissionId,
+        currentUserId(),
+        'reply',
+        'Odeslána odpověď odesílateli „' . $recipient . '“ s předmětem „' . $subject . '“.'
+    );
+    $deliveryStarted = true;
+    if (!sendFormSubmissionReply($recipient, $subject, $message)) {
+        $deliveryStarted = false;
+        throw new RuntimeException('Mail delivery failed');
+    }
+    $pdo->commit();
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
     adminReplyFlashStore('form_submission', $submissionId, $subject, $message);
-    header('Location: ' . appendUrlQuery($redirect, ['reply' => 'failed']));
+    header('Location: ' . appendUrlQuery($redirect, ['reply' => $deliveryStarted ? 'uncertain' : 'failed']));
     exit;
 }
-
-formSubmissionHistoryCreate(
-    $pdo,
-    $submissionId,
-    currentUserId(),
-    'reply',
-    'Odeslána odpověď odesílateli „' . (string)$recipient['email'] . '“ s předmětem „' . $subject . '“.'
-);
-
-logAction('form_submission_reply', 'id=' . $submissionId . ' recipient=' . (string)$recipient['email']);
-
-dispatchFormWebhook(
-    $form,
-    'reply_sent',
-    $submission,
-    $fieldsByName,
-    $submissionData,
-    [
-        'recipient' => (string)$recipient['email'],
-        'subject' => $subject,
-        'message' => $message,
-    ]
-);
-
+logAction('form_submission_reply', 'id=' . $submissionId);
+formInboxNotify($inbox['form'], 'reply_sent', $inbox['rows'][$submissionId], $inbox['fields'], [
+    'recipient' => $recipient, 'subject' => $subject, 'message' => $message,
+]);
 header('Location: ' . appendUrlQuery($redirect, ['reply' => 'sent']));
 exit;

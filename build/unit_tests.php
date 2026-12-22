@@ -3025,7 +3025,25 @@ foreach (['github_issue_created', 'github_issue_linked'] as $issueHookEvent) {
     assert_equals('Hlášení', $issuePayload['fields']['text']['value'], 'issue webhook retains submitted data');
     assert_equals('owner/repo#1', $issuePayload['submission']['github_issue']['label'], 'issue webhook retains issue identity');
 }
-assert_equals('Pouze redakce', formWebhookPayload($issueHookForm, 'workflow_updated', $issueHookSubmission)['submission']['internal_note'], 'other webhook contracts unchanged');
+foreach (array_keys(formWebhookEventDefinitions()) as $eventName) {
+    $eventPayload = formWebhookPayload($issueHookForm, $eventName, $issueHookSubmission);
+    assert_false(array_key_exists('internal_note', $eventPayload['submission']), $eventName . ' omits staff notes');
+    assert_false(array_key_exists('ip_hash', $eventPayload['submission']), $eventName . ' omits visitor hash');
+}
+test_section('Form inbox selection and review');
+$deleteImpact = ['id' => 12, 'submission_count' => 1, 'last_submission' => 18];
+assert_false(formDeleteReview($deleteImpact) === formDeleteReview(['last_submission' => 19] + $deleteImpact), 'replacement submission invalidates delete review even with unchanged count');
+assert_equals(formDeleteReview($deleteImpact), formDeleteReview(['last_submission' => '18'] + $deleteImpact), 'delete review accepts both PDO numeric representations');
+$inboxForm = ['id' => 12, 'webhook_enabled' => 1, 'webhook_url' => 'https://example.org/hook', 'webhook_events' => 'workflow_updated'];
+$inboxRow = ['id' => 17, 'history_revision' => 12, 'status' => 'new'];
+$inboxReview = formInboxReview($inboxForm, $inboxRow);
+assert_equals([17 => $inboxReview], formInboxSelection(['17'], [17 => $inboxReview]), 'one reviewed submission');
+foreach ([[17, 17], [17, '18'], [17, []], ['17x'], [true], ['0'], range(1, FORM_INBOX_PAGE_SIZE + 1)] as $invalidSelection) {
+    assert_equals([], formInboxSelection($invalidSelection, [17 => $inboxReview]), 'reject entire invalid selection');
+}
+assert_false($inboxReview === formInboxReview($inboxForm, ['history_revision' => 13] + $inboxRow), 'new history supersedes previous review');
+assert_false($inboxReview === formInboxReview(['webhook_url' => 'https://example.org/changed'] + $inboxForm, $inboxRow), 'check changed webhook');
+assert_false(formInboxReview($inboxForm, $inboxRow, 'a@example.org') === formInboxReview($inboxForm, $inboxRow, 'b@example.org'), 'check changed recipient');
 
 test_section('GitHub issue draft and confirmation');
 $issueDraft = ['repository' => 'owner/repo', 'title' => 'Český návrh "issue"', 'body' => "První řádek\nDruhý <řádek>", 'labels' => 'bug, review'];
