@@ -108,16 +108,18 @@ if (!$article) {
     ]);
 }
 $article = hydrateAuthorPresentation($article);
+$isPostRequest = $_SERVER['REQUEST_METHOD'] === 'POST';
+$commentResult = !$isPostRequest && in_array($_GET['komentar'] ?? null, ['approved', 'pending'], true) ? $_GET['komentar'] : '';
+$commentPage = inputInt('get', 'strana');
 
-if ($previewToken === '' && $slug === '' && !empty($article['slug'])) {
-    $commentRedirect = $_GET['komentar'] ?? '';
-    header('Location: ' . articlePublicPath($article, in_array($commentRedirect, ['approved', 'pending'], true) ? ['komentar' => $commentRedirect] : []));
+if (!$isPostRequest && $previewToken === '' && $slug === '' && !empty($article['slug'])) {
+    header('Location: ' . articlePublicPath($article, ['komentar' => $commentResult, 'strana' => $commentPage]));
     exit;
 }
 
 $articleId = (int)$article['id'];
 
-if ($previewToken === '' && !isset($_SESSION['cms_user_id'])) {
+if (!$isPostRequest && $commentPage === null && $commentResult === '' && $previewToken === '' && !isset($_SESSION['cms_user_id'])) {
     trackPageView('article', (int)$article['id']);
     try {
         // Reading is not an edit: suppress the automatic timestamp update.
@@ -145,7 +147,6 @@ $siteName = getSetting('site_name', 'Kora CMS');
 $commentErrors = [];
 $commentFieldErrors = [];
 $commentContactDefaults = currentUserContactDefaults($pdo);
-$isPostRequest = $_SERVER['REQUEST_METHOD'] === 'POST';
 $authorName = $isPostRequest ? (is_string($_POST['author_name'] ?? null) ? trim($_POST['author_name']) : '') : $commentContactDefaults['name'];
 $authorEmail = $isPostRequest ? (is_string($_POST['author_email'] ?? null) ? trim($_POST['author_email']) : '') : $commentContactDefaults['email'];
 $content = is_string($_POST['comment'] ?? null) ? trim($_POST['comment']) : '';
@@ -156,10 +157,6 @@ $addCommentError = static function (string $field, string $message) use (&$comme
     $commentErrors[] = $message;
     $commentFieldErrors[$field] = $message;
 };
-$commentResult = is_string($_GET['komentar'] ?? null) ? trim($_GET['komentar']) : '';
-if (!in_array($commentResult, ['approved', 'pending'], true)) {
-    $commentResult = '';
-}
 $commentsState = articleCommentsState($article);
 if ($previewToken !== '') {
     $commentsState = [
@@ -176,7 +173,7 @@ if ($isPostRequest) {
         rateLimit('comment', 5, 120);
 
         if (honeypotTriggered()) {
-            header('Location: ' . articlePublicPath($article, ['komentar' => 'pending']));
+            header('Location: ' . articlePublicPath($article, ['komentar' => 'pending']) . '#komentare-nadpis');
             exit;
         }
 
@@ -197,6 +194,8 @@ if ($isPostRequest) {
         }
         if ($content === '') {
             $addCommentError('comment', 'Napište text komentáře.');
+        } elseif (mb_strlen($content) > 10000) {
+            $addCommentError('comment', 'Zkraťte komentář na nejvýše 10 000 znaků.');
         }
 
         if (empty($commentErrors)) {
@@ -234,35 +233,40 @@ if ($isPostRequest) {
                 notifyAdminAboutPendingComment($article, $authorName, $authorEmail, $content);
             }
 
-            header('Location: ' . articlePublicPath($article, ['komentar' => $commentDecision['public_result']]));
+            header('Location: ' . articlePublicPath($article, ['komentar' => $commentDecision['public_result']]) . '#komentare-nadpis');
             exit;
         }
     }
 }
 
-$comments = [];
+$commentWhere = "article_id = ? AND status = 'approved'";
 try {
-    $commentsStmt = $pdo->prepare(
-        "SELECT author_name, content, created_at
-         FROM cms_comments
-         WHERE article_id = ? AND status = 'approved'
-         ORDER BY created_at ASC, id ASC"
-    );
-    $commentsStmt->execute([$articleId]);
-    $comments = $commentsStmt->fetchAll();
+    $countComments = $pdo->prepare("SELECT COUNT(*) FROM cms_comments WHERE {$commentWhere}");
+    $countComments->execute([$articleId]);
 } catch (\PDOException $e) {
     if ($e->getCode() !== '42S22') {
         throw $e;
     }
-    $commentsStmt = $pdo->prepare(
-        "SELECT author_name, content, created_at
-         FROM cms_comments
-         WHERE article_id = ? AND is_approved = 1
-         ORDER BY created_at ASC, id ASC"
-    );
-    $commentsStmt->execute([$articleId]);
-    $comments = $commentsStmt->fetchAll();
+    $commentWhere = 'article_id = ? AND is_approved = 1';
+    $countComments = $pdo->prepare("SELECT COUNT(*) FROM cms_comments WHERE {$commentWhere}");
+    $countComments->execute([$articleId]);
 }
+$commentTotal = (int)$countComments->fetchColumn();
+$discussion = paginateArray($commentTotal, 20, $commentResult === 'approved' ? PHP_INT_MAX : ($commentPage ?? 1));
+$commentsStmt = $pdo->prepare(
+    "SELECT id, author_name, content, created_at FROM cms_comments WHERE {$commentWhere}
+     ORDER BY created_at ASC, id ASC LIMIT {$discussion['perPage']} OFFSET {$discussion['offset']}"
+);
+$commentsStmt->execute([$articleId]);
+$comments = $commentsStmt->fetchAll();
+$discussionPath = articlePublicPath($article, ['preview' => $previewToken]);
+$commentPager = renderPager(
+    $discussion['page'],
+    $discussion['totalPages'],
+    $discussionPath . (str_contains($discussionPath, '?') ? '&' : '?'),
+    'Stránkování komentářů',
+    fragment: 'komentare-nadpis'
+);
 
 [$captchaExpr, $captchaId] = captchaGenerate('comment:' . $articleId, !empty($commentsState['enabled']));
 
@@ -309,6 +313,9 @@ renderPublicPage([
         'tags' => $tags,
         'articleSeries' => $articleSeries,
         'comments' => $comments,
+        'commentTotal' => $commentTotal,
+        'commentPager' => $commentPager,
+        'commentFormAction' => articlePublicPath($article, ['strana' => $commentPage]) . '#pridat-komentar-nadpis',
         'commentErrors' => $commentErrors,
         'commentFieldErrors' => $commentFieldErrors,
         'commentResult' => $commentResult,

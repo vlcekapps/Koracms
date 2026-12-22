@@ -3080,7 +3080,7 @@ foreach ($pages as $page) {
         if (!str_contains($result['body'], '?filter=trash')) {
             $issues[] = 'trash filter is missing in comment moderation';
         }
-        if (str_contains($result['body'], '<caption>Komentáře</caption>')) {
+        if (str_contains($result['body'], 'id="comments-table-caption"')) {
             if (!str_contains($result['body'], 'bulk-action-btn')) {
                 $issues[] = 'comment moderation bulk actions helper is missing';
             }
@@ -11863,7 +11863,7 @@ $adminBulkSelectLabelExpectations = [
     'admin/blog_cats.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
     'admin/board.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
     'admin/chat.php' => ['<label for="chat-check-all" class="sr-only">Vybrat všechny chat zprávy</label><input type="checkbox" id="chat-check-all" form="chat-bulk-form">'],
-    'admin/comments.php' => ['<label for="check-all" class="sr-only">Vybrat všechny komentáře</label><input type="checkbox" id="check-all" form="bulk-form">'],
+    'admin/comments.php' => ['<label for="check-all" class="sr-only">Vybrat všechny komentáře na této stránce</label><input type="checkbox" id="check-all" form="bulk-form" aria-describedby="comment-selection-help">', 'id="comment-selection-help"'],
     'admin/contact.php' => ['<label for="contact-check-all" class="sr-only">Vybrat všechny kontaktní zprávy</label><input type="checkbox" id="contact-check-all" form="contact-bulk-form">'],
     'admin/downloads.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
     'admin/events.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
@@ -11918,7 +11918,7 @@ $adminBulkRowLabelExpectations = [
     'admin/blog_cats.php' => ['<label for="blog-category-select-<?= $categoryId ?>" class="sr-only">Vybrat', '<input type="checkbox" id="blog-category-select-<?= $categoryId ?>" name="ids[]"'],
     'admin/board.php' => ['<label for="board-document-select-<?= (int)$document[\'id\'] ?>" class="sr-only">Vybrat', '<input type="checkbox" id="board-document-select-<?= (int)$document[\'id\'] ?>" name="ids[]"'],
     'admin/chat.php' => ['<label for="chat-message-select-<?= (int)$message[\'id\'] ?>" class="sr-only">Vybrat chat zprávu od', '<input type="checkbox" id="chat-message-select-<?= (int)$message[\'id\'] ?>" name="ids[]"'],
-    'admin/comments.php' => ['<label for="comment-select-<?= (int)$comment[\'id\'] ?>" class="sr-only">Vybrat komentář od', '<input type="checkbox" id="comment-select-<?= (int)$comment[\'id\'] ?>" name="ids[]"'],
+    'admin/comments.php' => ['<label for="comment-select-<?= (int)$comment[\'id\'] ?>" class="sr-only">Vybrat komentář č. <?= $commentId ?> od <?= h($comment[\'author_name\']) ?>', '<input type="checkbox" id="comment-select-<?= (int)$comment[\'id\'] ?>" name="ids[]"'],
     'admin/contact.php' => ['<label for="contact-message-select-<?= (int)$message[\'id\'] ?>" class="sr-only">Vybrat zprávu od', '<input type="checkbox" id="contact-message-select-<?= (int)$message[\'id\'] ?>" name="ids[]"'],
     'admin/downloads.php' => ['<label for="download-select-<?= (int)$download[\'id\'] ?>" class="sr-only">Vybrat', '<input type="checkbox" id="download-select-<?= (int)$download[\'id\'] ?>" name="ids[]"'],
     'admin/events.php' => ['<label for="event-select-<?= (int)$event[\'id\'] ?>" class="sr-only">Vybrat', '<input type="checkbox" id="event-select-<?= (int)$event[\'id\'] ?>" name="ids[]"'],
@@ -12688,7 +12688,9 @@ foreach ([
     'comment field attributes helper' => [$blogArticleViewSource, '$commentFieldAttributes', 'aria-invalid="true"', 'aria-describedby'],
     'comment author field error' => [$blogArticleViewSource, 'comment-author-name-error', '$commentFieldAttributes(\'author_name\', [\'comment-author-name-help\'])'],
     'comment email field error' => [$blogArticleViewSource, 'comment-author-email-help', '$commentFieldAttributes(\'author_email\', [\'comment-author-email-help\'])'],
-    'comment body field error' => [$blogArticleViewSource, 'comment-body-error', '$commentFieldAttributes(\'comment\')'],
+    'comment body field error' => [$blogArticleViewSource, 'comment-body-error', '$commentFieldAttributes(\'comment\', [\'comment-length-help\'])'],
+    'comment discussion paging' => [$blogArticleControllerSource, 'ORDER BY created_at ASC, id ASC LIMIT', 'Stránkování komentářů', "fragment: 'komentare-nadpis'"],
+    'comment discussion anchors' => [$blogArticleViewSource, 'id="komentare-nadpis"', 'href="#pridat-komentar-nadpis"', 'id="comment-length-help"', '$commentPager'],
     'comment captcha field error' => [$blogArticleViewSource, 'comment-captcha-error', '$commentFieldAttributes(\'captcha\')'],
 ] as $blogCommentGuardrailLabel => $blogCommentGuardrailFragments) {
     $blogCommentGuardrailSource = (string)array_shift($blogCommentGuardrailFragments);
@@ -15796,7 +15798,7 @@ foreach ([
     ],
     'comments admin reflow anchors' => [
         $adminMobileCommentsSource,
-        ['<div class="table-responsive">', '<caption>Komentáře</caption>', 'class="actions"'],
+        ['<div class="table-responsive" role="region" tabindex="0" aria-labelledby="comments-table-caption">', '<caption id="comments-table-caption">Komentáře:', 'class="actions"'],
     ],
     'contact admin reflow anchors' => [
         $adminMobileContactSource,
@@ -19114,17 +19116,23 @@ if (!str_contains($commentActionSource, "\$confirmFieldName = 'confirm_comment_d
     || !str_contains($commentActionSource, "appendUrlQuery(\$redirect, ['ok' => 'deleted'])")) {
     $adminFieldErrorIssues[] = 'comment action delete handler is missing server-side review-and-confirm guardrails';
 }
-if (!str_contains($commentBulkSource, "isset(\$_POST['confirm_comment_bulk_delete'])")
+if (!str_contains($commentBulkSource, "(\$_POST['confirm_comment_bulk_delete'] ?? null) !== '1'")
     || !str_contains($commentBulkSource, "'error' => 'bulk_delete_confirm_required'")
     || !str_contains($commentBulkSource, "logAction('comment_bulk_delete'")
     || !str_contains($commentBulkSource, "'ok' => 'bulk_deleted'")) {
     $adminFieldErrorIssues[] = 'comment bulk delete handler is missing server-side review-and-confirm guardrails';
 }
-if (!str_contains($commentDeleteSource, 'internalRedirectTarget(')
-    || !str_contains($commentDeleteSource, "\$confirmFieldName = 'confirm_comment_delete_' . \$id;")
-    || !str_contains($commentDeleteSource, "'error' => 'delete_confirm_required'")
-    || !str_contains($commentDeleteSource, "logAction('comment_delete', \"id={\$id}\")")) {
-    $adminFieldErrorIssues[] = 'legacy comment delete handler can bypass redirect or server-side confirmation guardrails';
+foreach (['delete' => $commentDeleteSource, 'approve' => (string)file_get_contents(dirname(__DIR__) . '/admin/comment_approve.php')] as $action => $handler) {
+    if (!str_contains($handler, "\$_POST['action'] = '{$action}'") || !str_contains($handler, "require __DIR__ . '/comment_action.php'")) {
+        $adminFieldErrorIssues[] = 'Legacy comment action must delegate to the guarded handler: ' . $action;
+    }
+}
+foreach ([$commentBulkSource, $commentActionSource] as $handler) {
+    foreach (['internalRedirectTarget(', "requireHttpMethods(['POST'])", "requireModuleEnabled('blog')", 'verifyCsrf()', 'commentReviewSelection(', 'applyCommentReview('] as $guard) {
+        if (!str_contains($handler, $guard)) {
+            $adminFieldErrorIssues[] = 'Missing comment moderation check: ' . $guard;
+        }
+    }
 }
 if (!str_contains($contactOverviewSource, "\$deleteConfirmField = 'confirm_contact_delete_' . \$messageId;")
     || !str_contains($contactOverviewSource, 'id="contact-delete-form-error" class="error" role="alert" aria-atomic="true"')
@@ -24724,8 +24732,11 @@ foreach ([
     'admin/approve.php' => ['pendingContentParentSql($module)'],
     'admin/review_queue.php' => ['pendingReviewRows(', 'paginateArray(', 'renderPager(', 'name="expected_status" value="pending"',
         'class="table-responsive" tabindex="0"', 'res_booking_detail.php?id=', 'Zkontrolovat a rozhodnout'],
-    'lib/comments.php' => ['WHERE id = ? AND status = ?', '$update->rowCount()', "'blog_id' => \$comment['blog_id']"],
-    'build/http_integration.php' => ['rc2ReviewQueueHttpChecks('],
+    'lib/comments.php' => ['ORDER BY id FOR UPDATE', '($current[$id] ?? null) !== $expected', '$update->rowCount() !== count($changed)', "'blog_id' => \$comment['blog_id']",
+        'lockPublicCommentsForApproval($pdo, $changed)', 'ORDER BY c.id FOR UPDATE', 'count($notifications) !== count($changed)',
+        "a.status = 'published'", 'a.publish_at <= NOW()', 'a.unpublish_at > NOW()', 'a.deleted_at IS NULL'],
+    'admin/comments.php' => ['renderPager(', 'id="comments-table-caption"', 'deleteConfirmation.checked = false', 'name="expected_status[', 'Stránkování moderace komentářů'],
+    'build/http_integration.php' => ['rc2ReviewQueueHttpChecks(', 'rc2CommentModerationHttpChecks('],
 ] as $file => $fragments) {
     $source = (string)file_get_contents(dirname(__DIR__) . '/' . $file);
     foreach ($fragments as $fragment) {

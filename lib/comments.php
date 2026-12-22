@@ -297,47 +297,36 @@ function notifyAdminAboutPendingComment(array $article, string $authorName, stri
     }
 }
 
-/**
- * @return array{
- *     id:int|string,
- *     article_id:int|string,
- *     author_name:string|null,
- *     author_email:string|null,
- *     content:string|null,
- *     status:string,
- *     is_approved:int|string,
- *     created_at:string|null,
- *     article_title:string|null,
- *     article_slug:string|null,
- *     blog_id:int|null
- * }|null
- */
-function loadCommentModerationContext(PDO $pdo, int $commentId): ?array
+/** Shared by the review queue, moderator actions and the approval transaction. */
+function commentArticlePublicSql(): string
 {
-    try {
-        $stmt = $pdo->prepare(
-            "SELECT c.id, c.article_id, c.author_name, c.author_email, c.content, c.status, c.is_approved,
-                    c.created_at, a.title AS article_title, a.slug AS article_slug, a.blog_id
-             FROM cms_comments c
-             LEFT JOIN cms_articles a ON a.id = c.article_id
-             WHERE c.id = ?"
-        );
-        $stmt->execute([$commentId]);
-        $comment = $stmt->fetch();
-    } catch (\PDOException $e) {
-        $stmt = $pdo->prepare(
-            "SELECT c.id, c.article_id, c.author_name, c.author_email, c.content,
-                    CASE WHEN c.is_approved = 1 THEN 'approved' ELSE 'pending' END AS status,
-                    c.is_approved, c.created_at, a.title AS article_title, a.slug AS article_slug, a.blog_id
-             FROM cms_comments c
-             LEFT JOIN cms_articles a ON a.id = c.article_id
-             WHERE c.id = ?"
-        );
-        $stmt->execute([$commentId]);
-        $comment = $stmt->fetch();
-    }
+    return "a.deleted_at IS NULL AND a.status = 'published'
+            AND (a.publish_at IS NULL OR a.publish_at <= NOW())
+            AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())";
+}
 
-    return $comment ?: null;
+/**
+ * Lock the parent rows as well: a concurrent unpublish must not race the approval check.
+ * @param list<int> $ids
+ * @return list<array<string,mixed>>
+ */
+function lockPublicCommentsForApproval(PDO $pdo, array $ids): array
+{
+    if ($ids === []) {
+        return [];
+    }
+    $marks = implode(',', array_fill(0, count($ids), '?'));
+    $public = commentArticlePublicSql();
+    $stmt = $pdo->prepare(
+        "SELECT c.id, c.article_id, c.author_name, c.author_email, c.content,
+                a.title AS article_title, a.slug AS article_slug, a.blog_id
+         FROM cms_comments c
+         JOIN cms_articles a ON a.id = c.article_id
+         JOIN cms_blogs b ON b.id = a.blog_id
+         WHERE c.id IN ({$marks}) AND {$public} ORDER BY c.id FOR UPDATE"
+    );
+    $stmt->execute($ids);
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 
 /**
@@ -387,48 +376,117 @@ function notifyAuthorAboutApprovedComment(array $comment): void
     }
 }
 
-function setCommentModerationStatus(PDO $pdo, int $commentId, string $status, ?string $expectedStatus = null): bool
+/**
+ * @return array<int,string> IDs mapped to the states displayed when the form was loaded.
+ */
+function commentReviewSelection(mixed $ids, mixed $states): array
 {
-    $comment = loadCommentModerationContext($pdo, $commentId);
-    if (!$comment) {
-        return false;
+    if (!is_array($ids) || !is_array($states) || count($ids) > 20 || array_values($ids) !== $ids) {
+        return [];
     }
-
-    $normalizedStatus = normalizeCommentStatus($status);
-    $previousStatus = normalizeCommentStatus((string)$comment['status']);
-    if ($expectedStatus !== null && $previousStatus !== $expectedStatus) {
-        return false;
-    }
-
-    try {
-        $update = $pdo->prepare(
-            "UPDATE cms_comments SET status = ?, is_approved = ? WHERE id = ? AND status = ?"
-        );
-        $update->execute([$normalizedStatus, commentStatusApprovalValue($normalizedStatus), $commentId, $previousStatus]);
-    } catch (\PDOException $e) {
-        if ($e->getCode() !== '42S22' || !in_array($normalizedStatus, ['approved', 'pending'], true)) {
-            throw $e;
+    $selection = [];
+    $allowed = commentStatusDefinitions();
+    foreach ($ids as $raw) {
+        if ((!is_string($raw) && !is_int($raw)) || !ctype_digit((string)$raw)) {
+            return [];
         }
-        $update = $pdo->prepare(
-            "UPDATE cms_comments SET is_approved = ? WHERE id = ? AND is_approved = ?"
-        );
-        $update->execute([commentStatusApprovalValue($normalizedStatus), $commentId, commentStatusApprovalValue($previousStatus)]);
+        $id = filter_var($raw, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($id === false || isset($selection[$id])) {
+            return [];
+        }
+        $status = $states[$id] ?? null;
+        if (!is_string($status) || !isset($allowed[$status])) {
+            return [];
+        }
+        $selection[$id] = $status;
     }
-    if ($update->rowCount() !== 1) {
-        return false;
+    ksort($selection, SORT_NUMERIC);
+
+    return $selection;
+}
+
+/**
+ * Check every selected row before any changes. Mail is not part of a SQL transaction.
+ * @param array<int,string> $selection
+ * @return list<int>|null Changed IDs, or null if the whole selection must be reviewed again.
+ */
+function applyCommentReview(PDO $pdo, array $selection, string $action): ?array
+{
+    $status = match ($action) {
+        'approve' => 'approved',
+        'pending', 'spam', 'trash', 'delete' => $action,
+        default => null,
+    };
+    if ($status === null || $selection === [] || count($selection) > 20) {
+        return null;
+    }
+    $ids = array_keys($selection);
+    $marks = implode(',', array_fill(0, count($ids), '?'));
+    $changed = [];
+    $notifications = [];
+    try {
+        $pdo->beginTransaction();
+        $check = $pdo->prepare("SELECT id, status FROM cms_comments WHERE id IN ({$marks}) ORDER BY id FOR UPDATE");
+        $check->execute($ids);
+        $current = $check->fetchAll(PDO::FETCH_KEY_PAIR);
+        if (count($current) !== count($selection)) {
+            $pdo->rollBack();
+            return null;
+        }
+        foreach ($selection as $id => $expected) {
+            if (($current[$id] ?? null) !== $expected) {
+                $pdo->rollBack();
+                return null;
+            }
+            if ($expected !== $status) {
+                $changed[] = $id;
+            }
+        }
+        if ($status === 'approved') {
+            $notifications = lockPublicCommentsForApproval($pdo, $changed);
+            if (count($notifications) !== count($changed)) {
+                $pdo->rollBack();
+                return null;
+            }
+        }
+        if ($changed !== []) {
+            $marks = implode(',', array_fill(0, count($changed), '?'));
+            if ($status === 'delete') {
+                $update = $pdo->prepare("DELETE FROM cms_comments WHERE id IN ({$marks})");
+                $update->execute($changed);
+            } else {
+                $update = $pdo->prepare("UPDATE cms_comments SET status = ?, is_approved = ? WHERE id IN ({$marks})");
+                $update->execute([$status, commentStatusApprovalValue($status), ...$changed]);
+            }
+            if ($update->rowCount() !== count($changed)) {
+                $pdo->rollBack();
+                return null;
+            }
+        }
+        $pdo->commit();
+    } catch (Throwable $exception) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        koraLog('warning', 'comment moderation failed', ['exception' => $exception, 'action' => $action]);
+        return null;
     }
 
-    if ($normalizedStatus === 'approved' && $previousStatus !== 'approved') {
-        notifyAuthorAboutApprovedComment($comment);
+    foreach ($notifications as $comment) {
+        try {
+            notifyAuthorAboutApprovedComment($comment);
+        } catch (Throwable $exception) {
+            koraLog('warning', 'comment notification failed', ['comment_id' => (int)$comment['id']]);
+        }
     }
 
-    return true;
+    return $changed;
 }
 
 function pendingCommentFromSql(): string
 {
     return "FROM cms_comments item JOIN cms_articles a ON a.id = item.article_id JOIN cms_blogs b ON b.id = a.blog_id
-            WHERE item.status = 'pending' AND a.deleted_at IS NULL";
+            WHERE item.status = 'pending' AND " . commentArticlePublicSql();
 }
 
 function pendingCommentCount(): int

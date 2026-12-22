@@ -1,5 +1,18 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Diskuse a moderace komentářů, 2026-12-22
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-154 | P2 | Veřejná diskuse načítala všechny komentáře a po odeslání bylo nutné znovu projít článek. | Stránky po 20, stabilní pořadí podle času a ID, kotvy pro diskusi a formulář, oddělení od čtenosti článku. |
+| RC2-155 | P2 | Dlouhý text neměl srozumitelný limit s možností opravy. | Limit 10 000 znaků v šabloně i na serveru, popis chyby u pole a zachování textu. |
+| RC2-156 | P2 | Moderátor ztrácel kontext hledání a filtru Všechny. | Počty podle hledání, návrat na stránku seznamu, řazení od nejnovějších a omezená velikost stránky. |
+| RC2-157 | P1 | Hromadná akce mohla přepsat mezitím změněný stav nebo smazat část zastaralého výběru. | Jednotlivé i dávkové operace kontrolují očekávaný stav pod zámkem v transakci. Oznámení jen za skutečně schválené komentáře po zápisu. |
+| RC2-158 | P2 | U stejných autorů bylo těžké rozlišit akce a potvrzení smazání mohlo zůstat aktivní po změně výběru. | Číslo v názvech, popsaná oblast tabulky, odkaz zpět k akcím, oddělené potvrzení a jeho reset při změně výběru se skripty. |
+| RC2-159 | P1 | Schválením komentáře k neveřejnému článku mohlo vzniknout nepravdivé oznámení o zveřejnění. | Fronta, přehled a kontrola pod zámkem používají stejnou podmínku publikace. Ověření pokrývá koncept, budoucí a ukončenou publikaci, koš i návrat na web. |
+
+Důkazy: `rc2_comment_moderation_http`, `rc2_comment_privacy_http`, jednotkové testy, runtime audit, kontrola shody schématu a [příloha Blog](accessibility/modules/blog.md). Instalace i migrace obsahují `idx_comments_discussion` a `idx_comments_moderation`; nepřibývají uživatelská data k přenosu.
+
 ## Fronta ke schválení, 2026-12-22
 
 | ID | Priorita | Nález | Oprava |

@@ -728,6 +728,7 @@ try {
     httpIntegrationPrintResult('rc_session_security_http', rcSessionSecurityHttpChecks($pdo, $baseUrl), $failures);
     httpIntegrationPrintResult('rc2_module_revisions_http', rc2ModuleRevisionHttpChecks($pdo, $baseUrl), $failures);
     httpIntegrationPrintResult('rc2_review_queue_http', rc2ReviewQueueHttpChecks($pdo, $baseUrl), $failures);
+    httpIntegrationPrintResult('rc2_comment_moderation_http', rc2CommentModerationHttpChecks($pdo, $baseUrl), $failures);
     $pdo->exec(
         "CREATE TABLE IF NOT EXISTS cms_admin_shortcuts (
             id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -2850,6 +2851,7 @@ try {
             'filter' => 'all',
             'redirect' => $commentDeleteRedirect,
             'action' => 'delete',
+            'expected_status' => 'pending',
             $commentActionConfirmField => '1',
         ],
         $commentDeleteSession['cookie'],
@@ -2911,6 +2913,7 @@ try {
             'redirect' => $commentDeleteRedirect,
             'action' => 'delete',
             'confirm_comment_bulk_delete' => '1',
+            'expected_status' => [$commentBulkDeleteId => 'pending'],
         ],
         $commentDeleteSession['cookie'],
         0
@@ -2960,6 +2963,7 @@ try {
             'filter' => 'all',
             'redirect' => $commentDeleteRedirect,
             $commentLegacyConfirmField => '1',
+            'expected_status' => 'pending',
         ],
         $commentDeleteSession['cookie'],
         0

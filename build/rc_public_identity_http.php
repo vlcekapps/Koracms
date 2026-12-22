@@ -62,8 +62,28 @@ function rcCommentPrivacyHttpChecks(
             if (httpIntegrationStatusCode($response) !== 302 || $lookup->fetchAll(PDO::FETCH_COLUMN) !== [$expected]) {
                 $issues[] = 'Chybné schvalování známého komentujícího: ' . $case;
             }
+            $target = (string)parse_url($articleUrl, PHP_URL_PATH) . '?komentar=' . $expected . '#komentare-nadpis';
+            if (!responseHasLocationHeader($response['headers'], $target, $root)) {
+                $issues[] = 'Po odeslání komentáře chybí návrat k diskusi: ' . $case;
+            }
+        }
+        $session = koraPrimeTestSession([]);
+        $form = fetchUrl($articleUrl, $session['cookie'], 0);
+        $longComment = str_repeat('ř', 10001);
+        $invalid = postUrl($articleUrl, [
+            'csrf_token' => $session['csrf'], 'author_name' => $name,
+            'captcha_id' => extractHiddenInputValue($form['body'], 'captcha_id'),
+            'captcha' => httpIntegrationExtractCaptchaAnswer($form['body']),
+            'comment' => $longComment,
+        ], $session['cookie'], 0);
+        $lookup->execute([$articleId, $name, $longComment]);
+        if ($lookup->fetchColumn() !== false || !str_contains($invalid['body'], $longComment)
+            || !str_contains($invalid['body'], 'id="comment-body-error"')
+            || !str_contains($invalid['body'], 'aria-describedby="comment-length-help comment-body-error"')) {
+            $issues[] = 'Příliš dlouhý komentář musí zůstat k opravě s chybou navázanou na pole, bez zápisu.';
         }
     } finally {
+        httpIntegrationClearLocalRateLimits($pdo, ['comment']);
         $pdo->prepare('DELETE FROM cms_comments WHERE article_id = ? AND author_name = ?')->execute([$articleId, $name]);
         foreach (array_keys($settings) as $key) {
             if (array_key_exists($key, $original)) {

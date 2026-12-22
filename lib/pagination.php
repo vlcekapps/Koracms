@@ -36,7 +36,7 @@ function paginateArray(int $total, int $perPage = 10, ?int $requestedPage = null
  * Vykreslí stránkovací navigaci (<nav> s <ul class="pager">).
  * Vrátí prázdný řetězec, pokud je jen 1 strana.
  */
-function renderPager(int $page, int $totalPages, string $baseUrl, string $ariaLabel, string $prevLabel = 'Předchozí', string $nextLabel = 'Další'): string
+function renderPager(int $page, int $totalPages, string $baseUrl, string $ariaLabel, string $prevLabel = 'Předchozí', string $nextLabel = 'Další', string $fragment = ''): string
 {
     if ($totalPages <= 1) {
         return '';
@@ -45,6 +45,8 @@ function renderPager(int $page, int $totalPages, string $baseUrl, string $ariaLa
     static $pagerInstance = 0;
 
     $page = max(1, min($page, $totalPages));
+    $suffix = $fragment !== '' ? '#' . rawurlencode($fragment) : '';
+    $href = static fn (int $number): string => h($baseUrl . 'strana=' . $number . $suffix);
     $headingText = trim($ariaLabel) !== '' ? $ariaLabel : 'Stránkování';
     $pagerInstance++;
     $headingId = 'pager-heading-' . $pagerInstance . '-' . substr(sha1($headingText), 0, 8);
@@ -54,7 +56,7 @@ function renderPager(int $page, int $totalPages, string $baseUrl, string $ariaLa
         . '  <ul class="pager">' . "\n";
 
     if ($page > 1) {
-        $out .= '    <li><a href="' . h($baseUrl) . 'strana=' . ($page - 1) . '" rel="prev"><span aria-hidden="true">&larr;</span> ' . h($prevLabel) . '</a></li>' . "\n";
+        $out .= '    <li><a href="' . $href($page - 1) . '" rel="prev"><span aria-hidden="true">&larr;</span> ' . h($prevLabel) . '</a></li>' . "\n";
     }
 
     // Keep the ends reachable without producing thousands of focus stops.
@@ -75,13 +77,13 @@ function renderPager(int $page, int $totalPages, string $baseUrl, string $ariaLa
         if ($p === $page) {
             $out .= '    <li><span aria-current="page"><span class="sr-only">Stránka </span>' . $p . '<span class="sr-only"> z ' . $totalPages . '</span></span></li>' . "\n";
         } else {
-            $out .= '    <li><a href="' . h($baseUrl) . 'strana=' . $p . '" aria-label="Stránka ' . $p . ' z ' . $totalPages . '">' . $p . '</a></li>' . "\n";
+            $out .= '    <li><a href="' . $href($p) . '" aria-label="Stránka ' . $p . ' z ' . $totalPages . '">' . $p . '</a></li>' . "\n";
         }
         $previous = $p;
     }
 
     if ($page < $totalPages) {
-        $out .= '    <li><a href="' . h($baseUrl) . 'strana=' . ($page + 1) . '" rel="next">' . h($nextLabel) . ' <span aria-hidden="true">&rarr;</span></a></li>' . "\n";
+        $out .= '    <li><a href="' . $href($page + 1) . '" rel="next">' . h($nextLabel) . ' <span aria-hidden="true">&rarr;</span></a></li>' . "\n";
     }
 
     $out .= '  </ul>' . "\n" . '</nav>';

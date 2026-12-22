@@ -4,6 +4,16 @@ Stav: modulová příloha k hlavnímu WCAG/ACR draftu pro Kora CMS.
 
 Tento dokument hodnotí Blog jako součást produktu Kora CMS podle WCAG 2.2 Level AA. Nejde o právní certifikaci. Cílem je prakticky popsat pokryté obrazovky, automatické důkazy, ruční scénáře a místa, kde odpovědnost přechází z CMS na autora obsahu.
 
+## Diskuse a hromadná moderace (2026-12-22)
+
+Veřejný detail nabízí navigaci po 20 komentářích s návratem na nadpis diskuse a přeskočením na formulář. Chybný komentář zůstane ve formuláři s popisem chyby; úspěšný výsledek má vlastní stavovou zprávu. CMS odpovídá za pořadí, escapování a ochranu kontaktů, ne za srozumitelnost textu od návštěvníků.
+
+Moderace zachovává hledání při přepnutí stavu. Výběr se týká jedné stránky, číslované popisky rozlišují i stejné autory. Odkaz za tabulkou vede zpět k akcím. Nevratné smazání je oddělené od ostatních akcí. Při změně výběru se v prohlížeči se skripty ruší potvrzení. Při konfliktu se dávka neprovede. Důkaz: `rc2_comment_moderation_http`, `rc2_comment_privacy_http` a runtime audit. Ručně ověřit NVDA, klávesnici, zvětšení a práci bez skriptů podle protokolu.
+
+Při nedostupnosti článku se namísto odkazu a schválení zobrazí důvod v textu. Pokud nelze schválit žádný komentář na stránce, nenabízí se ani hromadné schválení. Změnu dostupnosti po načtení stránky ověřuje i server.
+
+Test `build/rc_comment_selection_selftest.js` spouští skript z administrační šablony s náhradou prvků DOM. Ověřuje částečný výběr, počet vybraných řádků a zrušení potvrzení při změně výběru i návratu na stránku. Nenahrazuje zkoušku se čtečkou.
+
 ## Doplnění RC2: společná historie změn (22. 12. 2026)
 
 Rozsah: historie polí článku i stránky a ostatní typy ze společného registru revizí. Text historie je zdrojový obsah, nikoli náhled veřejné šablony. Jádro administrace odpovídá za bezpečné zobrazení názvu, orientaci v historii a čitelnost hodnot.

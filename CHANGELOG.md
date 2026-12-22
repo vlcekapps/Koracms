@@ -11,6 +11,10 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- **Schvalování diskuse:** komentář k neveřejnému článku nelze omylem schválit ani ze starší karty. V přehledu je místo nefunkčního odkazu vysvětlení.
+
+- **Blog a komentáře:** diskuse i moderace jsou rozdělené po 20 příspěvcích. Po odeslání se čtenář vrátí k diskusi, při příliš dlouhém komentáři může text opravit. Stránkování diskuse nepřičítá přečtení článku. Moderace zachovává hledání a filtr, rozlišuje akce i u stejných jmen a při změně stavu v jiné kartě odmítne celou zastaralou dávku. Po aktualizaci spusťte `migrate.php` pro doplnění indexů komentářů.
+
 - **Ke schválení:** fronta a počty zahrnují i pořady podcastů, alba, fotografie a recepty. Starší položky zpřístupňuje stránkování a filtr typu. Rezervace se potvrzují na detailu. Moderátor přečte celý komentář, odkazy vedou na správný blog a starší karta nepřepíše novější rozhodnutí při jednotlivé moderaci.
 
 - **Historie revizí a titulky administrace:** názvy záznamů se v titulku i nadpisu zobrazují jako text. Historie zpřístupňuje i změny starší než posledních 50, uvádí skutečný počet změněných polí a místo zkráceného výpisu nabízí celé původní a nové znění se skoky na rozdíly. U účtu bez jména se již nezobrazuje e-mail.

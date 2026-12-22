@@ -505,6 +505,149 @@ function rc2GalleryFileHttpChecks(PDO $pdo, string $baseUrl, array $adminSession
 }
 
 /** @return list<string> */
+function rc2CommentModerationHttpChecks(PDO $pdo, string $baseUrl): array
+{
+    $issues = [];
+    $prefix = 'rc2-discussion-' . bin2hex(random_bytes(5));
+    $root = $baseUrl . BASE_URL;
+    $blog = $article = $moderator = 0;
+    $settings = [];
+    $check = static function (bool $ok, string $message) use (&$issues): void {
+        if (!$ok) {
+            $issues[] = $message;
+        }
+    };
+    try {
+        foreach (['module_blog' => '1', 'comment_notify_author_approve' => '0'] as $name => $value) {
+            $settings[$name] = getSetting($name, '0');
+            saveSetting($name, $value);
+        }
+        clearSettingsCache();
+        $pdo->prepare("INSERT INTO cms_users (email,password,first_name,last_name,role,is_superadmin,is_confirmed)
+            VALUES (?,?,'RC2','Comments','moderator',0,1)")
+            ->execute([$prefix . '@example.test', password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT)]);
+        $moderator = (int)$pdo->lastInsertId();
+        $session = koraPrimeTestSession(['cms_logged_in' => true, 'cms_user_id' => $moderator,
+            'cms_user_role' => 'moderator', 'cms_superadmin' => false]);
+        $pdo->prepare('INSERT INTO cms_blogs (name,slug) VALUES (?,?)')->execute([$prefix, $prefix]);
+        $blog = (int)$pdo->lastInsertId();
+        $pdo->prepare("INSERT INTO cms_articles (blog_id,title,slug,content,status) VALUES (?,?,'discussion','Text','published')")
+            ->execute([$blog, $prefix]);
+        $article = (int)$pdo->lastInsertId();
+        $insert = $pdo->prepare("INSERT INTO cms_comments (article_id,author_name,author_email,content,status,is_approved,created_at)
+            VALUES (?,?,?,?,?,?,'2026-01-02 12:00:00')");
+        $ids = [];
+        for ($i = 1; $i <= 23; $i++) {
+            $insert->execute([$article, $prefix, $prefix . '@example.test', 'Komentář [' . $i . ']',
+                $i === 23 ? 'pending' : 'approved', $i === 23 ? 0 : 1]);
+            $ids[$i] = (int)$pdo->lastInsertId();
+        }
+        $publicPath = '/' . $prefix . '/discussion';
+        $first = fetchUrl($root . $publicPath, '', 0);
+        $views = static fn (): int => (int)$pdo->query("SELECT view_count FROM cms_articles WHERE id={$article}")->fetchColumn();
+        $before = $views();
+        $last = fetchUrl($root . $publicPath . '?strana=2', '', 0);
+        $result = fetchUrl($root . $publicPath . '?komentar=approved', '', 0);
+        $check(httpIntegrationStatusCode($first) === 200 && httpIntegrationStatusCode($last) === 200
+            && str_contains($first['body'], 'Komentáře (22)') && str_contains($first['body'], 'Komentář [20]')
+            && !str_contains($first['body'], 'Komentář [21]') && str_contains($first['body'], '?strana=2#komentare-nadpis')
+            && str_contains($last['body'], 'Komentář [21]') && !str_contains($last['body'], 'Komentář [20]')
+            && str_contains($last['body'], 'Stránkování komentářů') && str_contains($last['body'], '?strana=1#komentare-nadpis')
+            && str_contains($result['body'], 'Komentář [22]') && !str_contains($last['body'], 'Komentář [23]')
+            && !str_contains($last['body'], $prefix . '@example.test') && $views() === $before,
+            'Public discussion leaked data, lost pagination/anchors or inflated views.');
+        $path = '/admin/comments.php?filter=all&q=' . $prefix;
+        $returnPath = BASE_URL . $path . '&strana=2';
+        $list = fetchUrl($root . $path, $session['cookie'], 0);
+        $older = fetchUrl($baseUrl . $returnPath, $session['cookie'], 0);
+        $check(httpIntegrationStatusCode($list) === 200 && httpIntegrationHeaderContains($list, 'Cache-Control', 'no-store')
+            && str_contains($list['body'], 'Všechny (23)') && str_contains($list['body'], 'Schválené (22)')
+            && str_contains($list['body'], 'comments.php?filter=spam&amp;q=' . $prefix)
+            && str_contains($list['body'], 'Komentář [4]') && !str_contains($list['body'], 'Komentář [3]')
+            && str_contains($older['body'], 'Komentář [3]') && !str_contains($older['body'], 'Komentář [4]')
+            && str_contains($older['body'], 'value="' . h($returnPath) . '"')
+            && str_contains($older['body'], 'name="expected_status[' . $ids[1] . ']" value="approved"')
+            && str_contains($older['body'], 'aria-labelledby="comments-table-caption"')
+            && str_contains($older['body'], 'Vybrat komentář č. ' . $ids[1])
+            && str_contains($older['body'], 'href="#bulk-form"') && str_contains($older['body'], 'Stránkování moderace komentářů')
+            && !preg_match('~<button[^>]*bulk-action-btn[^>]*disabled~', $older['body']),
+            'Moderation must retain filter, search, stable page, accessible labels and usable no-script actions.');
+        $post = static function (string $endpoint, array $fields) use ($session, $root, $returnPath): array {
+            return postUrl($root . '/admin/' . $endpoint, $fields + ['csrf_token' => $session['csrf'], 'redirect' => $returnPath], $session['cookie'], 0);
+        };
+        $states = static fn (): array => $pdo->query("SELECT id, status FROM cms_comments WHERE article_id={$article} ORDER BY id")->fetchAll(PDO::FETCH_KEY_PAIR);
+        $change = ['ids' => [$ids[1], $ids[2]], 'action' => 'trash', 'expected_status' => [$ids[1] => 'approved', $ids[2] => 'approved']];
+        $original = $states();
+        foreach (['comment_bulk.php', 'comment_action.php', 'comment_approve.php', 'comment_delete.php'] as $endpoint) {
+            $check(httpIntegrationStatusCode(fetchUrl($root . '/admin/' . $endpoint, $session['cookie'], 0)) === 405,
+                'Moderation must reject GET: ' . $endpoint);
+        }
+        $invalid = requestRawUrl('POST', $root . '/admin/comment_bulk.php', http_build_query(['csrf_token' => 'invalid'] + $change),
+            'application/x-www-form-urlencoded', $session['cookie'], 0);
+        $check(httpIntegrationStatusCode($invalid) === 403 && $states() === $original, 'Moderation accepted invalid CSRF.');
+        foreach ([['ids' => [$ids[1], 'bad']], ['ids' => [$ids[1], [$ids[2]]]], ['expected_status' => [$ids[1] => 'approved']],
+            ['action' => 'delete'], ['ids' => [$ids[1], $ids[2] . 'x']]] as $fields) {
+            $post('comment_bulk.php', $fields + $change);
+            $check($states() === $original, 'Malformed or unconfirmed selection caused partial writes.');
+        }
+        $pdo->prepare("UPDATE cms_comments SET status='spam', is_approved=0 WHERE id=?")->execute([$ids[2]]);
+        $snapshot = $states();
+        $post('comment_bulk.php', $change);
+        $post('comment_bulk.php', ['action' => 'delete', 'confirm_comment_bulk_delete' => '1'] + $change);
+        $post('comment_action.php', ['id' => $ids[2], 'action' => 'delete', 'expected_status' => 'approved', 'confirm_comment_delete_' . $ids[2] => '1']);
+        $post('comment_approve.php', ['id' => $ids[2]]);
+        $check($states() === $snapshot, 'Stale selection changed or removed comments.');
+        $change['expected_status'][$ids[2]] = 'spam';
+        $response = $post('comment_bulk.php', $change);
+        $after = $states();
+        $check(responseHasLocationHeader($response['headers'], $returnPath, $baseUrl)
+            && $after[$ids[1]] === 'trash' && $after[$ids[2]] === 'trash' && $after[$ids[3]] === 'approved'
+            && (int)$pdo->query("SELECT COUNT(*) FROM cms_comments WHERE article_id={$article} AND is_approved=1")->fetchColumn() === 20,
+            'Bulk moderation failed to synchronize status or return to the correct page.');
+        $pdo->prepare('DELETE FROM cms_comments WHERE id=?')->execute([$ids[1]]);
+        $post('comment_bulk.php', ['action' => 'approve', 'expected_status' => [$ids[1] => 'trash', $ids[2] => 'trash']] + $change);
+        $check($states()[$ids[2]] === 'trash', 'Missing comment must abort the complete selection.');
+        $approval = ['action' => 'approve', 'ids' => [$ids[2], $ids[23]],
+            'expected_status' => [$ids[2] => 'trash', $ids[23] => 'pending']];
+        $snapshot = $states();
+        $reset = "status='published', publish_at=NULL, unpublish_at=NULL, deleted_at=NULL";
+        foreach (["status='draft'", 'publish_at=DATE_ADD(NOW(), INTERVAL 1 DAY)',
+            'unpublish_at=DATE_SUB(NOW(), INTERVAL 1 DAY)', 'deleted_at=NOW()'] as $hidden) {
+            $pdo->exec("UPDATE cms_articles SET {$reset} WHERE id={$article}");
+            $pdo->exec("UPDATE cms_articles SET {$hidden} WHERE id={$article}");
+            $post('comment_bulk.php', $approval);
+            $check($states() === $snapshot, 'Approval accepted a non-public article: ' . $hidden);
+        }
+        $hiddenList = fetchUrl($root . '/admin/comments.php?filter=pending&q=' . $prefix, $session['cookie'], 0);
+        $check(str_contains($hiddenList['body'], 'Článek není veřejně dostupný.')
+            && !str_contains($hiddenList['body'], 'href="' . BASE_URL . $publicPath . '"')
+            && !str_contains($hiddenList['body'], 'name="action" value="approve"'),
+            'Moderator needs a reason instead of unavailable individual approval or a broken article link.');
+        $pdo->exec("UPDATE cms_articles SET {$reset} WHERE id={$article}");
+        $post('comment_bulk.php', $approval);
+        $check((int)$pdo->query("SELECT COUNT(*) FROM cms_comments WHERE article_id={$article} AND status='approved' AND is_approved=1")->fetchColumn() === 22,
+            'Publishing the parent article must allow approval again.');
+    } finally {
+        foreach ($settings as $key => $value) {
+            saveSetting($key, $value);
+        }
+        clearSettingsCache();
+        if ($article > 0) {
+            $pdo->prepare('DELETE FROM cms_comments WHERE article_id=?')->execute([$article]);
+            $pdo->prepare('DELETE FROM cms_articles WHERE id=?')->execute([$article]);
+        }
+        if ($blog > 0) {
+            $pdo->prepare('DELETE FROM cms_blogs WHERE id=?')->execute([$blog]);
+        }
+        if ($moderator > 0) {
+            $pdo->prepare('DELETE FROM cms_users WHERE id=?')->execute([$moderator]);
+        }
+    }
+
+    return $issues;
+}
+
+/** @return list<string> */
 function rc2ReviewQueueHttpChecks(PDO $pdo, string $baseUrl): array
 {
     $issues = [];
@@ -620,8 +763,8 @@ function rc2ReviewQueueHttpChecks(PDO $pdo, string $baseUrl): array
             && str_contains($comments, 'name="expected_status" value="pending"') && !str_contains($comments, $prefix . '-recipe')
             && str_contains($get('comments.php?q=' . $prefix, 'moderator'), $href),
             'Comment moderation needs the full escaped text and the correct non-default blog link.');
-        $context = loadCommentModerationContext($pdo, $comment);
-        $check((int)($context['blog_id'] ?? 0) === $blog, 'Comment notification lacks blog context.');
+        $context = lockPublicCommentsForApproval($pdo, [$comment]);
+        $check((int)($context[0]['blog_id'] ?? 0) === $blog, 'Comment notification lacks blog context.');
         $decision = ['id' => $comment, 'expected_status' => 'pending', 'redirect' => BASE_URL . '/admin/review_queue.php?scope=comments'];
         $post('comment_action.php', ['action' => 'spam'] + $decision, 'moderator');
         $post('comment_action.php', ['action' => 'approve'] + $decision, 'moderator');

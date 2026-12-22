@@ -98,6 +98,20 @@ U vlastní kopie `modules/forms-show.php` převezměte z výchozího motivu i vo
 
 Spusťte `php build/theme_view_audit.php themes/nazev-motivu` ve vývojové kopii projektu. Po aktualizaci vyprázdněte případnou cache HTML a vyzkoušejte odeslání ze dvou karet. Formulář otevřený před aktualizací nový identifikátor nemá. Před jeho obnovením si zachovejte rozepsaný text.
 
+## Moderace diskuse
+
+V **Komentářích** můžete hledat podle jména, kontaktní adresy, textu nebo názvu článku. Počty u filtrů odpovídají hledání. Přepnutí stavu zachová dotaz, po akci se vrátíte ke stejnému filtru a stránce, pokud ještě existuje. Nejnovější komentáře jsou nahoře.
+
+1. Vyberte jednotlivé řádky, případně se zapnutým JavaScriptem celou aktuální stránku (nejvýše 20 komentářů). Výběr se na další stránku nepřenáší.
+2. Odkaz **Zpět k hromadným akcím** za tabulkou vede na začátek formuláře. Pro vratné odstranění zvolte **Přesunout do koše**. Jen trvalé smazání vyžaduje samostatné potvrzení. Při změně výběru ho JavaScript zruší.
+3. Pokud jiný moderátor změnil stav některého vybraného komentáře nebo jej smazal, neprovede se žádná část dávky. Zkontrolujte aktuální seznam a proveďte nový výběr.
+
+Schválit lze jen komentáře k právě veřejným článkům. U konceptu, článku v koši nebo mimo období publikace najdete v přehledu místo odkazu vysvětlení. Do fronty ke schválení se čekající komentář vrátí po zveřejnění článku. Pokud se dostupnost článku změní během práce, schválení celé dávky se zastaví a neodešle se oznámení.
+
+Čtenáři procházejí schválené komentáře od nejstarších po 20 a mohou přeskočit k formuláři. Po odeslání se vrátí k nadpisu diskuse se zprávou o výsledku, při okamžitém schválení na poslední stránku. Komentář má limit 10 000 znaků. Při validační chybě zůstane text ve formuláři k opravě.
+
+**Po nasazení** spusťte `migrate.php`. Doplní indexy pro diskusi u článku a pro moderaci podle stavu. Obsah komentářů ani formát exportu se nemění.
+
 ## Soukromí autorů a komentářů
 
 V komentáři se zveřejní **jméno a text**. Lze použít přezdívku. Přihlášenému návštěvníkovi se může předvyplnit celé jméno, proto si ho má před odesláním zkontrolovat. Nepovinný e-mail je přístupný moderátorovi a slouží také k případnému oznámení o schválení. Do jména ani textu nepište adresu, kterou nechcete zveřejnit.

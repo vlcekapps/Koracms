@@ -366,7 +366,9 @@ $tables = [
         content      TEXT         NOT NULL,
         status       ENUM('pending','approved','spam','trash') NOT NULL DEFAULT 'pending',
         is_approved  TINYINT(1)   NOT NULL DEFAULT 0,
-        created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
+        created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_comments_discussion (article_id, status, created_at, id),
+        INDEX idx_comments_moderation (status, created_at, id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
 
     'cms_pages' => "CREATE TABLE IF NOT EXISTS cms_pages (
@@ -4135,6 +4137,20 @@ try {
     }
 } catch (\PDOException $e) {
     $log[] = "✗ Indexy rozšířeného chatu – CHYBA: " . h($e->getMessage());
+}
+
+foreach ([
+    'idx_comments_discussion' => '(article_id, status, created_at, id)',
+    'idx_comments_moderation' => '(status, created_at, id)',
+] as $commentIndex => $columns) {
+    try {
+        if (!$indexExists('cms_comments', $commentIndex)) {
+            $pdo->exec("ALTER TABLE cms_comments ADD INDEX {$commentIndex} {$columns}");
+            $log[] = "✓ Přidán index komentářů <code>{$commentIndex}</code>";
+        }
+    } catch (\PDOException $e) {
+        $log[] = "✗ Index komentářů <code>{$commentIndex}</code> – CHYBA: " . h($e->getMessage());
+    }
 }
 
 try {

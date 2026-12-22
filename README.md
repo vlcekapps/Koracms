@@ -216,6 +216,8 @@ Každý zobrazený matematický příklad má vlastní jednorázové ověření.
 
 ### Soukromí autorů a komentářů
 
+Veřejná diskuse i přehled pro moderátory zobrazují po 20 komentářích. Stránkováním diskuse se nezvyšuje čtenost článku. Při hromadné moderaci se před zápisem ověřuje stav celého výběru. [Moderace a řešení konfliktů](docs/admin-guide.md#moderace-diskuse).
+
 V Blogu je u komentáře veřejné zadané jméno a text, nikoli kontaktní e-mail. Automatické schválení známého autora vyžaduje přihlášení k potvrzenému účtu, shodu e-mailu a dříve schválený komentář. Ostatní režimy moderace se nemění. Veřejný podpis ani nově navrhovaná adresa autora nepřebírají přihlašovací e-mail. [Postup kontroly po aktualizaci](docs/admin-guide.md#soukromí-autorů-a-komentářů).
 
 ### Režim údržby

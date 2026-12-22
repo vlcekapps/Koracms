@@ -239,7 +239,11 @@ $renderCommentFieldError = static function (string $field) use ($commentFieldErr
     <div class="section-heading">
       <div>
         <p class="section-kicker">Diskuse</p>
-        <h2 id="komentare-nadpis" class="section-title">Komentáře<?= count($comments) > 0 ? ' (' . count($comments) . ')' : '' ?></h2>
+        <?php $commentTotal = $commentTotal ?? count($comments); ?>
+        <h2 id="komentare-nadpis" class="section-title" tabindex="-1">Komentáře<?= $commentTotal > 0 ? ' (' . (int)$commentTotal . ')' : '' ?></h2>
+        <?php if ($commentsState['enabled'] && $commentTotal > 0): ?>
+          <a href="#pridat-komentar-nadpis">Přejít na formulář komentáře</a>
+        <?php endif; ?>
       </div>
     </div>
 
@@ -258,7 +262,7 @@ $renderCommentFieldError = static function (string $field) use ($commentFieldErr
     <?php else: ?>
       <div class="comments-list">
         <?php foreach ($comments as $commentIndex => $comment): ?>
-          <?php $commentTitleId = 'comment-author-' . (int)$commentIndex; ?>
+          <?php $commentTitleId = 'comment-author-' . (int)($comment['id'] ?? $commentIndex); ?>
           <article class="comment-card" aria-labelledby="<?= h($commentTitleId) ?>">
             <p class="meta-row meta-row--tight">
               <strong id="<?= h($commentTitleId) ?>"><?= h(trim((string)$comment['author_name']) !== '' ? $comment['author_name'] : 'Anonymní čtenář') ?></strong>
@@ -269,11 +273,12 @@ $renderCommentFieldError = static function (string $field) use ($commentFieldErr
         <?php endforeach; ?>
       </div>
     <?php endif; ?>
+    <?= $commentPager ?? '' ?>
   </section>
 
   <section class="surface surface--narrow" aria-labelledby="pridat-komentar-nadpis">
     <p class="section-kicker">Zapojte se</p>
-    <h2 id="pridat-komentar-nadpis" class="section-title">Přidat komentář</h2>
+    <h2 id="pridat-komentar-nadpis" class="section-title" tabindex="-1">Přidat komentář</h2>
 
     <?php if (!empty($commentErrors)): ?>
       <div id="comment-errors" class="status-message status-message--error" role="alert" aria-atomic="true" aria-labelledby="comment-errors-heading">
@@ -289,7 +294,7 @@ $renderCommentFieldError = static function (string $field) use ($commentFieldErr
         <p id="comments-unavailable-message"><?= h($commentsState['message']) ?></p>
       </div>
     <?php else: ?>
-    <form method="post" novalidate class="form-stack"<?php if (!empty($commentErrors)): ?> aria-describedby="comment-errors"<?php endif; ?>>
+    <form method="post" action="<?= h($commentFormAction ?? '#pridat-komentar-nadpis') ?>" novalidate class="form-stack"<?php if (!empty($commentErrors)): ?> aria-describedby="comment-errors"<?php endif; ?>>
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <?= honeypotField() ?>
 
@@ -316,7 +321,8 @@ $renderCommentFieldError = static function (string $field) use ($commentFieldErr
         <div class="field">
           <label for="comment">Komentář <span aria-hidden="true">*</span></label>
           <textarea id="comment" name="comment" class="form-control" required
-                    aria-required="true"<?= $commentFieldAttributes('comment') ?>><?= h($formData['comment']) ?></textarea>
+                    aria-required="true"<?= $commentFieldAttributes('comment', ['comment-length-help']) ?>><?= h($formData['comment']) ?></textarea>
+          <small id="comment-length-help" class="help-text">Nejvýše 10 000 znaků.</small>
           <?php $renderCommentFieldError('comment'); ?>
         </div>
 

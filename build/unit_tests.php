@@ -2045,7 +2045,23 @@ assert_equals(1, $p['perPage'], 'perPage 0 treated as 1');
 $p = paginateArray(-5, 10, 1);
 assert_equals(0, $p['total'], 'negative total treated as 0');
 
+require_once dirname(__DIR__) . '/lib/comments.php';
+test_section('commentReviewSelection()');
+$displayedStates = [5 => 'pending', 3 => 'approved', 8 => 'spam'];
+assert_equals([3 => 'approved', 5 => 'pending'], commentReviewSelection(['5', '3'], $displayedStates), 'review selects displayed IDs in lock order');
+foreach ([[5, 5], ['5x'], [3, 0], [3, 4], [[5]], ['+5'], [true], ['5.0'], '5'] as $badSelection) {
+    assert_equals([], commentReviewSelection($badSelection, $displayedStates), 'invalid selection is rejected in full');
+}
+assert_equals([], commentReviewSelection([5], [5 => 'unknown']), 'unknown state cannot become pending');
+assert_equals([], commentReviewSelection([5], [5 => ['pending']]), 'nested state rejected');
+assert_equals([], commentReviewSelection(range(1, 21), array_fill(1, 21, 'pending')), 'bulk selection limited to one page');
+
 test_section('renderPager()');
+
+$discussionPager = renderPager(2, 4, '/blog/post?', 'Diskuse', fragment: 'komentare-nadpis');
+assert_equals(5, substr_count($discussionPager, '#komentare-nadpis"'), 'discussion pager anchors previous, next and numbered links');
+assert_true(str_contains($discussionPager, 'strana=3#komentare-nadpis'), 'page parameter precedes fragment');
+assert_false(str_contains(renderPager(2, 3, '/items?', 'Items'), '#'), 'default pagination does not add a fragment');
 
 $pagerHtml = renderPager(2, 3, '/items?', 'Strankovani testu', 'Predchozi', 'Dalsi');
 assert_contains('class="sr-only">Strankovani testu</h2>', $pagerHtml, 'pager renders a real hidden heading');
@@ -2108,7 +2124,6 @@ test_section('News and poll navigation');
 })();
 
 test_section('Author and comment email privacy');
-require_once dirname(__DIR__) . '/lib/comments.php';
 $privateAccount = ['email' => 'private-login@example.test', 'author_slug' => 'redaktor', 'role' => 'author', 'author_public_enabled' => 1];
 assert_equals('autor', authorSlugCandidate($privateAccount), 'login does not seed a public slug');
 assert_equals('Autor', authorDisplayName(['email' => $privateAccount['email']]), 'private profile has neutral fallback');

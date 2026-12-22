@@ -283,7 +283,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             content      TEXT         NOT NULL,
             status       ENUM('pending','approved','spam','trash') NOT NULL DEFAULT 'pending',
             is_approved  TINYINT(1)   NOT NULL DEFAULT 0,
-            created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
+            created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_comments_discussion (article_id, status, created_at, id),
+            INDEX idx_comments_moderation (status, created_at, id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
         $pdo->exec("CREATE TABLE IF NOT EXISTS cms_pages (

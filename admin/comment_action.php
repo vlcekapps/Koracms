@@ -19,18 +19,9 @@ if ($id === null) {
     exit;
 }
 
-$pdo = db_connect();
-
 if ($action === 'delete') {
-    $commentStmt = $pdo->prepare("SELECT id FROM cms_comments WHERE id = ?");
-    $commentStmt->execute([$id]);
-    if (!$commentStmt->fetchColumn()) {
-        header('Location: ' . $redirect);
-        exit;
-    }
-
     $confirmFieldName = 'confirm_comment_delete_' . $id;
-    $confirmedDelete = isset($_POST[$confirmFieldName]) && (string)$_POST[$confirmFieldName] === '1';
+    $confirmedDelete = ($_POST[$confirmFieldName] ?? null) === '1';
     if (!$confirmedDelete) {
         header('Location: ' . appendUrlQuery($redirect, [
             'error' => 'delete_confirm_required',
@@ -38,33 +29,19 @@ if ($action === 'delete') {
         ]));
         exit;
     }
-
-    $deleteStmt = $pdo->prepare("DELETE FROM cms_comments WHERE id = ?");
-    $deleteStmt->execute([$id]);
-    if ($deleteStmt->rowCount() > 0) {
-        logAction('comment_delete', "id={$id}");
-    }
-    header('Location: ' . appendUrlQuery($redirect, ['ok' => 'deleted']));
-    exit;
 }
 
-$statusMap = [
-    'approve' => 'approved',
-    'pending' => 'pending',
-    'spam' => 'spam',
-    'trash' => 'trash',
-];
-
-if (isset($statusMap[$action])) {
-    $status = $statusMap[$action];
-    $expected = $_POST['expected_status'] ?? null;
-    if (($expected === null || (is_string($expected) && isset(commentStatusDefinitions()[$expected])))
-        && setCommentModerationStatus($pdo, $id, $status, $expected)) {
-        logAction('comment_status', "id={$id} status={$status}");
-        $_SESSION['admin_content_status'] = 'Komentář č. ' . $id . ': ' . commentStatusLabel($status) . '.';
-    } else {
-        $_SESSION['admin_content_error'] = 'Komentář už není dostupný nebo se mezitím změnil jeho stav. Zkontrolujte aktuální seznam.';
-    }
+$selection = commentReviewSelection([$id], [$id => $_POST['expected_status'] ?? null]);
+$changed = applyCommentReview(db_connect(), $selection, $action);
+if (!$changed) {
+    $_SESSION['admin_content_error'] = 'Komentář už není dostupný, mezitím změnil jeho stav jiný moderátor nebo článek není veřejný. Zkontrolujte aktuální seznam.';
+} elseif ($action === 'delete') {
+    logAction('comment_delete', "id={$id}");
+    $redirect = appendUrlQuery($redirect, ['ok' => 'deleted']);
+} else {
+    $status = $action === 'approve' ? 'approved' : $action;
+    logAction('comment_status', "id={$id} status={$status}");
+    $_SESSION['admin_content_status'] = 'Komentář č. ' . $id . ': ' . commentStatusLabel($status) . '.';
 }
 
 header('Location: ' . $redirect);

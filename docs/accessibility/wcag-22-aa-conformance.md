@@ -215,6 +215,12 @@ Poznámka k `3.3.3` a `3.3.4` z 2026-07-13: odeslání individuální e-mailové
 
 Procesní poznámka z 2026-07-10: retrospektiva Podcastů odhalila, že nové formuláře mohly projít běžnými testy bez současného ACR rozhodnutí. Nový conformance audit a jeho negativní selftest nyní reprodukují právě tento drift a blokují citlivou změnu bez úpravy hlavních accessibility dokumentů nebo záznamu v `a11y-impact-decisions.md` a bez automatizovaného důkazu.
 
+## Diskuse a moderace komentářů (2026-12-22)
+
+RC2-154 až RC2-159: nadpis diskuse a odkaz na formulář, popsaná navigace po stránkách, název a rozsah tabulky, čísla komentářů v popiscích a návrat k akcím (1.3.1, 2.4.1, 2.4.4, 2.4.6, 4.1.2). Chyba délky u pole, vysvětlení nedostupnosti článku, samostatné potvrzení trvalého smazání, zastavení zastaralé dávky a zpráva o výsledku (3.3.1, 3.3.2, 3.3.3, 3.3.4, 4.1.3).
+
+Automaticky: `rc2_comment_moderation_http`, `rc2_comment_privacy_http`, runtime a jednotkové testy. Čtení stavu a přesun fokusu po návratu, ovládání tabulky a chování při zvětšení zůstávají v ručním protokolu. Viz [Blog](modules/blog.md).
+
 ## Fronta ke schválení (2026-12-22)
 
 RC2-149 až RC2-153, administrace CMS: pojmenované oblasti posuvných tabulek s popisky a záhlavími, stránkování podle sekce, názvy odkazů a tlačítek s kontextem, hlášení úspěchu a konfliktu. Rezervace se kontroluje a potvrzuje na detailu. Automatický důkaz: `rc2_review_queue_http` a `build/runtime_audit.php` (1.3.1, 2.4.4, 2.4.6, 3.3.1, 4.1.3). Posun klávesnicí, viditelnost fokusu, čtení a zvětšení vyžadují ruční průchod dle protokolu.

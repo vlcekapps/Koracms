@@ -816,6 +816,26 @@ foreach ($criticalMigrationSnippets as $snippet) {
     );
 }
 
+foreach ([
+    'idx_comments_discussion' => '(article_id, status, created_at, id)',
+    'idx_comments_moderation' => '(status, created_at, id)',
+] as $commentIndex => $columns) {
+    foreach (['install.php' => $installSource, 'migrate.php' => $migrateSource] as $sourceName => $source) {
+        schemaParityRequire(
+            schemaParityTableContains($source, 'cms_comments', "INDEX {$commentIndex} {$columns}"),
+            $sourceName . ' must define cms_comments.' . $commentIndex . '.',
+            $issues
+        );
+    }
+    schemaParityRequire(
+        str_contains($migrateSource, "'{$commentIndex}' => '{$columns}'")
+        && str_contains($migrateSource, "!\$indexExists('cms_comments', \$commentIndex)")
+        && str_contains($migrateSource, 'ALTER TABLE cms_comments ADD INDEX {$commentIndex} {$columns}'),
+        'Missing upgrade for cms_comments.' . $commentIndex . '.',
+        $issues
+    );
+}
+
 $rateLimitSchemaSources = [
     'install.php' => preg_replace('/\s+/', ' ', $installSource) ?? '',
     'migrate.php' => preg_replace('/\s+/', ' ', $migrateSource) ?? '',

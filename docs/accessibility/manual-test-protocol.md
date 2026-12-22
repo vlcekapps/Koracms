@@ -213,6 +213,17 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 3. S pomocí vývojáře připravte starší koncept s `__chk_confirm_newsletter_send_1: "1"` nebo jiným původním potvrzením. Obnova nesmí převzít souhlas ani přepsat odesílanou hodnotu checkboxu přímým starším klíčem; musí vyžadovat čerstvou kontrolu i při existujícím zaškrtnutí. Ověřte také vlastní název označený `data-autosave-confirmation` a potvrzení připojené atributem `form`; samostatné formuláře na stejné stránce nesmí změnit stav.
 4. Po obnově bez nového potvrzení vyvolejte pouze bezpečné serverové odmítnutí, například prázdné nebo nepotvrzené odeslání testovacího newsletteru. Musí se oznámit field-level chyba a nesmí vzniknout rozesílka ani historie. Zopakujte obnovu po návratu z přihlášení; ověřte zachovaný obsah, nepřevzaté potvrzení a možnost jej vědomě zaškrtnout znovu.
 
+### Diskuse a moderace komentářů (RC2-154 až RC2-159)
+
+Na testovací instalaci připravte článek s více než 20 schválenými komentáři, opakovanými jmény a jedním čekajícím komentářem. Použijte klávesnici bez myši, NVDA s Firefoxem, mobilní šířku 320 CSS px a zvětšení 200–400 %.
+
+1. Z první stránky diskuse přejděte na druhou. Ověřte oznámení nadpisu, aktuální stránky, pořadí a odkaz na formulář. Kontakty ani čekající příspěvek nesmí být veřejné.
+2. Zašlete prázdný text, opravte jej a odešlete. Ověřte čitelnost nápovědy a chyby u textu, návrat k diskusi a rozlišení čekajícího a okamžitě schváleného příspěvku.
+3. V moderaci vyhledejte opakované jméno, přepněte na Všechny a procházejte stránkami. Zkontrolujte rozsah v titulku tabulky, posun bez pasti, rozlišení akcí podle čísel a návrat od posledního řádku k akcím.
+4. Vyberte několik komentářů, potvrďte smazání, pak změňte výběr. Se skripty se potvrzení zruší. Bez skriptů ověřte samostatný výběr, návrat k akcím a odmítnutí smazání bez potvrzení. Pro trvalé mazání používejte jen zkušební data.
+5. Ve druhé kartě změňte stav jednoho vybraného komentáře. V původní kartě zkuste zpracovat celou dávku. Musí zaznít důvod neprovedení, nesmí se změnit ani zbývající komentáře. Po obnovení zkontrolujte zachování hledání a filtru.
+6. Stáhněte článek z webu. Ověřte vysvětlení místo odkazu a schválení v přehledu komentářů. Po opětovné publikaci má být schválení čekajícího komentáře dostupné.
+
 ### Fronta ke schválení (RC2-149 až RC2-153)
 
 1. Připravte více než 20 čekajících stránek, dvě se stejným názvem, fotografii a recept. V NVDA s Firefoxem projděte odkazy nástěnky a rychlého přehledu. Ověřte, že znáte cíl i mimo kontext řádku.

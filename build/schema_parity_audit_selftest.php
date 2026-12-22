@@ -97,6 +97,10 @@ function validSchemaParityFixture(): array
     $files = [
         'install.php' => <<<'PHP'
 <?php
+CREATE TABLE IF NOT EXISTS cms_comments (
+  INDEX idx_comments_discussion (article_id, status, created_at, id),
+  INDEX idx_comments_moderation (status, created_at, id)
+) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS cms_rate_limit (
   id VARCHAR(64) NOT NULL PRIMARY KEY,
   attempts INT NOT NULL DEFAULT 1,
@@ -577,6 +581,18 @@ CREATE TABLE IF NOT EXISTS cms_stats_content_daily (
 PHP,
         'migrate.php' => <<<'PHP'
 <?php
+CREATE TABLE IF NOT EXISTS cms_comments (
+  INDEX idx_comments_discussion (article_id, status, created_at, id),
+  INDEX idx_comments_moderation (status, created_at, id)
+) ENGINE=InnoDB;
+foreach ([
+    'idx_comments_discussion' => '(article_id, status, created_at, id)',
+    'idx_comments_moderation' => '(status, created_at, id)',
+] as $commentIndex => $columns) {
+    if (!$indexExists('cms_comments', $commentIndex)) {
+        $pdo->exec("ALTER TABLE cms_comments ADD INDEX {$commentIndex} {$columns}");
+    }
+}
 CREATE TABLE IF NOT EXISTS cms_rate_limit (
   id VARCHAR(64) NOT NULL PRIMARY KEY,
   attempts INT NOT NULL DEFAULT 1,
@@ -1382,6 +1398,16 @@ foreach (['install.php', 'migrate.php'] as $sourceName) {
         );
         $rateLimitMutationCount++;
     }
+}
+foreach (['idx_comments_discussion', 'idx_comments_moderation'] as $name) {
+    foreach (['install.php', 'migrate.php'] as $file) {
+        $mutatedFiles = $validFiles;
+        $mutatedFiles[$file] = str_replace('INDEX ' . $name, 'INDEX missing', $mutatedFiles[$file]);
+        assertSchemaParityAuditFails($name, $mutatedFiles, $file . ' must define cms_comments.' . $name . '.');
+    }
+    $mutatedFiles = $validFiles;
+    $mutatedFiles['migrate.php'] = str_replace("'{$name}' =>", "'missing' =>", $mutatedFiles['migrate.php']);
+    assertSchemaParityAuditFails('Upgrade ' . $name, $mutatedFiles, 'Missing upgrade for cms_comments.' . $name . '.');
 }
 $rateLimitUpgradeMutations = [
     [
