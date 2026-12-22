@@ -221,6 +221,8 @@ RC2-167 (2.4.1, 2.4.3, 2.4.7): ve výchozí šabloně, administraci, přihláše
 
 ## Kontakt a zpracování zpráv (2026-12-22)
 
+RC2-190 až RC2-193: [E-mailové odkazy a registrace](modules/email-actions.md) doplňuje podklady k 1.3.1, 2.1.1, 2.4.6, 3.3.1 až 3.3.4 a 4.1.3. Kontrola před změnou odběru, pojmenované akce a vazby chyb na vstupy. Ruční ověření zůstává otevřené.
+
 RC2-182 až RC2-189: [Newsletter](modules/newsletter.md) doplňuje důkazy k 1.3.1, 2.1.1, 2.4.4, 3.3.1–3.3.4 a 4.1.3. Kontrola příjemců, oprava vstupů a výsledky jsou testovány i při změně dat. Fokus, reflow a přednes vyžadují ruční průchod.
 
 RC2-174 až RC2-181: [Odpovědi formulářů](modules/forms.md) doplňují důkazy k 1.3.1, 2.1.1, 2.4.4, 2.4.6, 3.3.1 až 3.3.4, 3.3.7, 4.1.2 a 4.1.3. Hodnocení celého CMS se nemění.

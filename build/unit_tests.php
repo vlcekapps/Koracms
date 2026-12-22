@@ -205,6 +205,23 @@ assert_equals('', internalRedirectTarget('admin/index.php'), 'relative path (no 
 
 test_section('safePublicReturnTarget()');
 
+foreach (['/confirm_email.php', '/subscribe_confirm.php', '/unsubscribe.php', '/board/subscribe_confirm.php', '/board/unsubscribe.php'] as $link) {
+    assert_equals('/index.php', safePublicReturnTarget($link . '?token=secret', '/index.php'), $link . ' cannot become a public return target');
+}
+$mailRow = ['id' => 42, 'token' => bin2hex(random_bytes(32)), 'email' => 'review@example.test', 'confirmed' => 0];
+$firstReview = issueEmailActionReview('/subscribe_confirm.php', $mailRow);
+$secondReview = issueEmailActionReview('/subscribe_confirm.php', $mailRow);
+assert_false(str_contains(serialize($_SESSION['email_action_reviews']), $mailRow['token']), 'No raw token stored in review');
+assert_false(str_contains(serialize($_SESSION['email_action_reviews']), $mailRow['email']), 'No address stored in review');
+assert_equals(null, takeEmailActionReview('/unsubscribe.php', $firstReview), 'Different action rejected');
+assert_equals(42, takeEmailActionReview('/subscribe_confirm.php', $secondReview)['id'] ?? null, 'Independent second tab');
+assert_equals(null, takeEmailActionReview('/subscribe_confirm.php', $secondReview), 'Consumed review cannot be reused');
+assert_equals(emailActionSnapshot($mailRow), takeEmailActionReview('/subscribe_confirm.php', $firstReview)['snapshot'] ?? null, 'First tab remains valid');
+$expiredReview = issueEmailActionReview('/subscribe_confirm.php', $mailRow);
+$_SESSION['email_action_reviews'][$expiredReview]['expires'] = time() - 1;
+assert_equals(null, takeEmailActionReview('/subscribe_confirm.php', $expiredReview), 'Expired review rejected');
+unset($_SESSION['email_action_reviews']);
+
 assert_equals('/clanek?foo=1', safePublicReturnTarget('/clanek?foo=1', '/subscribe.php'), 'safe public return keeps ordinary internal URL');
 assert_equals('/subscribe.php', safePublicReturnTarget('https://evil.example/phish', '/subscribe.php'), 'safe public return rejects external URL');
 assert_equals('/subscribe.php', safePublicReturnTarget('/reset_password.php?token=secret', '/subscribe.php'), 'safe public return rejects password reset token URL');

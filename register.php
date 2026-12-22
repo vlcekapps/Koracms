@@ -45,7 +45,11 @@ $siteName   = getSetting('site_name', 'Kora CMS');
 $errors     = [];
 $success    = false;
 $resent     = false;
-$skipCreate = false;
+$fieldErrors = [];
+$formData = [];
+foreach (['first_name', 'last_name', 'email', 'phone'] as $name) {
+    $formData[$name] = is_string($_POST[$name] ?? null) ? trim($_POST[$name]) : '';
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     rateLimit('register', 3, 300);
@@ -54,84 +58,51 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $success = true;
     } else {
         verifyCsrf();
+        $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
+        $password2 = is_string($_POST['password2'] ?? null) ? $_POST['password2'] : '';
 
-        $email      = trim($_POST['email'] ?? '');
-        $password   = $_POST['password'] ?? '';
-        $password2  = $_POST['password2'] ?? '';
-        $firstName  = trim($_POST['first_name'] ?? '');
-        $lastName   = trim($_POST['last_name'] ?? '');
-        $phone      = trim($_POST['phone'] ?? '');
-
-        if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            $errors[] = 'Zadejte platnou e-mailovou adresu.';
+        foreach (['first_name' => 'Jméno', 'last_name' => 'Příjmení', 'phone' => 'Telefon'] as $name => $label) {
+            $limit = $name === 'phone' ? 20 : 100;
+            if ($formData[$name] === '' || mb_strlen($formData[$name], 'UTF-8') > $limit) {
+                $fieldErrors[$name] = $label . ': vyplňte 1 až ' . $limit . ' znaků.';
+            }
         }
-        if ($firstName === '') {
-            $errors[] = 'Jméno je povinné.';
+        if (strlen($formData['email']) > 255 || !filter_var($formData['email'], FILTER_VALIDATE_EMAIL)) {
+            $fieldErrors['email'] = 'Zadejte platnou e-mailovou adresu.';
         }
-        if ($lastName === '') {
-            $errors[] = 'Příjmení je povinné.';
+        if (mb_strlen($password, 'UTF-8') < 8) {
+            $fieldErrors['password'] = 'Heslo musí mít alespoň 8 znaků.';
+        } elseif (strlen($password) > 72 || str_contains($password, "\0")) {
+            $fieldErrors['password'] = 'Zvolte heslo do 72 bajtů bez nulového znaku. Znaky s diakritikou zabírají více bajtů.';
         }
-        if ($phone === '') {
-            $errors[] = 'Telefon je povinný.';
+        if ($password !== $password2 || $password2 === '') {
+            $fieldErrors['password2'] = 'Zopakujte stejné heslo.';
         }
-        if (strlen($password) < 8) {
-            $errors[] = 'Heslo musí mít alespoň 8 znaků.';
-        }
-        if ($password !== $password2) {
-            $errors[] = 'Hesla se neshodují.';
-        }
-        if (empty($errors)) {
-            $pdo = db_connect();
-
-            $dup = $pdo->prepare("SELECT id, is_confirmed, confirmation_token FROM cms_users WHERE email = ?");
-            $dup->execute([$email]);
-            $existingUser = $dup->fetch();
-            if ($existingUser) {
-                $skipCreate = true;
-                if (!(int)$existingUser['is_confirmed'] && $existingUser['confirmation_token']) {
-                    $newToken = bin2hex(random_bytes(32));
-                    $pdo->prepare("UPDATE cms_users SET confirmation_token = ?, confirmation_expires = DATE_ADD(NOW(), INTERVAL 24 HOUR) WHERE id = ?")
-                        ->execute([$newToken, $existingUser['id']]);
-                    $confirmUrl = siteUrl('/confirm_email.php?token=' . $newToken);
-                    $subject    = 'Potvrďte registraci – ' . $siteName;
-                    $body       = "Dobrý den,\n\n"
-                                . "pro dokončení registrace na webu {$siteName} klikněte na odkaz:\n"
-                                . $confirmUrl . "\n\n"
-                                . "Pokud jste se neregistrovali, tento email ignorujte.\n\n"
-                                . "— " . $siteName;
-                    if (!sendMail($email, $subject, $body)) {
-                        $errors[] = 'Potvrzovací e-mail se nepodařilo odeslat. Zkuste to prosím později.';
-                    }
-                    $resent = true;
+        if (!$fieldErrors) {
+            try {
+                $registration = preparePublicRegistration(db_connect(), $formData, $password);
+                if (!$registration) {
+                    $fieldErrors['email'] = 'Účet s tímto e-mailem již existuje.';
                 } else {
-                    $errors[] = 'Účet s tímto e-mailem již existuje.';
-                }
-            }
-        }
-
-        if (empty($errors) && !$skipCreate) {
-            $pdo   = db_connect();
-            $token = bin2hex(random_bytes(32));
-            $hash  = password_hash($password, PASSWORD_BCRYPT);
-
-            $pdo->prepare(
-                "INSERT INTO cms_users (email, password, first_name, last_name, phone, role, is_superadmin, is_confirmed, confirmation_token, confirmation_expires, created_at)
-                 VALUES (?, ?, ?, ?, ?, 'public', 0, 0, ?, DATE_ADD(NOW(), INTERVAL 24 HOUR), NOW())"
-            )->execute([$email, $hash, $firstName, $lastName, $phone, $token]);
-
-            $confirmUrl = siteUrl('/confirm_email.php?token=' . $token);
-            $subject    = 'Potvrďte registraci – ' . $siteName;
-            $body       = "Dobrý den,\n\n"
-                        . "pro dokončení registrace na webu {$siteName} klikněte na odkaz:\n"
+                    $confirmUrl = siteUrl('/confirm_email.php?token=' . rawurlencode($registration['token']));
+                    $body = "Dobrý den,\n\n"
+                        . "pro dokončení registrace na webu {$siteName} otevřete odkaz a na stránce zvolte „Potvrdit e-mail“:\n"
                         . $confirmUrl . "\n\n"
-                        . "Pokud jste se neregistrovali, tento email ignorujte.\n\n"
-                        . "— " . $siteName;
-            if (!sendMail($email, $subject, $body)) {
-                $errors[] = 'Potvrzovací e-mail se nepodařilo odeslat. Zkuste to prosím později.';
+                        . "Pokud jste se neregistrovali, tento e-mail ignorujte.\n\n"
+                        . $siteName;
+                    if (sendMail($registration['email'], 'Potvrďte registraci – ' . $siteName, $body)) {
+                        $resent = $registration['repeat'];
+                        $success = !$resent;
+                    } else {
+                        $errors[] = 'Potvrzovací e-mail se nepodařilo odeslat. Zkuste to prosím později. Při opakování zůstanou v platnosti původní údaje a heslo.';
+                    }
+                }
+            } catch (Throwable $e) {
+                koraLog('warning', 'public registration failed', ['exception_class' => get_class($e)]);
+                $errors[] = 'Registraci se nepodařilo dokončit. Zkuste to prosím později.';
             }
-
-            $success = true;
         }
+        $errors = array_merge($errors, array_values($fieldErrors));
     }
 }
 
@@ -145,12 +116,8 @@ renderPublicPage([
         'errors' => $errors,
         'success' => $success,
         'resent' => $resent,
-        'formData' => [
-            'first_name' => trim($_POST['first_name'] ?? ''),
-            'last_name' => trim($_POST['last_name'] ?? ''),
-            'email' => trim($_POST['email'] ?? ''),
-            'phone' => trim($_POST['phone'] ?? ''),
-        ],
+        'formData' => $formData,
+        'fieldErrors' => $fieldErrors,
     ],
     'body_class' => 'page-auth page-register',
     'page_kind' => 'utility',

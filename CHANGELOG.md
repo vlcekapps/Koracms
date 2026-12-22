@@ -10,6 +10,9 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 - **Digitální obchod**: nový volitelný katalog virtuálních produktů s kategoriemi, chráněnými soubory mimo webroot, košíkem a nákupem bez registrace nebo se stávajícím účtem. Dvoukroková rekapitulace chrání konečnou cenu a nový souhlas s digitálním dodáním. Bankovní převod používá platební výzvu s QR (alt `qr kód k platbě`); po ověřené úhradě vzniká neměnná faktura a soukromý odkaz ke stažení. Volitelná Fio kontrola páruje přesný účet, částku, měnu, VS a unikátní pohyb, e-maily mají omezené opakování. Online odstoupení před dodáním má dvoukrokové potvrzení a trvalý doklad bez předstírání refundace. Podpora nastavení neplátce/plátce a obou variant OSS a zahraničních zemí v CZK vyžaduje explicitní sazby a daňové ověření; CMS nenahrazuje právní ani účetní kontrolu. Instalace, migrace, bezpečný katalogový import/export, testy a modulový ACR jsou součástí změny; objednávky a bankovní klíče se do JSON exportu nepřenášejí.
 
 ### Opraveno
+
+- Otevření odkazu v e-mailu již samo neaktivuje účet, nepotvrdí ani nezruší odběr Newsletteru či Vývěsky. Návštěvník změnu potvrdí tlačítkem, i bez JavaScriptu.
+- Registrace při chybě odeslání nehlásí úspěch. Opakování zachová platný odkaz i původní údaje, chyby jsou přiřazené k polím.
 - **Veřejný odběr:** po přihlášení návštěvník zjistí, kdy čekat potvrzovací e-mail. U již potvrzené adresy se další zpráva neposílá.
 - **Newsletter:** změna seznamu příjemců vyžaduje novou kontrolu, rozepsaný text se neztratí. Editor používá prostý text a hlídá délku zprávy. Výsledek rozlišuje úplný a částečný neúspěch. Správa odběratelů má stránkování, funguje bez JavaScriptu a odmítne zastaralý výběr.
 - **Formuláře:** veřejná odpověď se ukládá společně s referencí a historií, definice formuláře společně s poli. Po příchodu nové odpovědi je nutné znovu zkontrolovat rozsah smazání formuláře. Odkaz s celkovým počtem odpovědí otevírá všechny stavy.

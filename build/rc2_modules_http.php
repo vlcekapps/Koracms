@@ -658,6 +658,147 @@ function rc2ContactInboxHttpChecks(PDO $pdo, string $baseUrl): array
     return $issues;
 }
 
+/** @return array<string,string> */
+function rc2EmailReviewFields(string $html): array
+{
+    return [
+        'csrf_token' => extractHiddenInputValue($html, 'csrf_token'),
+        'email_review' => extractHiddenInputValue($html, 'email_review'),
+        'confirm_email_action' => '1',
+    ];
+}
+
+/** @return list<string> */
+function rc2EmailActionHttpChecks(PDO $pdo, string $baseUrl): array
+{
+    $issues = [];
+    $root = $baseUrl . BASE_URL . '/';
+    $cookie = koraPrimeTestSession([])['cookie'];
+    $prefix = 'rc2-link-' . bin2hex(random_bytes(6));
+    $email = $prefix . '@example.test';
+    $old = [
+        'module_newsletter' => getSetting('module_newsletter', '0'),
+        'public_registration_enabled' => getSetting('public_registration_enabled', '1'),
+        'contact_email' => getSetting('contact_email', ''),
+    ];
+    $subscriberId = 0;
+    $get = static fn (string $path): array => fetchUrl($root . $path, $cookie, 0);
+    $submit = static fn (string $path, array $fields): array => postRawUrl(
+        $root . $path, http_build_query($fields), 'application/x-www-form-urlencoded', $cookie, 0
+    );
+    $limits = ['register', 'account', 'subscribe_confirm', 'unsubscribe'];
+    try {
+        httpIntegrationClearLocalRateLimits($pdo, $limits);
+        saveSetting('module_newsletter', '1');
+        saveSetting('public_registration_enabled', '1');
+        clearSettingsCache();
+        $token = bin2hex(random_bytes(24));
+        $pdo->prepare('INSERT INTO cms_subscribers (email,token,confirmed) VALUES (?,?,0)')->execute([$email, $token]);
+        $subscriberId = (int)$pdo->lastInsertId();
+        $state = static function () use ($pdo, $subscriberId): int {
+            $value = $pdo->query('SELECT confirmed FROM cms_subscribers WHERE id = ' . $subscriberId)->fetchColumn();
+            return $value === false ? -1 : (int)$value;
+        };
+        $path = 'subscribe_confirm.php';
+        saveSetting('module_newsletter', '0');
+        if (httpIntegrationStatusCode($get($path . '?token=' . $token)) !== 302 || $state() !== 0) {
+            $issues[] = 'Vypnutý newsletter nesmí povolit aktivaci odběru.';
+        }
+        saveSetting('module_newsletter', '1');
+        $review = $get($path . '?token=' . $token);
+        $fields = rc2EmailReviewFields($review['body']);
+        if ($state() !== 0 || $fields['email_review'] === '' || $fields['csrf_token'] === ''
+            || str_contains($review['body'], $token) || str_contains($review['body'], $email)
+            || !str_contains($review['body'], 'aria-labelledby="email-action-title"')
+            || !str_contains($review['body'], 'id="email-action-title"')
+            || !str_contains($review['body'], 'aria-describedby="email-action-help"')
+            || !str_contains($review['body'], 'id="email-action-help"')
+            || !str_contains($review['body'], 'Potvrdit odběr novinek')
+            || !httpIntegrationHeaderContains($review, 'Referrer-Policy', 'no-referrer')) {
+            $issues[] = 'Newsletter: kontrola odkazu změnila odběr, vypsala citlivé údaje nebo chybí popis akce.';
+        }
+        if (httpIntegrationStatusCode($submit($path, ['csrf_token' => 'invalid'] + $fields)) !== 403
+            || httpIntegrationStatusCode($submit($path, ['confirm_email_action' => '0'] + $fields)) === 303
+            || httpIntegrationStatusCode($submit('unsubscribe.php', $fields)) === 303 || $state() !== 0) {
+            $issues[] = 'Newsletter: chybí ověření CSRF, výslovného souhlasu nebo typu akce.';
+        }
+        $review = $get($path . '?token=' . $token);
+        $fields = rc2EmailReviewFields($review['body']);
+        $confirmed = $submit($path, $fields);
+        if (httpIntegrationStatusCode($confirmed) !== 303 || $state() !== 1
+            || !httpIntegrationHeaderContains($confirmed, 'Location', '/subscribe_confirm.php')
+            || str_contains(implode(' ', $confirmed['headers']), $token)
+            || !str_contains($get($path)['body'], 'úspěšně potvrzen')
+            || httpIntegrationStatusCode($submit($path, $fields)) === 303) {
+            $issues[] = 'Newsletter: potvrzení musí fungovat právě jednou a vrátit výsledek bez tokenu.';
+        }
+        $path = 'unsubscribe.php';
+        $remove = $get($path . '?token=' . $token);
+        if ($state() !== 1 || !str_contains($remove['body'], 'Odhlásit odběr novinek')) {
+            $issues[] = 'Newsletter: otevření odkazu pro odhlášení musí být jen náhled.';
+        }
+        $pdo->prepare('UPDATE cms_subscribers SET email = ? WHERE id = ?')->execute([$prefix . '-new@example.test', $subscriberId]);
+        if (httpIntegrationStatusCode($submit($path, rc2EmailReviewFields($remove['body']))) === 303 || $state() !== 1) {
+            $issues[] = 'Newsletter: změna e-mailu musí zneplatnit dřívější kontrolu.';
+        }
+        saveSetting('module_newsletter', '0');
+        $remove = $get($path . '?token=' . $token);
+        if (httpIntegrationStatusCode($submit($path, rc2EmailReviewFields($remove['body']))) !== 303 || $state() !== -1
+            || !str_contains($get($path)['body'], 'úspěšně odhlášen')) {
+            $issues[] = 'Newsletter: odhlášení ze starší zprávy musí fungovat i při vypnutém modulu.';
+        }
+
+        $register = static function (array $data) use ($get, $submit): string {
+            $csrf = extractHiddenInputValue($get('register.php')['body'], 'csrf_token');
+            return $submit('register.php', ['csrf_token' => $csrf] + $data)['body'];
+        };
+        $invalid = $register(['email' => ['invalid'], 'phone' => str_repeat('1', 21), 'password' => 'čččč']);
+        foreach (['email', 'phone', 'first_name', 'last_name', 'password', 'password2'] as $name) {
+            if (!str_contains($invalid, 'id="register-' . $name . '-error"')
+                || !str_contains($invalid, 'aria-invalid="true" aria-describedby="' . ($name === 'phone' ? 'phone-hint ' : '') . 'register-' . $name . '-error"')) {
+                $issues[] = 'Registrace: chybí vazba pole na chybu: ' . $name;
+            }
+        }
+        $data = ['email' => $email, 'phone' => '123456789', 'first_name' => 'Jiří', 'last_name' => 'Test',
+            'password' => 'Test-Registration-92', 'password2' => 'Test-Registration-92'];
+        $lookup = $pdo->prepare('SELECT id, confirmation_token, password, is_confirmed FROM cms_users WHERE email = ?');
+        saveSetting('contact_email', 'invalid');
+        $failed = $register($data);
+        saveSetting('contact_email', 'from@example.test');
+        $lookup->execute([$email]);
+        $pending = $lookup->fetch(PDO::FETCH_ASSOC);
+        if (!$pending || !str_contains($failed, 'nepodařilo odeslat') || !str_contains($failed, 'value="Jiří"')
+            || str_contains($failed, $data['password']) || str_contains($failed, 'id="register-success-message"')) {
+            $issues[] = 'Registrace: selhání pošty musí umožnit opravu bez falešného úspěchu a bez hesla v HTML.';
+        }
+        if ($pending) {
+            $resent = $register(['password' => 'ChangedTest1', 'password2' => 'ChangedTest1'] + $data);
+            $lookup->execute([$email]);
+            if ($pending !== $lookup->fetch(PDO::FETCH_ASSOC) || !str_contains($resent, 'id="register-resent-message"')) {
+                $issues[] = 'Registrace: opakování změnilo původní údaje nebo zneplatnilo odkaz.';
+            }
+            $account = $get('confirm_email.php?token=' . $pending['confirmation_token']);
+            $pdo->prepare('UPDATE cms_users SET confirmation_expires = DATE_SUB(NOW(), INTERVAL 1 MINUTE) WHERE id = ?')
+                ->execute([$pending['id']]);
+            $stale = $submit('confirm_email.php', rc2EmailReviewFields($account['body']));
+            $lookup->execute([$email]);
+            if (!str_contains($account['body'], 'Potvrdit e-mail') || httpIntegrationStatusCode($stale) === 303
+                || (int)$lookup->fetchColumn(3) !== 0) {
+                $issues[] = 'Odkaz, který vypršel po otevření, nesmí aktivovat účet.';
+            }
+        }
+    } finally {
+        foreach ($old as $key => $value) {
+            saveSetting($key, $value);
+        }
+        clearSettingsCache();
+        $pdo->prepare('DELETE FROM cms_subscribers WHERE id = ?')->execute([$subscriberId]);
+        $pdo->prepare('DELETE FROM cms_users WHERE email = ?')->execute([$email]);
+        httpIntegrationClearLocalRateLimits($pdo, $limits);
+    }
+    return $issues;
+}
+
 /** @return list<string> */
 function rc2NewsletterInboxHttpChecks(PDO $pdo, string $baseUrl): array
 {

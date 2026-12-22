@@ -100,6 +100,9 @@ try {
         }
         $check(!removeBoardSubscription($pdo, str_repeat('0', 64)), 'Unknown token must not remove a subscription.');
         $check($snapshot() === $confirmed, 'Unknown token must preserve every row.');
+        $stale = array_replace($confirmed[0][0], ['email' => 'changed@example.test']);
+        $check(!removeBoardSubscription($pdo, $subscriber['token'], $stale), 'An outdated review must not remove a changed subscription.');
+        $check($snapshot() === $confirmed, 'An outdated review must preserve category links.');
         $other = prepareBoardSubscription($pdo, 'board-other@example.test', []);
         $check(removeBoardSubscription($pdo, $subscriber['token']), 'Persisted token must unsubscribe.');
         $remaining = $snapshot();

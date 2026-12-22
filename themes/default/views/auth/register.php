@@ -7,12 +7,12 @@
     <?php if ($resent): ?>
       <div class="status-message status-message--warning" role="status" aria-atomic="true" aria-labelledby="register-resent-message">
         <p id="register-resent-message"><strong>Váš účet dosud nebyl aktivován.</strong></p>
-        <p>Odeslali jsme nový potvrzovací odkaz na váš e-mail.</p>
+        <p>Znovu jsme vám poslali odkaz. Otevřete jej a zvolte „Potvrdit e-mail“. Použijte heslo z první registrace, údaje se nezměnily.</p>
       </div>
     <?php elseif ($success): ?>
       <div class="status-message status-message--success" role="status" aria-atomic="true" aria-labelledby="register-success-message">
         <p id="register-success-message"><strong>Na váš e-mail jsme odeslali potvrzovací odkaz.</strong></p>
-        <p>Klikněte prosím na odkaz v e-mailu pro dokončení registrace.</p>
+        <p>Otevřete odkaz v e-mailu a na stránce zvolte „Potvrdit e-mail“.</p>
       </div>
     <?php else: ?>
       <?php if (!empty($errors)): ?>
@@ -34,38 +34,44 @@
           <div class="field">
             <label for="first_name">Jméno <span aria-hidden="true">*</span></label>
             <input type="text" id="first_name" name="first_name" class="form-control" required aria-required="true"
-                   maxlength="100" value="<?= h($formData['first_name']) ?>" autocomplete="given-name">
+                   maxlength="100" value="<?= h($formData['first_name']) ?>" autocomplete="given-name"<?php if (isset($fieldErrors['first_name'])): ?> aria-invalid="true" aria-describedby="register-first_name-error"<?php endif; ?>>
+            <?php if (isset($fieldErrors['first_name'])): ?><small id="register-first_name-error"><?= h($fieldErrors['first_name']) ?></small><?php endif; ?>
           </div>
 
           <div class="field">
             <label for="last_name">Příjmení <span aria-hidden="true">*</span></label>
             <input type="text" id="last_name" name="last_name" class="form-control" required aria-required="true"
-                   maxlength="100" value="<?= h($formData['last_name']) ?>" autocomplete="family-name">
+                   maxlength="100" value="<?= h($formData['last_name']) ?>" autocomplete="family-name"<?php if (isset($fieldErrors['last_name'])): ?> aria-invalid="true" aria-describedby="register-last_name-error"<?php endif; ?>>
+            <?php if (isset($fieldErrors['last_name'])): ?><small id="register-last_name-error"><?= h($fieldErrors['last_name']) ?></small><?php endif; ?>
           </div>
 
           <div class="field">
             <label for="email">E-mail <span aria-hidden="true">*</span></label>
             <input type="email" id="email" name="email" class="form-control" required aria-required="true"
-                   maxlength="255" value="<?= h($formData['email']) ?>" autocomplete="email">
+                   maxlength="255" value="<?= h($formData['email']) ?>" autocomplete="email"<?php if (isset($fieldErrors['email'])): ?> aria-invalid="true" aria-describedby="register-email-error"<?php endif; ?>>
+            <?php if (isset($fieldErrors['email'])): ?><small id="register-email-error"><?= h($fieldErrors['email']) ?></small><?php endif; ?>
           </div>
 
           <div class="field">
             <label for="phone">Telefon <span aria-hidden="true">*</span></label>
             <input type="tel" id="phone" name="phone" class="form-control" required aria-required="true"
-                   maxlength="20" value="<?= h($formData['phone']) ?>" autocomplete="tel" aria-describedby="phone-hint">
+                   maxlength="20" value="<?= h($formData['phone']) ?>" autocomplete="tel"<?php if (isset($fieldErrors['phone'])): ?> aria-invalid="true" aria-describedby="phone-hint register-phone-error"<?php else: ?> aria-describedby="phone-hint"<?php endif; ?>>
+            <?php if (isset($fieldErrors['phone'])): ?><small id="register-phone-error"><?= h($fieldErrors['phone']) ?></small><?php endif; ?>
             <small id="phone-hint">Nutné pro rezervace</small>
           </div>
 
           <div class="field">
             <label for="password">Heslo (min. 8 znaků) <span aria-hidden="true">*</span></label>
             <input type="password" id="password" name="password" class="form-control" required aria-required="true"
-                   minlength="8" autocomplete="new-password">
+                   minlength="8" autocomplete="new-password"<?php if (isset($fieldErrors['password'])): ?> aria-invalid="true" aria-describedby="register-password-error"<?php endif; ?>>
+            <?php if (isset($fieldErrors['password'])): ?><small id="register-password-error"><?= h($fieldErrors['password']) ?></small><?php endif; ?>
           </div>
 
           <div class="field">
             <label for="password2">Heslo znovu <span aria-hidden="true">*</span></label>
             <input type="password" id="password2" name="password2" class="form-control" required aria-required="true"
-                   minlength="8" autocomplete="new-password">
+                   minlength="8" autocomplete="new-password"<?php if (isset($fieldErrors['password2'])): ?> aria-invalid="true" aria-describedby="register-password2-error"<?php endif; ?>>
+            <?php if (isset($fieldErrors['password2'])): ?><small id="register-password2-error"><?= h($fieldErrors['password2']) ?></small><?php endif; ?>
           </div>
 
           <div class="button-row">

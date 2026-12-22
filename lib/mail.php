@@ -209,10 +209,10 @@ function mailEncodeBody(string $body): array
 function sendNewsletterSubscriptionConfirmation(string $recipient, string $token): bool
 {
     $siteName = getSetting('site_name', 'Kora CMS');
-    $confirmUrl = siteUrl('/subscribe_confirm.php?token=' . $token);
+    $confirmUrl = siteUrl('/subscribe_confirm.php?token=' . rawurlencode($token));
     $subject = 'Potvrďte přihlášení k odběru – ' . $siteName;
     $body = "Dobrý den,\n\n"
-        . "pro potvrzení odběru novinek webu {$siteName} klikněte na odkaz:\n"
+        . "pro odběr novinek webu {$siteName} otevřete odkaz a na stránce zvolte „Potvrdit odběr novinek“:\n"
         . $confirmUrl . "\n\n"
         . "Pokud jste se k odběru nepřihlásili, tento email ignorujte.\n\n"
         . "— " . $siteName;
@@ -227,7 +227,7 @@ function sendBoardSubscriptionConfirmation(string $recipient, string $token): bo
     $confirmUrl = siteUrl('/board/subscribe_confirm.php?token=' . rawurlencode($token));
     $subject = 'Potvrďte odběr sekce ' . $boardLabel . ' – ' . $siteName;
     $body = "Dobrý den,\n\n"
-        . "pro potvrzení odběru nových položek sekce {$boardLabel} na webu {$siteName} klikněte na odkaz:\n"
+        . "pro odběr nových položek sekce {$boardLabel} na webu {$siteName} otevřete odkaz a na stránce zvolte „Potvrdit odběr vývěsky“:\n"
         . $confirmUrl . "\n\n"
         . "Pokud jste se k odběru nepřihlásili, tento e-mail ignorujte.\n\n"
         . "— " . $siteName;
@@ -258,7 +258,7 @@ function sendBoardItemNotification(string $recipient, string $token, array $docu
     if ($summary !== '') {
         $body .= $summary . "\n\n";
     }
-    $body .= "Odběr těchto upozornění můžete odhlásit zde:\n"
+    $body .= "Pro odhlášení otevřete odkaz a na stránce zvolte „Odhlásit odběr vývěsky“:\n"
         . $unsubscribeUrl . "\n\n"
         . "— " . $siteName;
 

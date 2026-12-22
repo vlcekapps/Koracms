@@ -217,6 +217,12 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 
 Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
 
+### E-mailové odkazy a registrace (RC2-190 až RC2-193)
+
+1. Otevřete platný odkaz, zavřete kartu bez potvrzení a ověřte, že účet ani odběr nezměnil stav.
+2. Bez JavaScriptu projděte ve Firefoxu s NVDA nadpis, vysvětlení, tlačítko a odkaz zpět. Zkuste klávesnicí potvrdit, pak se vrátit. Ověřte i neplatný odkaz.
+3. Projděte registraci s chybnými údaji, vazbu chyb na pole a opravu bez ztráty kontaktních údajů. Opakujte při 400 % a šířce 320 CSS px.
+
 ### Newsletter (RC2-182 až RC2-189)
 Na veřejné stránce porovnejte přihlášení nové a již potvrzené testovací adresy. Ověřte stejné hlášení a srozumitelnost podmínky, kdy přijde e-mail.
 

@@ -714,7 +714,7 @@ Importní formuláře navazují tyto chyby i na konkrétní pole. JSON import, W
 
 Datově dopadající importy používají navíc error-prevention potvrzení. JSON import, finální krok WordPress WXR importu, XML import z eStránek i dávkové stahování fotografií z eStránek vyžadují kontrolní checkbox; server nepotvrzený požadavek odmítne před zápisem obsahu, nastavení, galerií nebo souborů.
 
-Tokenové odkazy, které mění stav přes tajný `GET` odkaz, jsou metodově omezené. Potvrzení e-mailu, potvrzení nebo odhlášení newsletteru a veřejné i administrační odhlášení odmítají `POST`, `HEAD` a další nečekané metody pomocí `405` a `Allow: GET`, takže kontrolní nebo chybné HTTP požadavky nemají měnit účet, odběr ani session.
+Potvrzení registrace a přihlášení či odhlášení z odběru Newsletteru a Vývěsky vyžaduje otevření odkazu v e-mailu a stisknutí tlačítka na stránce. Samotné načtení odkazu (například kontrolou pošty) nic nepotvrdí ani nezruší. Není nutné přihlášení ani JavaScript. Původní odkazy zůstávají použitelné. Odhlášení z uživatelské a administrační relace nadále povoluje pouze `GET`.
 
 Editor anket v administraci používá pro přidávání a odebírání možností odpovědi datové atributy a delegovaný listener v nonce skriptu formuláře, ne inline `onclick` handlery.
 

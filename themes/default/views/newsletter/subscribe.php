@@ -2,7 +2,7 @@
   <section class="surface surface--narrow" aria-labelledby="subscribe-title">
     <p class="section-kicker">Newsletter</p>
     <h1 id="subscribe-title" class="section-title section-title--hero">Přihlášení k odběru novinek</h1>
-    <p class="section-subtitle">Získejte novinky z webu přímo do e-mailu. Odběr potvrdíte kliknutím na odkaz v potvrzovacím e-mailu.</p>
+    <p class="section-subtitle">Získejte novinky z webu přímo do e-mailu. V e-mailu otevřete odkaz a na stránce zvolte „Potvrdit odběr novinek“.</p>
 
     <?php if ($state === 'ok'): ?>
       <div class="status-message status-message--success" role="status" aria-atomic="true" aria-labelledby="newsletter-subscribe-success-message">

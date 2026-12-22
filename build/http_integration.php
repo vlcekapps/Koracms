@@ -733,6 +733,7 @@ try {
     httpIntegrationPrintResult('rc2_chat_inbox_http', rc2ChatInboxHttpChecks($pdo, $baseUrl), $failures);
     httpIntegrationPrintResult('rc2_forms_inbox_http', rc2FormsInboxHttpChecks($pdo, $baseUrl), $failures);
     httpIntegrationPrintResult('rc2_newsletter_inbox_http', rc2NewsletterInboxHttpChecks($pdo, $baseUrl), $failures);
+    httpIntegrationPrintResult('rc2_email_actions_http', rc2EmailActionHttpChecks($pdo, $baseUrl), $failures);
     $pdo->exec(
         "CREATE TABLE IF NOT EXISTS cms_admin_shortcuts (
             id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -2379,9 +2380,6 @@ try {
 
     $stateChangingGetEndpointIssues = [];
     $stateChangingGetEndpointUrls = [
-        '/confirm_email.php?token=method-guard' => 'confirm_email.php',
-        '/subscribe_confirm.php?token=method-guard' => 'subscribe_confirm.php',
-        '/unsubscribe.php?token=method-guard' => 'unsubscribe.php',
         '/public_logout.php' => 'public_logout.php',
         '/admin/logout.php' => 'admin/logout.php',
     ];
@@ -2389,6 +2387,12 @@ try {
         $stateChangingGetEndpointResponse = postRawUrl($baseUrl . BASE_URL . $stateChangingGetEndpointUrl, '', 'text/plain', '', 0);
         if (!httpIntegrationMethodGuardOk($stateChangingGetEndpointResponse, ['GET'])) {
             $stateChangingGetEndpointIssues[] = $stateChangingGetEndpointLabel . ' neodmítl nepodporovanou metodu bezpečnou 405 odpovědí s Allow: GET';
+        }
+    }
+    foreach (['/confirm_email.php', '/subscribe_confirm.php', '/unsubscribe.php', '/board/subscribe_confirm.php', '/board/unsubscribe.php'] as $emailLink) {
+        $probe = requestRawUrl('PUT', $baseUrl . BASE_URL . $emailLink, '', 'text/plain', '', 0);
+        if (!httpIntegrationMethodGuardOk($probe, ['GET', 'POST'])) {
+            $stateChangingGetEndpointIssues[] = $emailLink . ' musí povolit pouze GET a POST.';
         }
     }
     $reservationCancelMethodGuardResponse = requestRawUrl(
@@ -2419,6 +2423,8 @@ try {
         '/confirm_email.php?token=cache-guard' => 'confirm_email.php',
         '/subscribe_confirm.php?token=cache-guard' => 'subscribe_confirm.php',
         '/unsubscribe.php?token=cache-guard' => 'unsubscribe.php',
+        '/board/subscribe_confirm.php?token=cache-guard' => 'board/subscribe_confirm.php',
+        '/board/unsubscribe.php?token=cache-guard' => 'board/unsubscribe.php',
         '/reset_password.php?token=cache-guard' => 'reset_password.php',
         '/reservations/calendar.php?token=0123456789abcdef0123456789abcdef' => 'reservations/calendar.php',
         '/reservations/cancel_booking.php?token=0123456789abcdef0123456789abcdef' => 'reservations/cancel_booking.php',
@@ -13802,10 +13808,23 @@ try {
                 $boardIssues[] = 'opakovaný odběr vývěsky změnil token, data nebo původní výběr kategorií';
             }
 
-            $confirmResponse = fetchUrl($baseUrl . BASE_URL . '/board/subscribe_confirm.php?token=' . rawurlencode((string)$boardSubscriber['token']), '', 0);
+            $boardConfirmUrl = $baseUrl . BASE_URL . '/board/subscribe_confirm.php';
+            $boardCookie = $validBoardSubscribeSession['cookie'];
+            $confirmPage = fetchUrl($boardConfirmUrl . '?token=' . rawurlencode((string)$boardSubscriber['token']), $boardCookie, 0);
             $confirmedStmt = $pdo->prepare("SELECT confirmed FROM cms_board_subscribers WHERE id = ?");
             $confirmedStmt->execute([$boardSubscriberId]);
-            if (httpIntegrationStatusCode($confirmResponse) !== 200 || (int)$confirmedStmt->fetchColumn() !== 1) {
+            $beforeConfirmation = $confirmedStmt->fetchColumn();
+            if ($beforeConfirmation === false || !str_contains($confirmPage['body'], 'Potvrdit odběr vývěsky')
+                || str_contains($confirmPage['body'], (string)$boardSubscriber['token'])) {
+                $boardIssues[] = 'kontrola odběru vývěsky nezobrazila bezpečný formulář';
+            }
+            if ((int)$beforeConfirmation !== 0) {
+                $boardIssues[] = 'otevření odkazu bez potvrzení aktivovalo odběr vývěsky';
+            }
+            $confirmResponse = postUrl($boardConfirmUrl, rc2EmailReviewFields($confirmPage['body']), $boardCookie, 0);
+            $confirmedStmt->execute([$boardSubscriberId]);
+            if (httpIntegrationStatusCode($confirmResponse) !== 303 || (int)$confirmedStmt->fetchColumn() !== 1
+                || !str_contains(fetchUrl($boardConfirmUrl, $boardCookie, 0)['body'], 'úspěšně potvrzen')) {
                 $boardIssues[] = 'potvrzení odběru vývěsky tokenem nefunguje';
             }
 
@@ -13821,10 +13840,17 @@ try {
                 $boardIssues[] = 'opakované přihlášení zneplatnilo potvrzený odběr vývěsky';
             }
 
-            $unsubscribeResponse = fetchUrl($baseUrl . BASE_URL . '/board/unsubscribe.php?token=' . rawurlencode((string)$boardSubscriber['token']), '', 0);
+            $boardRemoveUrl = $baseUrl . BASE_URL . '/board/unsubscribe.php';
+            $removePage = fetchUrl($boardRemoveUrl . '?token=' . rawurlencode((string)$boardSubscriber['token']), $boardCookie, 0);
             $subscriberExistsStmt = $pdo->prepare("SELECT COUNT(*) FROM cms_board_subscribers WHERE id = ?");
             $subscriberExistsStmt->execute([$boardSubscriberId]);
-            if (httpIntegrationStatusCode($unsubscribeResponse) !== 200 || (int)$subscriberExistsStmt->fetchColumn() !== 0) {
+            if ((int)$subscriberExistsStmt->fetchColumn() !== 1 || !str_contains($removePage['body'], 'Odhlásit odběr vývěsky')) {
+                $boardIssues[] = 'otevření odkazu nesmí samo odhlásit odběr vývěsky';
+            }
+            $unsubscribeResponse = postUrl($boardRemoveUrl, rc2EmailReviewFields($removePage['body']), $boardCookie, 0);
+            $subscriberExistsStmt->execute([$boardSubscriberId]);
+            if (httpIntegrationStatusCode($unsubscribeResponse) !== 303 || (int)$subscriberExistsStmt->fetchColumn() !== 0
+                || !str_contains(fetchUrl($boardRemoveUrl, $boardCookie, 0)['body'], 'úspěšně odhlášen')) {
                 $boardIssues[] = 'odhlášení odběru vývěsky tokenem nefunguje';
             } else {
                 $createdBoardSubscriberIds = array_values(array_diff($createdBoardSubscriberIds, [$boardSubscriberId]));

@@ -1,5 +1,16 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Odkazy v e-mailech a veřejná registrace, 2026-12-22
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-190 | P1 | Pouhé načtení adresy ověřovalo účet nebo měnilo odběr Newsletteru i Vývěsky. | Pět původních adres podává pouze formulář. Až POST ověří CSRF, stisk tlačítka, jednorázovou kontrolu v relaci a aktuální stav záznamu. |
+| RC2-191 | P1 | Odkazy z Vývěsky nebyly mezi citlivými návratovými adresami. | Stejná ochrana pro pět cest. Při vykreslení se nepředává token šabloně, měření ani návratové URL. |
+| RC2-192 | P1 | Selhání odeslání registračního e-mailu zakryla zpráva o úspěchu. Opakování rušilo platný odkaz. | Úspěch až po přijetí zprávy poštovní vrstvou, zachování aktivního tokenu a údajů čekajícího účtu. |
+| RC2-193 | P2 | Chyby registrace nebyly spojené se vstupy. | Přiřazené chyby, zachování vyplněných kontaktních údajů bez hesel, kontrola délky i na serveru. |
+
+Bez změny schématu. Automatické důkazy a zbývající ruční kontroly: [ACR pro e-mailové odkazy](accessibility/modules/email-actions.md).
+
 ## Newsletter a bezpečnost rozesílání, 2026-12-22
 
 | ID | Priorita | Nález | Oprava |

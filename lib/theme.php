@@ -1894,7 +1894,7 @@ function renderPublicPage(array $pageData): void
     $bodyClassAttr = implode(' ', array_unique(array_filter($bodyClasses)));
     $themeManifest = themeManifest($themeName);
     $extraHeadHtml = (string)($pageData['extra_head_html'] ?? '');
-    $currentRequestUri = internalRedirectTarget((string)($_SERVER['REQUEST_URI'] ?? ''), BASE_URL . '/index.php');
+    $currentRequestUri = safePublicReturnTarget((string)($_SERVER['REQUEST_URI'] ?? ''), BASE_URL . '/index.php');
 
     $headerData = [
         'siteName' => $siteName,

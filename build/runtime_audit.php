@@ -95,6 +95,7 @@ $downloadsSeriesSource = (string) file_get_contents(__DIR__ . '/../downloads/ser
 $confirmEmailSource = (string) file_get_contents(__DIR__ . '/../confirm_email.php');
 $subscribeConfirmSource = (string) file_get_contents(__DIR__ . '/../subscribe_confirm.php');
 $unsubscribeSource = (string) file_get_contents(__DIR__ . '/../unsubscribe.php');
+$emailActionsSource = (string)file_get_contents(dirname(__DIR__) . '/lib/email_actions.php');
 $passwordResetSource = (string) file_get_contents(__DIR__ . '/../reset_password.php');
 $publicLogoutSource = (string) file_get_contents(__DIR__ . '/../public_logout.php');
 $adminLogoutSource = (string) file_get_contents(__DIR__ . '/../admin/logout.php');
@@ -9287,9 +9288,12 @@ $foundationChecks = [
         && str_contains($authSource, "header('Content-Type: text/plain; charset=UTF-8')")
         && str_contains($authSource, 'sendNoSniffHeader();')
         && str_contains($authSource, "header('Allow: ' . implode(', ', \$normalizedAllowedMethods))")
-        && str_contains($confirmEmailSource, "requireHttpMethods(['GET']);")
-        && str_contains($subscribeConfirmSource, "requireHttpMethods(['GET']);")
-        && str_contains($unsubscribeSource, "requireHttpMethods(['GET']);")
+        && str_contains($confirmEmailSource, "requireHttpMethods(['GET', 'POST']);")
+        && str_contains($subscribeConfirmSource, "requireHttpMethods(['GET', 'POST']);")
+        && str_contains($unsubscribeSource, "requireHttpMethods(['GET', 'POST']);")
+        && str_contains($emailActionsSource, 'verifyCsrf();')
+        && str_contains($emailActionsSource, 'takeEmailActionReview(')
+        && str_contains($emailActionsSource, 'confirm_email_action')
         && str_contains($publicLogoutSource, "requireHttpMethods(['GET']);")
         && str_contains($adminLogoutSource, "requireHttpMethods(['GET']);"),
     'sensitive token and logout endpoints send no-store noindex headers' => str_contains($authSource, 'function sendNoStoreNoIndexHeaders')
@@ -9572,8 +9576,8 @@ $foundationChecks = [
         && str_contains($formsIndexSource, "koraLog('warning', 'public form submission insert failed'")
         && str_contains($readOnlyDownloadsFileSource, "koraLog('warning', 'download count update failed'")
         && str_contains($readOnlyDownloadsExternalSource, "koraLog('warning', 'external download click count update failed'")
-        && str_contains($subscribeConfirmSource, "koraLog('warning', 'newsletter confirmation failed'")
-        && str_contains($unsubscribeSource, "koraLog('warning', 'newsletter unsubscribe failed'"),
+        && str_contains($emailActionsSource, "koraLog('warning', 'email action failed'")
+        && !str_contains($emailActionsSource, 'error_log('),
     'admin composite pages use structured recoverable error logs' => !str_contains($adminContentReferenceSearchSource, 'error_log(')
         && !str_contains($adminFormsSource, 'error_log(')
         && !str_contains($adminIndexSource, 'error_log(')
@@ -9799,9 +9803,6 @@ if (!str_contains($healthProbe['status'], '200')) {
 }
 
 foreach ([
-    '/confirm_email.php?token=method-guard' => 'confirm_email.php',
-    '/subscribe_confirm.php?token=method-guard' => 'subscribe_confirm.php',
-    '/unsubscribe.php?token=method-guard' => 'unsubscribe.php',
     '/public_logout.php' => 'public_logout.php',
     '/admin/logout.php' => 'admin/logout.php',
 ] as $stateChangingGetUrl => $stateChangingGetLabel) {
@@ -9811,6 +9812,12 @@ foreach ([
     }
 }
 
+foreach (['/confirm_email.php', '/subscribe_confirm.php', '/unsubscribe.php', '/board/subscribe_confirm.php', '/board/unsubscribe.php'] as $emailLink) {
+    $probe = requestRawUrl('PUT', $baseUrl . $emailLink, '', 'text/plain', '', 0);
+    if (!runtimeAuditMethodGuardOk($probe, ['GET', 'POST'])) {
+        $foundationIssues[] = $emailLink . ' musí povolit pouze GET a POST.';
+    }
+}
 $reservationCancelMethodGuardProbe = requestRawUrl(
     'PUT',
     $baseUrl . '/reservations/cancel_booking.php?token=0123456789abcdef0123456789abcdef',
@@ -9839,6 +9846,8 @@ foreach ([
     '/confirm_email.php?token=cache-guard' => 'confirm_email.php',
     '/subscribe_confirm.php?token=cache-guard' => 'subscribe_confirm.php',
     '/unsubscribe.php?token=cache-guard' => 'unsubscribe.php',
+    '/board/subscribe_confirm.php?token=cache-guard' => 'board/subscribe_confirm.php',
+    '/board/unsubscribe.php?token=cache-guard' => 'board/unsubscribe.php',
     '/reset_password.php?token=cache-guard' => 'reset_password.php',
     '/reservations/calendar.php?token=0123456789abcdef0123456789abcdef' => 'reservations/calendar.php',
     '/reservations/cancel_booking.php?token=0123456789abcdef0123456789abcdef' => 'reservations/cancel_booking.php',
@@ -11260,8 +11269,16 @@ $pdo->prepare(
 ]);
 $cleanup['confirm_emails'][] = $freshConfirmEmail;
 
-$validConfirmResult = fetchUrl($baseUrl . '/confirm_email.php?token=' . urlencode($freshConfirmToken));
-if (str_contains($validConfirmResult['status'], '200') && str_contains($validConfirmResult['body'], 'úspěšně ověřen')) {
+$confirmCookie = koraPrimeTestSession([])['cookie'];
+$confirmPage = fetchUrl($baseUrl . '/confirm_email.php?token=' . urlencode($freshConfirmToken), $confirmCookie, 0);
+$confirmPost = postUrl($baseUrl . '/confirm_email.php', [
+    'csrf_token' => extractHiddenInputValue($confirmPage['body'], 'csrf_token'),
+    'email_review' => extractHiddenInputValue($confirmPage['body'], 'email_review'),
+    'confirm_email_action' => '1',
+], $confirmCookie, 0);
+$validConfirmResult = fetchUrl($baseUrl . '/confirm_email.php', $confirmCookie, 0);
+if (str_contains($confirmPost['status'], '303') && !str_contains($confirmPage['body'], $freshConfirmToken)
+    && str_contains($validConfirmResult['status'], '200') && str_contains($validConfirmResult['body'], 'úspěšně ověřen')) {
     echo "OK\n";
 } else {
     $failures++;
@@ -13298,7 +13315,7 @@ if (!str_contains($boardSubscribeSource, 'prepareBoardSubscription(')
     || !str_contains($boardSubscribeSource, 'sendNoStoreNoIndexHeaders()')
     || !str_contains($presentationSource, 'function prepareBoardSubscription(')
     || !str_contains($presentationSource, 'ON DUPLICATE KEY UPDATE email = cms_board_subscribers.email')
-    || !str_contains((string)file_get_contents(dirname(__DIR__) . '/board/unsubscribe.php'), 'removeBoardSubscription(')) {
+    || !str_contains($emailActionsSource, 'removeBoardSubscription(')) {
     $boardSourceIssues[] = 'board subscriptions must preserve persisted tokens, save atomically and report failures';
 }
 if (!str_contains($htaccessSource, 'RewriteRule ^board/kategorie/([a-z0-9\\-]+)/?$ board/index.php?category_slug=$1')

@@ -11,12 +11,12 @@ $postedEmail = (string)($postedEmail ?? '');
   <section class="surface surface--narrow" aria-labelledby="board-subscribe-title">
     <p class="section-kicker"><?= h($boardLabel) ?></p>
     <h1 id="board-subscribe-title" class="section-title section-title--hero">Odběr vývěsky</h1>
-    <p class="section-subtitle">Nechte si poslat e-mail, když se ve vývěsce objeví nová veřejná položka. Odběr potvrdíte kliknutím na odkaz v potvrzovacím e-mailu.</p>
+    <p class="section-subtitle">Nechte si poslat e-mail, když se ve vývěsce objeví nová veřejná položka. Odběr potvrdíte na stránce z odkazu v e-mailu.</p>
 
     <?php if ($state === 'ok'): ?>
       <div class="status-message status-message--success" role="status" aria-atomic="true" aria-labelledby="board-subscribe-success-message">
         <p id="board-subscribe-success-message"><strong>Téměř hotovo.</strong></p>
-        <p>Pokud adresa čeká na potvrzení, poslali jsme na ni potvrzovací e-mail. Klikněte prosím na odkaz v e-mailu.</p>
+        <p>Pokud adresa čeká na potvrzení, poslali jsme na ni potvrzovací e-mail. Otevřete odkaz a zvolte „Potvrdit odběr vývěsky“.</p>
       </div>
     <?php elseif ($state === 'mail_error'): ?>
       <div id="board-subscribe-mail-error" class="status-message status-message--error" role="alert" aria-atomic="true" aria-labelledby="board-subscribe-mail-error-message">

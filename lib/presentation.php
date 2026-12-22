@@ -7491,18 +7491,21 @@ function prepareBoardSubscription(PDO $pdo, string $email, array $categoryIds): 
     }
 }
 
-function removeBoardSubscription(PDO $pdo, string $token): bool
+/** @param array<string,mixed>|null $reviewed */
+function removeBoardSubscription(PDO $pdo, string $token, ?array $reviewed = null): bool
 {
     $pdo->beginTransaction();
     try {
         $lock = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
-        $stmt = $pdo->prepare('SELECT id FROM cms_board_subscribers WHERE token = ?' . $lock);
+        $stmt = $pdo->prepare('SELECT id, email, token, confirmed FROM cms_board_subscribers WHERE token = ?' . $lock);
         $stmt->execute([$token]);
-        $subscriberId = (int)$stmt->fetchColumn();
-        if ($subscriberId <= 0) {
+        $subscriber = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$subscriber || !hash_equals((string)$subscriber['token'], $token)
+            || ($reviewed !== null && !hash_equals(emailActionSnapshot($reviewed), emailActionSnapshot($subscriber)))) {
             $pdo->commit();
             return false;
         }
+        $subscriberId = (int)$subscriber['id'];
         $pdo->prepare('DELETE FROM cms_board_subscriber_categories WHERE subscriber_id = ?')->execute([$subscriberId]);
         $delete = $pdo->prepare('DELETE FROM cms_board_subscribers WHERE id = ? AND token = ?');
         $delete->execute([$subscriberId, $token]);

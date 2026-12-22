@@ -471,7 +471,17 @@ try {
     $zipPayload = inspectZipArchive($powerShell, $zipInspectScriptPath, $zipPath, $tempRoot);
     $entries = normalizedArchiveEntries($zipPayload);
 
+    $emailActionFiles = [
+        'lib/email_actions.php',
+        'themes/default/views/utility/email-action.php',
+        'confirm_email.php',
+        'subscribe_confirm.php',
+        'unsubscribe.php',
+        'board/subscribe_confirm.php',
+        'board/unsubscribe.php',
+    ];
     foreach ([
+        ...$emailActionFiles,
         '.htaccess',
         'VERSION',
         'CHANGELOG.md',
@@ -600,6 +610,7 @@ try {
     $sourceEntries = normalizedArchiveEntries($sourcePayload);
 
     foreach ([
+        ...$emailActionFiles,
         '.htaccess',
         'VERSION',
         'CHANGELOG.md',

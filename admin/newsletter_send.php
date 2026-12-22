@@ -64,7 +64,7 @@ foreach ($subscribers as $subscriber) {
         continue;
     }
     $unsubscribeUrl = siteUrl('/unsubscribe.php?token=' . rawurlencode((string)$subscriber['token']));
-    $personalBody = $body . "\n\n---\nPro odhlášení z odběru klikněte zde: {$unsubscribeUrl}";
+    $personalBody = $body . "\n\n---\nPro odhlášení otevřete odkaz a na stránce zvolte „Odhlásit odběr novinek“: {$unsubscribeUrl}";
     try {
         $accepted = sendMail((string)$subscriber['email'], $subject, $personalBody);
     } catch (Throwable $e) {

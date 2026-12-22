@@ -17,6 +17,7 @@ parameters:
         - lib/gallery.php
         - lib/github.php
         - lib/mail.php
+        - lib/email_actions.php
         - lib/media_library.php
         - lib/messages.php
         - lib/recipes.php
@@ -79,6 +80,7 @@ parameters:
         - lib/gallery.php
         - lib/github.php
         - lib/mail.php
+        - lib/email_actions.php
         - lib/media_library.php
         - lib/messages.php
         - lib/recipes.php

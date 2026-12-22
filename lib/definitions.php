@@ -333,6 +333,7 @@ function coreModuleDefinitions(): array
             'public_nav_path' => '',
             'public_paths' => [
                 '/subscribe.php',
+                '/subscribe_confirm.php',
                 '/newsletter_widget_subscribe.php',
             ],
             'public_nav_order' => 0,
