@@ -529,7 +529,9 @@ Jakmile začnete používat přiřazení blogů, autor už neuvidí všechny blo
 Správa týmů je teď viditelná i z více míst:
 
 - **Tým blogu** ukazuje u každého uživatele i jeho další blogová přiřazení, takže je hned jasné, kdo píše do více blogů
-- **Uživatelé a role** nově obsahují sloupec `Blogy`, kde je vidět přiřazení každého interního účtu
+- **Uživatelé a role**: hledejte podle části jména, přezdívky či e-mailu. Vyhledávání lze kombinovat s rolí a stavem potvrzení. Výpis má 25 účtů na stránku. Sloupec `Blogy` ukazuje členství a při zapnutém Blogu a odpovídajícím oprávnění také odkaz na každý tým. Po uložení nebo smazání zůstává výběr zachován.
+- Pokud se údaje účtu změnily v jiné kartě, zkontrolujte aktuální hodnoty a změny zadejte znovu. Před smazáním se navíc kontroluje aktuální členství v týmech. Převod na veřejný účet zruší členství, uvolní redakční zámky a vrátí přidělené odpovědi formulářů mezi nepřiřazené.
+- Před smazáním ověřte v Rezervacích termíny zákazníka. Čekající i potvrzené rezervace s dnešním nebo pozdějším datem je nutné nejprve vyřešit, i když je modul vypnutý. Mazání účtu neznamená smazání objednávek, historie rezervací ani obsahu. Odebere také osobní zkratky. Vlastní účet upravujte přes **Můj profil**.
 - **Správa blogů** zobrazuje i počet členů týmu u každého blogu
 - **Správa blogů** zároveň nově nabízí rychlé odkazy `Články blogu`, `Série článků`, `Kategorie blogu`, `Štítky blogu` a `Stránky a odkazy blogu`, takže lze z jednoho přehledu přejít rovnou na správu konkrétního blogu
 - **Správa blogů** používá pro formulář vytvoření blogu, dialog úprav a náhled loga sdílené admin CSS třídy bez lokálního `<style>` bloku a bez lokálních `style` atributů, takže méně zatěžuje CSP reporty a drží konzistentní modální chování

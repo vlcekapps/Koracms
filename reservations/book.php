@@ -241,15 +241,18 @@ if ($isPostRequest) {
                 $endTime,
                 $partySize,
                 true,
-                $isGuest
+                $isGuest,
+                $isGuest ? null : (currentUserId() ?? 0)
             );
             if ($validation['error'] !== '') {
                 $pdo->rollBack();
                 $message = reservationBookingValidationMessage($validation['error']);
                 $errors[] = $message;
                 $errorField = $validation['error'] === 'party_size' ? 'party_size' : ($slotMode === 'slots' ? 'slot' : 'start_time');
-                $fieldErrors[$errorField] = $message;
-                if ($slotMode === 'range' && $errorField === 'start_time') {
+                if ($validation['error'] !== 'account') {
+                    $fieldErrors[$errorField] = $message;
+                }
+                if ($validation['error'] !== 'account' && $slotMode === 'range' && $errorField === 'start_time') {
                     $fieldErrors['end_time'] = $message;
                 }
             } else {

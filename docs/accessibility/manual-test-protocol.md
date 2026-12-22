@@ -217,6 +217,10 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 
 Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
 
+### Adresář uživatelů (RC2-199 až RC2-203)
+
+Bez myši vyhledejte účty, zvolte roli a stav, přejděte na druhou stránku. V NVDA/Firefox ověřte rozlišení odkazů „Upravit“ a tlačítek „Smazat“ podle e-mailu a názvy týmů. Upravte účet, vraťte se a zkontrolujte výběr. Ve dvou kartách změňte údaje nebo členství, v původní kartě zkuste uložit či smazat. Ověřte oznámení chyby, aktuální hodnoty a nutnost nového potvrzení. Opakujte pro účet s budoucí rezervací. Při zvětšení 200–400 % ověřte dosažitelnost filtrů, hlaviček a akcí. Použijte jen testovací účty.
+
 ### Veřejný účet a správa uživatelů (RC2-194 až RC2-198)
 
 1. Na testovacím účtu s Obchodem bez Rezervací projít z patičky do profilu a k objednávkám. Opravit neplatný telefon bez přepisování ostatních údajů. Ověřit se čtečkou NVDA ve Firefoxu a při zvětšení na 200 a 400 %.

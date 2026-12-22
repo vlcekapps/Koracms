@@ -15942,6 +15942,7 @@ $galleryPhotoFormSource = (string)file_get_contents(dirname(__DIR__) . '/admin/g
 $userFormValidationSource = (string)file_get_contents(dirname(__DIR__) . '/admin/user_form.php');
 $userSaveValidationSource = (string)file_get_contents(dirname(__DIR__) . '/admin/user_save.php');
 $userDeleteSource = (string)file_get_contents(dirname(__DIR__) . '/admin/user_delete.php');
+$accountHelpers = (string)file_get_contents(dirname(__DIR__) . '/lib/admin_accounts.php');
 $profileFormValidationSource = (string)file_get_contents(dirname(__DIR__) . '/admin/profile.php');
 $auditLogSource = (string)file_get_contents(dirname(__DIR__) . '/admin/audit_log.php');
 $backupAdminSource = (string)file_get_contents(dirname(__DIR__) . '/admin/backup.php');
@@ -17620,6 +17621,11 @@ foreach ([
     'users overview' => [
         'source' => $usersOverviewSource,
         'fragments' => [
+            'role="search" aria-labelledby="accounts-search-title"',
+            '<legend id="accounts-search-title">Hledat uživatele</legend>',
+            '<th scope="row">',
+            'Stránkování uživatelů',
+            'adminAccountReview($account,',
             '<p id="user-delete-error" class="error" role="alert" aria-atomic="true">',
             'inline-badge inline-badge--info inline-badge--standalone',
             'class="table-list-compact"',
@@ -20315,6 +20321,9 @@ if (
 }
 foreach ([
     '$_SESSION[\'account_edit_errors\'][$accountId ?? 0]',
+    'adminLockAccount($pdo, $accountId)',
+    'hash_equals(adminAccountReview($locked), $review)',
+    'adminReleaseStaffAssignments($pdo, $accountId)',
     '$errorFields[] = \'email\'',
     '$errorFields[] = \'role\'',
     '$errorFields[] = \'confirm_permission_change\'',
@@ -20329,12 +20338,22 @@ foreach ([
     '$confirmFieldName = \'confirm_user_delete_\' . $id;',
     '$deleteConfirmed = isset($_POST[$confirmFieldName])',
     '\'delete_error\' => \'confirm_required\'',
-    'DELETE FROM cms_admin_shortcuts WHERE user_id = ?',
-    'DELETE FROM cms_users WHERE id = ? AND is_superadmin = 0',
+    'requireHttpMethods([\'POST\'])',
+    'verifyCsrf();',
+    'adminDeleteReviewedAccount($pdo, $id,',
     "'user_delete',",
 ] as $userDeleteFragment) {
     if (!str_contains($userDeleteSource, $userDeleteFragment)) {
         $adminFieldErrorIssues[] = 'user delete flow is missing error-prevention fragment: ' . $userDeleteFragment;
+    }
+}
+foreach (['$pdo->beginTransaction();', 'adminLockAccount($pdo, $id)', 'hash_equals(adminAccountReview($account, $memberships), $review)',
+    'FROM cms_res_bookings', 'adminRemoveAccount($pdo, $id);', '$pdo->commit();', '$pdo->rollBack();',
+    'DELETE FROM cms_admin_shortcuts WHERE user_id = ?', 'DELETE FROM cms_users WHERE id = ? AND is_superadmin = 0',
+    'DELETE FROM cms_blog_members', 'DELETE FROM cms_content_locks', 'UPDATE cms_form_submissions SET assigned_user_id = NULL',
+    'UPDATE cms_res_bookings SET user_id = NULL', 'UPDATE cms_shop_orders SET user_id=NULL', 'internalRedirectTarget('] as $guard) {
+    if (!str_contains($accountHelpers, $guard)) {
+        $adminFieldErrorIssues[] = 'account cleanup or list navigation missing ' . $guard;
     }
 }
 foreach (['action', 'bulk', 'delete', 'reply'] as $formInboxAction) {

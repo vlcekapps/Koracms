@@ -2,14 +2,13 @@
 
 require_once __DIR__ . '/../db.php';
 requireCapability('users_manage', 'Přístup odepřen. Pro mazání uživatelských účtů nemáte potřebné oprávnění.');
+require_once __DIR__ . '/../lib/admin_accounts.php';
+requireHttpMethods(['POST']);
 verifyCsrf();
 
 $id = inputInt('post', 'id');
 $redirectToUsers = static function (array $params = []): void {
-    $target = BASE_URL . '/admin/users.php';
-    if ($params !== []) {
-        $target .= '?' . http_build_query($params);
-    }
+    $target = appendUrlQuery(adminAccountListUrl($_POST), $params);
     header('Location: ' . $target);
     exit;
 };
@@ -23,39 +22,24 @@ if ($id === currentUserId()) {
 }
 
 $pdo = db_connect();
-$accountStmt = $pdo->prepare('SELECT id, email, role, is_superadmin FROM cms_users WHERE id = ?');
-$accountStmt->execute([$id]);
-$account = $accountStmt->fetch();
-if (!$account || (int)$account['is_superadmin'] === 1) {
-    $redirectToUsers(['delete_error' => 'invalid', 'delete_error_id' => $id]);
-}
-
 $confirmFieldName = 'confirm_user_delete_' . $id;
 $deleteConfirmed = isset($_POST[$confirmFieldName])
-    && (string)$_POST[$confirmFieldName] === '1';
+    && $_POST[$confirmFieldName] === '1';
 if (!$deleteConfirmed) {
     $redirectToUsers(['delete_error' => 'confirm_required', 'delete_error_id' => $id]);
 }
 
+$review = $_POST['delete_review_' . $id] ?? null;
 try {
-    $pdo->prepare('UPDATE cms_shop_orders SET user_id=NULL WHERE user_id=?')->execute([$id]);
-    $pdo->prepare("DELETE FROM cms_admin_shortcuts WHERE user_id = ?")->execute([$id]);
-    $deleteStmt = $pdo->prepare("DELETE FROM cms_users WHERE id = ? AND is_superadmin = 0");
-    $deleteStmt->execute([$id]);
-    if ($deleteStmt->rowCount() > 0) {
-        logAction(
-            'user_delete',
-            'id=' . $id
-            . ' role=' . (string)$account['role']
-        );
-        $redirectToUsers(['deleted' => '1']);
-    }
-} catch (\PDOException $e) {
-    koraLog('warning', 'user delete failed', [
-        'user_id' => $id,
-        'exception' => $e,
-    ]);
+    $result = adminDeleteReviewedAccount($pdo, $id, is_string($review) ? $review : '');
+} catch (Throwable $e) {
+    koraLog('warning', 'user delete failed', ['user_id' => $id, 'exception_class' => get_class($e)]);
     $redirectToUsers(['delete_error' => 'failed', 'delete_error_id' => $id]);
 }
-
-$redirectToUsers(['delete_error' => 'invalid', 'delete_error_id' => $id]);
+if ($result['error'] !== '') {
+    $redirectToUsers(['delete_error' => $result['error'], 'delete_error_id' => $id]);
+}
+unset($_SESSION['account_edit_errors'][$id]);
+adminCleanupAccountAvatar($pdo, $result['avatar']);
+logAction('user_delete', 'id=' . $id . ' role=' . $result['role']);
+$redirectToUsers(['deleted' => '1']);

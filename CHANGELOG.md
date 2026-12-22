@@ -7,9 +7,14 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 ## [Unreleased]
 
 ### Přidáno
+
+- **Uživatelé a role:** vyhledávání podle jména, přezdívky a e-mailu, filtry role a potvrzení, stránkování a odkazy do všech přiřazených týmů blogů. Akce mají pro čtečku název s e-mailem účtu.
 - **Digitální obchod**: nový volitelný katalog virtuálních produktů s kategoriemi, chráněnými soubory mimo webroot, košíkem a nákupem bez registrace nebo se stávajícím účtem. Dvoukroková rekapitulace chrání konečnou cenu a nový souhlas s digitálním dodáním. Bankovní převod používá platební výzvu s QR (alt `qr kód k platbě`); po ověřené úhradě vzniká neměnná faktura a soukromý odkaz ke stažení. Volitelná Fio kontrola páruje přesný účet, částku, měnu, VS a unikátní pohyb, e-maily mají omezené opakování. Online odstoupení před dodáním má dvoukrokové potvrzení a trvalý doklad bez předstírání refundace. Podpora nastavení neplátce/plátce a obou variant OSS a zahraničních zemí v CZK vyžaduje explicitní sazby a daňové ověření; CMS nenahrazuje právní ani účetní kontrolu. Instalace, migrace, bezpečný katalogový import/export, testy a modulový ACR jsou součástí změny; objednávky a bankovní klíče se do JSON exportu nepřenášejí.
 
 ### Opraveno
+
+- Správa účtů umožňuje založit více veřejných uživatelů bez autorského slugu. Při souběžné úpravě nedovolí přepsat změny ze starší karty. Původní avatar odstraňuje až po uložení a kontrole, že ho nepoužívá jiný účet.
+- Smazání účtu kontroluje platné rezervace pro dnešek a další dny. Vazby účtu se nyní mění společně v jedné transakci, bez ztráty objednávek, rezervací nebo odpovědí formulářů. Týmy blogů, Rezervace a Obchod před zápisem znovu ověřují vybraný účet.
 
 - Obnova hesla veřejného účtu znovu použije dosud platný odkaz bez prodloužení platnosti. Po změně hesla, e-mailu nebo role už starý odkaz nefunguje. Oprava chyb v profilu zachová běžné údaje, nikoli hesla nebo potvrzení změny role.
 - Nastavení dvoufázového ověření v administraci vytváří QR kód přímo v Kora CMS, bez externí služby. Ruční zadání klíče a aktivace fungují i bez JavaScriptu.

@@ -202,6 +202,8 @@ try {
     $count = $pdo->prepare('SELECT COUNT(*) FROM cms_res_bookings WHERE resource_id = ?');
     $count->execute([$resourceId]);
     $check((int)$count->fetchColumn() === 0, 'Fixture must start without any bookings.');
+    $missing = reservationValidateBookingInsert($pdo, $resourceId, $fixtureDate, '09:00', '10:00', 1, false, false, 0);
+    $check($missing['error'] === 'account', 'A missing registered customer must not become a guest booking.');
     $validation = reservationValidateBookingInsert($pdo, $resourceId, $fixtureDate, '09:00', '10:00', 1, false);
     $check($validation['error'] === '' && $validation['limit'] === 1, 'Parent must validate the offered slot with capacity one.');
 

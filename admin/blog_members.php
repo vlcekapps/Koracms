@@ -320,6 +320,19 @@ if ($isPostRequest) {
             }
         }
 
+        // A selected account may have been removed or switched to public since the form was loaded.
+        if ($submittedMemberMap !== []) {
+            $marks = implode(',', array_fill(0, count($submittedMemberMap), '?'));
+            $eligible = $pdo->prepare("SELECT id FROM cms_users WHERE id IN ({$marks}) AND role <> 'public' ORDER BY id FOR UPDATE");
+            $eligible->execute(array_keys($submittedMemberMap));
+            if (count($eligible->fetchAll(PDO::FETCH_COLUMN)) !== count($submittedMemberMap)) {
+                $pdo->rollBack();
+                $redirectWithFlash([
+                    'context' => 'team',
+                    'error' => 'Některý z vybraných účtů již není interním uživatelem. Zkontrolujte tým a potvrďte změnu znovu.',
+                ]);
+            }
+        }
         $currentMembersStmt = $pdo->prepare(
             "SELECT user_id, member_role
              FROM cms_blog_members

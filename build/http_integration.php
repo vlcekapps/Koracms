@@ -5520,6 +5520,7 @@ try {
             $userSaveUrl,
             [
                 'csrf_token' => $permissionReviewCsrf,
+                'account_review' => extractHiddenInputValue($permissionReviewPage['body'], 'account_review'),
                 'id' => (string)$permissionReviewUserId,
                 'email' => $permissionReviewEmail,
                 'first_name' => 'HTTP',
@@ -5557,6 +5558,7 @@ try {
             $userSaveUrl,
             [
                 'csrf_token' => $permissionReviewConfirmedCsrf,
+                'account_review' => extractHiddenInputValue($permissionReviewErrorPage['body'], 'account_review'),
                 'id' => (string)$permissionReviewUserId,
                 'email' => $permissionReviewEmail,
                 'first_name' => 'HTTP',
@@ -5586,7 +5588,8 @@ try {
             "INSERT INTO cms_admin_shortcuts (user_id, item_type, item_key, label, url, sort_order)
              VALUES (?, 'screen', 'http-user-delete', 'HTTP User Delete', '/admin/blog.php', 1)"
         )->execute([$permissionReviewUserId]);
-        $userDeletePage = fetchUrl($baseUrl . BASE_URL . '/admin/users.php', $adminAccountValidationSession['cookie'], 0);
+        $userListFilter = '?q=' . urlencode($permissionReviewEmail);
+        $userDeletePage = fetchUrl($baseUrl . BASE_URL . '/admin/users.php' . $userListFilter, $adminAccountValidationSession['cookie'], 0);
         $userDeleteCsrf = extractHiddenInputValue($userDeletePage['body'], 'csrf_token');
         $userDeleteConfirmField = 'confirm_user_delete_' . $permissionReviewUserId;
         $userDeleteConfirmId = 'confirm-user-delete-' . $permissionReviewUserId;
@@ -5608,6 +5611,7 @@ try {
             $baseUrl . BASE_URL . '/admin/user_delete.php',
             [
                 'csrf_token' => $userDeleteCsrf,
+                'q' => $permissionReviewEmail,
                 'id' => (string)$permissionReviewUserId,
             ],
             $adminAccountValidationSession['cookie'],
@@ -5619,12 +5623,12 @@ try {
         $userDeleteShortcutStillExistsStmt->execute([$permissionReviewUserId]);
         $userDeleteLogCountAfterMissingConfirm = (int)$pdo->query("SELECT COUNT(*) FROM cms_log WHERE action = 'user_delete'")->fetchColumn();
         $userDeleteErrorPage = fetchUrl(
-            $baseUrl . BASE_URL . '/admin/users.php?delete_error=confirm_required&delete_error_id=' . $permissionReviewUserId,
+            $baseUrl . BASE_URL . '/admin/users.php' . $userListFilter . '&delete_error=confirm_required&delete_error_id=' . $permissionReviewUserId,
             $adminAccountValidationSession['cookie'],
             0
         );
         if (httpIntegrationStatusCode($userDeleteMissingConfirmResponse) !== 302
-            || !responseHasLocationHeader($userDeleteMissingConfirmResponse['headers'], BASE_URL . '/admin/users.php?delete_error=confirm_required&delete_error_id=' . $permissionReviewUserId, $baseUrl)
+            || !responseHasLocationHeader($userDeleteMissingConfirmResponse['headers'], BASE_URL . '/admin/users.php' . $userListFilter . '&delete_error=confirm_required&delete_error_id=' . $permissionReviewUserId, $baseUrl)
             || !str_contains($userDeleteErrorPage['body'], 'id="user-delete-error" class="error" role="alert" aria-atomic="true"')
             || !str_contains($userDeleteErrorPage['body'], 'id="' . $userDeleteFieldErrorId . '"')
             || !httpIntegrationInputHasAttributes($userDeleteErrorPage['body'], $userDeleteConfirmId, [
@@ -5642,6 +5646,7 @@ try {
             $baseUrl . BASE_URL . '/admin/user_delete.php',
             [
                 'csrf_token' => $userDeleteConfirmedCsrf,
+                'delete_review_' . $permissionReviewUserId => extractHiddenInputValue($userDeleteErrorPage['body'], 'delete_review_' . $permissionReviewUserId),
                 'id' => (string)$permissionReviewUserId,
                 $userDeleteConfirmField => '1',
             ],

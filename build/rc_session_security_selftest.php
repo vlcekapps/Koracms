@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/unit_test_bootstrap.php';
 require_once dirname(__DIR__) . '/lib/session_security.php';
+require_once dirname(__DIR__) . '/lib/admin_accounts.php';
 
 /** @return array<string,mixed> */
 function rcSessionSecuritySnapshot(): array
@@ -18,6 +19,52 @@ $check = static function (bool $condition, string $message) use (&$checks): void
     }
     $checks++;
 };
+
+// Use the production transaction, adapting only the MySQL locking clause.
+$directory = new class ('sqlite::memory:') extends PDO {
+    /** @param array<int,mixed> $options */
+    public function prepare(string $query, array $options = []): PDOStatement|false
+    {
+        if (!$this->inTransaction()) {
+            throw new RuntimeException('Account deletion must run inside a transaction.');
+        }
+        return parent::prepare(str_replace(' FOR UPDATE', '', $query), $options);
+    }
+};
+$directory->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$directory->exec("CREATE TABLE cms_users (id INTEGER, role TEXT, is_superadmin INTEGER, author_avatar TEXT);
+    INSERT INTO cms_users VALUES (3,'editor',0,'');
+    CREATE TABLE cms_blog_members (user_id INTEGER, blog_id INTEGER, member_role TEXT);
+    INSERT INTO cms_blog_members VALUES (3,1,'author');
+    CREATE TABLE cms_admin_shortcuts (user_id INTEGER);
+    INSERT INTO cms_admin_shortcuts VALUES (3);
+    CREATE TABLE cms_content_locks (user_id INTEGER);
+    INSERT INTO cms_content_locks VALUES (3);
+    CREATE TABLE cms_form_submissions (assigned_user_id INTEGER);
+    INSERT INTO cms_form_submissions VALUES (3);
+    CREATE TABLE cms_shop_orders (user_id INTEGER);
+    INSERT INTO cms_shop_orders VALUES (3);
+    CREATE TABLE cms_res_bookings (id INTEGER, user_id INTEGER, status TEXT, booking_date TEXT);
+    INSERT INTO cms_res_bookings VALUES (1,3,'completed','2024-01-01');
+    CREATE TRIGGER reject_delete BEFORE DELETE ON cms_users BEGIN SELECT RAISE(ABORT, 'fixture rejection'); END;");
+$review = adminAccountReview(['id' => 3, 'role' => 'editor'], [1 => 'author']);
+try {
+    adminDeleteReviewedAccount($directory, 3, $review);
+    throw new RuntimeException('Expected an error at the final DELETE.');
+} catch (PDOException $e) {
+    $check(str_contains($e->getMessage(), 'fixture rejection'), 'Only the final write should fail.');
+}
+$check(!$directory->inTransaction(), 'Failed deletion must roll back.');
+foreach (['cms_users' => 'id', 'cms_blog_members' => 'user_id', 'cms_admin_shortcuts' => 'user_id',
+    'cms_content_locks' => 'user_id', 'cms_form_submissions' => 'assigned_user_id', 'cms_shop_orders' => 'user_id',
+    'cms_res_bookings' => 'user_id'] as $table => $column) {
+    $check((int)$directory->query("SELECT {$column} FROM {$table}")->fetchColumn() === 3, 'Rollback must restore ' . $table);
+}
+$directory->exec('DROP TRIGGER reject_delete');
+$check(adminDeleteReviewedAccount($directory, 3, $review)['error'] === '', 'Retry after rollback must succeed.');
+$check((int)$directory->query('SELECT COUNT(*) FROM cms_shop_orders WHERE user_id IS NULL')->fetchColumn() === 1, 'Orders are detached, not removed.');
+unset($directory);
+
 $account = ['id' => 8, 'email' => 'account@example.test', 'password' => 'verified-hash',
     'role' => 'admin', 'is_superadmin' => 1, 'is_confirmed' => 1, 'totp_secret' => 'EXAMPLE'];
 $session = ['cms_user_id' => 8, 'cms_auth_fingerprint' => userSessionFingerprint($account)];

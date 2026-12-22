@@ -8,6 +8,7 @@ declare(strict_types=1);
  */
 
 require_once __DIR__ . '/unit_test_bootstrap.php';
+require_once dirname(__DIR__) . '/lib/admin_accounts.php';
 
 // ─── Assertion helpers ──────────────────────────────────────────────────────
 
@@ -209,6 +210,20 @@ assert_true(accountPasswordError(str_repeat('č', 37)) !== '', 'Reject overlong 
 assert_true(accountPasswordError('čččč') !== '', 'Count characters, not bytes, for minimum length');
 assert_true(accountPasswordError("Password\0test") !== '', 'Reject embedded zero before hashing');
 assert_equals(['new_pass', 'new_pass2'], array_keys(publicPasswordErrors('abc', 'xyz')), 'Both invalid fields are identified');
+$directoryFilters = adminAccountFilters(['q' => '  Čeněk  ', 'filter_role' => 'public', 'filter_status' => 'pending', 'strana' => '2']);
+assert_equals(['q' => 'Čeněk', 'filter_role' => 'public', 'filter_status' => 'pending', 'strana' => 2], $directoryFilters, 'Account search retains only valid filters');
+assert_equals(['q' => '', 'filter_role' => '', 'filter_status' => '', 'strana' => null], adminAccountFilters(['q' => [], 'filter_role' => ['admin'], 'filter_status' => 'x', 'strana' => -5]), 'Malformed directory filters reset safely');
+assert_equals(BASE_URL . '/admin/users.php', adminAccountListUrl(['redirect' => 'https://example.test/', 'id' => 72]), 'Account return URL ignores arbitrary redirect and id');
+$reviewFixture = ['id' => 11, 'role' => 'editor', 'email' => 'editor@example.test', 'is_confirmed' => 1];
+$reviewTeams = [3 => 'author', 7 => 'manager'];
+$deleteReview = adminAccountReview($reviewFixture, $reviewTeams);
+assert_equals($deleteReview, adminAccountReview(['updated_at' => '2026-01-01', 'reset_token' => 'pending'] + $reviewFixture, $reviewTeams), 'Requesting a password reset does not change profile fields');
+assert_equals(false, $deleteReview === adminAccountReview(['password' => 'changed'] + $reviewFixture, $reviewTeams), 'Changing a password does change account review');
+assert_equals($deleteReview, adminAccountReview($reviewFixture, array_reverse($reviewTeams, true)), 'Review ignores membership ordering');
+assert_equals(false, $deleteReview === adminAccountReview($reviewFixture, [3 => 'manager', 7 => 'manager']), 'Review detects blog role changes');
+assert_equals(false, $deleteReview === adminAccountReview($reviewFixture), 'Edit review cannot confirm deletion');
+assert_equals(false, $deleteReview === adminAccountReview(['nickname' => 'Eva'] + $reviewFixture, $reviewTeams), 'Review detects changes within the same second');
+assert_equals(false, $deleteReview === adminAccountReview(['id' => 12] + $reviewFixture, $reviewTeams), 'Review is account-specific');
 assert_equals([], publicContactErrors('Jiří', 'Test', '123456789', true), 'Ordinary profile fields accepted');
 assert_equals(['last_name', 'phone'], array_keys(publicContactErrors('Jiří', '', str_repeat('2', 21), false)), 'Reject missing or too long contacts');
 assert_equals([], publicContactErrors('Jiří', 'Test', '', false), 'No phone required without reservations');

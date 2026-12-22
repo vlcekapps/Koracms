@@ -1,5 +1,17 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Správa účtů a návazné moduly, 2026-12-22
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-199 | P1 | Částečně provedené mazání mohlo odpojit objednávky a zkratky, i když účet zůstal. | Jedna transakce pro účet i vazby, uvolnění zámků a přiřazení odpovědí, zachování historie. |
+| RC2-200 | P1 | Rezervace může mít kontakt jen v účtu. Souběžně se mohlo měnit přiřazení účtu při zápisu. | Kontrola dnešních a budoucích čekajících či potvrzených termínů, ověření účtu při ukládání rezervace, objednávky a týmu blogu. |
+| RC2-201 | P1 | Editace nebo smazání mohly vycházet z neaktuálního stavu. Původní avatar se odstraňoval před dokončením zápisu. | Ověření načtených údajů pod zámkem, pro smazání i kontrola týmů. Úklid obrázku až po potvrzení změny. |
+| RC2-202 | P2 | Ručně vytvořené veřejné účty bez slugu mohly kolidovat na prázdném řetězci. | U nevyplněného slugu se použije již podporované SQL NULL. |
+| RC2-203 | P2 | Výpis načítal všechny účty i týmy a opakoval stejné názvy akcí. | Filtry, 25 účtů na stránce, jmenovité akce a návraty se zachováním výběru. |
+
+Bez změny schématu, instalace, migrace a exportu. Důkazy a otevřené ruční kontroly: [ACR pro účty](accessibility/modules/accounts.md).
+
 ## Účty, obnova hesla a nastavení ověření, 2026-12-22
 
 | ID | Priorita | Nález | Oprava |

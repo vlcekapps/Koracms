@@ -10,6 +10,7 @@ parameters:
         - db.php
         - lib/Parsedown.php
         - lib/admin_command.php
+        - lib/admin_accounts.php
         - lib/appmarket.php
         - lib/comments.php
         - lib/content.php
@@ -72,6 +73,7 @@ parameters:
         - build/workflow_audit_selftest.php
         - build/whitespace_audit.php
         - lib/admin_command.php
+        - lib/admin_accounts.php
         - lib/appmarket.php
         - lib/backup.php
         - lib/comments.php

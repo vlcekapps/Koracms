@@ -518,6 +518,8 @@ function shopMysqlSelftest(PDO $pdo): int
         $pdo->prepare('UPDATE cms_shop_orders SET token_expires_at=DATE_SUB(NOW(),INTERVAL 1 SECOND) WHERE id=?')->execute([$id]);
         $check(shopOrderByToken($pdo, $token) === null, 'Expired bearer rejected');
         $pdo->prepare('UPDATE cms_shop_orders SET token_expires_at=DATE_ADD(NOW(),INTERVAL 1 DAY) WHERE id=?')->execute([$id]);
+        $_SESSION['cms_user_id'] = 0;
+        $rejects(static fn (): array => $fixture->createOrder(), 'Order for missing account rejected');
         $_SESSION['cms_user_id'] = $fixture->accountIds[0];
         $check(shopFindOwnedOrder($pdo, $id) === null, 'Email match does not own a guest order');
         $owned = $fixture->createOrder();

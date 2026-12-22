@@ -472,6 +472,9 @@ try {
     $entries = normalizedArchiveEntries($zipPayload);
 
     $accountAndEmailFiles = [
+        'lib/admin_accounts.php',
+        'admin/users.php',
+        'admin/user_delete.php',
         'lib/email_actions.php',
         'lib/qr.php',
         'lib/totp.php',

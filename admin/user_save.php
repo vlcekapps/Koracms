@@ -2,10 +2,19 @@
 
 require_once __DIR__ . '/../db.php';
 requireLogin(BASE_URL . '/admin/login.php');
+require_once __DIR__ . '/../lib/admin_accounts.php';
+requireHttpMethods(['POST']);
 verifyCsrf();
 
 $pdo = db_connect();
 $accountId = inputInt('post', 'id');
+$listUrl = adminAccountListUrl($_POST);
+$formUrl = adminAccountFormUrl($accountId, $_POST);
+if ((isset($_POST['id']) || isset($_POST['account_review'])) && $accountId === null) {
+    header('Location: ' . appendUrlQuery($listUrl, ['edit_error' => 'invalid']));
+    exit;
+}
+$review = is_string($_POST['account_review'] ?? null) ? $_POST['account_review'] : '';
 $email = is_string($_POST['email'] ?? null) ? trim($_POST['email']) : '';
 $firstName = is_string($_POST['first_name'] ?? null) ? trim($_POST['first_name']) : '';
 $lastName = is_string($_POST['last_name'] ?? null) ? trim($_POST['last_name']) : '';
@@ -24,9 +33,20 @@ if ($accountId !== null) {
     $existingStmt->execute([$accountId]);
     $existingAccount = $existingStmt->fetch() ?: null;
     if (!$existingAccount) {
-        header('Location: ' . BASE_URL . '/admin/users.php');
+        header('Location: ' . appendUrlQuery($listUrl, ['edit_error' => 'invalid']));
         exit;
     }
+}
+
+$rejectChanged = static function () use ($accountId, $formUrl): void {
+    $_SESSION['account_edit_errors'][$accountId ?? 0] = [
+        'errors' => ['Účet se mezitím změnil nebo vypršela platnost formuláře. Zkontrolujte aktuální údaje a změny zadejte znovu.'],
+    ];
+    header('Location: ' . $formUrl);
+    exit;
+};
+if ($existingAccount && !hash_equals(adminAccountReview($existingAccount), $review)) {
+    $rejectChanged();
 }
 
 $accountRole = normalizeUserRole($submittedRole);
@@ -40,7 +60,13 @@ if (!isset(staffRoleOptions($existingAccount['role'] ?? null)[$submittedRole])) 
     $authorFieldsAllowed = $accountRole !== 'public';
 }
 
-if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+foreach (['first_name' => $firstName, 'last_name' => $lastName, 'nickname' => $nickname] as $key => $value) {
+    if (!is_string($_POST[$key] ?? '') || mb_strlen($value, 'UTF-8') > 100) {
+        $errors[] = 'Zkontrolujte jméno, příjmení a přezdívku. Každé pole může mít nejvýše 100 znaků.';
+        $errorFields[] = $key;
+    }
+}
+if ($email === '' || strlen($email) > 255 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
     $errors[] = 'Uživatelský účet nejde uložit bez úplné e-mailové adresy ve tvaru jmeno@example.cz.';
     $errorFields[] = 'email';
 }
@@ -93,7 +119,7 @@ if (empty($errors)) {
 $authorPublicEnabled = (int)($existingAccount['author_public_enabled'] ?? 0);
 $authorSlug = (string)($existingAccount['author_slug'] ?? '');
 $authorBio = (string)($existingAccount['author_bio'] ?? '');
-$authorAvatarFilename = (string)($existingAccount['author_avatar'] ?? '');
+$previousAvatar = $authorAvatarFilename = (string)($existingAccount['author_avatar'] ?? '');
 $authorWebsite = (string)($existingAccount['author_website'] ?? '');
 
 if ($authorFieldsAllowed) {
@@ -121,7 +147,7 @@ if ($authorFieldsAllowed) {
             'last_name' => $lastName,
         ]);
     $authorSlug = authorSlug($authorSlugSource);
-    if ($authorSlug === '') {
+    if ($authorSlug === '' || strlen($authorSlug) > 255) {
         $errors[] = 'Veřejný autorský profil potřebuje použitelný slug. U pole Slug veřejného autora je konkrétní nápověda.';
         $errorFields[] = 'author_slug';
     }
@@ -138,28 +164,102 @@ if ($authorFieldsAllowed) {
 
     if (empty($errors)) {
         $avatarUpload = storeUploadedAuthorAvatar(
-            $_FILES['author_avatar'] ?? [],
-            $authorAvatarFilename
+            $_FILES['author_avatar'] ?? []
         );
         if ($avatarUpload['error'] !== '') {
             $errors[] = 'Avatar autora se nepodařilo uložit. U pole Avatar autora je konkrétní nápověda.';
             $errorFields[] = 'author_avatar';
-        } else {
+        } elseif ($avatarUpload['uploaded']) {
             $authorAvatarFilename = (string)$avatarUpload['filename'];
         }
     }
 
     if (empty($errors) && $deleteAuthorAvatar && $authorAvatarFilename !== '' && empty($_FILES['author_avatar']['name'])) {
-        deleteAuthorAvatarFile($authorAvatarFilename);
         $authorAvatarFilename = '';
     }
 } else {
     $authorPublicEnabled = 0;
 }
 
+$savedId = $accountId;
+if (!$errors) {
+    try {
+        $pdo->beginTransaction();
+        if ($accountId !== null) {
+            $locked = adminLockAccount($pdo, $accountId);
+            if (!$locked || !hash_equals(adminAccountReview($locked), $review)) {
+                $pdo->rollBack();
+                if ($authorAvatarFilename !== $previousAvatar) {
+                    adminCleanupAccountAvatar($pdo, $authorAvatarFilename);
+                }
+                $rejectChanged();
+            }
+            $setClauses = "email=?, first_name=?, last_name=?, nickname=?, role=?, author_public_enabled=?, author_slug=?, author_bio=?, author_avatar=?, author_website=?";
+            $params = [
+                $email,
+                $firstName,
+                $lastName,
+                $nickname,
+                $accountRole,
+                $authorPublicEnabled,
+                $authorSlug !== '' ? $authorSlug : null,
+                $authorBio,
+                $authorAvatarFilename,
+                $authorWebsite,
+            ];
+            if ($newPass !== '') {
+                $setClauses .= ", password=?";
+                $params[] = password_hash($newPass, PASSWORD_BCRYPT);
+            }
+            if ($newPass !== '' || $email !== $existingAccount['email'] || $accountRole !== $existingAccount['role']) {
+                $setClauses .= ", reset_token='', reset_expires=NULL";
+                if (!$existingAccount['is_confirmed']) {
+                    $setClauses .= ", confirmation_expires=NOW()";
+                }
+            }
+            $params[] = $accountId;
+            $pdo->prepare("UPDATE cms_users SET {$setClauses} WHERE id=? AND is_superadmin=0")->execute($params);
+            if ($accountRole === 'public' && $locked['role'] !== 'public') {
+                adminReleaseStaffAssignments($pdo, $accountId);
+            }
+        } else {
+            $pdo->prepare(
+                "INSERT INTO cms_users (
+                    email, password, first_name, last_name, nickname, role, is_superadmin,
+                    author_public_enabled, author_slug, author_bio, author_avatar, author_website
+                 ) VALUES (?,?,?,?,?,?,0,?,?,?,?,?)"
+            )->execute([
+                $email,
+                password_hash($newPass, PASSWORD_BCRYPT),
+                $firstName,
+                $lastName,
+                $nickname,
+                $accountRole,
+                $authorPublicEnabled,
+                $authorSlug !== '' ? $authorSlug : null,
+                $authorBio,
+                $authorAvatarFilename,
+                $authorWebsite,
+            ]);
+            $savedId = (int)$pdo->lastInsertId();
+        }
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        if ($authorAvatarFilename !== $previousAvatar) {
+            adminCleanupAccountAvatar($pdo, $authorAvatarFilename);
+        }
+        koraLog('warning', 'user save failed', ['user_id' => $accountId, 'exception_class' => get_class($e)]);
+        $errors[] = 'Účet se nepodařilo uložit. Zkontrolujte jedinečnost e-mailu a adresy autora a zkuste akci znovu.';
+    }
+}
+
 if (!empty($errors)) {
     // Keep only editable data for this account, never credentials or approvals.
     $_SESSION['account_edit_errors'][$accountId ?? 0] = [
+        'review' => $review,
         'errors' => $errors,
         'fields' => array_values(array_unique($errorFields)),
         'data' => [
@@ -171,59 +271,15 @@ if (!empty($errors)) {
         ],
     ];
     $_SESSION['account_edit_errors'] = array_slice($_SESSION['account_edit_errors'], -8, null, true);
-    header('Location: ' . BASE_URL . '/admin/user_form.php' . ($accountId ? '?id=' . $accountId : ''));
+    header('Location: ' . $formUrl);
     exit;
 }
 
 unset($_SESSION['account_edit_errors'][$accountId ?? 0]);
-if ($accountId !== null) {
-    $setClauses = "email=?, first_name=?, last_name=?, nickname=?, role=?, author_public_enabled=?, author_slug=?, author_bio=?, author_avatar=?, author_website=?";
-    $params = [
-        $email,
-        $firstName,
-        $lastName,
-        $nickname,
-        $accountRole,
-        $authorPublicEnabled,
-        $authorSlug,
-        $authorBio,
-        $authorAvatarFilename,
-        $authorWebsite,
-    ];
-    if ($newPass !== '') {
-        $setClauses .= ", password=?";
-        $params[] = password_hash($newPass, PASSWORD_BCRYPT);
-    }
-    if ($newPass !== '' || $email !== $existingAccount['email'] || $accountRole !== $existingAccount['role']) {
-        $setClauses .= ", reset_token='', reset_expires=NULL";
-        if (!$existingAccount['is_confirmed']) {
-            $setClauses .= ", confirmation_expires=NOW()";
-        }
-    }
-    $params[] = $accountId;
-    $pdo->prepare("UPDATE cms_users SET {$setClauses} WHERE id=? AND is_superadmin=0")->execute($params);
-    logAction('user_edit', "id={$accountId} email={$email} role={$accountRole}");
-} else {
-    $pdo->prepare(
-        "INSERT INTO cms_users (
-            email, password, first_name, last_name, nickname, role, is_superadmin,
-            author_public_enabled, author_slug, author_bio, author_avatar, author_website
-         ) VALUES (?,?,?,?,?,?,0,?,?,?,?,?)"
-    )->execute([
-        $email,
-        password_hash($newPass, PASSWORD_BCRYPT),
-        $firstName,
-        $lastName,
-        $nickname,
-        $accountRole,
-        $authorPublicEnabled,
-        $authorSlug,
-        $authorBio,
-        $authorAvatarFilename,
-        $authorWebsite,
-    ]);
-    logAction('user_add', "email={$email} role={$accountRole}");
+if ($authorAvatarFilename !== $previousAvatar) {
+    adminCleanupAccountAvatar($pdo, $previousAvatar);
 }
-
-header('Location: ' . BASE_URL . '/admin/users.php');
+logAction($accountId !== null ? 'user_edit' : 'user_add', 'id=' . $savedId . ' role=' . $accountRole);
+$_SESSION['account_save_notice'] = $accountId === null ? 'Uživatelský účet byl vytvořen.' : 'Změny účtu byly uloženy.';
+header('Location: ' . $listUrl);
 exit;

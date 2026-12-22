@@ -13,7 +13,7 @@ $resources = $pdo->query(
 
 $users = $pdo->query(
     "SELECT id, email, first_name, last_name
-     FROM cms_users ORDER BY last_name, first_name, email"
+     FROM cms_users WHERE is_confirmed = 1 ORDER BY last_name, first_name, email"
 )->fetchAll();
 
 $err = '';
@@ -77,13 +77,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $startTime,
                 $endTime,
                 $partySize,
-                false
+                false,
+                $mode === 'guest',
+                $userId
             );
             if ($validation['error'] !== '') {
                 $pdo->rollBack();
                 $err = reservationBookingValidationMessage($validation['error']);
                 $fieldErrors = match ($validation['error']) {
                     'resource' => ['resource_id'],
+                    'account' => ['user_id'],
                     'party_size' => ['party_size'],
                     'date', 'closed' => ['booking_date'],
                     default => ['start_time', 'end_time'],

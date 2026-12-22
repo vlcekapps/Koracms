@@ -505,11 +505,19 @@ function shopCreateOrder(PDO $pdo, array $customer, array $cart, int $paymentId)
             'withdrawal' => $settings['withdrawal'], 'tax_note' => (string)$rule['tax_note'],
             'consent' => 'Výslovně souhlasím se zpřístupněním digitálního obsahu před uplynutím lhůty pro odstoupení a beru na vědomí, že jeho zpřístupněním ztrácím právo na odstoupení od této smlouvy. Práva z vad zůstávají zachovaná.'];
         $payment = ['name' => $method['name'],'iban' => $method['iban'],'account_number' => $method['account_number']];
+        $accountId = currentUserId();
+        if ($accountId !== null) {
+            $accountLock = $pdo->prepare('SELECT id FROM cms_users WHERE id = ? AND is_confirmed = 1 FOR UPDATE');
+            $accountLock->execute([$accountId]);
+            if (!$accountLock->fetchColumn()) {
+                throw new DomainException('Účet již není dostupný. Zkontrolujte přihlášení a objednávku potvrďte znovu.');
+            }
+        }
         $stmt = $pdo->prepare('INSERT INTO cms_shop_orders
             (order_number,user_id,status,customer_name,email,address,city,postal_code,country_code,payment_method_id,
             total_cents,tax_cents,seller_snapshot,legal_snapshot,payment_snapshot,token_hash,token_encrypted,token_expires_at,consent_at,tax_verified_at)
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,DATE_ADD(NOW(),INTERVAL 365 DAY),NOW(),?)');
-        $stmt->execute([$number,currentUserId(),$country === 'CZ' ? 'awaiting_payment' : 'accepted',
+        $stmt->execute([$number,$accountId,$country === 'CZ' ? 'awaiting_payment' : 'accepted',
             $customer['customer_name'],$customer['email'],$customer['address'],$customer['city'],$customer['postal_code'],$country,
             $paymentId,$total,$taxTotal,json_encode($settings, JSON_THROW_ON_ERROR),json_encode($legal, JSON_THROW_ON_ERROR),
             json_encode($payment, JSON_THROW_ON_ERROR),hash('sha256', $token),shopSeal($token),$country === 'CZ' ? date('Y-m-d H:i:s') : null]);

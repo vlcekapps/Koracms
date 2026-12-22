@@ -152,6 +152,7 @@ function reservationBookingValidationMessage(string $error): string
         'date' => 'Vyberte skutečné datum rezervace.',
         'resource' => 'Vybraný rezervační zdroj již není dostupný.',
         'guest' => 'Tento zdroj již nepovoluje rezervace bez přihlášení.',
+        'account' => 'Účet už není dostupný nebo není potvrzený. Zkontrolujte výběr uživatele nebo přihlášení.',
         'party_size' => 'Počet osob musí být kladný a nesmí překročit kapacitu zdroje.',
         'closed' => 'V tomto dni je zdroj uzavřený nebo blokovaný. Vyberte jiný den.',
         'slot' => 'Vyberte jeden ze skutečně vypsaných časových slotů.',
@@ -183,7 +184,8 @@ function reservationValidateBookingInsert(
     ?string $end,
     int $partySize,
     bool $enforceAdvanceWindow = true,
-    bool $isGuest = false
+    bool $isGuest = false,
+    ?int $accountId = null
 ): array {
     // Both entrypoints lock the same existing row, including for an empty booking day.
     $resource = reservationLockBookingResource($pdo, $resourceId);
@@ -192,6 +194,13 @@ function reservationValidateBookingInsert(
     }
     if ($enforceAdvanceWindow && $isGuest && empty($resource['allow_guests'])) {
         return ['error' => 'guest'];
+    }
+    if ($accountId !== null) {
+        $accountLock = $pdo->prepare('SELECT id FROM cms_users WHERE id = ? AND is_confirmed = 1 FOR UPDATE');
+        $accountLock->execute([$accountId]);
+        if (!$accountLock->fetchColumn()) {
+            return ['error' => 'account'];
+        }
     }
     $day = reservationBookingDate($date);
     if ($day === null) {

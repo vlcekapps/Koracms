@@ -239,7 +239,16 @@ final class FixturePdo extends PDO
         }
         if (str_contains($query, 'INSERT INTO cms_res_bookings')) {
             same($this->inTransaction(), true, 'handler INSERT retains the validation transaction');
-            same(count($this->lockingReads), 5, 'handler INSERT retains all five locking reads');
+            $registered = ($_POST['mode'] ?? 'user') === 'user';
+            $expected = ['cms_res_resources', 'cms_res_hours', 'cms_res_blocked', 'cms_res_slots', 'cms_res_bookings'];
+            if ($registered) {
+                array_splice($expected, 1, 0, ['cms_users']);
+            }
+            $actual = array_map(static function (string $sql): string {
+                preg_match('/FROM (cms_\w+)/', $sql, $match);
+                return $match[1] ?? '';
+            }, $this->lockingReads);
+            same($actual, $expected, 'all booking locks in order, including customer for a registered booking');
         }
         return parent::prepare($query, $options);
     }
@@ -266,8 +275,9 @@ function fixture(): FixturePdo
         'cms_res_resource_locations', 'cms_res_bookings', 'cms_res_booking_events'] as $table) {
         $pdo->exec(canonicalSchema($table));
     }
-    $pdo->exec("CREATE TABLE cms_users (id INTEGER PRIMARY KEY, email TEXT, first_name TEXT, last_name TEXT, phone TEXT, nickname TEXT);
-        INSERT INTO cms_users VALUES (7, 'user@example.test', 'Fixture', 'User', '', 'fixture');
+    $pdo->exec("CREATE TABLE cms_users (id INTEGER PRIMARY KEY, email TEXT, first_name TEXT, last_name TEXT, phone TEXT, nickname TEXT, is_confirmed INTEGER);
+        INSERT INTO cms_users VALUES (7, 'user@example.test', 'Fixture', 'User', '', 'fixture', 1),
+            (8, 'pending@example.test', 'Pending', 'User', '', 'pending', 0);
         INSERT INTO cms_res_resources (id, name, slug, capacity, slot_mode, max_concurrent, min_advance_hours, allow_guests)
         VALUES (1, 'Room', 'room-1', 5, 'range', 1, 0, 1), (2, 'Other room', 'room-2', 5, 'range', 1, 0, 1);");
     for ($day = 0; $day < 7; $day++) {
@@ -388,6 +398,16 @@ foreach ([
     same($pdo->inTransaction(), false, 'manual creation commits');
 }
 
+$pdo = fixture();
+$_POST += ['mode' => 'user', 'user_id' => '8', 'resource_id' => '1', 'booking_date' => tomorrow(),
+    'start_time' => '09:00', 'end_time' => '09:30', 'party_size' => '1'];
+$rejectedCustomer = runFile('admin/res_booking_add.php');
+same(str_contains($rejectedCustomer, 'user@example.test'), true, 'Confirmed customer still offered');
+same(str_contains($rejectedCustomer, 'pending@example.test'), false, 'Pending customer excluded');
+same(str_contains($rejectedCustomer, 'Účet už není dostupný'), true, 'Explain the unavailable account');
+same((int)$pdo->query('SELECT COUNT(*) FROM cms_res_bookings')->fetchColumn(), 0, 'No booking for a pending account');
+same($pdo->inTransaction(), false, 'Unavailable account rolls back');
+
 function resourcePost(): array
 {
     $hours = [];
@@ -460,7 +480,7 @@ foreach (['09:00' => '09:30', '09:15' => '09:45'] as $open => $boundary) {
     $row = $pdo->query('SELECT * FROM cms_res_bookings ORDER BY id DESC LIMIT 1')->fetch();
     same($row['start_time'], $open . ':00', 'adjacent start persists');
     same($row['end_time'], $boundary . ':00', 'adjacent end persists');
-    same(count($pdo->lockingReads), 5, 'public creation preserves original lock protocol');
+    same(count($pdo->lockingReads), 6, 'signed-in public booking includes the account lock');
     same($pdo->inTransaction(), false, 'adjacent public creation commits');
 }
 $pdo = fixture();

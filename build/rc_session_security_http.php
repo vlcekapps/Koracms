@@ -3,6 +3,114 @@
 declare(strict_types=1);
 
 /** @return list<string> */
+function rcUserDirectoryChecks(PDO $pdo, string $cookie, callable $get, callable $submit): array
+{
+    $issues = [];
+    $prefix = 'rc-dir-' . bin2hex(random_bytes(6));
+    $filters = ['q' => $prefix, 'filter_role' => 'public', 'filter_status' => 'active', 'strana' => 2];
+    $list = 'admin/users.php?' . http_build_query($filters);
+    $id = $bookingId = $submissionId = 0;
+    try {
+        $password = bin2hex(random_bytes(16));
+        $find = $pdo->prepare('SELECT id, author_slug FROM cms_users WHERE email = ?');
+        foreach (['a', 'b'] as $suffix) {
+            $email = $prefix . $suffix . '@example.test';
+            $form = $get('admin/user_form.php', $cookie)['body'];
+            $submit('admin/user_save.php', $cookie, $form, [
+                'role' => 'public', 'email' => $email, 'new_pass' => $password, 'new_pass2' => $password,
+            ]);
+            $find->execute([$email]);
+            $created = $find->fetch(PDO::FETCH_ASSOC);
+            if (!$created || $created['author_slug'] !== null) {
+                return ['Více veřejných účtů bez autorského slugu nelze založit.'];
+            }
+        }
+        $seed = $pdo->prepare("INSERT INTO cms_users (email,password,first_name,last_name,role,is_confirmed)
+            VALUES (?, ?, 'Dana', 'Test', 'public', ?)");
+        $hash = password_hash($password, PASSWORD_BCRYPT);
+        for ($i = 1; $i <= 24; $i++) {
+            $email = $prefix . $i . '@example.test';
+            $seed->execute([$email, $hash, 1]);
+        }
+        $id = (int)$pdo->lastInsertId();
+        $pending = $prefix . '-pending@example.test';
+        $seed->execute([$pending, $hash, 0]);
+        $page = $get($list, $cookie)['body'];
+        if (!str_contains($page, 'role="search" aria-labelledby="accounts-search-title"')
+            || !str_contains($page, 'id="accounts-search-title"') || !str_contains($page, 'Stránkování uživatelů')
+            || !str_contains($page, 'účet ' . $email) || str_contains($page, $pending)
+            || str_contains($page, $prefix . '1@example.test')
+            || !str_contains($get('admin/users.php?q=' . $prefix . '&filter_status=pending', $cookie)['body'], $pending)) {
+            $issues[] = 'Filtry účtů, stránkování a názvy ovládacích prvků musí odpovídat danému účtu.';
+        }
+        $edit = 'admin/user_form.php?id=' . $id . '&' . http_build_query($filters);
+        $form = $get($edit, $cookie)['body'];
+        $save = static fn (string $html): array => $submit('admin/user_save.php', $cookie, $html, [
+            'id' => $id, 'email' => $email, 'role' => 'public', 'first_name' => 'Eva',
+            'account_review' => extractHiddenInputValue($html, 'account_review'),
+        ] + $filters);
+        $pdo->prepare("UPDATE cms_users SET first_name = 'Hana' WHERE id = ?")->execute([$id]);
+        $save($form);
+        $fresh = $get($edit, $cookie)['body'];
+        if (!str_contains($fresh, 'Účet se mezitím změnil') || !str_contains($fresh, 'value="Hana"')
+            || extractHiddenInputValue($fresh, 'strana') !== '2') {
+            $issues[] = 'Starší karta přepsala změnu účtu nebo editor ztratil výběr.';
+        }
+        $saved = $save($fresh);
+        if (!httpIntegrationHeaderContains($saved, 'Location', $list)
+            || $pdo->query("SELECT first_name FROM cms_users WHERE id = " . $id)->fetchColumn() !== 'Eva') {
+            $issues[] = 'Čerstvá editace neuložila změnu nebo ztratila stránku a filtry.';
+        }
+        $delete = static fn (string $html): array => $submit('admin/user_delete.php', $cookie, $html, [
+            'id' => $id, 'confirm_user_delete_' . $id => '1',
+            'delete_review_' . $id => extractHiddenInputValue($html, 'delete_review_' . $id),
+        ] + $filters);
+        $page = $get($list, $cookie)['body'];
+        $pdo->prepare("INSERT INTO cms_blog_members (blog_id,user_id,member_role) VALUES (0,?, 'author')")->execute([$id]);
+        if (!httpIntegrationHeaderContains($delete($page), 'Location', 'delete_error=changed')) {
+            return array_merge($issues, ['Změněné členství musí zneplatnit staré potvrzení smazání.']);
+        }
+        $pdo->prepare("INSERT INTO cms_admin_shortcuts (user_id,item_type,item_key) VALUES (?, 'screen', 'test')")->execute([$id]);
+        $pdo->prepare("INSERT INTO cms_content_locks (entity_type,entity_id,user_id,expires_at) VALUES ('rc_account',?,?,NOW() + INTERVAL 1 HOUR)")->execute([$id, $id]);
+        $pdo->prepare("INSERT INTO cms_form_submissions (form_id,assigned_user_id,data) VALUES (0,?,'{}')")->execute([$id]);
+        $submissionId = (int)$pdo->lastInsertId();
+        $pdo->prepare("INSERT INTO cms_res_bookings (resource_id,user_id,booking_date,start_time,end_time)
+            VALUES (0,?,CURRENT_DATE + INTERVAL 1 DAY,'09:00','10:00')")->execute([$id]);
+        $bookingId = (int)$pdo->lastInsertId();
+        foreach (['pending', 'confirmed'] as $status) {
+            $pdo->prepare('UPDATE cms_res_bookings SET status = ? WHERE id = ?')->execute([$status, $bookingId]);
+            $blocked = $delete($get($list, $cookie)['body']);
+            if (!httpIntegrationHeaderContains($blocked, 'Location', 'delete_error=bookings')
+                || !$pdo->query('SELECT 1 FROM cms_admin_shortcuts WHERE user_id = ' . $id)->fetchColumn()
+                || !$pdo->query('SELECT 1 FROM cms_blog_members WHERE user_id = ' . $id)->fetchColumn()) {
+                return array_merge($issues, ['Aktivní rezervace musí zabránit smazání účtu i jeho vazeb.']);
+            }
+        }
+        $pdo->prepare("UPDATE cms_res_bookings SET status = 'cancelled' WHERE id = ?")->execute([$bookingId]);
+        $removed = $delete($get($list, $cookie)['body']);
+        if (!httpIntegrationHeaderContains($removed, 'Location', $list . '&deleted=1')
+            || $pdo->query('SELECT 1 FROM cms_users WHERE id = ' . $id)->fetchColumn()
+            || $pdo->query('SELECT 1 FROM cms_admin_shortcuts WHERE user_id = ' . $id)->fetchColumn()
+            || $pdo->query('SELECT 1 FROM cms_blog_members WHERE user_id = ' . $id)->fetchColumn()
+            || $pdo->query('SELECT 1 FROM cms_content_locks WHERE user_id = ' . $id)->fetchColumn()
+            || !$pdo->query('SELECT 1 FROM cms_res_bookings WHERE user_id IS NULL AND id = ' . $bookingId)->fetchColumn()
+            || !$pdo->query('SELECT 1 FROM cms_form_submissions WHERE assigned_user_id IS NULL AND id = ' . $submissionId)->fetchColumn()) {
+            $issues[] = 'Smazání musí odstranit pracovní vazby a zachovat rezervaci i odpověď bez účtu.';
+        }
+    } finally {
+        if ($id > 0) {
+            foreach (['cms_blog_members', 'cms_admin_shortcuts', 'cms_content_locks'] as $table) {
+                $pdo->prepare("DELETE FROM {$table} WHERE user_id = ?")->execute([$id]);
+            }
+        }
+        $pdo->prepare('DELETE FROM cms_form_submissions WHERE id = ?')->execute([$submissionId]);
+        $pdo->prepare('DELETE FROM cms_res_bookings WHERE id = ?')->execute([$bookingId]);
+        $pdo->prepare('DELETE FROM cms_users WHERE email LIKE ?')->execute([$prefix . '%@example.test']);
+    }
+    return $issues;
+}
+
+/** @return list<string> */
 function rcAccountRecoveryHttpChecks(PDO $pdo, string $baseUrl): array
 {
     $issues = [];
@@ -157,7 +265,10 @@ function rcAccountRecoveryHttpChecks(PDO $pdo, string $baseUrl): array
         $edit = 'admin/user_form.php?id=' . $id;
         $data = ['id' => $id, 'role' => 'editor', 'email' => $email, 'first_name' => 'Otakar', 'last_name' => 'Test',
             'author_slug' => $prefix, 'confirm_permission_change' => '1', 'author_public_enabled' => '1'];
-        $submit('admin/user_save.php', $adminCookie, $get($edit, $adminCookie)['body'], ['new_pass' => 'short'] + $data);
+        $firstPage = $get($edit, $adminCookie)['body'];
+        $submit('admin/user_save.php', $adminCookie, $firstPage, [
+            'new_pass' => 'short', 'account_review' => extractHiddenInputValue($firstPage, 'account_review'),
+        ] + $data);
         $createPage = $get('admin/user_form.php', $adminCookie);
         $retryPage = $get($edit, $adminCookie);
         if (str_contains($createPage['body'], 'value="Otakar"') || !str_contains($retryPage['body'], 'value="Otakar"')
@@ -167,13 +278,16 @@ function rcAccountRecoveryHttpChecks(PDO $pdo, string $baseUrl): array
             $issues[] = 'Chyba účtu se má obnovit jen pro správný účet a bez potvrzení změny role.';
         }
         $pendingLink = publicPasswordResetRequest($pdo, $email);
-        $roleChange = $submit('admin/user_save.php', $adminCookie, $retryPage['body'], $data);
+        $roleChange = $submit('admin/user_save.php', $adminCookie, $retryPage['body'], [
+            'account_review' => extractHiddenInputValue($retryPage['body'], 'account_review'),
+        ] + $data);
         $invalid = $get($reset . '?token=' . $pendingLink['token'], $otherTab);
         if (httpIntegrationStatusCode($roleChange) !== 302 || $row()['role'] !== 'editor' || $row()['reset_token'] !== ''
             || !str_contains($invalid['body'], 'Požádat o nový odkaz') || publicPasswordResetRequest($pdo, $email) !== null) {
             $issues[] = 'Po změně role není možné obnovovat heslo veřejným formulářem.';
         }
 
+        $issues = array_merge($issues, rcUserDirectoryChecks($pdo, $adminCookie, $get, $submit));
         $profilePath = 'admin/profile.php';
         $staffPage = $get($profilePath, $adminCookie);
         if (!preg_match('/<code class="admin-code-break">([A-Z2-7]+)<\/code>/', $staffPage['body'], $keyMatch)) {

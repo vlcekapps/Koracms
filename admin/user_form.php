@@ -3,8 +3,16 @@ require_once __DIR__ . '/layout.php';
 require_once __DIR__ . '/content_reference_picker.php';
 requireLogin(BASE_URL . '/admin/login.php');
 
+require_once __DIR__ . '/../lib/admin_accounts.php';
+
 $pdo = db_connect();
+$filters = adminAccountFilters($_GET);
+$listUrl = adminAccountListUrl($filters);
 $accountId = inputInt('get', 'id');
+if (isset($_GET['id']) && $accountId === null) {
+    header('Location: ' . $listUrl);
+    exit;
+}
 $account = null;
 $publicRegistrationEnabled = publicRegistrationEnabled();
 
@@ -17,13 +25,17 @@ if ($accountId !== null) {
     $stmt->execute([$accountId]);
     $account = $stmt->fetch();
     if (!$account) {
-        header('Location: users.php');
+        header('Location: ' . $listUrl);
         exit;
     }
 }
 
 $flash = $_SESSION['account_edit_errors'][$accountId ?? 0] ?? [];
 unset($_SESSION['account_edit_errors'][$accountId ?? 0]);
+$review = $account === null ? '' : adminAccountReview($account);
+if ($account !== null && isset($flash['review']) && !hash_equals($review, $flash['review'])) {
+    $flash = ['errors' => ['Účet se mezitím změnil. Zkontrolujte aktuální údaje a změny zadejte znovu.']];
+}
 $formErrors = $flash['errors'] ?? [];
 $formErrorFields = $flash['fields'] ?? [];
 $formData = $flash['data'] ?? [];
@@ -57,7 +69,7 @@ $accountRole = normalizeUserRole((string)($account['role'] ?? 'author'));
 $account['role'] = $accountRole;
 $account = hydrateAuthorPresentation($account);
 $authorFieldsetAvailable = $accountRole !== 'public';
-$roleOptions = staffRoleOptions($accountRole);
+$roleOptions = staffRoleOptions($storedRole);
 $fieldErrorMessages = [
     'email' => 'Zadejte úplnou e-mailovou adresu ve tvaru jmeno@example.cz. Adresa musí být jedinečná, protože slouží k přihlášení.',
     'role' => 'Zkontrolujte aktuální a novou roli účtu a potvrďte, že chcete změnit oprávnění.',
@@ -79,15 +91,19 @@ adminHeader($accountId !== null ? 'Upravit uživatelský účet' : 'Nový uživa
   </ul>
 <?php endif; ?>
 
-<p><a href="users.php"><span aria-hidden="true">←</span> Zpět na uživatele a role</a></p>
+<p><a href="<?= h($listUrl) ?>"><span aria-hidden="true">←</span> Zpět na uživatele a role</a></p>
 
 <?php if ($accountId === null && !$publicRegistrationEnabled): ?>
   <p class="field-help">Veřejná registrace je vypnutá. Nový účet proto může ručně přidávat jen hlavní administrátor.</p>
 <?php endif; ?>
 
 <form method="post" action="user_save.php" enctype="multipart/form-data" novalidate<?= !empty($formErrors) ? ' aria-describedby="user-form-errors"' : '' ?>>
+  <?php foreach (array_filter($filters, static fn ($value) => $value !== null && $value !== '') as $name => $value): ?>
+    <input type="hidden" name="<?= h($name) ?>" value="<?= h((string)$value) ?>">
+  <?php endforeach; ?>
   <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
   <?php if ($accountId !== null): ?>
+    <input type="hidden" name="account_review" value="<?= h($review) ?>">
     <input type="hidden" name="id" value="<?= (int)$account['id'] ?>">
   <?php endif; ?>
 
@@ -95,21 +111,24 @@ adminHeader($accountId !== null ? 'Upravit uživatelský účet' : 'Nový uživa
     <legend>Údaje účtu</legend>
 
     <label for="email">E-mail (pro přihlášení) <span aria-hidden="true">*</span></label>
-    <input type="email" id="email" name="email" required aria-required="true"
+    <input type="email" id="email" name="email" maxlength="255" required aria-required="true"
            autocomplete="email" value="<?= h((string)$account['email']) ?>"<?= adminFieldAttributes('email', $formErrorFields) ?>>
     <?php adminRenderFieldError('email', $formErrorFields, [], $fieldErrorMessages['email']); ?>
 
     <label for="first_name">Jméno</label>
     <input type="text" id="first_name" name="first_name" maxlength="100"
-           value="<?= h((string)$account['first_name']) ?>">
+           value="<?= h((string)$account['first_name']) ?>"<?= adminFieldAttributes('first_name', $formErrorFields) ?>>
+    <?php adminRenderFieldError('first_name', $formErrorFields, [], 'Jméno může mít nejvýše 100 znaků.'); ?>
 
     <label for="last_name">Příjmení</label>
     <input type="text" id="last_name" name="last_name" maxlength="100"
-           value="<?= h((string)$account['last_name']) ?>">
+           value="<?= h((string)$account['last_name']) ?>"<?= adminFieldAttributes('last_name', $formErrorFields) ?>>
+    <?php adminRenderFieldError('last_name', $formErrorFields, [], 'Příjmení může mít nejvýše 100 znaků.'); ?>
 
     <label for="nickname">Přezdívka</label>
-    <input type="text" id="nickname" name="nickname" maxlength="100" aria-describedby="nickname-help"
+    <input type="text" id="nickname" name="nickname" maxlength="100"<?= adminFieldAttributes('nickname', $formErrorFields, [], ['nickname-help']) ?>
            value="<?= h((string)$account['nickname']) ?>">
+    <?php adminRenderFieldError('nickname', $formErrorFields, [], 'Přezdívka může mít nejvýše 100 znaků.'); ?>
       <small id="nickname-help" class="field-help">Přezdívka nahradí jméno a příjmení ve veřejném podpisu. Přihlašovací e-mail se jako náhradní podpis nepoužije.</small>
 
     <label for="role">Role</label>
@@ -132,6 +151,7 @@ adminHeader($accountId !== null ? 'Upravit uživatelský účet' : 'Nový uživa
       <legend>Kontrola změny oprávnění</legend>
       <p id="permission-review-help" class="field-help field-help--flush">
         Pokud měníte roli účtu, zkontrolujte dopad a potvrďte změnu. Bez potvrzení se role nezmění.
+        Převod na veřejný účet zruší členství v týmech blogů, redakční zámky a přiřazení odpovědí formulářů.
       </p>
       <dl class="admin-definition-list admin-definition-list--compact">
         <div>
@@ -173,7 +193,7 @@ adminHeader($accountId !== null ? 'Upravit uživatelský účet' : 'Nový uživa
       Tento účet patří mezi veřejné uživatele, proto nemůže mít veřejný autorský profil.
     </p>
 
-    <div id="author-role-fields"<?= $authorFieldsetAvailable ? '' : ' hidden' ?>>
+    <div id="author-role-fields">
       <div>
         <input type="checkbox" id="author_public_enabled" name="author_public_enabled" value="1"
                <?= (int)($account['author_public_enabled'] ?? 0) === 1 ? 'checked' : '' ?>>
@@ -235,7 +255,7 @@ adminHeader($accountId !== null ? 'Upravit uživatelský účet' : 'Nový uživa
 
   <div class="button-row admin-fieldset-spaced">
     <button type="submit" class="btn"><?= $accountId !== null ? 'Uložit změny' : 'Vytvořit účet' ?></button>
-    <a href="users.php">Zrušit</a>
+    <a href="<?= h($listUrl) ?>">Zrušit</a>
   </div>
 </form>
 

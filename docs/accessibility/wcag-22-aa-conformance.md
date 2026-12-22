@@ -221,6 +221,8 @@ RC2-167 (2.4.1, 2.4.3, 2.4.7): ve výchozí šabloně, administraci, přihláše
 
 ## Kontakt a zpracování zpráv (2026-12-22)
 
+RC2-199 až RC2-203: [Správa účtů](modules/accounts.md) doplňuje podklady k 1.3.1, 2.4.4, 2.4.6, 3.3.1, 3.3.3, 3.3.4, 4.1.2 a 4.1.3. HTTP kontroluje pojmenované hledání, akce účtu, návrat, změnu dat v jiné kartě a odmítnutí smazání. Skutečné čtení hlášek a ovládání klávesnicí zůstává k ručnímu ověření.
+
 RC2-194 až RC2-198: [Účty a přihlášení](modules/accounts.md) doplňují podklady k 1.3.1, 2.1.1, 2.4.6, 3.3.1 až 3.3.4, 3.3.7, 3.3.8 a 4.1.3. Kontrola identifikace chyb, obnovy polí, ruční alternativy ke QR a návratu k přihlášení. Ruční ověření zůstává otevřené.
 
 RC2-190 až RC2-193: [E-mailové odkazy a registrace](modules/email-actions.md) doplňuje podklady k 1.3.1, 2.1.1, 2.4.6, 3.3.1 až 3.3.4 a 4.1.3. Kontrola před změnou odběru, pojmenované akce a vazby chyb na vstupy. Ruční ověření zůstává otevřené.

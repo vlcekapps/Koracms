@@ -1,5 +1,19 @@
 # Účty, profil a obnova hesla
 
+## Správa účtů a jejich vazeb
+
+RC2-199 až RC2-203, 2026-12-22. Rozsah: Uživatelé a role, editor, vazby na Blog, Form Builder, Rezervace a Obchod.
+
+- **Vyhledat a rozlišit účet** (1.3.1, 2.4.4, 2.4.6, 4.1.2): pojmenované hledání s popisky polí, nadpis řádku, e-mail v názvech akcí a pojmenované stránkování. Z editoru se správce vrací k výběru a stránce.
+- **Opravit nebo znovu posoudit změnu** (3.3.1, 3.3.3, 4.1.3): chyba u jména či přezdívky patří ke konkrétnímu vstupu. Po změně účtu v jiné kartě se načtou aktuální údaje s vysvětlením, nikoli neaktuální koncept. Neplatný účet při rezervaci není chyba času.
+- **Smazat až po kontrole** (3.3.4): popis následků, výslovný souhlas a kontrola údajů účtu i členství při zápisu. Živá rezervace pro dnešek či budoucnost smazání zablokuje. Správce se dozví důvod bez zobrazení osobních údajů z rezervace.
+
+Důkazy: `build/unit_tests.php` (filtry, oddělení potvrzení, změny dat), `rcUserDirectoryChecks()` v `build/rc_session_security_http.php` (druhá stránka, souběh, smazání a zachování historie), `build/rc_session_security_selftest.php` (selhání posledního zápisu a opakování bez ztráty vazeb), `build/runtime_audit.php`, `build/rc_reservation_mysql_selftest.php` a `build/shop_mysql_selftest.php`. Ověření klávesnicí, NVDA a zvětšením zůstává otevřené podle [protokolu](../manual-test-protocol.md).
+
+V `build/rc_reservations_audit_selftest.php` ověřujeme také ruční rezervaci: seznam nabízí potvrzené zákazníky. Pokud už účet není potvrzený, server uloženou volbu odmítne, vysvětlí důvod a nevytvoří rezervaci ani záznam pro hosta.
+
+## Registrace a obnova přístupu
+
 RC2-194 až RC2-198, 2026-12-22. Rozsah: výchozí veřejná šablona, registrace, obnova hesla, přihlášení, profil, administrátorský profil a editace uživatelů. Nejde o prohlášení úplné shody.
 
 | Úloha | Kritéria WCAG 2.2 | Co ověřujeme |

@@ -716,6 +716,8 @@ Datově dopadající importy používají navíc error-prevention potvrzení. JS
 
 Veřejný účet je přístupný z patičky i na webu, který má zapnutý pouze Obchod bez Rezervací. Profil nabízí odkazy na zapnuté služby. Odkaz pro obnovu hesla veřejného účtu má platnost jednu hodinu od první žádosti. Opakované zaslání ji neprodlužuje. Po změně hesla je třeba se znovu přihlásit. QR kód pro dvoufázové ověření v administraci vytváří přímo CMS, bez externích služeb.
 
+V administraci **Uživatelé a role** lze hledat podle e-mailu, jména nebo přezdívky a filtrovat podle role a potvrzení účtu. Po úpravě se správce vrátí na původní stránku výsledků. Změny z jiné karty se nepřepíšou bez kontroly. Smazání účtu s čekající nebo potvrzenou rezervací na dnešek či později je blokované; historie rezervací i objednávek zůstává zachovaná.
+
 Potvrzení registrace a přihlášení či odhlášení z odběru Newsletteru a Vývěsky vyžaduje otevření odkazu v e-mailu a stisknutí tlačítka na stránce. Samotné načtení odkazu (například kontrolou pošty) nic nepotvrdí ani nezruší. Není nutné přihlášení ani JavaScript. Původní odkazy zůstávají použitelné. Odhlášení z uživatelské a administrační relace nadále povoluje pouze `GET`.
 
 Editor anket v administraci používá pro přidávání a odebírání možností odpovědi datové atributy a delegovaný listener v nonce skriptu formuláře, ne inline `onclick` handlery.
