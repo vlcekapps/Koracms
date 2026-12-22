@@ -7,7 +7,7 @@ sendNoStoreNoIndexHeaders();
 requireHttpMethods(['GET']);
 
 $siteName = getSetting('site_name', 'Kora CMS');
-$token    = trim($_GET['token'] ?? '');
+$token    = is_string($_GET['token'] ?? null) ? trim($_GET['token']) : '';
 $ok       = false;
 
 if ($token !== '') {

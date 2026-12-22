@@ -8,7 +8,7 @@ requireHttpMethods(['GET']);
 
 $siteName = getSetting('site_name', 'Kora CMS');
 $ok       = false;
-$token    = trim($_GET['token'] ?? '');
+$token    = is_string($_GET['token'] ?? null) ? trim($_GET['token']) : '';
 
 if ($token !== '') {
     rateLimit('subscribe_confirm', 5, 300);

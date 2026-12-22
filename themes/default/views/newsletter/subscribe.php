@@ -6,8 +6,8 @@
 
     <?php if ($state === 'ok'): ?>
       <div class="status-message status-message--success" role="status" aria-atomic="true" aria-labelledby="newsletter-subscribe-success-message">
-        <p id="newsletter-subscribe-success-message"><strong>Téměř hotovo!</strong></p>
-        <p>Na vaši adresu jsme odeslali potvrzovací e-mail. Klikněte prosím na odkaz v e-mailu.</p>
+        <p id="newsletter-subscribe-success-message"><strong>Žádost o odběr jsme přijali.</strong></p>
+        <p>Pokud odběr ještě nemáte potvrzený, přijde vám e-mail s odkazem pro potvrzení. Pokud už novinky odebíráte, další e-mail neposíláme a nemusíte nic dělat.</p>
       </div>
     <?php elseif ($state === 'exists'): ?>
       <div class="status-message status-message--success" role="status" aria-atomic="true" aria-labelledby="newsletter-subscribe-exists-message">

@@ -742,6 +742,7 @@ function adminRouteCapability(?string $scriptPath = null): ?string
         'newsletter.php',
         'newsletter_form.php',
         'newsletter_send.php',
+        'newsletter_bulk.php',
         'newsletter_subscriber.php',
         'newsletter_subscriber_action.php',
         'newsletter_subscriber_delete.php',

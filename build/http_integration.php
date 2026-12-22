@@ -732,6 +732,7 @@ try {
     httpIntegrationPrintResult('rc2_contact_inbox_http', rc2ContactInboxHttpChecks($pdo, $baseUrl), $failures);
     httpIntegrationPrintResult('rc2_chat_inbox_http', rc2ChatInboxHttpChecks($pdo, $baseUrl), $failures);
     httpIntegrationPrintResult('rc2_forms_inbox_http', rc2FormsInboxHttpChecks($pdo, $baseUrl), $failures);
+    httpIntegrationPrintResult('rc2_newsletter_inbox_http', rc2NewsletterInboxHttpChecks($pdo, $baseUrl), $failures);
     $pdo->exec(
         "CREATE TABLE IF NOT EXISTS cms_admin_shortcuts (
             id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -7214,7 +7215,7 @@ try {
             'cms_user_name' => 'HTTP Newsletter Bulk Admin',
             'cms_user_role' => 'admin',
         ], 'kora-http-newsletter-bulk-' . bin2hex(random_bytes(3)));
-        $newsletterBulkPage = fetchUrl($baseUrl . BASE_URL . '/admin/newsletter.php', $newsletterBulkSession['cookie'], 0);
+        $newsletterBulkPage = fetchUrl($baseUrl . BASE_URL . '/admin/newsletter.php?q=' . rawurlencode($newsletterBulkEmail), $newsletterBulkSession['cookie'], 0);
         if (httpIntegrationStatusCode($newsletterBulkPage) !== 200
             || !str_contains($newsletterBulkPage['body'], 'id="confirm_newsletter_bulk_action"')
             || !str_contains($newsletterBulkPage['body'], 'newsletter-bulk-review-help')) {
@@ -7252,6 +7253,7 @@ try {
                 'redirect' => BASE_URL . '/admin/newsletter.php',
                 'action' => 'delete',
                 'ids' => [(string)$newsletterBulkSubscriberId],
+                'subscriber_review' => [$newsletterBulkSubscriberId => extractHiddenInputValue($newsletterBulkPage['body'], 'subscriber_review[' . $newsletterBulkSubscriberId . ']')],
                 'confirm_newsletter_bulk_action' => '1',
             ],
             $newsletterBulkSession['cookie'],
@@ -7288,7 +7290,7 @@ try {
             'cms_user_name' => 'HTTP Newsletter Delete Admin',
             'cms_user_role' => 'admin',
         ], 'kora-http-newsletter-delete-' . bin2hex(random_bytes(3)));
-        $newsletterSubscriberDeletePage = fetchUrl($baseUrl . BASE_URL . '/admin/newsletter.php', $newsletterSubscriberDeleteSession['cookie'], 0);
+        $newsletterSubscriberDeletePage = fetchUrl($baseUrl . BASE_URL . '/admin/newsletter.php?q=' . rawurlencode($newsletterSubscriberDeleteEmail), $newsletterSubscriberDeleteSession['cookie'], 0);
         if (httpIntegrationStatusCode($newsletterSubscriberDeletePage) !== 200
             || !str_contains($newsletterSubscriberDeletePage['body'], 'confirm_newsletter_subscriber_delete_' . $newsletterSubscriberDeleteId)
             || !str_contains($newsletterSubscriberDeletePage['body'], 'newsletter-subscriber-delete-review-' . $newsletterSubscriberDeleteId)
@@ -7327,7 +7329,7 @@ try {
         }
 
         $newsletterSubscriberDeleteErrorPage = fetchUrl(
-            $baseUrl . BASE_URL . '/admin/newsletter.php?error=subscriber_delete_confirm_required&delete_error_id=' . $newsletterSubscriberDeleteId,
+            $baseUrl . BASE_URL . '/admin/newsletter.php?error=subscriber_delete_confirm_required&delete_error_id=' . $newsletterSubscriberDeleteId . '&q=' . rawurlencode($newsletterSubscriberDeleteEmail),
             $newsletterSubscriberDeleteSession['cookie'],
             0
         );
@@ -7365,6 +7367,7 @@ try {
                 'redirect' => BASE_URL . '/admin/newsletter.php',
                 'action' => 'delete',
                 'id' => (string)$newsletterSubscriberDeleteId,
+                'subscriber_review' => extractHiddenInputValue($newsletterSubscriberDetailErrorPage['body'], 'subscriber_review'),
                 'confirm_newsletter_subscriber_delete_' . $newsletterSubscriberDeleteId => '1',
             ],
             $newsletterSubscriberDeleteSession['cookie'],
@@ -7426,7 +7429,7 @@ try {
             'aria-invalid="true" aria-describedby="subject-error"',
             'id="subject-error"',
             'Doplňte krátký předmět, který odběratel uvidí v doručené poště.',
-            'aria-invalid="true" aria-describedby="body-error"',
+            'aria-invalid="true" aria-describedby="newsletter-body-help body-error"',
             'id="body-error"',
             'Doplňte text rozesílky. Odkaz pro odhlášení CMS přidá automaticky.',
             'Kontrola rozesílky',

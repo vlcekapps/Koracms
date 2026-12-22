@@ -4,9 +4,12 @@ requireCapability('newsletter_manage', 'Přístup odepřen. Pro rozesílání ne
 
 $pdo = db_connect();
 $subscriberCounts = newsletterSubscriberCounts($pdo);
-$confirmedCount = $subscriberCounts['confirmed'];
+$audience = newsletterAudience(newsletterConfirmedRecipients($pdo));
+$confirmedCount = $audience['count'];
+$review = bin2hex(random_bytes(16));
+$_SESSION['newsletter_reviews'][$review] = $audience['hash'];
+$_SESSION['newsletter_reviews'] = array_slice($_SESSION['newsletter_reviews'], -12, null, true);
 $pendingCount = $subscriberCounts['pending'];
-$useWysiwyg = getSetting('content_editor', 'html') === 'wysiwyg';
 
 $formState = $_SESSION['newsletter_form_state'] ?? [
     'subject' => '',
@@ -22,6 +25,12 @@ $fieldErrorMessages = [
     'confirm_newsletter_send' => 'Před odesláním potvrďte, že jste zkontrolovali obsah a počet příjemců rozesílky.',
 ];
 
+if (in_array('subject', $formErrorFields, true) && $formState['subject'] !== '') {
+    $fieldErrorMessages['subject'] = 'Zadejte předmět na jeden řádek, nejvýše 255 znaků.';
+}
+if (in_array('body', $formErrorFields, true) && $formState['body'] !== '') {
+    $fieldErrorMessages['body'] = 'Zkraťte zprávu na nejvýše 65 535 bajtů v UTF-8.';
+}
 adminHeader('Nová rozesílka');
 ?>
 
@@ -45,9 +54,11 @@ adminHeader('Nová rozesílka');
 
 <?php if ($confirmedCount === 0): ?>
   <p class="error">Zatím nemáte žádné potvrzené odběratele, takže novou rozesílku teď nelze odeslat.</p>
-<?php else: ?>
+<?php endif; ?>
+<?php if ($confirmedCount > 0 || $formError !== ''): ?>
   <form method="post" action="newsletter_send.php" novalidate<?= $formError !== '' ? ' aria-describedby="newsletter-form-error"' : '' ?>>
     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
+    <input type="hidden" name="newsletter_review" value="<?= h($review) ?>">
     <fieldset>
       <legend>Obsah e-mailu</legend>
 
@@ -57,14 +68,15 @@ adminHeader('Nová rozesílka');
       <?php adminRenderFieldError('subject', $formErrorFields, [], $fieldErrorMessages['subject']); ?>
 
       <label for="body">Text e-mailu <span aria-hidden="true">*</span></label>
-      <textarea id="body" name="body" rows="15" required aria-required="true"<?= adminFieldAttributes('body', $formErrorFields) ?>><?= h((string)$formState['body']) ?></textarea>
+      <textarea id="body" name="body" rows="15" required aria-required="true"<?= adminFieldAttributes('body', $formErrorFields, [], ['newsletter-body-help']) ?>><?= h((string)$formState['body']) ?></textarea>
       <?php adminRenderFieldError('body', $formErrorFields, [], $fieldErrorMessages['body']); ?>
 
-      <p class="field-help">
-        Do každého e-mailu se automaticky přidá odkaz pro odhlášení z odběru.
+      <p id="newsletter-body-help" class="field-help">
+        Pište prostý text bez HTML, nejvýše 65 535 bajtů v UTF-8. Do každého e-mailu se automaticky přidá odkaz pro odhlášení z odběru.
       </p>
     </fieldset>
 
+    <?php if ($confirmedCount > 0): ?>
     <fieldset class="admin-fieldset-card admin-fieldset-spaced" aria-describedby="newsletter-review-help">
       <legend>Kontrola rozesílky</legend>
       <p id="newsletter-review-help" class="field-help field-help--flush">
@@ -96,26 +108,11 @@ adminHeader('Nová rozesílka');
       </button>
       <a href="newsletter.php" class="btn">Zrušit</a>
     </div>
+    <?php else: ?>
+      <p>Text si můžete zkopírovat. Bez potvrzených odběratelů nelze zprávu odeslat.</p>
+    <?php endif; ?>
   </form>
 
-  <?php if ($useWysiwyg): ?>
-  <link href="https://cdn.jsdelivr.net/npm/quill@2/dist/quill.snow.css" rel="stylesheet">
-  <script nonce="<?= cspNonce() ?>" src="https://cdn.jsdelivr.net/npm/quill@2/dist/quill.js"></script>
-  <script nonce="<?= cspNonce() ?>">
-  (function () {
-      const ta = document.getElementById('body');
-      const wrapper = document.createElement('div');
-      wrapper.className = 'admin-rich-editor-frame admin-rich-editor-md';
-      ta.parentNode.insertBefore(wrapper, ta);
-      ta.hidden = true;
-      const quill = new Quill(wrapper, { theme: 'snow' });
-      if (ta.value.trim() !== '') {
-          quill.root.innerHTML = ta.value;
-      }
-      ta.closest('form').addEventListener('submit', () => { ta.value = quill.root.innerHTML; });
-  })();
-  </script>
-  <?php endif; ?>
 <?php endif; ?>
 
 <?php adminFooter(); ?>

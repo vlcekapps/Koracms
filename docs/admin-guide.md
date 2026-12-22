@@ -1678,6 +1678,12 @@ Odebrání widgetu ve správě widgetů používá stejný review-and-confirm pa
 
 Newsletter composer před odesláním rozesílky ukazuje počet potvrzených a čekajících odběratelů. Odeslání vyžaduje potvrzovací checkbox; pokud správce odešle formulář bez potvrzení, server rozesílku odmítne a nevytvoří záznam v historii newsletteru.
 
+Zprávu pište jako prostý text i při nastaveném vizuálním editoru webu. Předmět má nejvýše 255 znaků na jednom řádku, zpráva 65 535 bajtů v UTF-8. Každý otevřený formulář má jednorázovou kontrolu příjemců. Při změně seznamu, i když počet zůstane stejný, zkontrolujte znovu příjemce a historii. Když už nezůstane žádný potvrzený odběr, můžete si rozepsaný text zkopírovat.
+
+Přehled stránkuje po 25 odběratelích. Hromadný výběr se týká jen zobrazené stránky. Bez JavaScriptu označte jednotlivé řádky a potvrďte akci. Pokud se některý vybraný odběr mezitím změnil, vyberte odběratele znovu. Ruční aktivaci používejte jen po ověření zájmu odběratele.
+
+Bezprostředně po rozesílce se zobrazí výsledek včetně případných chyb a přeskočených změněných odběrů. Počet příjemců v historii znamená předání poštovnímu systému, nikoliv doručení do schránky. Bez záznamu o dokončení mohla být rozesílka přerušena i po odeslání některých zpráv. Při přerušení nebo částečné chybě neopakujte rozesílku naslepo.
+
 Po chybě zůstane zachovaný předmět i text rozesílky, ale potvrzení kontroly obsahu a příjemců musíte udělit znovu. Ani starší uložená relace nezaškrtne potvrzení automaticky. Jednotlivé i hromadné znovuodeslání potvrzovacího e-mailu čekajícímu odběrateli používá jeho stávající token; původní potvrzovací odkaz proto zůstane platný i při neúspěšném doručení opakovaného e-mailu.
 
 Hromadné akce nad odběrateli newsletteru používají stejnou serverovou pojistku. Před potvrzením vybraných odběrů, znovuodesláním potvrzovacích e-mailů nebo smazáním vybraných odběratelů musí správce zaškrtnout kontrolní checkbox; bez něj server akci odmítne a data ani tokeny odběratelů nezmění.

@@ -1,5 +1,20 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Newsletter a bezpečnost rozesílání, 2026-12-22
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-182 | P1 | Změnu adresátů mezi kontrolou a odesláním nebylo poznat. | Jednorázová kontrola totožnosti celé skupiny, před jednotlivými zprávami se ověřuje trvání odběru. |
+| RC2-183 | P1 | Neúspěšná rozesílka mohla hlásit úspěch i přes parametr URL. | Výsledek pouze z relace pro daný záznam. Oddělené počty předání, selhání a přeskočení. |
+| RC2-184 | P1 | Historie vznikala až po rozeslání bez kontroly délky. | Kontrola mezí sloupců a založení záznamu před prvním e-mailem. Zápis a poštovní přenos nejsou atomické. |
+| RC2-185 | P2 | HTML editor skrýval textové pole a předával značky prostému textu. | Nativní editor s nápovědou a obnovou zprávy i při odhlášení posledního příjemce. |
+| RC2-186 | P1 | Akce mohly změnit jiný stav odběru, než který správce kontroloval. | Ověření celého výběru pod zámkem, potvrzení ruční aktivace a společná ochrana starší cesty mazání. |
+| RC2-187 | P2 | Všechny odběry na jedné stránce, nefunkční hromadná tlačítka bez skriptů. | Stránkování, zachování filtru, jmenné odkazy, ovládání bez JS a reset potvrzení při změně výběru. |
+| RC2-188 | P2 | Zbytečné adresy v auditním logu a chybějící centrální přiřazení oprávnění dávky. | Záznamy nových akcí obsahují ID nebo počty, hromadná cesta používá newsletter_manage i v mapě. |
+| RC2-189 | P2 | Veřejné potvrzení slibovalo nový e-mail i při již aktivním odběru. | Stejná neutrální zpráva pro obě situace, odmítnutí neplatného formátu vstupu a možnost opakovat požadavek při chybě služby. |
+
+[Modulový ACR](accessibility/modules/newsletter.md). Odesílání je synchronní, bez automatického opakování. Testy neodesílají skutečný newsletter.
+
 ## Příchozí odpovědi formulářů, 2026-12-22
 
 | ID | Priorita | Nález | Oprava |

@@ -659,6 +659,91 @@ function rc2ContactInboxHttpChecks(PDO $pdo, string $baseUrl): array
 }
 
 /** @return list<string> */
+function rc2NewsletterInboxHttpChecks(PDO $pdo, string $baseUrl): array
+{
+    $issues = [];
+    $prefix = 'rc2-mail-' . bin2hex(random_bytes(6)) . '-';
+    $root = $baseUrl . BASE_URL . '/admin/';
+    $oldSetting = getSetting('module_newsletter', '0');
+    $adminId = 0;
+    $ids = [];
+    try {
+        saveSetting('module_newsletter', '1');
+        clearSettingsCache();
+        foreach (['subscribe_confirm.php', 'unsubscribe.php'] as $endpoint) {
+            $invalid = fetchUrl($baseUrl . BASE_URL . '/' . $endpoint . '?token%5B%5D=invalid', '', 0);
+            if (httpIntegrationStatusCode($invalid) !== 200 || !str_contains($invalid['body'], 'neplatný')
+                || !httpIntegrationHeaderContains($invalid, 'Cache-Control', 'no-store')) {
+                $issues[] = 'Invalid newsletter link must show a readable, uncached error: ' . $endpoint;
+            }
+        }
+        $pdo->prepare("INSERT INTO cms_users (email,password,first_name,last_name,role,is_superadmin,is_confirmed)
+            VALUES (?,?,'RC2','Newsletter','admin',1,1)")
+            ->execute([$prefix . 'admin@example.test', password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT)]);
+        $adminId = (int)$pdo->lastInsertId();
+        $session = koraPrimeTestSession(['cms_logged_in' => true, 'cms_user_id' => $adminId,
+            'cms_user_role' => 'admin', 'cms_superadmin' => true]);
+        $get = static fn (string $path): string => fetchUrl($root . $path, $session['cookie'], 0)['body'];
+        $insert = $pdo->prepare('INSERT INTO cms_subscribers (email,token,confirmed) VALUES (?,?,0)');
+        for ($i = 0; $i < 26; $i++) {
+            $insert->execute([$prefix . $i . '@example.test', bin2hex(random_bytes(24))]);
+            $ids[] = (int)$pdo->lastInsertId();
+        }
+        $list = 'newsletter.php?status=pending&q=' . $prefix;
+        $first = $get($list);
+        $last = $get($list . '&strana=2');
+        if (preg_match_all('~<input[^>]+name="ids\[\]"~', $first) !== 25 || preg_match_all('~<input[^>]+name="ids\[\]"~', $last) !== 1
+            || !str_contains($last, $prefix . '0@example.test')
+            || !str_contains($first, 'q=' . $prefix . '&amp;strana=2')
+            || !str_contains($last, rawurlencode(BASE_URL . '/admin/' . $list . '&strana=2'))
+            || !str_contains($first, 'id="newsletter-check-control" hidden')
+            || preg_match('/<button[^>]+bulk-action-btn[^>]+disabled/', $first)) {
+            $issues[] = 'Subscriber pagination, return target or no-script fallback is broken';
+        }
+        $a = $ids[25];
+        $b = $ids[24];
+        $review = static fn (int $id): string => extractHiddenInputValue($first, 'subscriber_review[' . $id . ']');
+        if (strlen($review($a)) !== 64 || strlen($review($b)) !== 64) {
+            $issues[] = 'Missing subscriber review values';
+        }
+        $pdo->prepare('UPDATE cms_subscribers SET confirmed = 1 WHERE id = ?')->execute([$a]);
+        $response = postUrl($root . 'newsletter_bulk.php', [
+            'csrf_token' => extractHiddenInputValue($first, 'csrf_token'), 'action' => 'delete',
+            'ids' => [$a, $b], 'subscriber_review' => [$a => $review($a), $b => $review($b)],
+            'redirect' => BASE_URL . '/admin/' . $list, 'confirm_newsletter_bulk_action' => '1',
+        ], $session['cookie'], 0);
+        if (httpIntegrationStatusCode($response) !== 302 || !httpIntegrationHeaderContains($response, 'Location', 'error=selection_changed')
+            || (int)$pdo->query("SELECT COUNT(*) FROM cms_subscribers WHERE id IN ($a,$b)")->fetchColumn() !== 2
+            || !str_contains($get($list . '&error=selection_changed'), 'Výběr už neodpovídá')) {
+            $issues[] = 'Stale subscriber selection must be rejected as a whole';
+        }
+        $detail = $get('newsletter_subscriber.php?id=' . $b);
+        $activation = postUrl($root . 'newsletter_subscriber_action.php', [
+            'csrf_token' => extractHiddenInputValue($detail, 'csrf_token'), 'action' => 'confirm', 'id' => $b,
+            'subscriber_review' => extractHiddenInputValue($detail, 'subscriber_review'),
+            'redirect' => BASE_URL . '/admin/newsletter_subscriber.php?id=' . $b,
+        ], $session['cookie'], 0);
+        if (!httpIntegrationHeaderContains($activation, 'Location', 'error=activation_required')
+            || (int)$pdo->query("SELECT confirmed FROM cms_subscribers WHERE id=$b")->fetchColumn() !== 0
+            || !str_contains($get('newsletter_subscriber.php?id=' . $b . '&error=activation_required'), 'aria-invalid="true"')) {
+            $issues[] = 'Manual activation requires explicit confirmation and a field error';
+        }
+    } finally {
+        if ($ids) {
+            $pdo->exec('DELETE FROM cms_subscribers WHERE id IN (' . implode(',', $ids) . ')');
+        }
+        if ($adminId) {
+            $pdo->prepare('DELETE FROM cms_log WHERE user_id = ?')->execute([$adminId]);
+            $pdo->prepare('DELETE FROM cms_users WHERE id = ?')->execute([$adminId]);
+        }
+        saveSetting('module_newsletter', $oldSetting);
+        clearSettingsCache();
+    }
+
+    return $issues;
+}
+
+/** @return list<string> */
 function rc2FormsInboxHttpChecks(PDO $pdo, string $baseUrl): array
 {
     $issues = [];

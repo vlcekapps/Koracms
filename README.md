@@ -312,7 +312,7 @@ Moduly se zapínají a vypínají v administraci: **Obecná nastavení → Sprá
 | **Statické stránky** | Vlastní stránky se slug URL, volitelným zobrazením v navigaci a blogovými stránkami se slugem unikátním jen v rámci konkrétního blogu |
 | **Kontakt** | Kontaktní formulář s tématy dotazů, CAPTCHA, honeypotem, rate limitingem, referenčními kódy a odpověďmi z administrace |
 | **Chat** | Moderovaná veřejná vlákna a oddělené soukromé dotazy. Správce mění stav výslovně, stará karta nepřepíše novější změny. [Přístupnost chatu](docs/accessibility/modules/chat.md) |
-| **Newsletter** | Odběr e-mailem s potvrzením, odhlášením a historií rozesílek |
+| **Newsletter** | Odběr e-mailem s potvrzením a odhlášením, stránkovaná správa odběratelů, kontrola příjemců, historie a výsledky rozesílek v prostém textu |
 | **Digitální obchod** | Virtuální produkty, host i stávající účet, bankovní převod/QR, faktury a chráněné doručení po úhradě |
 
 README drží jen vysokou úroveň: co CMS umí, jak se instaluje, konfiguruje a provozuje. Podrobné administrační workflow, volby formulářů, podcastů a multiblogu jsou záměrně v [docs/admin-guide.md](docs/admin-guide.md).

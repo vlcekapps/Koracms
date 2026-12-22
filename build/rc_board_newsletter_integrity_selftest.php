@@ -104,6 +104,11 @@ function db_connect(): PDO
 function requireCapability(string $capability, string $message = ''): void
 {
 }
+function requireHttpMethods(array $methods): string
+{
+    same(in_array($_SERVER['REQUEST_METHOD'], $methods, true), true, 'Expected handler method');
+    return $_SERVER['REQUEST_METHOD'];
+}
 function requireModuleEnabled(string $module): void
 {
 }
@@ -189,7 +194,13 @@ function notifyPendingContent(string $type, string $title, string $path): void
 function sendMail(string $recipient, string $subject, string $body): bool
 {
     $GLOBALS['mail'][] = [$recipient, $subject, $body];
-    return true;
+    if (($GLOBALS['scenario'] ?? '') === 'withdrawn') {
+        db_connect()->exec('DELETE FROM cms_subscribers WHERE id = 2');
+    }
+    if (($GLOBALS['scenario'] ?? '') === 'partial' && count($GLOBALS['mail']) === 2) {
+        throw new RuntimeException('Simulated mail error');
+    }
+    return ($GLOBALS['scenario'] ?? '') !== 'failure';
 }
 function sendNewsletterSubscriptionConfirmation(string $email, string $token): bool
 {
@@ -335,7 +346,10 @@ try {
         loadFunction('admin/layout.php', $name);
     }
     loadFunction('lib/revisions.php', 'saveRevision');
-    loadFunction('lib/messages.php', 'newsletterSubscriberCounts');
+    foreach (['newsletterSubscriberCounts', 'newsletterSubscriberReview', 'newsletterAudience', 'newsletterConfirmedRecipients',
+        'newsletterSubscriberUnchanged', 'reviewedInboxSelection', 'newsletterApplySelection'] as $name) {
+        loadFunction('lib/messages.php', $name);
+    }
 
     // Validation preserves only editable data and respects the editor ID.
     fixture();
@@ -480,11 +494,81 @@ try {
     same($GLOBALS['mail'], [], 'Old session consent cannot authorize a complete mailing');
     same(in_array('confirm_newsletter_send', $_SESSION['newsletter_form_error_fields'] ?? [], true), true, 'New confirmation explicitly required');
 
+    // Exercise the real composer and sender with an isolated mail transport.
+    $compose = static function (): array {
+        $xpath = aria(runHandler('admin/newsletter_form.php')['html']);
+        $review = $xpath->query('//input[@name="newsletter_review"]')->item(0)->getAttribute('value');
+        same(strlen($review), 32, 'Opaque review nonce');
+        return ['csrf_token' => 'owned-token', 'subject' => 'Předmět', 'body' => 'Zpráva pro odběratele',
+            'confirm_newsletter_send' => '1', 'newsletter_review' => $review];
+    };
+    $pdo = fixture();
+    $pdo->exec('UPDATE cms_subscribers SET confirmed = 1');
+    foreach (['subject' => str_repeat('á', 256), 'body' => str_repeat('ě', 32768)] as $field => $invalid) {
+        $_POST = $compose();
+        $_POST[$field] = $invalid;
+        runHandler('admin/newsletter_send.php');
+        same(in_array($field, $_SESSION['newsletter_form_error_fields'], true), true, 'Length checked before sending ' . $field);
+    }
+    $_POST = $compose();
+    $pdo->exec("UPDATE cms_subscribers SET confirmed = 0; INSERT INTO cms_subscribers VALUES (2, 'new@example.test', 'new-token', 1)");
+    runHandler('admin/newsletter_send.php');
+    same(str_contains($_SESSION['newsletter_form_error'], 'Seznam příjemců se změnil'), true, 'Audience changed at same count');
+    same($_SESSION['newsletter_form_state']['body'], $_POST['body'], 'Audience conflict preserves draft');
+    same($GLOBALS['mail'], [], 'No mail on length or audience error');
+    same((int)$pdo->query('SELECT COUNT(*) FROM cms_newsletters')->fetchColumn(), 0, 'No history for rejected campaign');
+    $_POST = $compose();
+    $pdo->exec('UPDATE cms_subscribers SET confirmed = 0');
+    runHandler('admin/newsletter_send.php');
+    $empty = aria(runHandler('admin/newsletter_form.php')['html']);
+    same($empty->query('//textarea[@name="body"]')->item(0)->textContent, $_POST['body'], 'Draft readable after last unsubscribe');
+    same($empty->query('//button[@type="submit"]')->length, 0, 'No empty audience send button');
+
+    foreach (['success', 'failure', 'partial', 'withdrawn'] as $scenario) {
+        $pdo = fixture();
+        $pdo->exec("ALTER TABLE cms_newsletters ADD COLUMN created_at TEXT;
+            UPDATE cms_subscribers SET confirmed = 1;
+            INSERT INTO cms_subscribers VALUES (2, 'second@example.test', 'second-token', 1)");
+        $GLOBALS['scenario'] = $scenario;
+        $_POST = $compose();
+        same(runHandler('admin/newsletter_send.php')['location'], '/admin/newsletter_history.php?id=1', 'History after ' . $scenario);
+        $expectedSent = ['success' => 2, 'failure' => 0, 'partial' => 1, 'withdrawn' => 1][$scenario];
+        same((int)$pdo->query('SELECT recipient_count FROM cms_newsletters')->fetchColumn(), $expectedSent, 'Accepted count ' . $scenario);
+        same($_SESSION['newsletter_delivery']['skipped'], (int)($scenario === 'withdrawn'), 'Recheck opt-out before each send');
+        $_GET = ['id' => '1', 'ok' => 'sent'];
+        $feedback = runHandler('admin/newsletter_history.php')['html'];
+        same(str_contains($feedback, $scenario === 'success' ? 'role="status"' : 'role="alert"'), true, 'Report ' . $scenario);
+        same(str_contains($feedback, 'Předáno k odeslání: ' . $expectedSent . '.'), true, 'Correct visible count');
+        same(str_contains(runHandler('admin/newsletter_history.php')['html'], 'role="status"'), false, 'Query string cannot claim success');
+        runHandler('admin/newsletter_send.php');
+        same(count($GLOBALS['mail']), $scenario === 'withdrawn' ? 1 : 2, 'No retry of consumed campaign');
+        same((int)$pdo->query('SELECT COUNT(*) FROM cms_newsletters')->fetchColumn(), 1, 'No duplicate history');
+    }
+    unset($GLOBALS['scenario']);
+
+    $pdo = fixture();
+    $pdo->exec("INSERT INTO cms_subscribers VALUES (2, 'second@example.test', 'second-token', 0)");
+    $reviews = array_map('KoraRcBoardNewsletterTest\\newsletterSubscriberReview', rows('cms_subscribers'));
+    $_POST = ['csrf_token' => 'owned-token', 'action' => 'delete', 'ids' => ['1', '2'], 'confirm_newsletter_bulk_action' => '1',
+        'subscriber_review' => [1 => $reviews[0], 2 => $reviews[1]]];
+    $pdo->exec('UPDATE cms_subscribers SET confirmed = 1 WHERE id = 2');
+    $before = rows('cms_subscribers');
+    same(str_contains(runHandler('admin/newsletter_bulk.php')['location'], 'selection_changed'), true, 'Stale selection reports conflict');
+    same(rows('cms_subscribers'), $before, 'No partial deletion');
+    same($pdo->inTransaction(), false, 'Conflict releases transaction');
+    $_POST = ['csrf_token' => 'owned-token', 'action' => 'confirm', 'id' => '1', 'subscriber_review' => $reviews[0]];
+    same(str_contains(runHandler('admin/newsletter_subscriber_action.php')['location'], 'activation_required'), true, 'Explicit activation required');
+    same(rows('cms_subscribers'), $before, 'No activation without consent');
+    $_POST['confirm_newsletter_activation'] = '1';
+    runHandler('admin/newsletter_subscriber_action.php');
+    same((int)rows('cms_subscribers')[0]['confirmed'], 1, 'Reviewed activation succeeds');
+
     foreach ([false, true] as $mailResult) {
         fixture();
         $GLOBALS['mailResult'] = $mailResult;
         $_POST = ['csrf_token' => 'owned-token', 'id' => '1', 'action' => 'resend', 'redirect' => 'https://evil.example/'];
         $before = rows('cms_subscribers');
+        $_POST['subscriber_review'] = newsletterSubscriberReview($before[0]);
         $response = runHandler('admin/newsletter_subscriber_action.php');
         same(rows('cms_subscribers'), $before, 'Resend success/failure preserves persisted token and state');
         same($GLOBALS['mail'][0][1], $before[0]['token'], 'Resend uses original working link');
@@ -503,6 +587,7 @@ try {
         $GLOBALS['mailResult'] = $mailResult;
         $_POST = ['csrf_token' => 'owned-token', 'action' => 'resend', 'ids' => ['1', '2'], 'confirm_newsletter_bulk_action' => '1'];
         $before = rows('cms_subscribers');
+        $_POST['subscriber_review'] = [1 => newsletterSubscriberReview($before[0]), 2 => newsletterSubscriberReview($before[1])];
         runHandler('admin/newsletter_bulk.php');
         same(rows('cms_subscribers'), $before, 'Bulk resend success/failure preserves all token/state snapshots');
         same(count($GLOBALS['mail']), 1, 'Bulk resend skips confirmed/unselected subscribers');

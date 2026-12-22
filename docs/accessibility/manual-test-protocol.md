@@ -217,6 +217,15 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 
 Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
 
+### Newsletter (RC2-182 až RC2-189)
+Na veřejné stránce porovnejte přihlášení nové a již potvrzené testovací adresy. Ověřte stejné hlášení a srozumitelnost podmínky, kdy přijde e-mail.
+
+1. V testovací instalaci bez skutečné pošty vyhledejte odběratele, přepněte stav a přejděte na druhou stránku. Z detailu se vraťte na stejný výběr filtrů.
+2. Bez JavaScriptu projděte klávesnicí výběr a hromadnou akci. S JavaScriptem ověřte smíšený stav, zrušení potvrzení při změně výběru a po návratu zpět.
+3. Ve druhé kartě potvrďte čekající odběr. Ze staré karty jej zkuste smazat. Ověřte upozornění a zachování dat. Zkontrolujte i hlášku při chybějícím potvrzení na detailu.
+4. V editoru vyzkoušejte změnu příjemců, příliš dlouhý text a ztrátu posledního odběratele. Ověřte předmět, text a nutnost nové kontroly. Se simulovaným transportem porovnejte úspěch a částečný i úplný neúspěch.
+5. NVDA ve Firefoxu: ověřte čtení názvů akcí, počtů a chyb. Při 200–400 % a šířce 320 CSS px zkontrolujte čitelnost tabulek, přístup ke všem tlačítkům a viditelný fokus.
+
 ### Odpovědi formulářů (RC2-174 až RC2-181)
 
 1. V NVDA a Firefoxu projděte klávesnicí filtr Všechny, druhou stránku, detail a návrat. Porovnejte počty a rozsah kontroly CSV. Ověřte pojmenování tlačítek v různých řádcích.

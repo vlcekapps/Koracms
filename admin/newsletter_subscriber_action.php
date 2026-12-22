@@ -3,72 +3,51 @@
 require_once __DIR__ . '/../db.php';
 requireCapability('newsletter_manage', 'Přístup odepřen. Pro správu odběratelů newsletteru nemáte potřebné oprávnění.');
 requireModuleEnabled('newsletter');
+requireHttpMethods(['POST']);
 verifyCsrf();
 
+$redirect = internalRedirectTarget(is_string($_POST['redirect'] ?? null) ? $_POST['redirect'] : '', BASE_URL . '/admin/newsletter.php');
 $subscriberId = inputInt('post', 'id');
-$action = trim($_POST['action'] ?? '');
-$redirect = internalRedirectTarget(trim($_POST['redirect'] ?? ''), BASE_URL . '/admin/newsletter.php');
-
-$appendRedirectParam = static function (string $target, string $name, string $value): string {
-    $separator = str_contains($target, '?') ? '&' : '?';
-    return $target . $separator . rawurlencode($name) . '=' . rawurlencode($value);
-};
+$action = $_POST['action'] ?? '';
+$errorRedirect = internalRedirectTarget(is_string($_POST['error_redirect'] ?? null) ? $_POST['error_redirect'] : '', $redirect);
 
 if ($subscriberId === null || !in_array($action, ['confirm', 'resend', 'delete'], true)) {
-    header('Location: ' . $redirect);
+    header('Location: ' . appendUrlQuery($redirect, ['error' => 'selection_changed']));
+    exit;
+}
+$confirmFieldName = 'confirm_newsletter_subscriber_delete_' . $subscriberId;
+if ($action === 'delete' && ($_POST[$confirmFieldName] ?? null) !== '1') {
+    header('Location: ' . appendUrlQuery($errorRedirect, [
+        'error' => 'subscriber_delete_confirm_required', 'delete_error_id' => (string)$subscriberId,
+    ]));
+    exit;
+}
+if ($action === 'confirm' && ($_POST['confirm_newsletter_activation'] ?? null) !== '1') {
+    header('Location: ' . appendUrlQuery($errorRedirect, ['error' => 'activation_required']));
     exit;
 }
 
 $pdo = db_connect();
-$stmt = $pdo->prepare(
-    "SELECT id, email, confirmed, token
-     FROM cms_subscribers
-     WHERE id = ?"
-);
-$stmt->execute([$subscriberId]);
-$subscriber = $stmt->fetch();
-
-if (!$subscriber) {
-    header('Location: ' . $redirect);
-    exit;
-}
-
-if ($action === 'confirm') {
-    $pdo->prepare(
-        "UPDATE cms_subscribers
-         SET confirmed = 1
-         WHERE id = ?"
-    )->execute([$subscriberId]);
-    logAction('newsletter_subscriber_confirm', 'id=' . $subscriberId . ' email=' . (string)$subscriber['email']);
-    header('Location: ' . $appendRedirectParam($redirect, 'ok', 'confirmed'));
+$selection = reviewedInboxSelection([$_POST['id']], [$subscriberId => $_POST['subscriber_review'] ?? null], 1);
+$rows = newsletterApplySelection($pdo, $selection, $action);
+if (!$rows) {
+    header('Location: ' . appendUrlQuery($errorRedirect, ['error' => 'selection_changed']));
     exit;
 }
 
 if ($action === 'resend') {
-    if ((int)$subscriber['confirmed'] === 0) {
-        // Reuse the persisted token, including when delivery fails.
-        $token = (string)$subscriber['token'];
-        $mailSent = sendNewsletterSubscriptionConfirmation((string)$subscriber['email'], $token);
-        logAction('newsletter_subscriber_resend', 'id=' . $subscriberId . ' email=' . (string)$subscriber['email'] . ' ok=' . ($mailSent ? '1' : '0'));
-        header('Location: ' . $appendRedirectParam($redirect, $mailSent ? 'ok' : 'error', $mailSent ? 'resent' : 'resend_failed'));
-        exit;
-    }
-
-    header('Location: ' . $redirect);
-    exit;
+    $subscriber = $rows[0];
+    $token = (string)$subscriber['token'];
+    $mailSent = newsletterSubscriberUnchanged($pdo, $subscriber)
+        && sendNewsletterSubscriptionConfirmation((string)$subscriber['email'], $token);
+    logAction('newsletter_subscriber_resend', 'id=' . $subscriberId . ' ok=' . ($mailSent ? '1' : '0'));
+    $result = $mailSent ? ['ok' => 'resent'] : ['error' => 'resend_failed'];
+} elseif ($action === 'confirm') {
+    logAction('newsletter_subscriber_confirm', 'id=' . $subscriberId);
+    $result = ['ok' => 'confirmed'];
+} else {
+    logAction('newsletter_subscriber_delete', 'id=' . $subscriberId);
+    $result = ['ok' => 'deleted'];
 }
-
-$confirmFieldName = 'confirm_newsletter_subscriber_delete_' . $subscriberId;
-$deleteConfirmed = isset($_POST[$confirmFieldName])
-    && (string)$_POST[$confirmFieldName] === '1';
-if (!$deleteConfirmed) {
-    $target = $appendRedirectParam($redirect, 'error', 'subscriber_delete_confirm_required');
-    $target = $appendRedirectParam($target, 'delete_error_id', (string)$subscriberId);
-    header('Location: ' . $target);
-    exit;
-}
-
-$pdo->prepare("DELETE FROM cms_subscribers WHERE id = ?")->execute([$subscriberId]);
-logAction('newsletter_subscriber_delete', 'id=' . $subscriberId . ' email=' . (string)$subscriber['email']);
-header('Location: ' . $appendRedirectParam($redirect, 'ok', 'deleted'));
+header('Location: ' . appendUrlQuery($redirect, $result));
 exit;

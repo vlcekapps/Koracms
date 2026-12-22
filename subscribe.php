@@ -34,6 +34,7 @@ $siteName = getSetting('site_name', 'Kora CMS');
 $state    = 'form';
 $errors = [];
 $errorFields = [];
+$email = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     rateLimit('subscribe', 3, 300);
@@ -42,7 +43,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $state = 'ok';
     } else {
         verifyCsrf();
-        $email = trim((string)($_POST['email'] ?? ''));
+        $email = is_string($_POST['email'] ?? null) ? trim($_POST['email']) : '';
 
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $errors[] = 'Zadejte platnou e-mailovou adresu.';
@@ -55,18 +56,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($errors === []) {
             rateLimitSubject('subscribe_email', $email, 3, 3600);
-            $pdo   = db_connect();
-
             try {
+                $pdo = db_connect();
                 $state = newsletterRequestSubscription($pdo, $email);
                 if ($state === 'mail_error') {
                     $state = 'error';
                     $errors[] = 'Potvrzovací e-mail se nepodařilo odeslat. Zkuste přihlášení prosím znovu později.';
                 }
-            } catch (\PDOException $e) {
-                koraLog('warning', 'newsletter subscription save failed', ['exception' => $e]);
+            } catch (\Throwable $e) {
+                koraLog('warning', 'newsletter subscription save failed', ['exception_class' => get_class($e)]);
                 $state = 'error';
-                $errors[] = 'Přihlášení se nepodařilo uložit. Zkuste to prosím později.';
+                $errors[] = 'Přihlášení se nepodařilo dokončit. Zkuste to prosím později.';
             }
         } else {
             $state = 'error';
@@ -88,7 +88,7 @@ renderPublicPage([
         'errorFields' => $errorFields,
         'captchaId' => $captchaId,
         'captchaExpr' => $captchaExpr,
-        'postedEmail' => trim((string)($_POST['email'] ?? '')),
+        'postedEmail' => $email,
     ],
     'body_class' => 'page-newsletter page-subscribe',
     'page_kind' => 'utility',

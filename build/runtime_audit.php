@@ -11876,7 +11876,7 @@ $adminBulkSelectLabelExpectations = [
     'admin/gallery_albums.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
     'admin/gallery_photos.php' => ['<label for="gallery-photos-check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="gallery-photos-check-all" class="bulk-select-all">'],
     'admin/news.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
-    'admin/newsletter.php' => ['<label for="newsletter-check-all" class="sr-only">Vybrat všechny odběratele newsletteru</label><input type="checkbox" id="newsletter-check-all" form="newsletter-bulk-form">'],
+    'admin/newsletter.php' => ['<label for="newsletter-check-all" class="sr-only">Vybrat všechny odběratele newsletteru na této stránce</label><input type="checkbox" id="newsletter-check-all" form="newsletter-bulk-form">'],
     'admin/pages.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
     'admin/places.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
     'admin/polls.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
@@ -17365,8 +17365,8 @@ foreach ([
             'class="admin-copy--compact"',
             'class="field-help"',
             'class="button-row admin-action-row"',
-            "wrapper.className = 'admin-rich-editor-frame admin-rich-editor-md';",
-            'ta.hidden = true;',
+            'id="newsletter-body-help"',
+            'name="newsletter_review"',
         ],
     ],
     'WordPress import' => [
@@ -20398,8 +20398,9 @@ foreach ([
     "requireModuleEnabled('newsletter')",
     "\$confirmFieldName = 'confirm_newsletter_subscriber_delete_' . \$subscriberId;",
     "'subscriber_delete_confirm_required'",
-    "DELETE FROM cms_subscribers WHERE id = ?",
-    "logAction('newsletter_subscriber_delete', 'id=' . \$subscriberId . ' email=' . (string)\$subscriber['email']);",
+    "newsletterApplySelection(",
+    "logAction('newsletter_subscriber_delete', 'id=' . \$subscriberId);",
+    "require __DIR__ . '/newsletter_subscriber_action.php';",
 ] as $newsletterSubscriberDeleteServerFragment) {
     if (!str_contains($newsletterSubscriberActionSource . $newsletterSubscriberDeleteSource, $newsletterSubscriberDeleteServerFragment)) {
         $adminFieldErrorIssues[] = 'newsletter subscriber delete handler is missing error-prevention fragment: ' . $newsletterSubscriberDeleteServerFragment;
@@ -22742,7 +22743,7 @@ foreach ([
 foreach ([
     'newsletter subscribe success' => [
         'status' => 'role="status" aria-atomic="true" aria-labelledby="newsletter-subscribe-success-message"',
-        'text' => '<p id="newsletter-subscribe-success-message"><strong>Téměř hotovo!</strong></p>',
+        'text' => '<p id="newsletter-subscribe-success-message"><strong>Žádost o odběr jsme přijali.</strong></p>',
     ],
     'newsletter subscribe exists' => [
         'status' => 'role="status" aria-atomic="true" aria-labelledby="newsletter-subscribe-exists-message"',
@@ -24527,7 +24528,13 @@ foreach ([
     'admin/trash.php' => ["recordBoardPublicationEvent(\$pdo, \$updatedBoardDocument, 'restored', currentUserId(), true)", 'deleteUnusedBoardFiles($pdo, $purgedBoardFiles)'],
     'lib/presentation.php' => ['function deleteUnusedBoardFiles(', 'bool $requireSuccess = false', "\$webpFilename = pathinfo(\$filename, PATHINFO_FILENAME) . '.webp'"],
     'admin/newsletter_subscriber_action.php' => ["\$token = (string)\$subscriber['token']"],
-    'admin/newsletter_bulk.php' => ['SELECT id, email, confirmed, token', "\$token = (string)\$subscriber['token']"],
+    'admin/newsletter_bulk.php' => ['reviewedInboxSelection(', 'newsletterApplySelection(', "\$token = (string)\$subscriber['token']"],
+    'admin/newsletter.php' => ['newsletterSubscriberReview(', 'Stránkování odběratelů newsletteru', 'id="newsletter-check-control" hidden'],
+    'build/http_integration.php' => ['rc2NewsletterInboxHttpChecks('],
+    'themes/default/views/newsletter/subscribe.php' => ['Pokud už novinky odebíráte, další e-mail neposíláme'],
+    'admin/newsletter_send.php' => ['unset($_SESSION[\'newsletter_reviews\'][$review]);', 'newsletterAudience(', 'newsletterSubscriberUnchanged('],
+    'admin/newsletter_history.php' => ['newsletter_delivery', 'role="alert"', 'role="status"'],
+    'lib/messages.php' => ['function newsletterApplySelection(', 'function newsletterSubscriberReview(', 'SELECT id, email, confirmed, token'],
     'composer.json' => ['rc_board_newsletter_integrity_selftest.php'],
     'build/rc_pdo_fetch_selftest.php' => ['rc_board_newsletter_integrity_selftest.php'],
     'build/http_integration.php' => ['rcBoardIntegrityHttpChecks('],
@@ -24545,6 +24552,10 @@ $newsletterFormSource = (string)file_get_contents(__DIR__ . '/../admin/newslette
 if (str_contains($newsletterSendSource, "'confirm_newsletter_send' => \$confirmNewsletterSend")
     || str_contains($newsletterFormSource, "\$formState['confirm_newsletter_send']")) {
     $boardNewsletterIssues[] = 'Newsletter must never restore mailing consent from its session draft';
+}
+if (str_contains($newsletterFormSource, 'ta.hidden') || str_contains($newsletterFormSource, 'quill.root')
+    || str_contains($newsletterHistorySource, '$_GET[\'ok\']')) {
+    $boardNewsletterIssues[] = 'Use a plain text editor and only actual session delivery results';
 }
 foreach (['newsletter_subscriber_action.php', 'newsletter_bulk.php'] as $endpoint) {
     if (str_contains((string)file_get_contents(__DIR__ . '/../admin/' . $endpoint), 'SET token = ?')) {

@@ -4,7 +4,7 @@ requireCapability('newsletter_manage', 'Přístup odepřen. Pro správu odběrat
 
 $pdo = db_connect();
 $subscriberId = inputInt('get', 'id');
-$redirect = internalRedirectTarget(trim($_GET['redirect'] ?? ''), BASE_URL . '/admin/newsletter.php');
+$redirect = internalRedirectTarget((is_string($_GET['redirect'] ?? null) ? trim($_GET['redirect']) : ''), BASE_URL . '/admin/newsletter.php');
 
 if ($subscriberId === null) {
     header('Location: ' . $redirect);
@@ -20,7 +20,7 @@ $stmt->execute([$subscriberId]);
 $subscriber = $stmt->fetch();
 
 if (!$subscriber) {
-    header('Location: ' . $redirect);
+    header('Location: ' . appendUrlQuery($redirect, ['error' => 'selection_changed']));
     exit;
 }
 
@@ -31,10 +31,13 @@ $successMessages = [
     'resent' => 'Potvrzovací e-mail byl znovu odeslán.',
 ];
 $errorMessages = [
+    'selection_changed' => 'Výběr už neodpovídá aktuálním odběrům. Nic se nezměnilo. Zkontrolujte odběratele znovu.',
+    'activation_required' => 'Před ruční aktivací potvrďte, že jste ověřili zájem odběratele.',
     'resend_failed' => 'Potvrzovací e-mail se nepodařilo odeslat. Zkuste to prosím znovu.',
 ];
-$ok = trim($_GET['ok'] ?? '');
-$error = trim($_GET['error'] ?? '');
+$ok = (is_string($_GET['ok'] ?? null) ? trim($_GET['ok']) : '');
+$error = (is_string($_GET['error'] ?? null) ? trim($_GET['error']) : '');
+$activationErrors = $error === 'activation_required' ? ['confirm_newsletter_activation'] : [];
 $deleteConfirmError = $error === 'subscriber_delete_confirm_required';
 $deleteConfirmField = 'confirm_newsletter_subscriber_delete_' . (int)$subscriber['id'];
 $deleteConfirmId = 'confirm-newsletter-subscriber-delete-' . (int)$subscriber['id'];
@@ -94,18 +97,31 @@ adminHeader('Detail odběratele');
     <form method="post" action="<?= BASE_URL ?>/admin/newsletter_subscriber_action.php">
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <input type="hidden" name="id" value="<?= (int)$subscriber['id'] ?>">
+      <input type="hidden" name="subscriber_review" value="<?= newsletterSubscriberReview($subscriber) ?>">
       <input type="hidden" name="action" value="confirm">
       <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
-      <button type="submit" class="btn">Potvrdit odběr</button>
+      <fieldset class="admin-inline-fieldset">
+        <legend>Ruční potvrzení odběru</legend>
+        <label for="confirm-newsletter-activation">
+          <input type="checkbox" id="confirm-newsletter-activation" name="confirm_newsletter_activation" value="1" required<?= adminFieldAttributes('confirm_newsletter_activation', $activationErrors) ?>>
+          Ověřil(a) jsem, že si odběratel přeje dostávat newsletter.
+        </label>
+        <?php adminRenderFieldError('confirm_newsletter_activation', $activationErrors, [], $errorMessages['activation_required']); ?>
+        <button type="submit" class="btn">Potvrdit odběr</button>
+      </fieldset>
     </form>
 
     <form method="post" action="<?= BASE_URL ?>/admin/newsletter_subscriber_action.php"
           data-confirm="Opravdu znovu poslat potvrzovací e-mail tomuto odběrateli?">
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <input type="hidden" name="id" value="<?= (int)$subscriber['id'] ?>">
+      <input type="hidden" name="subscriber_review" value="<?= newsletterSubscriberReview($subscriber) ?>">
       <input type="hidden" name="action" value="resend">
       <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
-      <button type="submit" class="btn">Znovu poslat potvrzení</button>
+      <fieldset class="admin-inline-fieldset">
+        <legend class="sr-only">Potvrzení e-mailem</legend>
+        <button type="submit" class="btn">Znovu poslat potvrzení</button>
+      </fieldset>
     </form>
   <?php endif; ?>
 
@@ -115,6 +131,8 @@ adminHeader('Detail odběratele');
         data-confirm="Smazat tohoto odběratele?">
     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
     <input type="hidden" name="id" value="<?= (int)$subscriber['id'] ?>">
+    <input type="hidden" name="subscriber_review" value="<?= newsletterSubscriberReview($subscriber) ?>">
+    <input type="hidden" name="error_redirect" value="<?= h($selfRedirect) ?>">
     <input type="hidden" name="action" value="delete">
     <input type="hidden" name="redirect" value="<?= h($redirect) ?>">
     <fieldset class="admin-inline-fieldset">

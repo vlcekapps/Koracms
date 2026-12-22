@@ -23,6 +23,8 @@ Audit 2026-09-05 opravil potvrzené P1 problémy: autosave mohl zaměnit perex a
 
 ## Kontakt a zpracování zpráv, 2026-12-22
 
+RC2-182 až RC2-189: [Newsletter](modules/newsletter.md). **P2, ručně ověřit:** NVDA a Firefox, klávesnice bez JavaScriptu, návrat z detailu, změna výběru, konflikt odběru a hlášení chyby pošty při zvětšení. Automatizace nepokrývá skutečný přednes ani viditelný fokus.
+
 RC2-174 až RC2-181: [Odpovědi formulářů](modules/forms.md). **P2, ručně ověřit:** klávesnicí a v NVDA návrat z detailu na druhou stranu, oznámení změny výběru a konfliktu dvou karet, čtení návrhu a ovládání tabulky při 400% zvětšení.
 
 RC2-168 až RC2-173: [Chat](modules/chat.md). **P2, ručně ověřit:** čtení nápovědy a chyb, kontext opakovaných ovladačů, návrat z historie, střet dvou karet a přístup k tabulce při zvětšení.

@@ -294,6 +294,9 @@ assert_admin_route_module_requirement('/admin/comment_bulk.php', 'blog', 'Blog',
 assert_admin_route_module_requirement('/ADMIN/NEWS_SAVE.PHP', 'news', 'Novinky', 'news route matching is case-insensitive');
 assert_admin_route_module_requirement('C:\\laragon\\www\\admin\\gallery_photo_reorder.php', 'gallery', 'Galerie', 'windows path separators are normalized');
 assert_admin_route_module_requirement('/admin/newsletter_send.php', 'newsletter', 'Newsletter', 'newsletter send route is guarded');
+foreach (['newsletter_bulk.php', 'newsletter_send.php', 'newsletter_subscriber_action.php', 'newsletter_subscriber_delete.php'] as $newsletterRoute) {
+    assert_equals('newsletter_manage', adminRouteCapability('/admin/' . $newsletterRoute), 'newsletter writes use the dedicated capability: ' . $newsletterRoute);
+}
 assert_admin_route_module_requirement('/admin/res_booking_save.php', 'reservations', 'Rezervace', 'reservation save route is guarded');
 assert_admin_route_module_requirement('/admin/appmarket.php', 'appmarket', 'Appmarket', 'Appmarket admin route is guarded');
 assert_admin_route_module_requirement('/admin/recipe_save.php', 'recipes', 'Recepty', 'recipe save route is guarded');
@@ -303,6 +306,19 @@ assert_equals('content_manage_shared', adminRouteCapability('/admin/convert_cont
 assert_equals('appmarket_manage', adminRouteCapability('/admin/appmarket.php'), 'Appmarket uses its dedicated capability');
 assert_true(roleHasCapability('admin', 'appmarket_manage'), 'admin role can manage Appmarket');
 assert_false(roleHasCapability('collaborator', 'appmarket_manage'), 'legacy collaborator cannot manage Appmarket');
+
+test_section('Newsletter audience review');
+$sampleSubscriber = ['id' => 17, 'email' => 'reader@example.test', 'confirmed' => 1, 'token' => 'test-only'];
+$sampleAudience = newsletterAudience([$sampleSubscriber]);
+assert_equals(1, $sampleAudience['count'], 'one reviewed subscriber');
+assert_equals($sampleAudience, newsletterAudience([array_map('strval', $sampleSubscriber)]), 'PDO numeric fetch mode does not change the review');
+foreach (['id' => 18, 'email' => 'changed@example.test', 'confirmed' => 0, 'token' => 'renewed'] as $field => $changed) {
+    $different = newsletterAudience([[$field => $changed] + $sampleSubscriber]);
+    assert_false($different['hash'] === $sampleAudience['hash'], 'subscriber review changes with ' . $field);
+}
+assert_equals([], reviewedInboxSelection([17, 18], [17 => $sampleAudience['hash']], 25), 'incomplete selection rejected');
+assert_equals([], reviewedInboxSelection([17, 17], [17 => $sampleAudience['hash']], 25), 'repeated subscriber rejected');
+assert_equals([], reviewedInboxSelection(['17x'], [17 => $sampleAudience['hash']], 25), 'malformed subscriber ID rejected');
 
 test_section('module public entrypoints');
 

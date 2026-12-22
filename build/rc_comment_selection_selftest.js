@@ -41,7 +41,7 @@ function checkSelection(page, formId, masterId, confirmId, wrapperId) {
       return [button];
     },
     querySelector(selector) {
-      assert.equal(selector, `[data-selection-status="${page.replace('_', '-')}"]`);
+      assert.equal(selector, `[data-selection-status="${page === 'newsletter' ? 'newsletter-subscribers' : page.replace('_', '-')}"]`);
       return status;
     }
   };
@@ -72,4 +72,5 @@ checkSelection('comments', 'bulk-form', 'check-all', 'confirm-comment-bulk-delet
 checkSelection('contact', 'contact-bulk-form', 'contact-check-all', 'confirm-contact-bulk-delete', 'contact-check-control');
 checkSelection('chat', 'chat-bulk-form', 'chat-check-all', 'confirm-chat-bulk-delete', 'chat-check-control');
 checkSelection('form_submissions', 'form-submission-bulk-form', 'form-submissions-check-all', 'confirm_form_submissions_bulk_action', 'form-check-control');
-console.log('Comments, contact, chat and forms: selection, mixed state and confirmation reset OK.');
+checkSelection('newsletter', 'newsletter-bulk-form', 'newsletter-check-all', 'confirm_newsletter_bulk_action', 'newsletter-check-control');
+console.log('Comments, contact, chat, forms and newsletter: selection, mixed state and confirmation reset OK.');

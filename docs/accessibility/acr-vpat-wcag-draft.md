@@ -188,6 +188,8 @@ Process evidence, 2026-07-10: a retrospective found that earlier podcast expansi
 
 ## Doplnění důkazů 2026-12-22: Kontakt
 
+RC2-182 až RC2-189: [Newsletter](modules/newsletter.md) doplňuje programově přiřazené chyby, kontrolu před odesláním, dostupnost dávkových akcí bez skriptů a rozlišení výsledků pomocí textu a rolí. Důkaz z DOM, HTTP a simulace transportu, nikoli změna celkového hodnocení shody.
+
 RC2-174 až RC2-181: [Odpovědi formulářů](modules/forms.md) rozlišují rozsah výběru a exportu, uchovávají rozepsaný e-mail a odmítají zastaralé potvrzení. Dílčí důkaz, nikoliv změna hodnocení celého CMS.
 
 RC2-168 až RC2-173: [Chat](modules/chat.md) rozlišuje soukromé a veřejné zprávy, vrací návrh po konfliktu, pojmenovává výběr a chrání změny před opakováním. Dílčí důkaz, nikoliv změna klasifikace celého produktu.

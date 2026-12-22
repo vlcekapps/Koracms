@@ -102,6 +102,90 @@ function totalUnreadMessageCount(): int
     return unreadContactCount() + unreadChatCount();
 }
 
+/** @param array<string,mixed> $subscriber */
+function newsletterSubscriberReview(array $subscriber): string
+{
+    return hash('sha256', serialize([
+        (int)$subscriber['id'], (string)$subscriber['email'], (int)$subscriber['confirmed'], (string)$subscriber['token'],
+    ]));
+}
+
+/**
+ * Compare identities, not just counts: a new subscription can replace an old one.
+ * @param iterable<array<string,mixed>> $rows
+ * @return array{count:int,hash:string}
+ */
+function newsletterAudience(iterable $rows): array
+{
+    $hash = hash_init('sha256');
+    $count = 0;
+    foreach ($rows as $row) {
+        hash_update($hash, newsletterSubscriberReview($row));
+        $count++;
+    }
+    return ['count' => $count, 'hash' => hash_final($hash)];
+}
+
+function newsletterConfirmedRecipients(PDO $pdo): \PDOStatement
+{
+    return $pdo->query('SELECT id, email, confirmed, token FROM cms_subscribers WHERE confirmed = 1 ORDER BY id');
+}
+
+/**
+ * All selected subscriptions must still match. Never hold row locks during mail transport.
+ * @param array<int,string> $selection
+ * @return list<array<string,mixed>>|null
+ */
+function newsletterApplySelection(PDO $pdo, array $selection, string $action): ?array
+{
+    if (!$selection || !in_array($action, ['confirm', 'delete', 'resend'], true)) {
+        return null;
+    }
+    $ids = array_keys($selection);
+    $marks = implode(',', array_fill(0, count($ids), '?'));
+    $pdo->beginTransaction();
+    try {
+        $lock = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $stmt = $pdo->prepare("SELECT id, email, confirmed, token FROM cms_subscribers WHERE id IN ({$marks}) ORDER BY id" . $lock);
+        $stmt->execute($ids);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if (count($rows) !== count($ids)) {
+            $pdo->rollBack();
+            return null;
+        }
+        foreach ($rows as $row) {
+            if (!hash_equals(newsletterSubscriberReview($row), $selection[(int)$row['id']])) {
+                $pdo->rollBack();
+                return null;
+            }
+        }
+        if ($action === 'delete') {
+            $pdo->prepare("DELETE FROM cms_subscribers WHERE id IN ({$marks})")->execute($ids);
+        } else {
+            $rows = array_values(array_filter($rows, static fn (array $row): bool => (int)$row['confirmed'] === 0));
+            if ($action === 'confirm' && $rows) {
+                $pdo->prepare("UPDATE cms_subscribers SET confirmed = 1 WHERE confirmed = 0 AND id IN ({$marks})")->execute($ids);
+            }
+        }
+        $pdo->commit();
+        return $rows;
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+}
+
+/** @param array<string,mixed> $subscriber */
+function newsletterSubscriberUnchanged(PDO $pdo, array $subscriber): bool
+{
+    $stmt = $pdo->prepare('SELECT id, email, confirmed, token FROM cms_subscribers WHERE id = ?');
+    $stmt->execute([(int)$subscriber['id']]);
+    $current = $stmt->fetch(PDO::FETCH_ASSOC);
+    return $current && hash_equals(newsletterSubscriberReview($subscriber), newsletterSubscriberReview($current));
+}
+
 function newsletterSubscriberStatusLabel(bool $confirmed): string
 {
     return $confirmed ? 'Potvrzeno' : 'Čeká na potvrzení';
@@ -292,7 +376,13 @@ function formInboxReview(array $form, array $row, ?string $recipient = null): st
 /** @return array<int,string> */
 function formInboxSelection(mixed $ids, mixed $reviews): array
 {
-    if (!is_array($ids) || !is_array($reviews) || count($ids) > FORM_INBOX_PAGE_SIZE) {
+    return reviewedInboxSelection($ids, $reviews, FORM_INBOX_PAGE_SIZE);
+}
+
+/** @return array<int,string> */
+function reviewedInboxSelection(mixed $ids, mixed $reviews, int $limit): array
+{
+    if (!is_array($ids) || !is_array($reviews) || count($ids) > $limit) {
         return [];
     }
     $selection = [];
