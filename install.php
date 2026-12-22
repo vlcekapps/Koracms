@@ -252,6 +252,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             reply_body         TEXT,
             created_at         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
             updated_at         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            inbox_revision     INT UNSIGNED NOT NULL DEFAULT 1,
+            KEY idx_cms_contact_inbox (status, created_at, id),
             KEY idx_cms_contact_reference_code (reference_code),
             KEY idx_cms_contact_topic_status (topic_id, status),
             KEY idx_cms_contact_replied_by (replied_by_user_id)
@@ -1751,7 +1753,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 </head>
 <body class="standalone-page standalone-page--install">
 <a href="#obsah" class="skip-link">Přeskočit na obsah</a>
-<main id="obsah">
+<main id="obsah" tabindex="-1">
   <h1>Instalace Kora CMS</h1>
 
   <?php if ($success): ?>

@@ -34,8 +34,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 exit;
             }
 
-            $pdo->prepare("UPDATE cms_contact SET topic_id = NULL WHERE topic_id = ?")->execute([$deleteId]);
-            $pdo->prepare("DELETE FROM cms_contact_topics WHERE id = ?")->execute([$deleteId]);
+            try {
+                $pdo->beginTransaction();
+                $delete = $pdo->prepare("DELETE FROM cms_contact_topics WHERE id = ?");
+                $delete->execute([$deleteId]);
+                if ($delete->rowCount() !== 1) {
+                    $pdo->rollBack();
+                    $_SESSION['admin_content_error'] = 'Téma už není dostupné. Zkontrolujte aktuální seznam.';
+                    header('Location: ' . BASE_URL . '/admin/contact_topics.php');
+                    exit;
+                }
+                $pdo->prepare("UPDATE cms_contact SET topic_id = NULL, inbox_revision = inbox_revision + 1 WHERE topic_id = ?")
+                    ->execute([$deleteId]);
+                $pdo->commit();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                koraLog('warning', 'contact topic delete failed', ['id' => $deleteId, 'code' => $e->getCode()]);
+                $_SESSION['admin_content_error'] = 'Smazání tématu se nepodařilo potvrdit. Zkontrolujte aktuální seznam.';
+                header('Location: ' . BASE_URL . '/admin/contact_topics.php');
+                exit;
+            }
             logAction('contact_topic_delete', 'id=' . $deleteId);
             header('Location: ' . BASE_URL . '/admin/contact_topics.php?ok=delete');
             exit;

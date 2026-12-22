@@ -11,6 +11,10 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- **Přeskočit na obsah:** odkaz nově přesune i fokus klávesnice na hlavní obsah veřejné výchozí šablony, administrace, přihlášení, instalace a migrace.
+
+- **Kontakt:** po odeslání se zobrazí soukromé potvrzení s referencí, jehož obnovení neopakuje odeslání. Po zrušení tématu zůstane rozepsaný dotaz ve formuláři a neodešle se na jinou adresu. Přehled po 20 zprávách zachová hledání, téma a stav. Otevření detailu už nemění stav zprávy. Zastaralá karta nemůže přepsat změny, smazat část dávky ani znovu odeslat již vyřízenou odpověď se stejnou revizí. Chybnou odpověď lze opravit bez ztráty návrhu. Po aktualizaci spusťte `migrate.php`.
+
 - **Schvalování diskuse:** komentář k neveřejnému článku nelze omylem schválit ani ze starší karty. V přehledu je místo nefunkčního odkazu vysvětlení.
 
 - **Blog a komentáře:** diskuse i moderace jsou rozdělené po 20 příspěvcích. Po odeslání se čtenář vrátí k diskusi, při příliš dlouhém komentáři může text opravit. Stránkování diskuse nepřičítá přečtení článku. Moderace zachovává hledání a filtr, rozlišuje akce i u stejných jmen a při změně stavu v jiné kartě odmítne celou zastaralou dávku. Po aktualizaci spusťte `migrate.php` pro doplnění indexů komentářů.

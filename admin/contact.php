@@ -7,91 +7,62 @@ $pdo = db_connect();
 $statusDefinitions = messageStatusDefinitions();
 $topics = contactTopics($pdo, false);
 $validFilters = array_merge(array_keys($statusDefinitions), ['all']);
-$statusFilter = trim($_GET['status'] ?? 'new');
+$statusFilter = is_string($_GET['status'] ?? null) ? trim($_GET['status']) : 'new';
 if (!in_array($statusFilter, $validFilters, true)) {
     $statusFilter = 'new';
 }
-$q = trim($_GET['q'] ?? '');
+$q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
 $topicFilter = inputInt('get', 'topic_id') ?? 0;
-
-$statusCounts = inboxStatusCounts($pdo, 'cms_contact', true);
+$topicUnavailable = $topicFilter > 0 && !in_array($topicFilter, array_map('intval', array_column($topics, 'id')), true);
 $where = 'WHERE 1';
 $params = [];
+if ($topicUnavailable) {
+    $where .= ' AND 0';
+} elseif ($topicFilter > 0) {
+    $where .= ' AND c.topic_id = ?';
+    $params[] = $topicFilter;
+}
+if ($q !== '') {
+    $where .= ' AND (c.sender_name LIKE ? OR c.sender_email LIKE ? OR c.reference_code LIKE ? OR c.topic_label LIKE ? OR c.subject LIKE ? OR c.message LIKE ?)';
+    $params = array_merge($params, array_fill(0, 6, '%' . $q . '%'));
+}
+$statusCounts = array_fill_keys(array_keys($statusDefinitions), 0);
+$counts = $pdo->prepare("SELECT c.status, COUNT(*) AS cnt FROM cms_contact c {$where} GROUP BY c.status");
+$counts->execute($params);
+foreach ($counts as $row) {
+    $statusCounts[(string)$row['status']] = (int)$row['cnt'];
+}
 
 if ($statusFilter !== 'all') {
     $where .= ' AND c.status = ?';
     $params[] = $statusFilter;
 }
+$pagination = paginateArray($statusFilter === 'all' ? array_sum($statusCounts) : $statusCounts[$statusFilter], CONTACT_INBOX_PAGE_SIZE);
+$stmt = $pdo->prepare(
+    "SELECT c.id, c.sender_name, c.sender_email, c.topic_label, c.reference_code, c.subject,
+            LEFT(c.message, 500) AS message, c.status, c.created_at, c.inbox_revision
+     FROM cms_contact c {$where}
+     ORDER BY c.status ASC, c.created_at DESC, c.id DESC
+     LIMIT {$pagination['perPage']} OFFSET {$pagination['offset']}"
+);
+$stmt->execute($params);
+$messages = $stmt->fetchAll();
 
-if ($topicFilter > 0) {
-    $where .= ' AND c.topic_id = ?';
-    $params[] = $topicFilter;
-}
-
-if ($q !== '') {
-    $where .= ' AND (c.sender_name LIKE ? OR c.sender_email LIKE ? OR c.reference_code LIKE ? OR c.topic_label LIKE ? OR c.subject LIKE ? OR c.message LIKE ?)';
-    $needle = '%' . $q . '%';
-    $params[] = $needle;
-    $params[] = $needle;
-    $params[] = $needle;
-    $params[] = $needle;
-    $params[] = $needle;
-    $params[] = $needle;
-}
-
-try {
-    $stmt = $pdo->prepare(
-        "SELECT c.id, c.sender_name, c.sender_email, c.topic_id, c.topic_label, c.reference_code,
-                c.subject, c.message, c.status, c.created_at, c.updated_at
-         FROM cms_contact c
-         {$where}
-         ORDER BY FIELD(c.status, 'new', 'read', 'handled'), c.created_at DESC"
-    );
-    $stmt->execute($params);
-    $messages = $stmt->fetchAll();
-} catch (\PDOException $e) {
-    $fallbackWhere = $statusFilter === 'handled'
-        ? str_replace('c.status = ?', '0 = 1', $where)
-        : str_replace('c.status = ?', 'c.is_read = ?', $where);
-    $fallbackParams = $params;
-    if ($statusFilter !== 'all' && $statusFilter !== 'handled') {
-        $fallbackParams[0] = $statusFilter === 'new' ? 0 : 1;
-    }
-    $stmt = $pdo->prepare(
-        "SELECT c.id, '' AS sender_name, c.sender_email, NULL AS topic_id, '' AS topic_label, '' AS reference_code,
-                c.subject, c.message,
-                CASE WHEN c.is_read = 1 THEN 'read' ELSE 'new' END AS status,
-                c.created_at, c.created_at AS updated_at
-         FROM cms_contact c
-         {$fallbackWhere}
-         ORDER BY c.is_read ASC, c.created_at DESC"
-    );
-    $stmt->execute($fallbackParams);
-    $messages = $stmt->fetchAll();
-}
-
-$currentParams = [];
-if ($statusFilter !== 'all') {
-    $currentParams['status'] = $statusFilter;
-}
-if ($q !== '') {
-    $currentParams['q'] = $q;
-}
-if ($topicFilter > 0) {
-    $currentParams['topic_id'] = $topicFilter;
-}
-$currentRedirect = BASE_URL . '/admin/contact.php' . ($currentParams !== [] ? '?' . http_build_query($currentParams) : '');
-$feedbackCode = trim((string)($_GET['ok'] ?? ''));
-$deleteConfirmError = trim((string)($_GET['error'] ?? '')) === 'contact_delete_confirm_required';
+$filterPath = static fn (string $status): string => appendUrlQuery('contact.php', [
+    'status' => $status, 'q' => $q, 'topic_id' => $topicFilter ?: null,
+]);
+$listPath = BASE_URL . '/admin/' . $filterPath($statusFilter);
+$currentRedirect = appendUrlQuery($listPath, ['strana' => $pagination['page'] > 1 ? $pagination['page'] : null]);
+$feedbackCode = is_string($_GET['ok'] ?? null) ? $_GET['ok'] : '';
+$deleteConfirmError = ($_GET['error'] ?? null) === 'contact_delete_confirm_required';
 $deleteErrorMessageId = inputInt('get', 'delete_id');
-$bulkDeleteConfirmError = trim((string)($_GET['error'] ?? '')) === 'contact_bulk_delete_confirm_required';
+$bulkDeleteConfirmError = ($_GET['error'] ?? null) === 'contact_bulk_delete_confirm_required';
 $bulkDeleteErrorFields = $bulkDeleteConfirmError ? ['confirm_contact_bulk_delete'] : [];
-$bulkDeletedCount = max(0, (int)($_GET['count'] ?? 0));
+$bulkDeletedCount = inputInt('get', 'count') ?? 0;
 $bulkOptions = [
     'read' => 'Označit jako přečtené',
     'new' => 'Označit jako nové',
     'handled' => 'Označit jako vyřízené',
-    'delete' => 'Smazat trvale',
 ];
 $emptyStateText = match ($statusFilter) {
     'new' => 'Zatím tu nejsou žádné nové zprávy z kontaktního formuláře.',
@@ -128,89 +99,84 @@ adminHeader('Kontakt');
   <p class="success" role="status" aria-atomic="true">Kontaktní zpráva byla trvale smazána.</p>
 <?php elseif ($feedbackCode === 'bulk_deleted'): ?>
   <p class="success" role="status" aria-atomic="true"><?= $bulkDeletedCount === 1 ? 'Vybraná kontaktní zpráva byla trvale smazána.' : 'Vybrané kontaktní zprávy byly trvale smazány.' ?></p>
-<?php elseif ($feedbackCode !== ''): ?>
-  <p class="success" role="status">Kontaktní zprávy byly aktualizovány.</p>
 <?php endif; ?>
 
 <nav aria-labelledby="contact-filter-heading" class="button-row admin-stack-sm">
   <h2 id="contact-filter-heading" class="sr-only">Filtr kontaktních zpráv</h2>
-  <a href="?status=new" <?= $statusFilter === 'new' ? 'aria-current="page"' : '' ?>>
-    Nové (<?= $statusCounts['new'] ?>)
-  </a>
-  <a href="?status=read" <?= $statusFilter === 'read' ? 'aria-current="page"' : '' ?>>
-    Přečtené (<?= $statusCounts['read'] ?>)
-  </a>
-  <a href="?status=handled" <?= $statusFilter === 'handled' ? 'aria-current="page"' : '' ?>>
-    Vyřízené (<?= $statusCounts['handled'] ?>)
-  </a>
-  <a href="?status=all" <?= $statusFilter === 'all' ? 'aria-current="page"' : '' ?>>
-    Všechny (<?= array_sum($statusCounts) ?>)
-  </a>
+  <?php foreach (['new' => 'Nové', 'read' => 'Přečtené', 'handled' => 'Vyřízené', 'all' => 'Všechny'] as $key => $label): ?>
+    <a href="<?= h($filterPath($key)) ?>"<?= $statusFilter === $key ? ' aria-current="page"' : '' ?>>
+      <?= h($label) ?> (<?= $key === 'all' ? array_sum($statusCounts) : $statusCounts[$key] ?>)
+    </a>
+  <?php endforeach; ?>
 </nav>
 
 <p class="button-row button-row--start">
   <a href="contact_topics.php" class="btn">Témata kontaktu</a>
 </p>
 
-<form method="get" class="button-row admin-stack-sm">
+<form method="get" role="search" aria-labelledby="contact-search-label">
   <input type="hidden" name="status" value="<?= h($statusFilter) ?>">
-  <label for="q" class="sr-only">Hledat v kontaktních zprávách</label>
-  <input type="search" id="q" name="q" placeholder="Hledat v kontaktních zprávách…"
-         value="<?= h($q) ?>" class="admin-search-input">
-  <label for="topic_id" class="sr-only">Filtrovat podle tématu</label>
-  <select id="topic_id" name="topic_id" class="admin-select-sm">
-    <option value="0">Všechna témata</option>
-    <?php foreach ($topics as $topic): ?>
-      <option value="<?= (int)$topic['id'] ?>"<?= (int)$topic['id'] === $topicFilter ? ' selected' : '' ?>>
-        <?= h((string)$topic['name']) ?>
-      </option>
-    <?php endforeach; ?>
-  </select>
-  <button type="submit" class="btn">Použít filtr</button>
-  <?php if ($q !== '' || $topicFilter > 0): ?>
-    <a href="?status=<?= h($statusFilter) ?>" class="btn">Zrušit filtr</a>
-  <?php endif; ?>
+  <fieldset class="admin-filter-fieldset button-row button-row--baseline">
+    <legend class="sr-only">Filtr kontaktních zpráv</legend>
+    <label for="q" id="contact-search-label">Hledat v kontaktních zprávách</label>
+    <input type="search" id="q" name="q" value="<?= h($q) ?>" class="admin-search-input">
+    <label for="topic_id">Téma</label>
+    <select id="topic_id" name="topic_id" class="admin-select-sm"<?= $topicUnavailable ? ' aria-describedby="contact-topic-unavailable"' : '' ?>>
+      <option value="0">Všechna témata</option>
+      <?php if ($topicUnavailable): ?>
+        <option value="<?= $topicFilter ?>" selected>Nedostupné téma</option>
+      <?php endif; ?>
+      <?php foreach ($topics as $topic): ?>
+        <option value="<?= (int)$topic['id'] ?>"<?= (int)$topic['id'] === $topicFilter ? ' selected' : '' ?>><?= h((string)$topic['name']) ?></option>
+      <?php endforeach; ?>
+    </select>
+    <button type="submit" class="btn">Použít filtr</button>
+    <?php if ($q !== '' || $topicFilter > 0): ?>
+      <a href="?status=<?= h($statusFilter) ?>" class="btn">Zrušit filtr</a>
+    <?php endif; ?>
+  </fieldset>
 </form>
 
-<?php if (empty($messageRows)): ?>
-  <p><?= h($emptyStateText) ?></p>
+<?php if ($topicUnavailable): ?>
+  <p id="contact-topic-unavailable" role="status">Zvolené téma už není dostupné.
+    <a href="<?= h(appendUrlQuery('contact.php', ['status' => $statusFilter, 'q' => $q])) ?>">Zrušit pouze filtr tématu</a>
+  </p>
+<?php elseif (empty($messageRows)): ?>
+  <p><?= h($q !== '' || $topicFilter ? 'Zvolenému filtru neodpovídají žádné zprávy.' : $emptyStateText) ?></p>
 <?php else: ?>
-  <form method="post" action="<?= BASE_URL ?>/admin/contact_bulk.php" id="contact-bulk-form" novalidate<?= $bulkDeleteConfirmError ? ' aria-describedby="contact-bulk-delete-form-error"' : '' ?>>
+  <form method="post" action="<?= BASE_URL ?>/admin/contact_bulk.php" id="contact-bulk-form" tabindex="-1" novalidate<?= $bulkDeleteConfirmError ? ' aria-describedby="contact-bulk-delete-form-error"' : '' ?>>
     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
     <input type="hidden" name="redirect" value="<?= h($currentRedirect) ?>">
     <fieldset class="admin-fieldset-card">
       <legend>Hromadné akce s vybranými zprávami</legend>
-      <p data-selection-status="contact" class="field-help field-help--flush" aria-live="polite">Zatím není vybraná žádná zpráva.</p>
+      <p id="contact-selection-help" class="field-help">Výběr platí jen na této stránce. Po výběru se vraťte k akcím nad tabulkou.</p>
+      <p data-selection-status="contact" class="field-help" aria-live="polite" aria-atomic="true"></p>
+      <div class="button-row">
+        <?php foreach ($bulkOptions as $bulkAction => $bulkLabel): ?>
+          <?php if ($bulkAction !== $statusFilter): ?>
+            <button type="submit" name="action" value="<?= h($bulkAction) ?>" class="btn bulk-action-btn" formnovalidate><?= h($bulkLabel) ?></button>
+          <?php endif; ?>
+        <?php endforeach; ?>
+      </div>
+    </fieldset>
+    <fieldset class="admin-fieldset-card">
+      <legend>Jen pro trvalé smazání</legend>
       <p id="contact-bulk-delete-review-help" class="field-help field-help--flush">Trvalé smazání odstraní text, referenci, kontaktní údaje odesílatele a uložené odpovědi vybraných zpráv. Akci nelze vrátit.</p>
       <label for="confirm-contact-bulk-delete" class="admin-checkbox-label">
         <input type="checkbox" id="confirm-contact-bulk-delete" name="confirm_contact_bulk_delete" value="1" required aria-required="true"<?= adminFieldAttributes('confirm_contact_bulk_delete', $bulkDeleteErrorFields, [], ['contact-bulk-delete-review-help'], 'confirm-contact-bulk-delete-error') ?>>
         Potvrzuji hromadné trvalé smazání vybraných kontaktních zpráv.
       </label>
       <?php adminRenderFieldError('confirm_contact_bulk_delete', $bulkDeleteErrorFields, [], 'Před trvalým smazáním potvrďte, že jste zkontrolovali vybrané kontaktní zprávy a nevratnost akce.', 'confirm-contact-bulk-delete-error'); ?>
-      <div class="button-row">
-        <?php foreach ($bulkOptions as $bulkAction => $bulkLabel): ?>
-          <?php if (($bulkAction === 'read' && $statusFilter === 'read')
-              || ($bulkAction === 'new' && $statusFilter === 'new')
-              || ($bulkAction === 'handled' && $statusFilter === 'handled')): ?>
-            <?php continue; ?>
-          <?php endif; ?>
-          <button type="submit" form="contact-bulk-form" name="action" value="<?= h($bulkAction) ?>"
-                  class="btn bulk-action-btn<?= $bulkAction === 'delete' ? ' btn-danger' : '' ?>"
-                  disabled
-                  <?php if ($bulkAction === 'delete'): ?>data-confirm="Smazat vybrané kontaktní zprávy trvale?"<?php endif; ?>>
-            <?= h($bulkLabel) ?>
-          </button>
-        <?php endforeach; ?>
-      </div>
+      <button type="submit" name="action" value="delete" class="btn btn-danger bulk-action-btn" data-confirm="Smazat vybrané kontaktní zprávy trvale?">Smazat vybrané trvale</button>
     </fieldset>
   </form>
 
-  <div class="table-responsive">
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="contact-table-caption">
   <table>
-    <caption>Kontaktní zprávy</caption>
+    <caption id="contact-table-caption">Kontaktní zprávy: <?= $pagination['offset'] + 1 ?> až <?= $pagination['offset'] + count($messageRows) ?> z <?= $pagination['total'] ?></caption>
     <thead>
       <tr>
-        <th scope="col"><label for="contact-check-all" class="sr-only">Vybrat všechny kontaktní zprávy</label><input type="checkbox" id="contact-check-all" form="contact-bulk-form"></th>
+        <th scope="col">Výběr <span id="contact-check-control" hidden><label for="contact-check-all" class="sr-only">Vybrat všechny kontaktní zprávy na této stránce</label><input type="checkbox" id="contact-check-all" form="contact-bulk-form" aria-describedby="contact-selection-help"></span></th>
         <th scope="col">Reference a téma</th>
         <th scope="col">Od</th>
         <th scope="col">Předmět a zpráva</th>
@@ -222,7 +188,7 @@ adminHeader('Kontakt');
     <tbody>
       <?php foreach ($messageRows as $message): ?>
         <?php
-        $messageId = (int)$message['id'];
+          $messageId = (int)$message['id'];
           $deleteConfirmField = 'confirm_contact_delete_' . $messageId;
           $deleteConfirmId = 'confirm-contact-delete-' . $messageId;
           $deleteReviewId = 'contact-delete-review-' . $messageId;
@@ -232,7 +198,8 @@ adminHeader('Kontakt');
           ?>
         <tr>
           <td>
-            <label for="contact-message-select-<?= (int)$message['id'] ?>" class="sr-only">Vybrat zprávu od <?= h((string)$message['sender_email']) ?></label>
+            <label for="contact-message-select-<?= (int)$message['id'] ?>" class="sr-only">Vybrat zprávu č. <?= $messageId ?> od <?= h((string)$message['sender_email']) ?></label>
+            <input type="hidden" name="inbox_revision[<?= $messageId ?>]" value="<?= (int)$message['inbox_revision'] ?>" form="contact-bulk-form">
             <input type="checkbox" id="contact-message-select-<?= (int)$message['id'] ?>" name="ids[]" value="<?= (int)$message['id'] ?>" form="contact-bulk-form">
           </td>
           <td>
@@ -260,49 +227,38 @@ adminHeader('Kontakt');
             </strong>
           </td>
           <td class="actions">
-            <a href="<?= h((string)$message['detail_href']) ?>" class="btn">Zobrazit detail</a>
-            <?php if ($message['normalized_status'] !== 'read'): ?>
-              <form method="post" action="<?= BASE_URL ?>/admin/contact_action.php">
-                <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
-                <input type="hidden" name="id" value="<?= (int)$message['id'] ?>">
-                <input type="hidden" name="action" value="read">
-                <input type="hidden" name="redirect" value="<?= h($currentRedirect) ?>">
-                <button type="submit" class="btn">Označit jako přečtené</button>
-              </form>
-            <?php endif; ?>
-            <?php if ($message['normalized_status'] !== 'handled'): ?>
-              <form method="post" action="<?= BASE_URL ?>/admin/contact_action.php">
-                <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
-                <input type="hidden" name="id" value="<?= (int)$message['id'] ?>">
-                <input type="hidden" name="action" value="handled">
-                <input type="hidden" name="redirect" value="<?= h($currentRedirect) ?>">
-                <button type="submit" class="btn">Označit jako vyřízené</button>
-              </form>
-            <?php endif; ?>
-            <?php if ($message['normalized_status'] !== 'new'): ?>
-              <form method="post" action="<?= BASE_URL ?>/admin/contact_action.php">
-                <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
-                <input type="hidden" name="id" value="<?= (int)$message['id'] ?>">
-                <input type="hidden" name="action" value="new">
-                <input type="hidden" name="redirect" value="<?= h($currentRedirect) ?>">
-                <button type="submit" class="btn">Označit jako nové</button>
-              </form>
-            <?php endif; ?>
+            <a href="<?= h((string)$message['detail_href']) ?>" class="btn">Zobrazit detail<span class="sr-only"> zprávy č. <?= $messageId ?>: <?= h($message['subject']) ?></span></a>
+            <?php foreach (['new' => 'Označit jako nové', 'read' => 'Označit jako přečtené', 'handled' => 'Označit jako vyřízené'] as $actionKey => $actionLabel): ?>
+              <?php if ($actionKey !== $message['normalized_status']): ?>
+                <form method="post" action="<?= BASE_URL ?>/admin/contact_action.php">
+                  <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
+                  <input type="hidden" name="id" value="<?= $messageId ?>">
+                  <input type="hidden" name="inbox_revision" value="<?= (int)$message['inbox_revision'] ?>">
+                  <input type="hidden" name="action" value="<?= h($actionKey) ?>">
+                  <input type="hidden" name="redirect" value="<?= h($currentRedirect) ?>">
+                  <fieldset class="admin-inline-fieldset">
+                    <legend class="sr-only">Stav zprávy č. <?= $messageId ?></legend>
+                    <button type="submit" class="btn"><?= h($actionLabel) ?><span class="sr-only">: zpráva č. <?= $messageId ?></span></button>
+                  </fieldset>
+                </form>
+              <?php endif; ?>
+            <?php endforeach; ?>
             <form method="post" action="<?= BASE_URL ?>/admin/contact_action.php" id="contact-delete-form-<?= $messageId ?>" class="admin-inline-form" novalidate
                   data-confirm="Smazat tuto kontaktní zprávu trvale?"<?= $deleteHasError ? ' aria-describedby="contact-delete-form-error"' : '' ?>>
               <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
               <input type="hidden" name="id" value="<?= $messageId ?>">
               <input type="hidden" name="action" value="delete">
+              <input type="hidden" name="inbox_revision" value="<?= (int)$message['inbox_revision'] ?>">
               <input type="hidden" name="redirect" value="<?= h($currentRedirect) ?>">
               <fieldset class="admin-inline-fieldset">
                 <legend class="sr-only">Trvalé smazání kontaktní zprávy <?= h(trim((string)($message['reference_code'] ?? '')) !== '' ? (string)$message['reference_code'] : (string)$message['subject']) ?></legend>
                 <p id="<?= h($deleteReviewId) ?>" class="field-help field-help--flush">Odstraní zprávu, referenci, kontaktní údaje odesílatele a uloženou odpověď. Akci nelze vrátit.</p>
                 <label for="<?= h($deleteConfirmId) ?>" class="admin-checkbox-label">
                   <input type="checkbox" id="<?= h($deleteConfirmId) ?>" name="<?= h($deleteConfirmField) ?>" value="1" required aria-required="true"<?= adminFieldAttributes($deleteConfirmField, $deleteErrorFields, [], [$deleteReviewId], $deleteFieldErrorId) ?>>
-                  Potvrzuji trvalé smazání této kontaktní zprávy.
+                  Potvrzuji trvalé smazání zprávy č. <?= $messageId ?>.
                 </label>
                 <?php adminRenderFieldError($deleteConfirmField, $deleteErrorFields, [], 'Před trvalým smazáním potvrďte, že jste zkontrolovali zprávu a nevratnost akce.', $deleteFieldErrorId); ?>
-                <button type="submit" class="btn btn-danger">Smazat</button>
+                <button type="submit" class="btn btn-danger">Smazat<span class="sr-only"> zprávu č. <?= $messageId ?></span></button>
               </fieldset>
             </form>
           </td>
@@ -311,23 +267,23 @@ adminHeader('Kontakt');
     </tbody>
   </table>
   </div>
-  <div class="table-note" aria-hidden="true">Po výběru zpráv můžete použít hromadné akce nahoře.</div>
+  <div class="table-note"><a href="#contact-bulk-form">Zpět k hromadným akcím</a></div>
+  <?= renderPager($pagination['page'], $pagination['totalPages'], $listPath . '&', 'Stránkování kontaktních zpráv') ?>
 
   <script nonce="<?= cspNonce() ?>">
   (() => {
       const checkAll = document.getElementById('contact-check-all');
+      const confirmation = document.getElementById('confirm-contact-bulk-delete');
+      document.getElementById('contact-check-control').hidden = false;
       const checkboxes = Array.from(document.querySelectorAll('input[form="contact-bulk-form"][name="ids[]"]'));
       const actionButtons = Array.from(document.querySelectorAll('#contact-bulk-form .bulk-action-btn'));
       const status = document.querySelector('[data-selection-status="contact"]');
 
       const updateBulkUi = () => {
+          confirmation.checked = false;
           const selectedCount = checkboxes.filter((checkbox) => checkbox.checked).length;
           if (status) {
-              status.textContent = selectedCount === 0
-                  ? 'Zatím není vybraná žádná zpráva.'
-                  : (selectedCount === 1
-                      ? 'Vybraná je 1 zpráva.'
-                      : 'Vybrané jsou ' + selectedCount + ' zprávy.');
+              status.textContent = 'Počet vybraných zpráv: ' + selectedCount + '.';
           }
           actionButtons.forEach((button) => {
               button.disabled = selectedCount === 0;
@@ -349,6 +305,7 @@ adminHeader('Kontakt');
           checkbox.addEventListener('change', updateBulkUi);
       });
 
+      window.addEventListener('pageshow', updateBulkUi);
       updateBulkUi();
   })();
   </script>

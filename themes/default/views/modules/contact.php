@@ -30,7 +30,7 @@ $fieldAttributes = static function (string $key, array $extraDescriptions = []) 
 <div class="auth-shell">
   <section class="surface surface--narrow" aria-labelledby="contact-title">
     <p class="section-kicker">Spojte se s námi</p>
-    <h1 id="contact-title" class="section-title section-title--hero">Kontakt</h1>
+    <h1 id="contact-title" class="section-title section-title--hero" tabindex="-1">Kontakt</h1>
     <p class="section-subtitle">Pošlete nám zprávu, dotaz nebo zpětnou vazbu. Ozveme se vám na uvedený e-mail.</p>
 
     <?php if ($success): ?>
@@ -43,6 +43,7 @@ $fieldAttributes = static function (string $key, array $extraDescriptions = []) 
           <p><?= h((string)$error) ?> Zprávu znovu neodesílejte; správce ji má uloženou v administraci.</p>
         <?php endforeach; ?>
       </div>
+      <p><a href="<?= h(BASE_URL . '/contact/index.php') ?>">Napsat další zprávu</a></p>
     <?php else: ?>
       <?php if (!empty($errors)): ?>
         <div id="form-errors" class="status-message status-message--error" role="alert" aria-atomic="true" aria-labelledby="contact-errors-heading">
@@ -59,7 +60,7 @@ $fieldAttributes = static function (string $key, array $extraDescriptions = []) 
         </div>
       <?php endif; ?>
 
-      <form method="post" novalidate class="form-stack"<?php if (!empty($errors)): ?> aria-describedby="form-errors"<?php endif; ?>>
+      <form method="post" action="<?= h(BASE_URL . '/contact/index.php#contact-title') ?>" novalidate class="form-stack"<?php if (!empty($errors)): ?> aria-describedby="form-errors"<?php endif; ?>>
         <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
         <?= honeypotField() ?>
 
@@ -83,7 +84,8 @@ $fieldAttributes = static function (string $key, array $extraDescriptions = []) 
           <?php if ($topics !== []): ?>
             <div class="field">
               <label for="topic_id">Téma dotazu <span aria-hidden="true">*</span></label>
-              <select id="topic_id" name="topic_id" class="form-control" required aria-required="true"<?= $fieldAttributes('topic_id') ?>>
+              <?php $topicHelp = array_filter($topics, static fn (array $topic): bool => trim((string)($topic['description'] ?? '')) !== ''); ?>
+              <select id="topic_id" name="topic_id" class="form-control" required aria-required="true"<?= $fieldAttributes('topic_id', $topicHelp ? ['contact-topic-help'] : []) ?>>
                 <option value="">Vyberte téma</option>
                 <?php foreach ($topics as $topic): ?>
                   <?php $topicId = (string)(int)($topic['id'] ?? 0); ?>
@@ -93,11 +95,13 @@ $fieldAttributes = static function (string $key, array $extraDescriptions = []) 
                 <?php endforeach; ?>
               </select>
               <?php if (isset($fieldErrors['topic_id'])): ?><small id="<?= h($fieldErrorId('topic_id')) ?>" class="field-help field-error"><?= h((string)$fieldErrors['topic_id']) ?></small><?php endif; ?>
-              <?php foreach ($topics as $topic): ?>
-                <?php if (trim((string)($topic['description'] ?? '')) !== ''): ?>
-                  <small class="field-help"><?= h((string)$topic['name']) ?>: <?= h((string)$topic['description']) ?></small>
-                <?php endif; ?>
-              <?php endforeach; ?>
+              <?php if ($topicHelp): ?>
+                <ul id="contact-topic-help" class="field-help">
+                  <?php foreach ($topicHelp as $topic): ?>
+                    <li><?= h((string)$topic['name']) ?>: <?= h((string)$topic['description']) ?></li>
+                  <?php endforeach; ?>
+                </ul>
+              <?php endif; ?>
             </div>
           <?php endif; ?>
 

@@ -976,6 +976,29 @@ assert_equals(
     str_replace(BASE_URL, '', blogTagFeedPath($taxonomyFeedBlog, ['slug' => 'NVDA tip'])),
     'tag feed path keeps canonical blog and tag scope'
 );
+test_section('Contact inbox revisions and replies');
+assert_equals([2 => 1, 5 => 3], contactInboxSelection(['5', '2'], [5 => '3', 2 => '1']), 'sort selected inbox revisions by ID');
+foreach ([[2, 2], [2, '5x'], [2, true], [[2]], ['+2'], [0], [1], '2'] as $invalidInboxIds) {
+    assert_equals([], contactInboxSelection($invalidInboxIds, [2 => 1, 5 => 3]), 'refuse malformed or incomplete selection');
+}
+foreach ([0, '1x', false, [1], null, '-1'] as $invalidRevision) {
+    assert_equals([], contactInboxSelection([2], [2 => $invalidRevision]), 'refuse invalid revision');
+}
+assert_equals([], contactInboxSelection(range(1, 21), array_fill(1, 21, 1)), 'do not act on more than one inbox page');
+assert_equals([], contactReplyErrors(str_repeat('ř', 255), str_repeat('a', 65535)), 'reply fits varchar characters and text bytes');
+assert_true(isset(contactReplyErrors("A\nB", 'Text')['reply_subject']), 'reject multiline subject before delivery');
+assert_true(isset(contactReplyErrors(str_repeat('ř', 256), 'Text')['reply_subject']), 'reject overlong subject');
+assert_true(isset(contactReplyErrors('A', str_repeat('ř', 32768))['reply_message']), 'reject overlong message before delivery');
+assert_equals('', contactTopicSelectionError([], null, false), 'a site without topics accepts a message without a topic');
+assert_true(str_contains(contactTopicSelectionError([], 2, true), 'znovu odeslat bez tématu'), 'never silently reroute a message after removal of the last topic');
+assert_equals('', contactTopicSelectionError([['id' => '2']], 2, true), 'topic selection accepts PDO string IDs');
+assert_true(str_contains(contactTopicSelectionError([['id' => 3]], 2, true), 'jiné téma'), 'ask for a new selection when another topic remains');
+
+foreach (['admin/login.php' => 1, 'admin/login_2fa.php' => 1, 'install.php' => 1, 'migrate.php' => 2] as $skipPath => $expectedTargets) {
+    $skipSource = (string)file_get_contents(dirname(__DIR__) . '/' . $skipPath);
+    assert_equals($expectedTargets, substr_count($skipSource, 'href="#obsah"'), $skipPath . ' has a skip link for each layout');
+    assert_equals($expectedTargets, preg_match_all('~<main\b(?=[^>]*\bid="obsah")(?=[^>]*\btabindex="-1")[^>]*>~', $skipSource), $skipPath . ' skip target can receive focus without an extra tab stop');
+}
 assert_equals('technicka-podpora', contactTopicSlug('Technická podpora'), 'contact topic slug normalizes Czech diacritics');
 assert_equals(
     'KNT-20260401-AB12',

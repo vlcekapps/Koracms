@@ -215,6 +215,14 @@ Poznámka k `3.3.3` a `3.3.4` z 2026-07-13: odeslání individuální e-mailové
 
 Procesní poznámka z 2026-07-10: retrospektiva Podcastů odhalila, že nové formuláře mohly projít běžnými testy bez současného ACR rozhodnutí. Nový conformance audit a jeho negativní selftest nyní reprodukují právě tento drift a blokují citlivou změnu bez úpravy hlavních accessibility dokumentů nebo záznamu v `a11y-impact-decisions.md` a bez automatizovaného důkazu.
 
+## Přeskočení na obsah (2026-12-22)
+
+RC2-167 (2.4.1, 2.4.3, 2.4.7): ve výchozí šabloně, administraci, přihlášení, 2FA, instalaci a migraci přijímá hlavní obsah fokus bez další zastávky v pořadí klávesy Tab. V místním vestavěném prohlížeči po Enter na odkazu ověřen aktivní prvek `main#obsah` na Kontaktu a přihlášení. Na Kontaktu bez témat při šířce 320 CSS px další Tab vybral pole jména s viditelným obrysem a stránka neměla vodorovný přesah. Regrese: `rc2_contact_inbox_http`, `contact_topics_and_reply_http`, jednotkové kontroly samostatných obrazovek. Nejde o zkoušku s NVDA ani o ověření všech šablon.
+
+## Kontakt a zpracování zpráv (2026-12-22)
+
+RC2-160 až RC2-166: vazby nápovědy, viditelné popisky, pojmenované tabulky a navigace, kontext opakovaných akcí (1.3.1, 2.4.4, 2.4.6, 4.1.2). Explicitní změna stavu, zachování návrhu, potvrzení smazání a odeslání, hlášení konfliktu a počtu vybraných řádků (3.3.1 až 3.3.4, 4.1.3). Automatické pokrytí v [příloze Kontakt](modules/contact.md). Ruční ověření klávesnice, reflow a výstupu odečítače zůstává otevřené.
+
 ## Diskuse a moderace komentářů (2026-12-22)
 
 RC2-154 až RC2-159: nadpis diskuse a odkaz na formulář, popsaná navigace po stránkách, název a rozsah tabulky, čísla komentářů v popiscích a návrat k akcím (1.3.1, 2.4.1, 2.4.4, 2.4.6, 4.1.2). Chyba délky u pole, vysvětlení nedostupnosti článku, samostatné potvrzení trvalého smazání, zastavení zastaralé dávky a zpráva o výsledku (3.3.1, 3.3.2, 3.3.3, 3.3.4, 4.1.3).

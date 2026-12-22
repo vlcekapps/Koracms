@@ -134,35 +134,107 @@ function newsletterSubscriberCounts(PDO $pdo): array
     return $counts;
 }
 
-function setContactMessageStatus(PDO $pdo, int $messageId, string $status): bool
+const CONTACT_INBOX_PAGE_SIZE = 20;
+
+/** @return array<int,int> Message ID to displayed revision, in lock order. */
+function contactInboxSelection(mixed $ids, mixed $revisions): array
 {
-    $normalizedStatus = normalizeMessageStatus($status);
-
-    try {
-        $stmt = $pdo->prepare(
-            "UPDATE cms_contact
-             SET status = ?, is_read = ?, updated_at = CURRENT_TIMESTAMP
-             WHERE id = ?"
-        );
-        $stmt->execute([$normalizedStatus, messageStatusReadValue($normalizedStatus), $messageId]);
-        if ($stmt->rowCount() > 0) {
-            return true;
-        }
-    } catch (\PDOException $e) {
-        try {
-            $stmt = $pdo->prepare("UPDATE cms_contact SET is_read = ? WHERE id = ?");
-            $stmt->execute([messageStatusReadValue($normalizedStatus), $messageId]);
-            if ($stmt->rowCount() > 0) {
-                return true;
-            }
-        } catch (\PDOException $fallbackError) {
-            return false;
-        }
+    if (!is_array($ids) || !is_array($revisions) || count($ids) > CONTACT_INBOX_PAGE_SIZE) {
+        return [];
     }
+    $positive = static function (mixed $value): int {
+        if ((!is_string($value) && !is_int($value)) || !ctype_digit((string)$value)) {
+            return 0;
+        }
+        return (int)filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    };
+    $selection = [];
+    foreach ($ids as $raw) {
+        $id = $positive($raw);
+        $revision = $positive($revisions[$id] ?? null);
+        if (!$id || !$revision || isset($selection[$id])) {
+            return [];
+        }
+        $selection[$id] = $revision;
+    }
+    ksort($selection, SORT_NUMERIC);
+    return $selection;
+}
 
-    $exists = $pdo->prepare("SELECT COUNT(*) FROM cms_contact WHERE id = ?");
-    $exists->execute([$messageId]);
-    return (int)$exists->fetchColumn() > 0;
+/**
+ * A stale selection must never delete or change just the remaining messages.
+ * @param array<int,int> $selection
+ * @return int|null Number changed, or null if the whole operation was refused.
+ */
+function applyContactInboxAction(PDO $pdo, array $selection, string $action): ?int
+{
+    if (!$selection || count($selection) > CONTACT_INBOX_PAGE_SIZE
+        || ($action !== 'delete' && !isset(messageStatusDefinitions()[$action]))) {
+        return null;
+    }
+    $ids = array_keys($selection);
+    $marks = implode(',', array_fill(0, count($ids), '?'));
+    try {
+        $pdo->beginTransaction();
+        $check = $pdo->prepare("SELECT id, inbox_revision, status FROM cms_contact WHERE id IN ({$marks}) ORDER BY id FOR UPDATE");
+        $check->execute($ids);
+        $rows = $check->fetchAll(PDO::FETCH_ASSOC);
+        if (count($rows) !== count($selection)) {
+            $pdo->rollBack();
+            return null;
+        }
+        $changed = [];
+        foreach ($rows as $row) {
+            $id = (int)$row['id'];
+            if (($selection[$id] ?? null) !== (int)$row['inbox_revision']) {
+                $pdo->rollBack();
+                return null;
+            }
+            if ($action !== $row['status']) {
+                $changed[] = $id;
+            }
+        }
+        if ($changed !== []) {
+            $marks = implode(',', array_fill(0, count($changed), '?'));
+            if ($action === 'delete') {
+                $write = $pdo->prepare("DELETE FROM cms_contact WHERE id IN ({$marks})");
+                $write->execute($changed);
+            } else {
+                $write = $pdo->prepare("UPDATE cms_contact SET status = ?, is_read = ?, inbox_revision = inbox_revision + 1
+                    WHERE id IN ({$marks})");
+                $write->execute([$action, messageStatusReadValue($action), ...$changed]);
+            }
+            if ($write->rowCount() !== count($changed)) {
+                $pdo->rollBack();
+                return null;
+            }
+        }
+        $pdo->commit();
+        return count($changed);
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        koraLog('warning', 'contact inbox update failed', ['action' => $action, 'code' => $e->getCode()]);
+        return null;
+    }
+}
+
+/** @return array{reply_subject?:string,reply_message?:string} */
+function contactReplyErrors(string $subject, string $body): array
+{
+    $errors = [];
+    if ($subject === '') {
+        $errors['reply_subject'] = 'Zadejte předmět odpovědi, aby příjemce poznal, k jaké zprávě se vracíte.';
+    } elseif (mb_strlen($subject) > 255 || preg_match('/[\r\n\x00]/', $subject)) {
+        $errors['reply_subject'] = 'Zadejte předmět na jednom řádku, nejvýše 255 znaků.';
+    }
+    if ($body === '') {
+        $errors['reply_message'] = 'Doplňte text odpovědi. Nestačí prázdná zpráva.';
+    } elseif (strlen($body) > 65535) {
+        $errors['reply_message'] = 'Odpověď je příliš dlouhá. Zkraťte ji nebo rozdělte do více zpráv.';
+    }
+    return $errors;
 }
 
 function contactTopicSlug(string $value): string
@@ -238,6 +310,23 @@ function contactTopicById(PDO $pdo, int $topicId, bool $activeOnly = true): ?arr
 function contactTopicsRequireSelection(PDO $pdo): bool
 {
     return contactTopics($pdo, true) !== [];
+}
+
+/** @param list<array<string,mixed>> $topics */
+function contactTopicSelectionError(array $topics, ?int $topicId, bool $submitted): string
+{
+    if ($topics === []) {
+        return $submitted ? 'Zvolené téma už není dostupné. Zprávu jsme neodeslali. Můžete ji znovu odeslat bez tématu.' : '';
+    }
+    if ($topicId === null) {
+        return 'Vyberte téma dotazu.';
+    }
+    foreach ($topics as $topic) {
+        if ((int)$topic['id'] === $topicId) {
+            return '';
+        }
+    }
+    return 'Zvolené téma už není dostupné. Vyberte jiné téma.';
 }
 
 /**

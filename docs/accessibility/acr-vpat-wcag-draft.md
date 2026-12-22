@@ -186,6 +186,10 @@ Additional `3.3.3` and `3.3.4` ACR evidence, 2026-07-13: individual outbound rep
 
 Process evidence, 2026-07-10: a retrospective found that earlier podcast expansion commits added accessibility-sensitive forms and ordinary automated tests without a contemporaneous ACR impact record. `build/accessibility_conformance_audit.php` now validates all 55 A/AA rows, matrix/ACR status parity, partial-status traceability, report metadata and change impact. Its negative selftest reproduces a podcast form change with automated evidence but no accessibility review and requires the change to fail. A no-status-change decision must be recorded in `a11y-impact-decisions.md`.
 
+## Doplnění důkazů 2026-12-22: Kontakt
+
+RC2-160 až RC2-166: zachování textu po zrušení tématu, samostatné potvrzení odeslání, ovladatelné tabulky a výběr zpráv, oddělené nevratné akce, ochrana rozepsané odpovědi při konfliktu. [Důkazy a omezení](modules/contact.md). Automatické kontroly nenahrazují ruční zkoušky a nemění hodnocení shody celého produktu.
+
 ## Doplnění důkazů 2026-12-22: diskuse a moderace
 
 RC2-154 až RC2-159: veřejná diskuse má pojmenované stránkování a odkaz na formulář. Moderátor rozliší akce podle čísla komentáře i u stejných autorů a u neveřejného článku dostane vysvětlení místo nefunkčního odkazu. Formulář odděluje nevratné smazání a při konfliktu odmítne celou dávku. Automatické důkazy a omezení: [Blog](modules/blog.md). Bez ruční zkoušky s odečítačem a při zvětšení se hodnocení shody produktu nemění.

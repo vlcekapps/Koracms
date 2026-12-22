@@ -3751,8 +3751,11 @@ foreach ($pages as $page) {
     }
 
     if ($page['label'] === 'admin_contact_message') {
-        if (!str_contains($result['body'], 'Označit jako nové')) {
-            $issues[] = 'admin contact detail is missing "mark as new" action label';
+        $unchanged = $pdo->prepare("SELECT COUNT(*) FROM cms_contact WHERE id = ? AND status = 'new' AND is_read = 0 AND inbox_revision = 1");
+        $unchanged->execute([$contactMessageId]);
+        if ((int)$unchanged->fetchColumn() !== 1 || !str_contains($result['body'], 'Označit jako přečtené')
+            || !str_contains($result['body'], 'name="action" value="read"') || str_contains($result['body'], 'name="action" value="new"')) {
+            $issues[] = 'New contact detail must stay unread until the moderator explicitly marks it read.';
         }
         if (str_contains($result['body'], 'Vrátit jako nové')) {
             $issues[] = 'admin contact detail still contains outdated "return as new" wording';
@@ -11864,7 +11867,7 @@ $adminBulkSelectLabelExpectations = [
     'admin/board.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
     'admin/chat.php' => ['<label for="chat-check-all" class="sr-only">Vybrat všechny chat zprávy</label><input type="checkbox" id="chat-check-all" form="chat-bulk-form">'],
     'admin/comments.php' => ['<label for="check-all" class="sr-only">Vybrat všechny komentáře na této stránce</label><input type="checkbox" id="check-all" form="bulk-form" aria-describedby="comment-selection-help">', 'id="comment-selection-help"'],
-    'admin/contact.php' => ['<label for="contact-check-all" class="sr-only">Vybrat všechny kontaktní zprávy</label><input type="checkbox" id="contact-check-all" form="contact-bulk-form">'],
+    'admin/contact.php' => ['<label for="contact-check-all" class="sr-only">Vybrat všechny kontaktní zprávy na této stránce</label><input type="checkbox" id="contact-check-all" form="contact-bulk-form" aria-describedby="contact-selection-help">', 'id="contact-selection-help"'],
     'admin/downloads.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
     'admin/events.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
     'admin/faq.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
@@ -11919,7 +11922,7 @@ $adminBulkRowLabelExpectations = [
     'admin/board.php' => ['<label for="board-document-select-<?= (int)$document[\'id\'] ?>" class="sr-only">Vybrat', '<input type="checkbox" id="board-document-select-<?= (int)$document[\'id\'] ?>" name="ids[]"'],
     'admin/chat.php' => ['<label for="chat-message-select-<?= (int)$message[\'id\'] ?>" class="sr-only">Vybrat chat zprávu od', '<input type="checkbox" id="chat-message-select-<?= (int)$message[\'id\'] ?>" name="ids[]"'],
     'admin/comments.php' => ['<label for="comment-select-<?= (int)$comment[\'id\'] ?>" class="sr-only">Vybrat komentář č. <?= $commentId ?> od <?= h($comment[\'author_name\']) ?>', '<input type="checkbox" id="comment-select-<?= (int)$comment[\'id\'] ?>" name="ids[]"'],
-    'admin/contact.php' => ['<label for="contact-message-select-<?= (int)$message[\'id\'] ?>" class="sr-only">Vybrat zprávu od', '<input type="checkbox" id="contact-message-select-<?= (int)$message[\'id\'] ?>" name="ids[]"'],
+    'admin/contact.php' => ['<label for="contact-message-select-<?= (int)$message[\'id\'] ?>" class="sr-only">Vybrat zprávu č. <?= $messageId ?> od', '<input type="checkbox" id="contact-message-select-<?= (int)$message[\'id\'] ?>" name="ids[]"'],
     'admin/downloads.php' => ['<label for="download-select-<?= (int)$download[\'id\'] ?>" class="sr-only">Vybrat', '<input type="checkbox" id="download-select-<?= (int)$download[\'id\'] ?>" name="ids[]"'],
     'admin/events.php' => ['<label for="event-select-<?= (int)$event[\'id\'] ?>" class="sr-only">Vybrat', '<input type="checkbox" id="event-select-<?= (int)$event[\'id\'] ?>" name="ids[]"'],
     'admin/faq.php' => ['<label for="faq-select-<?= (int)$faq[\'id\'] ?>" class="sr-only">Vybrat', '<input type="checkbox" id="faq-select-<?= (int)$faq[\'id\'] ?>" name="ids[]"'],
@@ -15802,7 +15805,7 @@ foreach ([
     ],
     'contact admin reflow anchors' => [
         $adminMobileContactSource,
-        ['<div class="table-responsive">', '<caption>Kontaktní zprávy</caption>', 'class="actions"'],
+        ['<div class="table-responsive" role="region" tabindex="0" aria-labelledby="contact-table-caption">', '<caption id="contact-table-caption">Kontaktní zprávy:', 'class="actions"'],
     ],
     'chat admin reflow anchors' => [
         $adminMobileChatSource,
@@ -16063,12 +16066,14 @@ foreach ([
     'form submission reply detail' => $formSubmissionDetailSource,
 ] as $adminReplyDetailLabel => $adminReplyDetailSource) {
     foreach ([
-        '$replyStatus = trim((string)($_GET[\'reply\'] ?? \'\'));',
+        $adminReplyDetailLabel === 'contact reply detail' ? '$replyStatus = is_string($_GET[\'reply\']' : '$replyStatus = trim((string)($_GET[\'reply\'] ?? \'\'));',
         'adminReplyFlashPull(',
         '\'confirm_required\' =>',
-        '$replyHasFormError = in_array($replyStatus, [\'invalid\', \'confirm_required\', \'failed\'], true);',
-        '\'reply_subject\' => \'Zadejte předmět odpovědi, aby příjemce poznal,',
-        '\'reply_message\' => \'Doplňte text odpovědi. Nestačí prázdná zpráva.\',',
+        $adminReplyDetailLabel === 'contact reply detail'
+            ? '$replyHasFormError = in_array($replyStatus, [\'invalid\', \'confirm_required\', \'failed\', \'conflict\', \'uncertain\'], true);'
+            : '$replyHasFormError = in_array($replyStatus, [\'invalid\', \'confirm_required\', \'failed\'], true);',
+        $adminReplyDetailLabel === 'contact reply detail' ? 'contactReplyErrors($replySubjectValue, $replyMessageValue)' : '\'reply_subject\' => \'Zadejte předmět odpovědi, aby příjemce poznal,',
+        $adminReplyDetailLabel === 'contact reply detail' ? 'name="inbox_revision"' : '\'reply_message\' => \'Doplňte text odpovědi. Nestačí prázdná zpráva.\',',
         'class="error" role="alert" aria-atomic="true">Odpověď nejde odeslat',
         'novalidate<?= $replyHasFormError',
         'required aria-required="true"',
@@ -19146,15 +19151,43 @@ if (!str_contains($contactOverviewSource, "\$deleteConfirmField = 'confirm_conta
 }
 if (!str_contains($contactActionSource, "\$confirmFieldName = 'confirm_contact_delete_' . \$messageId;")
     || !str_contains($contactActionSource, "'error' => 'contact_delete_confirm_required'")
-    || !str_contains($contactActionSource, "internalRedirectTarget(trim((string)(\$_POST['success_redirect']")
+    || !str_contains($contactActionSource, "internalRedirectTarget(is_string(\$_POST['success_redirect']")
     || !str_contains($contactActionSource, "logAction('contact_delete', \"id={\$messageId}\")")
-    || !str_contains($contactBulkSource, "isset(\$_POST['confirm_contact_bulk_delete'])")
+    || !str_contains($contactBulkSource, "(\$_POST['confirm_contact_bulk_delete'] ?? null) !== '1'")
     || !str_contains($contactBulkSource, "'error' => 'contact_bulk_delete_confirm_required'")
     || !str_contains($contactBulkSource, "logAction('contact_bulk_delete'")
-    || !str_contains($contactDeleteSource, "\$confirmFieldName = 'confirm_contact_delete_' . \$messageId;")
-    || !str_contains($contactDeleteSource, "'error' => 'contact_delete_confirm_required'")
-    || !str_contains($contactDeleteSource, 'internalRedirectTarget(')) {
+    || !str_contains($contactDeleteSource, "\$_POST['action'] = 'delete'")
+    || !str_contains($contactDeleteSource, "require __DIR__ . '/contact_action.php'")) {
     $adminFieldErrorIssues[] = 'contact message delete handlers are missing server-side review-and-confirm or redirect guardrails';
+}
+foreach ([$contactActionSource, $contactBulkSource, $contactReplySource] as $handler) {
+    foreach (["requireHttpMethods(['POST'])", "requireModuleEnabled('contact')", "requireCapability('messages_manage'", 'verifyCsrf();', 'internalRedirectTarget(', 'inbox_revision'] as $guard) {
+        if (!str_contains($handler, $guard)) {
+            $adminFieldErrorIssues[] = 'Missing contact inbox guard: ' . $guard;
+        }
+    }
+}
+foreach ([
+    'admin/contact.php' => ['CONTACT_INBOX_PAGE_SIZE', 'renderPager(', 'aria-labelledby="contact-search-label"', 'confirmation.checked = false', 'href="#contact-bulk-form"'],
+    'admin/contact_message.php' => ['aria-labelledby="contact-detail-caption"', 'name="inbox_revision"', 'contactReplyErrors('],
+    'lib/messages.php' => ['ORDER BY id FOR UPDATE', 'inbox_revision = inbox_revision + 1', 'strlen($body) > 65535', 'Zadejte předmět odpovědi', 'Doplňte text odpovědi'],
+    'contact/index.php' => ['contact_receipts', 'private, no-store', '303);'],
+    'install.php' => ['inbox_revision', 'idx_cms_contact_inbox'],
+    'migrate.php' => ['cms_contact.inbox_revision', 'idx_cms_contact_inbox'],
+] as $file => $fragments) {
+    $source = (string)file_get_contents(dirname(__DIR__) . '/' . $file);
+    foreach ($fragments as $fragment) {
+        if (!str_contains($source, $fragment)) {
+            $adminFieldErrorIssues[] = 'Contact inbox: ' . $file . ' missing ' . $fragment;
+        }
+    }
+}
+if (str_contains($contactMessageDetailSource, 'setContactMessageStatus(')
+    || !str_contains($contactReplySource, 'WHERE id = ? AND inbox_revision = ?')
+    || !str_contains($contactReplySource, '$reserve->rowCount() === 1')
+    || strpos($contactReplySource, '$reserve->rowCount() === 1') > strpos($contactReplySource, 'sendContactReply(')
+    || str_contains($contactReplySource, ';recipient=')) {
+    $adminFieldErrorIssues[] = 'Contact inbox must be read-only on GET and reserve a revision before mailing without logging the address.';
 }
 if (!str_contains($chatOverviewSource, 'name="confirm_chat_bulk_delete"')
     || !str_contains($chatOverviewSource, 'id="chat-bulk-delete-form-error" class="error" role="alert" aria-atomic="true"')

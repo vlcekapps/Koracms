@@ -505,6 +505,160 @@ function rc2GalleryFileHttpChecks(PDO $pdo, string $baseUrl, array $adminSession
 }
 
 /** @return list<string> */
+function rc2ContactInboxHttpChecks(PDO $pdo, string $baseUrl): array
+{
+    $issues = [];
+    $check = static function (bool $ok, string $message) use (&$issues): void {
+        if (!$ok) {
+            $issues[] = $message;
+        }
+    };
+    $root = $baseUrl . BASE_URL . '/admin/';
+    $prefix = 'rc2-inbox-' . bin2hex(random_bytes(5));
+    $email = $prefix . '@example.test';
+    $topic = $moderator = 0;
+    $settings = [];
+    try {
+        foreach (['module_contact' => '1', 'contact_email' => 'inbox@example.test'] as $name => $value) {
+            $settings[$name] = getSetting($name, '');
+            saveSetting($name, $value);
+        }
+        clearSettingsCache();
+        $pdo->prepare("INSERT INTO cms_users (email,password,first_name,last_name,role,is_superadmin,is_confirmed)
+            VALUES (?,?,'RC2','Inbox','moderator',0,1)")
+            ->execute([$email, password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT)]);
+        $moderator = (int)$pdo->lastInsertId();
+        $session = koraPrimeTestSession(['cms_logged_in' => true, 'cms_user_id' => $moderator,
+            'cms_user_role' => 'moderator', 'cms_superadmin' => false]);
+        $pdo->prepare('INSERT INTO cms_contact_topics (name,slug) VALUES (?,?)')->execute([$prefix, $prefix]);
+        $topic = (int)$pdo->lastInsertId();
+        $insert = $pdo->prepare("INSERT INTO cms_contact (sender_email,topic_id,subject,message,status,is_read,created_at)
+            VALUES (?,?,?,'Text',?,?,'2026-01-02 12:00:00')");
+        $ids = [];
+        for ($i = 1; $i <= 24; $i++) {
+            $insert->execute([$email, $i === 24 ? null : $topic, 'Dotaz [' . $i . ']', $i === 23 ? 'handled' : 'new', $i === 23 ? 1 : 0]);
+            $ids[$i] = (int)$pdo->lastInsertId();
+        }
+        $get = static fn (string $url): array => fetchUrl($root . $url, $session['cookie'], 0);
+        $path = 'contact.php?status=all&q=' . $prefix . '&topic_id=' . $topic;
+        $return = BASE_URL . '/admin/' . $path . '&strana=2';
+        $first = $get($path);
+        $last = $get($path . '&strana=2');
+        $check(str_contains($first['body'], '<main id="obsah" tabindex="-1">'), 'The admin skip link needs a focusable main landmark.');
+        $check(httpIntegrationStatusCode($first) === 200 && httpIntegrationHeaderContains($first, 'Cache-Control', 'no-store')
+            && str_contains($first['body'], 'Všechny (23)') && str_contains($first['body'], 'Nové (22)')
+            && str_contains($first['body'], 'contact.php?status=handled&amp;q=' . $prefix . '&amp;topic_id=' . $topic)
+            && str_contains($first['body'], 'Dotaz [3]') && !str_contains($first['body'], 'Dotaz [2]')
+            && !str_contains($first['body'], 'Dotaz [24]') && str_contains($last['body'], 'Dotaz [2]')
+            && str_contains($last['body'], 'Dotaz [23]') && str_contains($last['body'], 'value="' . h($return) . '"')
+            && str_contains($last['body'], 'Stránkování kontaktních zpráv')
+            && str_contains($last['body'], 'aria-labelledby="contact-table-caption"')
+            && str_contains($last['body'], 'href="#contact-bulk-form"')
+            && !preg_match('~<button[^>]*bulk-action-btn[^>]*disabled~', $last['body']),
+            'Inbox must preserve the filtered counts, sort order, page, labels and no-script actions.');
+        $id = $ids[1];
+        $detail = 'contact_message.php?id=' . $id . '&redirect=' . rawurlencode($return);
+        $self = BASE_URL . '/admin/' . $detail;
+        $states = static function () use ($pdo, $email): array {
+            $stmt = $pdo->prepare('SELECT id,status,is_read,inbox_revision,reply_body FROM cms_contact WHERE sender_email=? ORDER BY id');
+            $stmt->execute([$email]);
+            return array_column($stmt->fetchAll(PDO::FETCH_ASSOC), null, 'id');
+        };
+        $initial = $states();
+        $view = $get($detail);
+        $check(httpIntegrationStatusCode($view) === 200 && $states() === $initial
+            && str_contains($view['body'], 'href="' . h($return) . '"')
+            && str_contains($view['body'], 'aria-labelledby="contact-detail-caption"')
+            && extractHiddenInputValue($view['body'], 'inbox_revision') === '1', 'GET detail must not mark a message read.');
+        $post = static function (string $endpoint, array $fields) use ($session, $root, $return): array {
+            return postUrl($root . $endpoint, $fields + ['csrf_token' => $session['csrf'], 'redirect' => $return], $session['cookie'], 0);
+        };
+        foreach (['contact_action.php', 'contact_delete.php', 'contact_bulk.php', 'contact_reply.php'] as $route) {
+            $check(httpIntegrationStatusCode($get($route)) === 405, 'Contact action accepted GET: ' . $route);
+        }
+        $bulk = ['ids' => [$id, $ids[2]], 'inbox_revision' => [$id => 1, $ids[2] => 1], 'action' => 'handled'];
+        $invalid = requestRawUrl('POST', $root . 'contact_bulk.php', http_build_query(['csrf_token' => 'invalid'] + $bulk),
+            'application/x-www-form-urlencoded', $session['cookie'], 0);
+        $check(httpIntegrationStatusCode($invalid) === 403 && $states() === $initial, 'Invalid CSRF changed the inbox.');
+        $post('contact_bulk.php', ['ids' => [$id, $ids[2] . 'x']] + $bulk);
+        $check($states() === $initial, 'Partial malformed selection must not write.');
+        $post('contact_action.php', ['id' => $id, 'action' => 'read', 'inbox_revision' => 1]);
+        $readDetail = $get($detail);
+        $check(str_contains($readDetail['body'], 'Označit jako nové')
+            && str_contains($readDetail['body'], 'name="action" value="new"')
+            && !str_contains($readDetail['body'], 'name="action" value="read"'),
+            'Read messages must offer an explicit return to new.');
+        $post('contact_action.php', ['id' => $id, 'action' => 'new', 'inbox_revision' => 2]);
+        $get($detail);
+        $latest = $states();
+        $check($latest[$id]['status'] === 'new' && (int)$latest[$id]['is_read'] === 0 && (int)$latest[$id]['inbox_revision'] === 3,
+            'Mark as new must survive reopening and two updates in the same second.');
+        $post('contact_bulk.php', $bulk);
+        $post('contact_bulk.php', ['action' => 'delete', 'confirm_contact_bulk_delete' => '1'] + $bulk);
+        $post('contact_delete.php', ['id' => $id, 'confirm_contact_delete_' . $id => '1', 'inbox_revision' => 1]);
+        $check($states() === $latest, 'A stale row must abort the complete update or deletion.');
+        $bulk['inbox_revision'][$id] = 3;
+        $updated = $post('contact_bulk.php', $bulk);
+        $latest = $states();
+        $check(responseHasLocationHeader($updated['headers'], $return, $baseUrl)
+            && $latest[$id]['status'] === 'handled' && (int)$latest[$ids[2]]['is_read'] === 1
+            && (int)$latest[$id]['inbox_revision'] === 4, 'Current selection must update both rows and preserve the return page.');
+        $reply = ['id' => $id, 'subject' => 'Odpověď', 'message' => 'Odeslaná odpověď', 'redirect' => $self,
+            'inbox_revision' => 4, 'confirm_contact_reply_send_' . $id => '1'];
+        $invalidReply = $post('contact_reply.php', ['subject' => str_repeat('ř', 256)] + $reply);
+        $check(responseHasLocationHeader($invalidReply['headers'], $self . '&reply=invalid', $baseUrl)
+            && str_contains($get($detail . '&reply=invalid')['body'], 'nejvýše 255 znaků') && $states() === $latest,
+            'Overlong reply must have a field error before sending.');
+        $post('contact_reply.php', $reply);
+        $afterReply = $states();
+        $retry = $post('contact_reply.php', ['message' => 'Rozepsaný text z druhé karty'] + $reply);
+        $conflict = $get($detail . '&reply=conflict');
+        $log = $pdo->prepare("SELECT detail FROM cms_log WHERE action='contact_reply' AND user_id=?");
+        $log->execute([$moderator]);
+        $check($afterReply[$id]['reply_body'] === $reply['message'] && $states() === $afterReply
+            && $log->fetchAll(PDO::FETCH_COLUMN) === ['id=' . $id]
+            && responseHasLocationHeader($retry['headers'], $self . '&reply=conflict', $baseUrl)
+            && str_contains($conflict['body'], 'Zpráva se mezitím změnila.')
+            && str_contains($conflict['body'], 'Rozepsaný text z druhé karty</textarea>')
+            && !str_contains($conflict['body'], 'Odeslaná odpověď</textarea>'),
+            'Repeated reply must preserve the draft and avoid duplicate delivery, stored replies or logged addresses.');
+        saveSetting('contact_email', '');
+        clearSettingsCache();
+        $failed = $post('contact_reply.php', ['inbox_revision' => 5, 'message' => 'Neodeslaná odpověď'] + $reply);
+        $check(responseHasLocationHeader($failed['headers'], $self . '&reply=failed', $baseUrl)
+            && $states() === $afterReply && str_contains($get($detail . '&reply=failed')['body'], 'Neodeslaná odpověď</textarea>'),
+            'Delivery failure must roll back and retain a draft.');
+        $removed = $post('contact_topics.php', ['action' => 'delete', 'id' => $topic, 'confirm_contact_topic_delete_' . $topic => '1']);
+        $staleList = $get($path);
+        $post('contact_action.php', ['id' => $id, 'action' => 'new', 'inbox_revision' => 5]);
+        $detached = $states();
+        $check(responseHasLocationHeader($removed['headers'], BASE_URL . '/admin/contact_topics.php?ok=delete', $baseUrl)
+            && (int)$detached[$id]['inbox_revision'] === 6 && $detached[$id]['status'] === 'handled'
+            && (int)$detached[$ids[24]]['inbox_revision'] === 1
+            && str_contains($staleList['body'], 'aria-describedby="contact-topic-unavailable"')
+            && str_contains($staleList['body'], 'id="contact-topic-unavailable"')
+            && str_contains($staleList['body'], 'href="contact.php?status=all&amp;q=' . $prefix . '">Zrušit pouze filtr tématu')
+            && !str_contains($staleList['body'], 'Dotaz [24]'),
+            'Removing a topic must invalidate only attached revisions and offer a way out of the stale filter.');
+    } finally {
+        foreach ($settings as $key => $value) {
+            saveSetting($key, $value);
+        }
+        clearSettingsCache();
+        $pdo->prepare('DELETE FROM cms_contact WHERE sender_email = ?')->execute([$email]);
+        if ($topic) {
+            $pdo->prepare('DELETE FROM cms_contact_topics WHERE id = ?')->execute([$topic]);
+        }
+        if ($moderator) {
+            $pdo->prepare('DELETE FROM cms_log WHERE user_id = ?')->execute([$moderator]);
+            $pdo->prepare('DELETE FROM cms_users WHERE id = ?')->execute([$moderator]);
+        }
+    }
+
+    return $issues;
+}
+
+/** @return list<string> */
 function rc2CommentModerationHttpChecks(PDO $pdo, string $baseUrl): array
 {
     $issues = [];

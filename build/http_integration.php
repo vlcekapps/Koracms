@@ -729,6 +729,7 @@ try {
     httpIntegrationPrintResult('rc2_module_revisions_http', rc2ModuleRevisionHttpChecks($pdo, $baseUrl), $failures);
     httpIntegrationPrintResult('rc2_review_queue_http', rc2ReviewQueueHttpChecks($pdo, $baseUrl), $failures);
     httpIntegrationPrintResult('rc2_comment_moderation_http', rc2CommentModerationHttpChecks($pdo, $baseUrl), $failures);
+    httpIntegrationPrintResult('rc2_contact_inbox_http', rc2ContactInboxHttpChecks($pdo, $baseUrl), $failures);
     $pdo->exec(
         "CREATE TABLE IF NOT EXISTS cms_admin_shortcuts (
             id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -3010,7 +3011,7 @@ try {
     }
     $createdContactMessageIds = array_merge($createdContactMessageIds, $contactDeleteIds);
     [$contactDetailDeleteId, $contactBulkDeleteId, $contactLegacyDeleteId] = $contactDeleteIds;
-    $contactDeleteOverviewPath = BASE_URL . '/admin/contact.php?status=all';
+    $contactDeleteOverviewPath = BASE_URL . '/admin/contact.php?status=all&q=http-contact-delete-';
     $contactDeleteOverviewPage = fetchUrl($baseUrl . $contactDeleteOverviewPath, $messagingDeleteSession['cookie'], 0);
     $contactDeleteOverviewCsrf = extractHiddenInputValue($contactDeleteOverviewPage['body'], 'csrf_token');
     if (httpIntegrationStatusCode($contactDeleteOverviewPage) !== 200
@@ -3096,6 +3097,7 @@ try {
             'action' => 'delete',
             'redirect' => $contactDetailDeletePath,
             'success_redirect' => $contactDeleteOverviewPath,
+            'inbox_revision' => extractHiddenInputValue($contactDetailErrorPage['body'], 'inbox_revision'),
             $contactDetailConfirmField => '1',
         ],
         $messagingDeleteSession['cookie'],
@@ -3155,6 +3157,7 @@ try {
             'ids' => [(string)$contactBulkDeleteId],
             'action' => 'delete',
             'redirect' => $contactDeleteOverviewPath,
+            'inbox_revision' => [$contactBulkDeleteId => extractHiddenInputValue($contactBulkErrorPage['body'], 'inbox_revision[' . $contactBulkDeleteId . ']')],
             'confirm_contact_bulk_delete' => '1',
         ],
         $messagingDeleteSession['cookie'],
@@ -3204,6 +3207,7 @@ try {
             'csrf_token' => extractHiddenInputValue($contactLegacyErrorPage['body'], 'csrf_token'),
             'id' => (string)$contactLegacyDeleteId,
             'redirect' => $contactDeleteOverviewPath,
+            'inbox_revision' => extractHiddenInputValue($contactLegacyErrorPage['body'], 'inbox_revision[' . $contactLegacyDeleteId . ']'),
             $contactLegacyConfirmField => '1',
         ],
         $messagingDeleteSession['cookie'],
@@ -7858,6 +7862,9 @@ try {
     $contactPublicUrl = $baseUrl . BASE_URL . '/contact/index.php';
     $contactPublicPage = fetchUrl($contactPublicUrl, $contactPublicSession['cookie'], 0);
     $contactPublicCsrf = extractHiddenInputValue($contactPublicPage['body'], 'csrf_token');
+    if (!preg_match('~<main\b[^>]*\bid="obsah"[^>]*\btabindex="-1"~i', $contactPublicPage['body'])) {
+        $contactCenterIssues[] = 'Cíl přeskočení na hlavní obsah musí přijímat fokus.';
+    }
     if (httpIntegrationStatusCode($contactPublicPage) !== 200 || $contactPublicCsrf === '') {
         $contactCenterIssues[] = 'veřejný kontaktní formulář nevrátil 200 nebo nevykreslil CSRF token';
     }
@@ -7947,18 +7954,30 @@ try {
         $contactPublicSession['cookie'],
         0
     );
-    if (httpIntegrationStatusCode($validContactResponse) !== 200) {
-        $contactCenterIssues[] = 'validní kontaktní formulář nevrátil 200';
-    }
-    if (!str_contains($validContactResponse['body'], 'Referenční kód zprávy:')) {
-        $contactCenterIssues[] = 'validní kontaktní formulář nezobrazil referenční kód';
+    $receiptLocation = responseLocationHeaderValue($validContactResponse['headers']);
+    $receiptPath = BASE_URL . '/contact/index.php';
+    if (httpIntegrationStatusCode($validContactResponse) !== 303
+        || !preg_match('~^' . preg_quote($receiptPath, '~') . '\?odeslano=[a-f0-9]{32}#contact-title$~D', $receiptLocation)) {
+        $contactCenterIssues[] = 'Kontaktní zpráva nevrátila soukromé potvrzení bez osobních údajů v URL.';
+    } else {
+        $receiptUrl = $baseUrl . $receiptLocation;
+        $receiptPage = fetchUrl($receiptUrl, $contactPublicSession['cookie'], 0);
+        $receiptReload = fetchUrl($receiptUrl, $contactPublicSession['cookie'], 0);
+        $otherSession = fetchUrl($receiptUrl, '', 0);
+        if (!httpIntegrationHeaderContains($receiptPage, 'Cache-Control', 'no-store')
+            || !str_contains($receiptPage['body'], 'Referenční kód zprávy:')
+            || !str_contains($receiptPage['body'], 'Napsat další zprávu')
+            || !str_contains($receiptReload['body'], 'Referenční kód zprávy:')
+            || str_contains($otherSession['body'], 'Referenční kód zprávy:')) {
+            $contactCenterIssues[] = 'Potvrzení musí přežít obnovení, ale nesmí se sdílet mezi návštěvníky.';
+        }
     }
 
     $secondContactResponse = postUrl($contactPublicUrl, [
         'csrf_token' => extractHiddenInputValue($secondContactPage['body'], 'csrf_token'),
         'captcha_id' => $secondChallenge,
         'captcha' => httpIntegrationExtractCaptchaAnswer($secondContactPage['body']),
-        'topic_id' => (string)$contactTopicId,
+        'topic_id' => (string)($contactDeleteTopicId ?? 0),
         'from' => $invalidContactEmail,
         'sender_name' => str_repeat('ž', 256),
         'subject' => ['chybný formát'],
@@ -7966,6 +7985,8 @@ try {
     ], $contactPublicSession['cookie'], 0);
     $secondBody = $secondContactResponse['body'];
     if (httpIntegrationStatusCode($secondContactResponse) !== 200
+        || !str_contains($secondBody, 'Zvolené téma už není dostupné. Vyberte jiné téma.')
+        || !httpIntegrationFieldHasAriaInvalid($secondBody, 'topic_id')
         || str_contains($secondBody, $publicCaptchaErrorSuggestion)
         || !str_contains($secondBody, 'Rozepsaná zpráva z druhé karty.')
         || !str_contains($secondBody, 'href="#subject"')
@@ -8101,6 +8122,7 @@ try {
                     'csrf_token' => $contactReplyCsrf,
                     'id' => (string)$contactMessageId,
                     'redirect' => BASE_URL . '/admin/contact_message.php?id=' . $contactMessageId,
+                    'inbox_revision' => extractHiddenInputValue($contactConfirmDetail['body'], 'inbox_revision'),
                     'subject' => $replySubject,
                     'message' => $replyBody,
                     'confirm_contact_reply_send_' . $contactMessageId => '1',

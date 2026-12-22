@@ -48,7 +48,7 @@ $currentRequestUri = (string)($currentRequestUri ?? '');
 <div id="a11y-live" role="status" aria-live="polite" aria-atomic="true" class="sr-only"></div>
 <div class="site-shell">
   <?= renderThemePartial('header', $headerData, $themeName) ?>
-  <main id="obsah" class="<?= h($mainClass) ?>">
+  <main id="obsah" class="<?= h($mainClass) ?>" tabindex="-1">
     <?php $sidebarHtml = renderZone('sidebar', 'sidebar-widgets'); ?>
     <?php if ($sidebarHtml !== ''): ?>
       <div class="container">

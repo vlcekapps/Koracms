@@ -613,7 +613,7 @@ function adminHeader(string $pageTitle, ?int $pendingReviewTotal = null): void
        . '  <p id="admin-command-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>' . "\n"
        . '  <ul id="admin-command-results" class="admin-command-dialog__results" aria-labelledby="admin-command-dialog-title"></ul>' . "\n"
        . '</section>' . "\n"
-       . '<main id="obsah">' . "\n"
+       . '<main id="obsah" tabindex="-1">' . "\n"
        . '  <div id="a11y-live" role="status" aria-live="polite" aria-atomic="true" class="sr-only"></div>' . "\n"
        . '  <h1>' . $pageTitle . '</h1>' . "\n";
     if (isset($_SESSION['admin_content_error'])) {

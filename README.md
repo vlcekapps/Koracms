@@ -353,7 +353,7 @@ Reference souborů Galerie se při čtení, exportu i mazání ověřují vůči
 
 Modul **Chat** funguje jako moderovaná veřejná nástěnka se strukturovanými tématy. Nové veřejné zprávy se nejdřív ukládají ke schválení, schválené zprávy lze připnout nahoru a každá veřejná zpráva má vlastní detail `/chat/zprava/{id}` s moderovanými odpověďmi. Témata mají čisté URL `/chat/tema/{slug}` a v administraci vlastní správu. Stejný veřejný formulář umí i soukromý dotaz správci: vyžaduje e-mail pro odpověď, uloží referenční kód `CHT-YYYYMMDD-XXXX` a nikdy se nezobrazí ve veřejném chatu ani sitemapě.
 
-Modul **Kontakt** nově funguje jako lehké kontaktní centrum: správce může vytvořit témata dotazů s vlastním popisem a volitelným cílovým e-mailem, návštěvník po odeslání uvidí referenční kód zprávy a administrátor může odpovědět e-mailem přímo z detailu kontaktní zprávy. Bez aktivních témat zůstává veřejný formulář jednoduchý jako dříve.
+Modul **Kontakt** směruje dotazy podle témat s popisem a volitelnou cílovou adresou. Návštěvník dostane potvrzení s referenčním kódem; obnovení stránky neodesílá zprávu znovu. Správce může odpovědět z detailu, filtrovat podle tématu a stavu nebo zpracovat až 20 zpráv najednou. Pouhé otevření zprávy stav nemění. Starší karta nepřepíše novější rozhodnutí. Po aktualizaci spusťte `migrate.php`. [Správa zpráv a řešení konfliktů](docs/admin-guide.md#kontakt).
 
 Individuální odpovědi z detailu Kontaktu, soukromého Chatu a Form Builderu používají jednotnou kontrolu odeslání. Administrace předem ukáže příjemce a dopad, u Form Builderu také interní historii a případný webhook `reply_sent`, zachová rozepsaný předmět i text po chybě a server bez dynamického potvrzovacího checkboxu e-mail ani navazující zápisy neprovede.
 

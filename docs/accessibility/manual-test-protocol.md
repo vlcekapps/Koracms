@@ -213,6 +213,21 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 3. S pomocí vývojáře připravte starší koncept s `__chk_confirm_newsletter_send_1: "1"` nebo jiným původním potvrzením. Obnova nesmí převzít souhlas ani přepsat odesílanou hodnotu checkboxu přímým starším klíčem; musí vyžadovat čerstvou kontrolu i při existujícím zaškrtnutí. Ověřte také vlastní název označený `data-autosave-confirmation` a potvrzení připojené atributem `form`; samostatné formuláře na stejné stránce nesmí změnit stav.
 4. Po obnově bez nového potvrzení vyvolejte pouze bezpečné serverové odmítnutí, například prázdné nebo nepotvrzené odeslání testovacího newsletteru. Musí se oznámit field-level chyba a nesmí vzniknout rozesílka ani historie. Zopakujte obnovu po návratu z přihlášení; ověřte zachovaný obsah, nepřevzaté potvrzení a možnost jej vědomě zaškrtnout znovu.
 
+### Přeskočení na obsah (RC2-167)
+
+Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
+
+### Kontakt a zpracování zpráv (RC2-160 až RC2-166)
+
+Na testovací instalaci použijte klávesnici bez myši, NVDA s Firefoxem, mobilní šířku 320 CSS px a zvětšení 200–400 %. Odpovědi směrujte výhradně na testovací adresy.
+
+1. Otevřete Kontakt bez témat a poté s více tématy s popisy. Zkontrolujte čtení názvů, popisů a chyby po vynechání tématu. Opravte chybnou captchu bez ztráty obsahu.
+2. Odešlete zprávu. Ověřte oznámení výsledku a reference, obnovte stránku a přejděte na další zprávu. Potvrzení nesmí vyvolat nové odeslání ani být čitelné v jiném prohlížeči.
+3. V administraci vyhledejte stejného odesílatele ve více zprávách. Změňte stavový filtr, otevřete druhou stránku a detail. Ověřte názvy tlačítek, posun tabulek a návrat ke stejnému dotazu i tématu. Zpráva označená jako nová musí po návratu zůstat nová.
+4. Vyzkoušejte výběr řádků a návrat k hromadným akcím s JavaScriptem i bez něj. Ověřte ohlášení počtu a zrušení souhlasu po změně výběru se skripty. Bez potvrzení nesmí dojít ke smazání ani bez skriptů.
+5. Ve dvou kartách otevřete tutéž zprávu. V první změňte stav. V druhé zkuste odeslat odpověď ze starého formuláře. Ověřte čitelnost konfliktu, návrh bez souhlasu, samostatné zobrazení poslední odpovědi a možnost znovu zkontrolovat příjemce.
+6. Mezi rozepsáním a odesláním zrušte zvolené téma, také jako poslední aktivní. Text musí zůstat ve formuláři a hláška nesmí odkazovat na skryté pole. V administraci obnovte seznam s původním filtrem a vyzkoušejte zrušení jen filtru tématu.
+
 ### Diskuse a moderace komentářů (RC2-154 až RC2-159)
 
 Na testovací instalaci připravte článek s více než 20 schválenými komentáři, opakovanými jmény a jedním čekajícím komentářem. Použijte klávesnici bez myši, NVDA s Firefoxem, mobilní šířku 320 CSS px a zvětšení 200–400 %.

@@ -312,6 +312,8 @@ CREATE TABLE IF NOT EXISTS cms_contact_topics (
 ) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS cms_contact (
   id INT,
+  inbox_revision INT UNSIGNED NOT NULL DEFAULT 1,
+  KEY idx_cms_contact_inbox (status, created_at, id),
   sender_name VARCHAR(255),
   topic_id INT,
   topic_label VARCHAR(255),
@@ -581,6 +583,10 @@ CREATE TABLE IF NOT EXISTS cms_stats_content_daily (
 PHP,
         'migrate.php' => <<<'PHP'
 <?php
+CREATE TABLE IF NOT EXISTS cms_contact (
+  inbox_revision INT UNSIGNED NOT NULL DEFAULT 1,
+  KEY idx_cms_contact_inbox (status, created_at, id)
+) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS cms_comments (
   INDEX idx_comments_discussion (article_id, status, created_at, id),
   INDEX idx_comments_moderation (status, created_at, id)
@@ -730,6 +736,9 @@ if (!$indexExists('cms_rate_limit', 'idx_rate_limit_expires_at')) {
 // cms_contact.replied_by_user_id
 // cms_contact.reply_subject
 // cms_contact.reply_body
+// cms_contact.inbox_revision
+// ALTER TABLE cms_contact ADD COLUMN inbox_revision INT UNSIGNED NOT NULL DEFAULT 1
+// ['cms_contact', 'idx_cms_contact_inbox', '(status, created_at, id)'
 // idx_cms_contact_reference_code
 // idx_cms_contact_topic_status
 // cms_dl_categories.slug
@@ -1397,6 +1406,13 @@ foreach (['install.php', 'migrate.php'] as $sourceName) {
             $sourceName . ' must index cms_rate_limit.expires_at with idx_rate_limit_expires_at.'
         );
         $rateLimitMutationCount++;
+    }
+}
+foreach (['inbox_revision INT UNSIGNED NOT NULL DEFAULT 1', 'KEY idx_cms_contact_inbox (status, created_at, id)'] as $required) {
+    foreach (['install.php', 'migrate.php'] as $file) {
+        $mutatedFiles = $validFiles;
+        $mutatedFiles[$file] = str_replace($required, 'missing', $mutatedFiles[$file]);
+        assertSchemaParityAuditFails($required, $mutatedFiles, $file . ' must define cms_contact.' . $required . '.');
     }
 }
 foreach (['idx_comments_discussion', 'idx_comments_moderation'] as $name) {

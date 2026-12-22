@@ -5,7 +5,7 @@ requireModuleEnabled('contact');
 
 $pdo = db_connect();
 $messageId = inputInt('get', 'id');
-$redirect = internalRedirectTarget(trim($_GET['redirect'] ?? ''), BASE_URL . '/admin/contact.php');
+$redirect = internalRedirectTarget(is_string($_GET['redirect'] ?? null) ? $_GET['redirect'] : '', BASE_URL . '/admin/contact.php');
 
 if ($messageId === null) {
     header('Location: ' . $redirect);
@@ -15,7 +15,7 @@ if ($messageId === null) {
 $stmt = $pdo->prepare(
     "SELECT c.id, c.sender_name, c.sender_email, c.topic_id, c.topic_label, c.reference_code,
             c.subject, c.message, c.status, c.replied_at, c.replied_by_user_id,
-            c.reply_subject, c.reply_body, c.created_at, c.updated_at,
+            c.reply_subject, c.reply_body, c.created_at, c.updated_at, c.inbox_revision,
             ru.email AS replied_by_email, ru.first_name AS replied_by_first_name, ru.last_name AS replied_by_last_name, ru.nickname AS replied_by_nickname
      FROM cms_contact c
      LEFT JOIN cms_users ru ON ru.id = c.replied_by_user_id
@@ -25,17 +25,12 @@ $stmt->execute([$messageId]);
 $message = $stmt->fetch();
 
 if (!$message) {
+    $_SESSION['admin_content_error'] = 'Zpráva už není dostupná. Zkontrolujte aktuální seznam.';
     header('Location: ' . $redirect);
     exit;
 }
 
 $messageStatus = normalizeMessageStatus((string)($message['status'] ?? 'new'));
-if ($messageStatus === 'new') {
-    setContactMessageStatus($pdo, $messageId, 'read');
-    $message['status'] = 'read';
-    $messageStatus = 'read';
-    $message['updated_at'] = date('Y-m-d H:i:s');
-}
 
 $selfRedirect = BASE_URL . '/admin/contact_message.php?id=' . (int)$message['id'] . '&redirect=' . rawurlencode($redirect);
 $repliedByLabel = trim((string)($message['replied_by_email'] ?? '')) !== ''
@@ -46,33 +41,29 @@ $repliedByLabel = trim((string)($message['replied_by_email'] ?? '')) !== ''
         'nickname' => (string)($message['replied_by_nickname'] ?? ''),
     ])
     : '–';
-$replyStatus = trim((string)($_GET['reply'] ?? ''));
+$replyStatus = is_string($_GET['reply'] ?? null) ? $_GET['reply'] : '';
 $replyConfirmField = 'confirm_contact_reply_send_' . $messageId;
 $replyConfirmId = 'confirm-contact-reply-send-' . $messageId;
 $replyReviewId = 'contact-reply-review-' . $messageId;
 $replyConfirmErrorId = 'confirm-contact-reply-send-' . $messageId . '-error';
 $replyFormErrorId = 'contact-reply-form-error';
-$replyFlash = adminReplyFlashPull('contact', $messageId);
-$replyHasFlash = in_array($replyStatus, ['invalid', 'confirm_required', 'failed'], true) && $replyFlash !== [];
+$replyHasFormError = in_array($replyStatus, ['invalid', 'confirm_required', 'failed', 'conflict', 'uncertain'], true);
+$replyFlash = $replyHasFormError ? adminReplyFlashPull('contact', $messageId) : [];
+$replyHasFlash = $replyFlash !== [];
 $replyFlashErrorFields = $replyHasFlash ? $replyFlash['error_fields'] : [];
 $replyFieldErrors = match ($replyStatus) {
     'invalid' => $replyFlashErrorFields !== [] ? $replyFlashErrorFields : ['reply_subject', 'reply_message'],
     'confirm_required' => $replyFlashErrorFields !== [] ? $replyFlashErrorFields : [$replyConfirmField],
     default => [],
 };
-$replySubjectValue = $replyHasFlash
-    ? (string)$replyFlash['subject']
-    : (trim((string)($message['reply_subject'] ?? '')) !== '' ? (string)$message['reply_subject'] : 'Re: ' . (string)$message['subject']);
-$replyMessageValue = $replyHasFlash
-    ? (string)$replyFlash['message']
-    : (trim((string)($message['reply_body'] ?? '')) !== '' ? (string)$message['reply_body'] : "Dobrý den,\n\nděkujeme za vaši zprávu.\n\n");
-$replyHasFormError = in_array($replyStatus, ['invalid', 'confirm_required', 'failed'], true);
-$replyFieldErrorMessages = [
-    'reply_subject' => 'Zadejte předmět odpovědi, aby příjemce poznal, k jaké zprávě se vracíte.',
-    'reply_message' => 'Doplňte text odpovědi. Nestačí prázdná zpráva.',
+$replySubjectValue = $replyHasFlash ? (string)$replyFlash['subject'] : mb_substr('Re: ' . $message['subject'], 0, 255);
+$replyMessageValue = $replyHasFlash ? (string)$replyFlash['message'] : '';
+$replyFieldErrorMessages = contactReplyErrors($replySubjectValue, $replyMessageValue) + [
+    'reply_subject' => 'Zkontrolujte předmět odpovědi.',
+    'reply_message' => 'Zkontrolujte text odpovědi.',
     $replyConfirmField => 'Před odesláním potvrďte, že jste zkontrolovali příjemce, předmět a text odpovědi.',
 ];
-$deleteConfirmError = trim((string)($_GET['error'] ?? '')) === 'contact_delete_confirm_required'
+$deleteConfirmError = ($_GET['error'] ?? null) === 'contact_delete_confirm_required'
     && inputInt('get', 'delete_id') === $messageId;
 $deleteConfirmField = 'confirm_contact_delete_' . $messageId;
 $deleteConfirmId = 'confirm-contact-message-delete-' . $messageId;
@@ -80,31 +71,33 @@ $deleteReviewId = 'contact-message-delete-review-' . $messageId;
 $deleteFieldErrorId = 'confirm-contact-message-delete-' . $messageId . '-error';
 $deleteErrorFields = $deleteConfirmError ? [$deleteConfirmField] : [];
 
-adminHeader('Kontaktní zpráva');
+adminHeader('Kontaktní zpráva č. ' . $messageId);
 ?>
 
 <?php if ($deleteConfirmError): ?>
   <p id="contact-message-delete-error" class="error" role="alert" aria-atomic="true">Kontaktní zprávu nelze trvale smazat bez potvrzení. U pole Potvrzení trvalého smazání je konkrétní nápověda.</p>
-<?php endif; ?>
-<?php if (isset($_GET['ok'])): ?>
-  <p class="success" role="status">Kontaktní zpráva byla aktualizována.</p>
 <?php endif; ?>
 <?php if ($replyStatus === 'sent'): ?>
   <p class="success" role="status" aria-atomic="true">Odpověď odesílateli byla úspěšně odeslána.</p>
 <?php elseif ($replyStatus === 'missing'): ?>
   <p class="error" role="alert" aria-atomic="true">U této zprávy není dostupná žádná platná e-mailová adresa pro odpověď.</p>
 <?php elseif ($replyStatus === 'invalid'): ?>
-  <p id="<?= h($replyFormErrorId) ?>" class="error" role="alert" aria-atomic="true">Odpověď nejde odeslat, protože chybí povinný obsah nebo potvrzení kontroly. U zvýrazněných polí je konkrétní nápověda.</p>
+  <p id="<?= h($replyFormErrorId) ?>" class="error" role="alert" aria-atomic="true">Odpověď nejde odeslat. U označených polí je konkrétní nápověda.</p>
 <?php elseif ($replyStatus === 'confirm_required'): ?>
   <p id="<?= h($replyFormErrorId) ?>" class="error" role="alert" aria-atomic="true">Odpověď nejde odeslat bez potvrzení kontroly příjemce a obsahu. U pole Potvrzení odeslání je konkrétní nápověda.</p>
+<?php elseif ($replyStatus === 'conflict'): ?>
+  <p id="<?= h($replyFormErrorId) ?>" class="error" role="alert" aria-atomic="true">Zpráva se mezitím změnila. Odpověď se neodeslala. Zkontrolujte stav a poslední odpověď, než odeslání znovu potvrdíte.</p>
+<?php elseif ($replyStatus === 'uncertain'): ?>
+  <p id="<?= h($replyFormErrorId) ?>" class="error" role="alert" aria-atomic="true">E-mail byl předán k odeslání, ale uložení nelze potvrdit. Neodesílejte jej znovu bez ověření.</p>
 <?php elseif ($replyStatus === 'failed'): ?>
   <p id="<?= h($replyFormErrorId) ?>" class="error" role="alert" aria-atomic="true">Odpověď se nepodařilo odeslat. Rozepsaný obsah zůstal zachovaný; před dalším pokusem jej zkontrolujte a znovu potvrďte odeslání.</p>
 <?php endif; ?>
 
 <p><a href="<?= h($redirect) ?>">&larr; Zpět na přehled kontaktních zpráv</a></p>
 
+<div class="table-responsive" role="region" tabindex="0" aria-labelledby="contact-detail-caption">
 <table>
-  <caption class="sr-only">Detail kontaktní zprávy</caption>
+  <caption id="contact-detail-caption">Detail kontaktní zprávy č. <?= $messageId ?></caption>
   <tbody>
     <tr>
       <th scope="row">Referenční kód</th>
@@ -172,41 +165,32 @@ adminHeader('Kontaktní zpráva');
     <?php endif; ?>
   </tbody>
 </table>
+</div>
 
 <h2>Co můžete udělat</h2>
+<p>Otevření detailu stav nemění. Po odeslání odpovědi se zpráva označí jako vyřízená.</p>
 <div class="button-row">
-  <?php if ($messageStatus !== 'new'): ?>
-    <form method="post" action="<?= BASE_URL ?>/admin/contact_action.php">
-      <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
-      <input type="hidden" name="id" value="<?= (int)$message['id'] ?>">
-      <input type="hidden" name="action" value="new">
-      <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
-      <button type="submit" class="btn">Označit jako nové</button>
-    </form>
-  <?php endif; ?>
-  <?php if ($messageStatus !== 'read'): ?>
-    <form method="post" action="<?= BASE_URL ?>/admin/contact_action.php">
-      <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
-      <input type="hidden" name="id" value="<?= (int)$message['id'] ?>">
-      <input type="hidden" name="action" value="read">
-      <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
-      <button type="submit" class="btn">Označit jako přečtené</button>
-    </form>
-  <?php endif; ?>
-  <?php if ($messageStatus !== 'handled'): ?>
-    <form method="post" action="<?= BASE_URL ?>/admin/contact_action.php">
-      <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
-      <input type="hidden" name="id" value="<?= (int)$message['id'] ?>">
-      <input type="hidden" name="action" value="handled">
-      <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
-      <button type="submit" class="btn">Označit jako vyřízené</button>
-    </form>
-  <?php endif; ?>
+  <?php foreach (['new' => 'Označit jako nové', 'read' => 'Označit jako přečtené', 'handled' => 'Označit jako vyřízené'] as $actionKey => $actionLabel): ?>
+    <?php if ($actionKey !== $messageStatus): ?>
+      <form method="post" action="<?= BASE_URL ?>/admin/contact_action.php">
+        <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
+        <input type="hidden" name="id" value="<?= $messageId ?>">
+        <input type="hidden" name="inbox_revision" value="<?= (int)$message['inbox_revision'] ?>">
+        <input type="hidden" name="action" value="<?= h($actionKey) ?>">
+        <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
+        <fieldset class="admin-inline-fieldset">
+          <legend class="sr-only">Stav zprávy č. <?= $messageId ?></legend>
+          <button type="submit" class="btn"><?= h($actionLabel) ?><span class="sr-only">: zpráva č. <?= $messageId ?></span></button>
+        </fieldset>
+      </form>
+    <?php endif; ?>
+  <?php endforeach; ?>
   <form method="post" action="<?= BASE_URL ?>/admin/contact_action.php" id="contact-message-delete-form-<?= $messageId ?>" class="admin-inline-form" novalidate
         data-confirm="Smazat tuto kontaktní zprávu trvale?"<?= $deleteConfirmError ? ' aria-describedby="contact-message-delete-error"' : '' ?>>
     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
     <input type="hidden" name="id" value="<?= (int)$message['id'] ?>">
     <input type="hidden" name="action" value="delete">
+    <input type="hidden" name="inbox_revision" value="<?= (int)$message['inbox_revision'] ?>">
     <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
     <input type="hidden" name="success_redirect" value="<?= h($redirect) ?>">
     <fieldset class="admin-inline-fieldset">
@@ -230,11 +214,12 @@ adminHeader('Kontaktní zpráva');
     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
     <input type="hidden" name="id" value="<?= (int)$message['id'] ?>">
     <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
+    <input type="hidden" name="inbox_revision" value="<?= (int)$message['inbox_revision'] ?>">
     <fieldset>
       <legend>Obsah e-mailové odpovědi</legend>
 
       <label for="reply-to">Komu</label>
-      <input type="email" id="reply-to" value="<?= h((string)$message['sender_email']) ?>" disabled>
+      <input type="email" id="reply-to" value="<?= h((string)$message['sender_email']) ?>" readonly>
 
       <label for="reply-subject">Předmět</label>
       <input type="text" id="reply-subject" name="subject" maxlength="255" required aria-required="true"

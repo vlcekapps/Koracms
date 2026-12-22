@@ -24,7 +24,7 @@ if (!$isCli) {
 </head>
 <body class="standalone-page standalone-page--migrate">
 <a href="#obsah" class="skip-link">Přeskočit na obsah</a>
-<main id="obsah">
+<main id="obsah" tabindex="-1">
   <h1>Migrace databáze</h1>
   <p class="migrate-warning"><strong>Tato akce upraví databázové schéma a výchozí nastavení.</strong> Spouštějte ji jen po aktualizaci systému a pouze jako superadmin.</p>
   <p>Odstraní také technické záznamy náhledových tokenů z historie stránek. Obsah revizí ani odkazy na náhled se nezmění.</p>
@@ -273,6 +273,8 @@ $tables = [
         reply_body         TEXT,
         created_at         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        inbox_revision     INT UNSIGNED NOT NULL DEFAULT 1,
+        KEY idx_cms_contact_inbox (status, created_at, id),
         KEY idx_cms_contact_reference_code (reference_code),
         KEY idx_cms_contact_topic_status (topic_id, status),
         KEY idx_cms_contact_replied_by (replied_by_user_id)
@@ -1730,6 +1732,7 @@ $addColumns = [
     'cms_contact.replied_by_user_id' => "ALTER TABLE cms_contact ADD COLUMN replied_by_user_id INT NULL DEFAULT NULL",
     'cms_contact.reply_subject'      => "ALTER TABLE cms_contact ADD COLUMN reply_subject VARCHAR(255) NOT NULL DEFAULT ''",
     'cms_contact.reply_body'         => "ALTER TABLE cms_contact ADD COLUMN reply_body TEXT",
+    'cms_contact.inbox_revision'     => "ALTER TABLE cms_contact ADD COLUMN inbox_revision INT UNSIGNED NOT NULL DEFAULT 1",
     'cms_contact.updated_at'         => "ALTER TABLE cms_contact ADD COLUMN updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
     // cms_faq_categories
     'cms_faq_categories.parent_id'   => "ALTER TABLE cms_faq_categories ADD COLUMN parent_id INT NULL DEFAULT NULL",
@@ -4217,6 +4220,7 @@ try {
 foreach ([
     ['cms_contact', 'idx_cms_contact_reference_code', '(reference_code)', 'referenční kódy kontaktu'],
     ['cms_contact', 'idx_cms_contact_topic_status', '(topic_id, status)', 'filtrování kontaktu podle tématu a stavu'],
+    ['cms_contact', 'idx_cms_contact_inbox', '(status, created_at, id)', 'stránkování kontaktních zpráv'],
     ['cms_contact', 'idx_cms_contact_replied_by', '(replied_by_user_id)', 'odpovědi kontaktu podle administrátora'],
 ] as [$contactIndexTable, $contactIndexName, $contactIndexColumns, $contactIndexLabel]) {
     try {
@@ -4474,7 +4478,7 @@ if ($isCli) {
 </head>
 <body class="standalone-page standalone-page--migrate">
 <a href="#obsah" class="skip-link">Přeskočit na obsah</a>
-<main id="obsah">
+<main id="obsah" tabindex="-1">
   <h1>Migrace databáze</h1>
   <ul class="migrate-log">
     <?php foreach ($log as $line): ?>

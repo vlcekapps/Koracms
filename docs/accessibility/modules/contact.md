@@ -1,0 +1,14 @@
+# Kontakt: přístupnost veřejného formuláře a správy zpráv
+
+Rozsah RC2-160 až RC2-166, 22. 12. 2026: veřejná výchozí šablona, potvrzení, seznam zpráv, detail, odpověď, změny stavu a mazání. Nejde o samostatné prohlášení o shodě.
+
+| Oblast | Dopad na návštěvníka nebo správce | Automatický důkaz |
+|---|---|---|
+| Veřejný formulář a výsledek | Výběr tématu odkazuje na existující popisy, chyba na pole. Po úspěchu následuje samostatná stránka se stavem, referencí a odkazem pro novou zprávu. Obnovení neopakuje POST. | `contact_topics_and_reply_http`, runtime audit |
+| Navigace | Viditelné popisky hledání a tématu, aktuální filtr, počty podle hledání, pojmenované stránkování a tabulky, odkaz zpět k akcím. Detaily se liší číslem zprávy a předmětem. | `rc2_contact_inbox_http`, runtime audit |
+| Předvídatelnost | Pouhé otevření ani obnovení detailu nemění stav. Samostatnou akci pro změnu stavu lze provést i bez JavaScriptu. Stav a odpověď se při konfliktu nepřepisují. | `rc2_contact_inbox_http` |
+| Zrušené téma | Při zrušení tématu zůstane rozepsaná zpráva zachovaná. Není-li další téma, souhrn chyby neodkazuje na neexistující pole. Ve schránce má nedostupný filtr vysvětlení a odkaz pro jeho zrušení. | `contact_topics_and_reply_http`, `rc2_contact_inbox_http`, jednotkové testy |
+| Chyby a nevratné akce | Příjemce je čitelný i klávesnicí. Odpověď má kontrolu předmětu, délky, příjemce a výslovný souhlas. Při chybě zůstane návrh bez souhlasu. Trvalé smazání je oddělené a server vyžaduje potvrzení. | `messaging_delete_error_prevention_http`, `contact_topics_and_reply_http`, jednotkové testy |
+| Výběr | Výběr po řádcích funguje bez skriptů. Se skripty přibývá výběr celé stránky, průběžný počet a zrušení potvrzení při změně výběru nebo obnovení z historie. | `node build/rc_comment_selection_selftest.js` nad skutečnými skripty a simulovanými prvky DOM |
+
+CMS zajišťuje strukturu a vazby polí, validaci, ovládání a zpětnou vazbu. Správce odpovídá za srozumitelnost témat a vlastní odpovědi. Ručně zbývá ověřit čtení delšího seznamu témat, fokus po návratu, oznámení chyb a stavů, posun tabulky a chování při zvětšení. Viz [protokol](../manual-test-protocol.md). Testovací pošta neprokazuje doručitelnost na hostingu.

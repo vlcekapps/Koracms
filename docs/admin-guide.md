@@ -1126,7 +1126,7 @@ Cleanup provádí `cron.php` a maže jen:
 
 ## Kontakt
 
-Modul Kontakt zůstává jednoduchým veřejným kontaktním formulářem, ale nově umí směrovat dotazy podle témat a dovoluje odpovědět přímo z administrace.
+Modul Kontakt směruje dotazy podle témat a umožňuje odpovídat přímo z administrace. **Po aktualizaci spusťte `migrate.php`** pro doplnění čísla revize a indexu přehledu. Dříve otevřené formuláře znovu načtěte; neodeslané texty si předtím ponechte stranou.
 
 ### Témata dotazů
 
@@ -1140,17 +1140,27 @@ V administraci kontaktních zpráv je odkaz **Témata kontaktu**. U každého t�
 
 Pokud existuje alespoň jedno aktivní téma, veřejný formulář vyžaduje výběr tématu. Notifikace správci se pošle na e-mail tématu; když není vyplněný nebo není platný, použije se globální kontaktní e-mail z nastavení webu.
 
+Zrušíte-li téma během psaní, návštěvník o změně dostane zprávu a může svůj text odeslat po nové volbě, případně bez tématu. Smazání tématu ponechá starším zprávám původní název, ale zruší vazbu a zneplatní dříve otevřené akce nad těmito zprávami. Ve starém odkazu na schránku použijte **Zrušit pouze filtr tématu**. Stav a hledaný text zůstanou zachované.
+
 ### Veřejné odeslání
 
 Veřejný formulář dál používá CSRF ochranu, honeypot, rate limiting a captchu. Návštěvník může nově vyplnit i jméno. Po úspěšném odeslání CMS zobrazí referenční kód zprávy ve tvaru `KNT-YYYYMMDD-XXXX`, který se uloží i do administrace.
 
-Bez aktivních témat se formulář chová jako dříve, jen navíc nabízí volitelné jméno a po odeslání zobrazí referenční kód.
+Bez aktivních témat se výběr tématu nezobrazí. Po přijetí zprávy se otevře potvrzení. Obnovení stránky neopakuje odeslání. Reference není v adrese a potvrzení je dostupné jen ve stejné relaci po dobu deseti minut, nejvýše pro pět posledních odeslání. Další dotaz začněte odkazem **Napsat další zprávu**. Pokud selže pouze e-mailové oznámení správci, je zpráva už uložená a není potřeba ji posílat znovu.
+
+### Přehled a stav zpráv
+
+Hledat lze podle jména, adresy, referenčního kódu, původního názvu tématu, předmětu i textu. Počty u stavů odpovídají hledání a zvolenému tématu. Přepnutí stavu zachová obě podmínky, návrat z detailu i stránku seznamu. Přehled **Všechny** řadí nové zprávy před přečtené a vyřízené, v každé skupině od nejnovější.
+
+Pouhé otevření zprávy ji neoznačí jako přečtenou. Změnu proveďte v řádku, v detailu nebo hromadně. Výběr se týká právě zobrazené stránky (nejvýše 20 zpráv). Po výběru řádků použijte odkaz **Zpět k hromadným akcím**. Jednotlivé řádky lze vybírat i bez JavaScriptu. Se skripty lze vybrat celou stránku a změna výběru zruší předchozí souhlas se smazáním.
+
+Trvalé smazání vyžaduje samostatné potvrzení. Pokud mezitím někdo některou z vybraných zpráv změnil nebo smazal, neprovede se žádná část dávky. Zkontrolujte aktuální seznam a výběr opakujte.
 
 ### Odpověď z administrace
 
-Detail kontaktní zprávy zobrazuje referenční kód, jméno, e-mail, téma, stav a poslední uloženou odpověď. Pokud zpráva obsahuje platný e-mail odesílatele, lze odeslat odpověď přímo z detailu. Kontrolní blok předem zopakuje příjemce a nevratný dopad; bez item-specific potvrzení server e-mail neodešle, zprávu neoznačí jako vyřízenou a nezapíše audit log. Při validační chybě nebo selhání doručení zůstanou předmět i text zachované pro opravu.
+V detailu vidíte poslední odeslanou odpověď odděleně od prázdného pole pro novou odpověď. Zkontrolujte příjemce, předmět (jeden řádek, nejvýše 255 znaků) a text. Bez potvrzení server e-mail neodešle. Při chybě nebo konfliktu s novější změnou se vrátí rozepsaný text, nikoli souhlas s odesláním. Před novým pokusem si přečtěte poslední uloženou odpověď, abyste neodpověděli dvakrát.
 
-Po úspěšném odeslání odpovědi CMS uloží předmět, text odpovědi, čas, uživatele a zprávu označí jako **Vyřízené**. První verze ukládá poslední odpověď; plná historie konverzace patří případně do budoucího helpdesk rozšíření.
+Po úspěšném předání e-mailu CMS uloží předmět, text, čas a uživatele a změní stav na **Vyřízené**. Uchovává se jen poslední odpověď. Při odmítnutí odeslání zůstává předchozí záznam beze změny. Pokud byl e-mail předán, ale zápis nelze potvrdit, nejprve ověřte odeslání u poskytovatele pošty. Neopakujte ho automaticky. Předání serveru není potvrzením doručení do schránky.
 
 ### Import a export
 

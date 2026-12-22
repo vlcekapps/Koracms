@@ -57,7 +57,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 </head>
 <body>
 <a href="#obsah" class="skip-link">Přeskočit na obsah</a>
-<main id="obsah">
+<main id="obsah" tabindex="-1">
   <h1>Dvoufázové ověření</h1>
   <p>Zadejte 6místný kód z vaší autentizační aplikace (FreeOTP, Authy, Google Authenticator).</p>
 

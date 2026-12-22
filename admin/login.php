@@ -104,7 +104,7 @@ if ($error !== '') {
 </head>
 <body>
 <a href="#obsah" class="skip-link">Přeskočit na obsah</a>
-<main id="obsah">
+<main id="obsah" tabindex="-1">
   <h1>Přihlášení do administrace</h1>
 
   <?php if ($error !== ''): ?>

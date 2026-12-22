@@ -370,6 +370,7 @@ $criticalInstallColumns = [
     'cms_contact.replied_by_user_id' => ['cms_contact', 'replied_by_user_id'],
     'cms_contact.reply_subject' => ['cms_contact', 'reply_subject'],
     'cms_contact.reply_body' => ['cms_contact', 'reply_body'],
+    'cms_contact.inbox_revision' => ['cms_contact', 'inbox_revision'],
     'cms_dl_categories.slug' => ['cms_dl_categories', 'slug'],
     'cms_dl_categories.description' => ['cms_dl_categories', 'description'],
     'cms_dl_categories.meta_title' => ['cms_dl_categories', 'meta_title'],
@@ -670,6 +671,9 @@ $criticalMigrationSnippets = [
     'cms_contact.replied_by_user_id',
     'cms_contact.reply_subject',
     'cms_contact.reply_body',
+    'cms_contact.inbox_revision',
+    'ALTER TABLE cms_contact ADD COLUMN inbox_revision INT UNSIGNED NOT NULL DEFAULT 1',
+    "['cms_contact', 'idx_cms_contact_inbox', '(status, created_at, id)'",
     'idx_cms_contact_reference_code',
     'idx_cms_contact_topic_status',
     'cms_dl_categories.slug',
@@ -814,6 +818,16 @@ foreach ($criticalMigrationSnippets as $snippet) {
         'migrate.php upgrade schema is missing critical migration guard ' . $snippet . '.',
         $issues
     );
+}
+
+foreach (['install.php' => $installSource, 'migrate.php' => $migrateSource] as $sourceName => $source) {
+    foreach (['inbox_revision INT UNSIGNED NOT NULL DEFAULT 1', 'KEY idx_cms_contact_inbox (status, created_at, id)'] as $required) {
+        schemaParityRequire(
+            schemaParityTableContains(preg_replace('/\s+/', ' ', $source) ?? '', 'cms_contact', $required),
+            $sourceName . ' must define cms_contact.' . $required . '.',
+            $issues
+        );
+    }
 }
 
 foreach ([

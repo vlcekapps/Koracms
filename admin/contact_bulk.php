@@ -2,49 +2,31 @@
 
 require_once __DIR__ . '/../db.php';
 requireCapability('messages_manage', 'Přístup odepřen. Pro správu kontaktních zpráv nemáte potřebné oprávnění.');
+requireModuleEnabled('contact');
+requireHttpMethods(['POST']);
 verifyCsrf();
 
-$pdo = db_connect();
-$redirect = internalRedirectTarget(trim((string)($_POST['redirect'] ?? '')), BASE_URL . '/admin/contact.php');
-$action = trim((string)($_POST['action'] ?? ''));
-$allowedActions = ['new', 'read', 'handled', 'delete'];
-$ids = array_values(array_unique(array_filter(
-    array_map('intval', (array)($_POST['ids'] ?? [])),
-    static fn (int $id): bool => $id > 0
-)));
-
-if ($ids === [] || !in_array($action, $allowedActions, true)) {
-    header('Location: ' . $redirect);
+$redirect = internalRedirectTarget(is_string($_POST['redirect'] ?? null) ? $_POST['redirect'] : '', BASE_URL . '/admin/contact.php');
+$action = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
+if ($action === 'delete' && ($_POST['confirm_contact_bulk_delete'] ?? null) !== '1') {
+    header('Location: ' . appendUrlQuery($redirect, ['error' => 'contact_bulk_delete_confirm_required']));
     exit;
 }
 
-if ($action === 'delete') {
-    $confirmedBulkDelete = isset($_POST['confirm_contact_bulk_delete'])
-        && (string)$_POST['confirm_contact_bulk_delete'] === '1';
-    if (!$confirmedBulkDelete) {
-        header('Location: ' . appendUrlQuery($redirect, ['error' => 'contact_bulk_delete_confirm_required']));
-        exit;
-    }
-
-    $placeholders = implode(',', array_fill(0, count($ids), '?'));
-    $deleteStmt = $pdo->prepare("DELETE FROM cms_contact WHERE id IN ({$placeholders})");
-    $deleteStmt->execute($ids);
-    $deletedCount = $deleteStmt->rowCount();
-    if ($deletedCount > 0) {
-        logAction('contact_bulk_delete', 'count=' . $deletedCount);
-    }
-    header('Location: ' . appendUrlQuery($redirect, [
-        'ok' => 'bulk_deleted',
-        'count' => $deletedCount,
-    ]));
-    exit;
+$selection = contactInboxSelection($_POST['ids'] ?? null, $_POST['inbox_revision'] ?? null);
+$changed = applyContactInboxAction(db_connect(), $selection, $action);
+if ($changed === null) {
+    $_SESSION['admin_content_error'] = $selection === []
+        ? 'Vyberte zprávy na aktuální stránce. Nic se nezměnilo.'
+        : 'Výběr se mezitím změnil nebo jej nelze zpracovat. Nic se nezměnilo. Zkontrolujte seznam a vyberte zprávy znovu.';
+} elseif ($changed === 0) {
+    $_SESSION['admin_content_status'] = 'Vybrané zprávy už mají požadovaný stav.';
+} elseif ($action === 'delete') {
+    logAction('contact_bulk_delete', 'count=' . $changed);
+    $redirect = appendUrlQuery($redirect, ['ok' => 'bulk_deleted', 'count' => $changed]);
+} else {
+    logAction('contact_bulk_status', 'count=' . $changed . ';status=' . $action);
+    $_SESSION['admin_content_status'] = 'Počet změněných zpráv: ' . $changed . '. Nový stav: ' . messageStatusLabel($action) . '.';
 }
-
-$normalizedStatus = normalizeMessageStatus($action);
-foreach ($ids as $messageId) {
-    setContactMessageStatus($pdo, $messageId, $normalizedStatus);
-}
-logAction('contact_bulk_status', 'count=' . count($ids) . ';status=' . $normalizedStatus);
-
-header('Location: ' . appendUrlQuery($redirect, ['ok' => 1]));
+header('Location: ' . $redirect);
 exit;

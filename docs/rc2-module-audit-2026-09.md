@@ -1,5 +1,20 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Kontakt a zpracování zpráv, 2026-12-22
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-160 | P2 | Obnovení výsledku nabízelo opakování POSTu. Popisy témat nebyly navázané na výběr. | Přesměrování 303 na krátkodobé potvrzení v relaci bez reference v URL, zákaz uložení do cache a nápověda u výběru. |
+| RC2-161 | P2 | Přehled načítal plná těla všech zpráv, ztrácel hledání a filtr Všechny, počty ignorovaly téma. | Po 20 náhledech, stabilní řazení, odpovídající počty a návrat ke stejnému výpisu. |
+| RC2-162 | P1 | GET detailu měnil stav, dokonce ihned po označení zprávy jako nové. | Změny stavu jen přes explicitní POST s oprávněním a CSRF. |
+| RC2-163 | P1 | Hromadná akce zpracovávala i část neplatného výběru a starý formulář přepisoval novější změny. | Revize každé zprávy, kontrola celé dávky pod zámkem a společný zápis nebo odmítnutí. Starší adresa mazání používá stejnou kontrolu. |
+| RC2-164 | P1 | Odpověď odcházela před kontrolou zápisu, stará karta ji mohla odeslat znovu a audit obsahoval adresu. | Validace velikosti, podmíněný zápis před odesláním, návrat původních údajů při odmítnutí poštou, návrh bez souhlasu a záznam jen s ID. SMTP není součástí transakce; po předání poště a chybě potvrzení databáze je nutná ruční kontrola. |
+| RC2-165 | P2 | Hromadná tlačítka nefungovala bez skriptů, opakované názvy a skrytá nápověda komplikovaly ovládání. | Kontext zprávy, pojmenované tabulky, samostatné potvrzení, odkaz zpět a výběr i bez skriptů. |
+| RC2-166 | P2 | Po zrušení posledního tématu mohl rozepsaný dotaz odejít na obecnou adresu a původní filtr ve schránce vypadal jako výpis všech témat. | Kontrola při zápisu, zachování textu, transakční odpojení zpráv se změnou revize a vysvětlení nedostupného filtru s možností jeho zrušení. |
+| RC2-167 | P2 | Odkaz na hlavní obsah posunul stránku, ale v prohlížeči zůstal aktivní prvek `body`. | Ve výchozí šabloně, administraci, přihlášení včetně 2FA, instalaci a migraci přijímá hlavní obsah fokus pomocí `tabindex="-1"`. |
+
+Důkazy: `rc2_contact_inbox_http`, `contact_topics_and_reply_http`, `messaging_delete_error_prevention_http`, jednotkové a JS testy, runtime a schema parity audit, [příloha Kontakt](accessibility/modules/contact.md). Instalace i migrace doplňují `cms_contact.inbox_revision` a `idx_cms_contact_inbox`. Soukromá korespondence ani provozní revize nepatří do JSON přenosu.
+
 ## Diskuse a moderace komentářů, 2026-12-22
 
 | ID | Priorita | Nález | Oprava |
