@@ -217,6 +217,13 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 
 Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
 
+### Veřejný účet a správa uživatelů (RC2-194 až RC2-198)
+
+1. Na testovacím účtu s Obchodem bez Rezervací projít z patičky do profilu a k objednávkám. Opravit neplatný telefon bez přepisování ostatních údajů. Ověřit se čtečkou NVDA ve Firefoxu a při zvětšení na 200 a 400 %.
+2. Otevřít odkaz obnovy dvakrát, v první kartě opravit krátké heslo a dokončit obnovu. Ve druhé ověřit vysvětlení a odkaz na novou žádost. Ověřit vložení hesla a oznámení po změně hesla v profilu.
+3. V administraci bez skriptů otevřít klávesnicí nastavení ověření. Místo obrázku použít ruční klíč, vložit chybný kód a ověřit čitelnost chyby. Po vypršení nastavení zkontrolovat nový klíč. Dokončit aktivaci na zkušebním účtu a znovu se přihlásit.
+4. V editoru uživatele vyvolat chybu při změně role. Ověřit, že běžná data zůstala v odpovídajícím formuláři, ale heslo ani potvrzení změny se nevrátily.
+
 ### E-mailové odkazy a registrace (RC2-190 až RC2-193)
 
 1. Otevřete platný odkaz, zavřete kartu bez potvrzení a ověřte, že účet ani odběr nezměnil stav.

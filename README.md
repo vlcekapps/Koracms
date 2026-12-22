@@ -714,6 +714,8 @@ Importní formuláře navazují tyto chyby i na konkrétní pole. JSON import, W
 
 Datově dopadající importy používají navíc error-prevention potvrzení. JSON import, finální krok WordPress WXR importu, XML import z eStránek i dávkové stahování fotografií z eStránek vyžadují kontrolní checkbox; server nepotvrzený požadavek odmítne před zápisem obsahu, nastavení, galerií nebo souborů.
 
+Veřejný účet je přístupný z patičky i na webu, který má zapnutý pouze Obchod bez Rezervací. Profil nabízí odkazy na zapnuté služby. Odkaz pro obnovu hesla veřejného účtu má platnost jednu hodinu od první žádosti. Opakované zaslání ji neprodlužuje. Po změně hesla je třeba se znovu přihlásit. QR kód pro dvoufázové ověření v administraci vytváří přímo CMS, bez externích služeb.
+
 Potvrzení registrace a přihlášení či odhlášení z odběru Newsletteru a Vývěsky vyžaduje otevření odkazu v e-mailu a stisknutí tlačítka na stránce. Samotné načtení odkazu (například kontrolou pošty) nic nepotvrdí ani nezruší. Není nutné přihlášení ani JavaScript. Původní odkazy zůstávají použitelné. Odhlášení z uživatelské a administrační relace nadále povoluje pouze `GET`.
 
 Editor anket v administraci používá pro přidávání a odebírání možností odpovědi datové atributy a delegovaný listener v nonce skriptu formuláře, ne inline `onclick` handlery.

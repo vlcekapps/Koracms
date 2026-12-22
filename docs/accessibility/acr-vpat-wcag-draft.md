@@ -188,6 +188,8 @@ Process evidence, 2026-07-10: a retrospective found that earlier podcast expansi
 
 ## Doplnění důkazů 2026-12-22: Kontakt
 
+RC2-194 až RC2-198: [Účty a přihlášení](modules/accounts.md). Nastavení ověřování s ručním klíčem, oprava vstupů, nové potvrzení změny oprávnění a navigace podle dostupných služeb. Automatické důkazy nezahrnují odezvu čteček ani práci s autentizační aplikací. Celkové hodnocení beze změny.
+
 RC2-190 až RC2-193: [E-mailové odkazy a registrace](modules/email-actions.md). Výslovné potvrzení změny bez skriptů, chyby registrace přiřazené ke vstupům. Automatizace ověřuje HTML a chování serveru, nikoli odezvu čteček. Celkové hodnocení beze změny.
 
 RC2-182 až RC2-189: [Newsletter](modules/newsletter.md) doplňuje programově přiřazené chyby, kontrolu před odesláním, dostupnost dávkových akcí bez skriptů a rozlišení výsledků pomocí textu a rolí. Důkaz z DOM, HTTP a simulace transportu, nikoli změna celkového hodnocení shody.

@@ -32,9 +32,12 @@ function siteFooter(): string
             . "  </nav>\n";
     }
     $accountLinks = '';
-    if (isModuleEnabled('reservations')) {
+    $hasReservations = isModuleEnabled('reservations');
+    $hasShop = isModuleEnabled('shop');
+    if ($hasReservations || $hasShop) {
         if (isLoggedIn() && isPublicUser()) {
-            $accountLinks = "<a href=\"{$b}/reservations/my.php\">Moje rezervace</a> &middot; "
+            $accountLinks = ($hasReservations ? "<a href=\"{$b}/reservations/my.php\">Moje rezervace</a> &middot; " : '')
+                . ($hasShop ? "<a href=\"{$b}/shop/my.php\">Moje objednávky</a> &middot; " : '')
                 . "<a href=\"{$b}/public_profile.php\">Můj profil</a> &middot; "
                 . "<a href=\"{$b}/public_logout.php\">Odhlásit se</a>";
         } elseif ($publicRegistrationEnabled) {

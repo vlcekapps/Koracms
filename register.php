@@ -47,6 +47,7 @@ $success    = false;
 $resent     = false;
 $fieldErrors = [];
 $formData = [];
+$phoneRequired = isModuleEnabled('reservations');
 foreach (['first_name', 'last_name', 'email', 'phone'] as $name) {
     $formData[$name] = is_string($_POST[$name] ?? null) ? trim($_POST[$name]) : '';
 }
@@ -61,19 +62,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
         $password2 = is_string($_POST['password2'] ?? null) ? $_POST['password2'] : '';
 
-        foreach (['first_name' => 'Jméno', 'last_name' => 'Příjmení', 'phone' => 'Telefon'] as $name => $label) {
-            $limit = $name === 'phone' ? 20 : 100;
-            if ($formData[$name] === '' || mb_strlen($formData[$name], 'UTF-8') > $limit) {
-                $fieldErrors[$name] = $label . ': vyplňte 1 až ' . $limit . ' znaků.';
-            }
-        }
+        $phone = is_string($_POST['phone'] ?? '') ? $formData['phone'] : null;
+        $fieldErrors = publicContactErrors($formData['first_name'], $formData['last_name'], $phone, $phoneRequired);
         if (strlen($formData['email']) > 255 || !filter_var($formData['email'], FILTER_VALIDATE_EMAIL)) {
             $fieldErrors['email'] = 'Zadejte platnou e-mailovou adresu.';
         }
-        if (mb_strlen($password, 'UTF-8') < 8) {
-            $fieldErrors['password'] = 'Heslo musí mít alespoň 8 znaků.';
-        } elseif (strlen($password) > 72 || str_contains($password, "\0")) {
-            $fieldErrors['password'] = 'Zvolte heslo do 72 bajtů bez nulového znaku. Znaky s diakritikou zabírají více bajtů.';
+        $passwordError = accountPasswordError($password);
+        if ($passwordError !== '') {
+            $fieldErrors['password'] = $passwordError;
         }
         if ($password !== $password2 || $password2 === '') {
             $fieldErrors['password2'] = 'Zopakujte stejné heslo.';
@@ -117,6 +113,7 @@ renderPublicPage([
         'success' => $success,
         'resent' => $resent,
         'formData' => $formData,
+        'phoneRequired' => $phoneRequired,
         'fieldErrors' => $fieldErrors,
     ],
     'body_class' => 'page-auth page-register',

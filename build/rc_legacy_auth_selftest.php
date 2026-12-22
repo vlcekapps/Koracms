@@ -189,6 +189,7 @@ register_shutdown_function(static function () use ($completion): void {
 try {
     $GLOBALS['legacyChecks'] = 0;
     foreach (['roleDefinitions', 'normalizeUserRole', 'isLoggedIn', 'isSuperAdmin', 'currentUserRole',
+        'sendNoStoreNoIndexHeaders', 'normalizeHttpMethods', 'requireHttpMethods', 'sendNoSniffHeader',
         'isPublicUser', 'loginUser', 'adminLoginRedirectTarget', 'requireLogin', 'requireSuperAdmin'] as $name) {
         loadFunction('auth.php', $name);
     }
@@ -284,7 +285,9 @@ try {
 
     foreach ([[], ['is_confirmed' => 0], ['is_confirmed' => null], ['is_confirmed' => 1]] as $confirmation) {
         fixture(array_replace($base, ['role' => 'public', 'is_superadmin' => 0], $confirmation));
+        unset($GLOBALS['_KORA_FORCE_NO_STORE_NO_INDEX']);
         runHandler('public_login.php');
+        check(!empty($GLOBALS['_KORA_FORCE_NO_STORE_NO_INDEX']), 'Public login must always disable caching.');
         check(isLoggedIn() === (($confirmation['is_confirmed'] ?? null) === 1), 'Public login must require explicit confirmation.');
     }
     $completion->completed = true;

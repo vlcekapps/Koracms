@@ -19,6 +19,112 @@ function prepareEmailActionPage(string $path): void
     header("Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-" . cspNonce() . "'; connect-src 'self'; frame-src 'none'; object-src 'none'; img-src 'self' data:; style-src 'self' 'nonce-" . cspNonce() . "'; base-uri 'self'; form-action 'self'", false);
 }
 
+/** @return array<string,string> */
+function publicContactErrors(string $firstName, string $lastName, ?string $phone, bool $phoneRequired): array
+{
+    $errors = [];
+    foreach (['first_name' => [$firstName, 'Jméno', 100], 'last_name' => [$lastName, 'Příjmení', 100]] as $key => [$value, $label, $limit]) {
+        if ($value === '' || mb_strlen($value, 'UTF-8') > $limit) {
+            $errors[$key] = $label . ': vyplňte 1 až ' . $limit . ' znaků.';
+        }
+    }
+    if ($phone === null || mb_strlen($phone, 'UTF-8') > 20 || ($phoneRequired && $phone === '')) {
+        $errors['phone'] = $phoneRequired ? 'Telefon: vyplňte 1 až 20 znaků.' : 'Telefon zadejte jako text do 20 znaků, nebo jej ponechte prázdný.';
+    }
+    return $errors;
+}
+
+function accountPasswordError(string $password): string
+{
+    if (mb_strlen($password, 'UTF-8') < 8) {
+        return 'Heslo musí mít alespoň 8 znaků.';
+    }
+    if (strlen($password) > 72 || str_contains($password, "\0")) {
+        return 'Zvolte heslo do 72 bajtů bez nulového znaku. Znaky s diakritikou zabírají více bajtů.';
+    }
+    return '';
+}
+
+/** @return array<string,string> */
+function publicPasswordErrors(string $password, string $confirmation): array
+{
+    $errors = [];
+    $message = accountPasswordError($password);
+    if ($message !== '') {
+        $errors['new_pass'] = $message;
+    }
+    if ($confirmation === '' || $confirmation !== $password) {
+        $errors['new_pass2'] = 'Zopakujte stejné heslo.';
+    }
+    return $errors;
+}
+
+/**
+ * Concurrent requests reuse one valid link. Never extend its lifetime on retry.
+ * @return array{id:int,email:string,token:string,expires:int}|null
+ */
+function publicPasswordResetRequest(PDO $pdo, string $email): ?array
+{
+    $stmt = $pdo->prepare("SELECT id, email, password FROM cms_users
+        WHERE email = ? AND role = 'public' AND is_superadmin = 0 AND is_confirmed = 1");
+    $stmt->execute([$email]);
+    $account = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$account) {
+        return null;
+    }
+    $identity = "id = ? AND BINARY email = ? AND BINARY password = ? AND role = 'public' AND is_superadmin = 0 AND is_confirmed = 1";
+    $params = [$account['id'], $account['email'], $account['password']];
+    $pdo->prepare("UPDATE cms_users SET reset_token = ?, reset_expires = DATE_ADD(NOW(), INTERVAL 1 HOUR)
+        WHERE {$identity} AND (reset_token = '' OR reset_expires IS NULL OR reset_expires <= NOW())")
+        ->execute([bin2hex(random_bytes(32)), ...$params]);
+    $stmt = $pdo->prepare("SELECT reset_token, UNIX_TIMESTAMP(reset_expires) AS expires_at FROM cms_users
+        WHERE {$identity} AND reset_token <> '' AND reset_expires > NOW()");
+    $stmt->execute($params);
+    $link = $stmt->fetch(PDO::FETCH_ASSOC);
+    return $link ? [
+        'id' => (int)$account['id'], 'email' => (string)$account['email'],
+        'token' => (string)$link['reset_token'], 'expires' => (int)$link['expires_at'],
+    ] : null;
+}
+
+/** @return array<string,mixed>|null */
+function publicPasswordResetRow(PDO $pdo, string $token, ?int $id = null): ?array
+{
+    if ($id === null && !preg_match('/^[a-f0-9]{64}$/D', $token)) {
+        return null;
+    }
+    $lookup = $id === null ? 'reset_token = ?' : 'id = ?';
+    $stmt = $pdo->prepare("SELECT id, email, password, reset_token AS token, is_confirmed AS confirmed, reset_expires
+        FROM cms_users WHERE {$lookup} AND reset_token <> '' AND reset_expires > NOW()
+        AND role = 'public' AND is_superadmin = 0 AND is_confirmed = 1 LIMIT 1");
+    $stmt->execute([$id ?? $token]);
+    $account = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$account || ($id === null && !hash_equals((string)$account['token'], $token))) {
+        return null;
+    }
+    return $account;
+}
+
+/**
+ * Recheck the credentials and (for recovery) consume the live link in the same write.
+ * @param array<string,mixed> $account
+ */
+function changePublicPassword(PDO $pdo, array $account, string $newPassword, bool $recovery): bool
+{
+    $sql = "UPDATE cms_users SET password = ?, reset_token = '', reset_expires = NULL
+        WHERE id = ? AND BINARY email = ? AND BINARY password = ?
+        AND role = 'public' AND is_superadmin = 0 AND is_confirmed = 1";
+    $params = [password_hash($newPassword, PASSWORD_BCRYPT), (int)$account['id'], $account['email'], $account['password']];
+    if ($recovery) {
+        $sql .= " AND reset_token <> '' AND BINARY reset_token = ? AND reset_expires = ? AND reset_expires > NOW()";
+        $params[] = $account['token'];
+        $params[] = $account['reset_expires'];
+    }
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    return $stmt->rowCount() === 1;
+}
+
 /**
  * Reuse a pending registration, including the original credentials and delivery address.
  * A mail failure must never invalidate a link that still works.
@@ -70,7 +176,10 @@ function preparePublicRegistration(PDO $pdo, array $data, string $password): ?ar
 /** @param array<string,mixed> $row */
 function emailActionSnapshot(array $row): string
 {
-    return hash('sha256', serialize([(int)$row['id'], (string)$row['email'], (string)$row['token'], (int)$row['confirmed']]));
+    return hash('sha256', serialize([
+        (int)$row['id'], (string)$row['email'], (string)$row['token'], (int)$row['confirmed'],
+        $row['password'] ?? '', $row['reset_expires'] ?? '',
+    ]));
 }
 
 /** @param array<string,mixed> $row */

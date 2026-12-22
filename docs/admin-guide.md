@@ -1631,6 +1631,14 @@ Kora CMS je licencovaný pod `GPL-3.0-or-later`. Plné znění licence je v root
 
 Veřejný changelog Kora CMS je dostupný na `/changelog`. Jde o read-only systémovou stránku, která vykresluje celý `CHANGELOG.md` včetně `Unreleased` v běžné veřejné šabloně. CMS ji záměrně nepřidává automaticky do hlavní navigace ani sitemapu; pokud ji má konkrétní web ukazovat návštěvníkům, přidejte odkaz ručně do menu, patičky nebo obsahu.
 
+**Obnova hesla a profil.** Odkaz pro veřejný účet platí jednu hodinu od první žádosti. Přesný konec platnosti je v e-mailu. Další žádost během této doby odešle stejný odkaz. Otevření odkazu heslo nezmění. Po úspěšném nastavení hesla už nelze použít další kopii ani druhou otevřenou kartu. Po změně hesla, adresy účtu nebo role je třeba případně požádat o nový odkaz. Veřejný formulář neslouží k obnově hesel administrátorů. Potvrzení přijetí žádosti neprozrazuje existenci účtu ani negarantuje doručení zprávy.
+
+Nová hesla vyžadují nejméně osm znaků a nejvýše 72 bajtů v UTF-8. Znak s diakritikou může zabrat více bajtů. Po chybě opravte označená pole, hesla zadejte znovu a případnou změnu role znovu potvrďte. Po změně hesla se znovu přihlaste. Odkazy na účet v patičce a na objednávky či rezervace v profilu se řídí zapnutými moduly.
+
+**Dvoufázové ověření v administraci.** V části Můj profil rozbalte Nastavení dvoufázového ověření. V autentizační aplikaci naskenujte místně vytvořený QR kód nebo ručně zadejte textový klíč. Pokud hosting nevytvoří obrázek, použijte klíč. Klíč ani obrázek nesdílejte. Zadejte aktuální šestimístný kód, zaškrtněte aktivaci a uložte profil. Na dokončení máte 15 minut. Po vypršení použijte nový klíč z profilu. Tato lhůta se netýká již aktivního ověřování. Po chybě znovu zadejte aktuální kód a potvrďte aktivaci.
+
+Telefon je v registraci a veřejném profilu povinný pouze se zapnutým modulem Rezervace. Samotný Obchod ho nevyžaduje. Vypnutí Rezervací již uložená čísla nemaže.
+
 Přihlašování a obnova hesla používají kombinovaný rate limiting:
 
 - limit podle IP adresy

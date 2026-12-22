@@ -6,13 +6,13 @@ verifyCsrf();
 
 $pdo = db_connect();
 $accountId = inputInt('post', 'id');
-$email = trim($_POST['email'] ?? '');
-$firstName = trim($_POST['first_name'] ?? '');
-$lastName = trim($_POST['last_name'] ?? '');
-$nickname = trim($_POST['nickname'] ?? '');
-$newPass = $_POST['new_pass'] ?? '';
-$newPass2 = $_POST['new_pass2'] ?? '';
-$submittedRole = normalizeUserRole($_POST['role'] ?? 'author');
+$email = is_string($_POST['email'] ?? null) ? trim($_POST['email']) : '';
+$firstName = is_string($_POST['first_name'] ?? null) ? trim($_POST['first_name']) : '';
+$lastName = is_string($_POST['last_name'] ?? null) ? trim($_POST['last_name']) : '';
+$nickname = is_string($_POST['nickname'] ?? null) ? trim($_POST['nickname']) : '';
+$newPass = is_string($_POST['new_pass'] ?? null) ? $_POST['new_pass'] : '';
+$newPass2 = is_string($_POST['new_pass2'] ?? null) ? $_POST['new_pass2'] : '';
+$submittedRole = is_string($_POST['role'] ?? null) ? trim($_POST['role']) : '';
 
 $existingAccount = null;
 if ($accountId === null && !publicRegistrationEnabled()) {
@@ -29,21 +29,35 @@ if ($accountId !== null) {
     }
 }
 
-$accountRole = $submittedRole;
+$accountRole = normalizeUserRole($submittedRole);
 $authorFieldsAllowed = $accountRole !== 'public';
 $errors = [];
 $errorFields = [];
+if (!isset(staffRoleOptions($existingAccount['role'] ?? null)[$submittedRole])) {
+    $errors[] = 'Vyberte platnou roli účtu.';
+    $errorFields[] = 'role';
+    $accountRole = (string)($existingAccount['role'] ?? 'author');
+    $authorFieldsAllowed = $accountRole !== 'public';
+}
 
 if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
     $errors[] = 'Uživatelský účet nejde uložit bez úplné e-mailové adresy ve tvaru jmeno@example.cz.';
     $errorFields[] = 'email';
 }
-if ($accountId === null && ($newPass === '' || strlen($newPass) < 8)) {
+if ($accountId === null && mb_strlen($newPass, 'UTF-8') < 8) {
     $errors[] = 'Nový účet nejde vytvořit bez hesla dlouhého alespoň 8 znaků.';
     $errorFields[] = 'new_pass';
 }
-if ($newPass !== '' && strlen($newPass) < 8) {
+if ($accountId !== null && $newPass !== '' && mb_strlen($newPass, 'UTF-8') < 8) {
     $errors[] = 'Nové heslo není dostatečně dlouhé. U pole Heslo je konkrétní nápověda.';
+    $errorFields[] = 'new_pass';
+}
+if (!is_string($_POST['new_pass'] ?? '') || !is_string($_POST['new_pass2'] ?? '')) {
+    $errors[] = 'Zadejte heslo a jeho kontrolu jako text.';
+    $errorFields[] = 'new_pass';
+    $errorFields[] = 'new_pass2';
+} elseif (mb_strlen($newPass, 'UTF-8') >= 8 && accountPasswordError($newPass) !== '') {
+    $errors[] = accountPasswordError($newPass);
     $errorFields[] = 'new_pass';
 }
 if ($newPass !== $newPass2) {
@@ -54,8 +68,7 @@ if ($newPass !== $newPass2) {
 if ($existingAccount !== null) {
     $existingRole = normalizeUserRole((string)($existingAccount['role'] ?? 'author'));
     $roleChangesPermissions = $existingRole !== $accountRole;
-    $permissionChangeConfirmed = isset($_POST['confirm_permission_change'])
-        && (string)$_POST['confirm_permission_change'] === '1';
+    $permissionChangeConfirmed = ($_POST['confirm_permission_change'] ?? null) === '1';
     if ($roleChangesPermissions && !$permissionChangeConfirmed) {
         $errors[] = 'Změna role účtu vyžaduje potvrzení po kontrole aktuální a nové role. U pole Role je konkrétní nápověda.';
         $errorFields[] = 'role';
@@ -85,9 +98,9 @@ $authorWebsite = (string)($existingAccount['author_website'] ?? '');
 
 if ($authorFieldsAllowed) {
     $authorPublicEnabled = isset($_POST['author_public_enabled']) ? 1 : 0;
-    $submittedAuthorSlug = trim($_POST['author_slug'] ?? '');
-    $authorBio = trim($_POST['author_bio'] ?? '');
-    $authorWebsiteInput = trim($_POST['author_website'] ?? '');
+    $submittedAuthorSlug = is_string($_POST['author_slug'] ?? null) ? trim($_POST['author_slug']) : '';
+    $authorBio = is_string($_POST['author_bio'] ?? null) ? trim($_POST['author_bio']) : '';
+    $authorWebsiteInput = is_string($_POST['author_website'] ?? null) ? trim($_POST['author_website']) : '';
     $deleteAuthorAvatar = isset($_POST['author_avatar_delete']);
 
     if ($authorWebsiteInput !== '') {
@@ -145,13 +158,24 @@ if ($authorFieldsAllowed) {
 }
 
 if (!empty($errors)) {
-    $_SESSION['form_errors'] = $errors;
-    $_SESSION['form_error_fields'] = array_values(array_unique($errorFields));
-    $_SESSION['form_data'] = $_POST;
+    // Keep only editable data for this account, never credentials or approvals.
+    $_SESSION['account_edit_errors'][$accountId ?? 0] = [
+        'errors' => $errors,
+        'fields' => array_values(array_unique($errorFields)),
+        'data' => [
+            'email' => $email, 'first_name' => $firstName, 'last_name' => $lastName,
+            'nickname' => $nickname, 'role' => $accountRole,
+            'author_public_enabled' => $authorPublicEnabled, 'author_bio' => $authorBio,
+            'author_slug' => $submittedAuthorSlug ?? $authorSlug,
+            'author_website' => $authorWebsiteInput ?? $authorWebsite,
+        ],
+    ];
+    $_SESSION['account_edit_errors'] = array_slice($_SESSION['account_edit_errors'], -8, null, true);
     header('Location: ' . BASE_URL . '/admin/user_form.php' . ($accountId ? '?id=' . $accountId : ''));
     exit;
 }
 
+unset($_SESSION['account_edit_errors'][$accountId ?? 0]);
 if ($accountId !== null) {
     $setClauses = "email=?, first_name=?, last_name=?, nickname=?, role=?, author_public_enabled=?, author_slug=?, author_bio=?, author_avatar=?, author_website=?";
     $params = [
@@ -169,6 +193,12 @@ if ($accountId !== null) {
     if ($newPass !== '') {
         $setClauses .= ", password=?";
         $params[] = password_hash($newPass, PASSWORD_BCRYPT);
+    }
+    if ($newPass !== '' || $email !== $existingAccount['email'] || $accountRole !== $existingAccount['role']) {
+        $setClauses .= ", reset_token='', reset_expires=NULL";
+        if (!$existingAccount['is_confirmed']) {
+            $setClauses .= ", confirmation_expires=NOW()";
+        }
     }
     $params[] = $accountId;
     $pdo->prepare("UPDATE cms_users SET {$setClauses} WHERE id=? AND is_superadmin=0")->execute($params);

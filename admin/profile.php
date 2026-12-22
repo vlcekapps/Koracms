@@ -6,10 +6,11 @@ requireLogin(BASE_URL . '/admin/login.php');
 $pdo = db_connect();
 $accountId = currentUserId();
 $success = false;
+$newPass = '';
 $errors = [];
 $fieldErrors = [];
 $enableTwoFactorRequested = false;
-$totpSetupSecret = '';
+header('Cache-Control: no-store, private');
 
 $stmt = $pdo->prepare("SELECT * FROM cms_users WHERE id = ?");
 $stmt->execute([$accountId]);
@@ -32,30 +33,45 @@ if (!$currentRow) {
 }
 
 $currentRow = hydrateAuthorPresentation($currentRow);
+$pendingSetup = $_SESSION['profile_totp_setup'] ?? null;
+$totpSetupSecret = '';
+if (empty($currentRow['totp_secret']) && ($pendingSetup['account_id'] ?? null) === $accountId
+    && ($pendingSetup['expires'] ?? 0) > time()) {
+    $totpSetupSecret = $pendingSetup['secret'];
+} else {
+    unset($_SESSION['profile_totp_setup']);
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verifyCsrf();
 
-    $firstName = trim($_POST['first_name'] ?? '');
-    $lastName = trim($_POST['last_name'] ?? '');
-    $nickname = trim($_POST['nickname'] ?? '');
-    $email = trim($_POST['email'] ?? '');
-    $newPass = $_POST['new_pass'] ?? '';
-    $newPass2 = $_POST['new_pass2'] ?? '';
+    $firstName = is_string($_POST['first_name'] ?? null) ? trim($_POST['first_name']) : '';
+    $lastName = is_string($_POST['last_name'] ?? null) ? trim($_POST['last_name']) : '';
+    $nickname = is_string($_POST['nickname'] ?? null) ? trim($_POST['nickname']) : '';
+    $email = is_string($_POST['email'] ?? null) ? trim($_POST['email']) : '';
+    $newPass = is_string($_POST['new_pass'] ?? null) ? $_POST['new_pass'] : '';
+    $newPass2 = is_string($_POST['new_pass2'] ?? null) ? $_POST['new_pass2'] : '';
     $authorPublicEnabled = isset($_POST['author_public_enabled']) ? 1 : 0;
-    $submittedAuthorSlug = trim($_POST['author_slug'] ?? '');
-    $authorBio = trim($_POST['author_bio'] ?? '');
-    $authorWebsiteInput = trim($_POST['author_website'] ?? '');
+    $submittedAuthorSlug = is_string($_POST['author_slug'] ?? null) ? trim($_POST['author_slug']) : '';
+    $authorBio = is_string($_POST['author_bio'] ?? null) ? trim($_POST['author_bio']) : '';
+    $authorWebsiteInput = is_string($_POST['author_website'] ?? null) ? trim($_POST['author_website']) : '';
     $deleteAuthorAvatar = isset($_POST['author_avatar_delete']);
     $enableTwoFactorRequested = isset($_POST['enable_2fa']) && $_POST['enable_2fa'] === '1';
-    $totpSetupSecret = trim($_POST['totp_secret'] ?? '');
 
     if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $errors[] = 'Profil nejde uložit bez úplné e-mailové adresy ve tvaru jmeno@example.cz.';
         $fieldErrors[] = 'email';
     }
-    if ($newPass !== '' && strlen($newPass) < 8) {
+    if ($newPass !== '' && mb_strlen($newPass, 'UTF-8') < 8) {
         $errors[] = 'Nové heslo není dostatečně dlouhé. U pole Nové heslo je konkrétní nápověda.';
+        $fieldErrors[] = 'new_pass';
+    }
+    if (!is_string($_POST['new_pass'] ?? '') || !is_string($_POST['new_pass2'] ?? '')) {
+        $errors[] = 'Zadejte heslo a jeho kontrolu jako text.';
+        $fieldErrors[] = 'new_pass';
+        $fieldErrors[] = 'new_pass2';
+    } elseif (mb_strlen($newPass, 'UTF-8') >= 8 && accountPasswordError($newPass) !== '') {
+        $errors[] = accountPasswordError($newPass);
         $fieldErrors[] = 'new_pass';
     }
     if ($newPass !== $newPass2) {
@@ -125,22 +141,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $params[] = password_hash($newPass, PASSWORD_BCRYPT);
         }
 
+        if ($newPass !== '' || $email !== $currentRow['email']) {
+            $setClauses .= ", reset_token='', reset_expires=NULL";
+        }
+
         $updatedTotpSecret = (string)($currentRow['totp_secret'] ?? '');
 
         // 2FA TOTP
         if ($enableTwoFactorRequested) {
             $totpSecret = $totpSetupSecret;
-            $totpVerifyCode = trim($_POST['totp_verify'] ?? '');
+            $totpVerifyCode = is_string($_POST['totp_verify'] ?? null) ? trim($_POST['totp_verify']) : '';
             if ($totpSecret !== '' && $totpVerifyCode !== '' && totpVerify($totpSecret, $totpVerifyCode)) {
                 $setClauses .= ", totp_secret=?";
                 $params[] = $totpSecret;
                 $updatedTotpSecret = $totpSecret;
+            } elseif ($totpSecret === '') {
+                $errors[] = 'Nastavení již neplatí. Zkontrolujte stav ověření a pro novou aktivaci použijte nově zobrazený klíč.';
             } else {
                 $errors[] = 'Ověřovací kód pro 2FA nesouhlasí. U pole Ověřovací kód je konkrétní nápověda.';
                 $fieldErrors[] = 'totp_verify';
             }
         }
-        if (isset($_POST['disable_2fa']) && $_POST['disable_2fa'] === '1') {
+        if (!$enableTwoFactorRequested && $updatedTotpSecret !== '' && isset($_POST['disable_2fa']) && $_POST['disable_2fa'] === '1') {
             $setClauses .= ", totp_secret=NULL";
             $updatedTotpSecret = '';
         }
@@ -179,6 +201,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             logAction('profile_update');
             $success = true;
             $currentRow['totp_secret'] = $updatedTotpSecret;
+            unset($_SESSION['profile_totp_setup']);
+            $totpSetupSecret = '';
         }
     }
 
@@ -200,7 +224,7 @@ $authorProfileUrl = (string)($currentRow['author_public_path'] ?? '');
 $fieldErrors = array_values(array_unique($fieldErrors));
 $fieldErrorMessages = [
     'email' => 'Zadejte úplnou e-mailovou adresu ve tvaru jmeno@example.cz. Adresa musí být jedinečná, protože slouží k přihlášení.',
-    'new_pass' => 'Zadejte nové heslo dlouhé alespoň 8 znaků, nebo pole ponechte prázdné, pokud heslo nechcete měnit.',
+    'new_pass' => 'Zadejte 8 nebo více znaků do 72 bajtů. Pokud heslo nechcete měnit, nechte pole prázdné.',
     'new_pass2' => 'Zopakujte stejné heslo jako v poli Nové heslo.',
     'author_slug' => 'Použijte jedinečný slug z malých písmen, číslic a pomlček, nebo upravte jméno či přezdívku pro automatické vytvoření.',
     'author_website' => 'Zadejte veřejnou http/https adresu, například https://example.com, nebo doménu bez schématu.',
@@ -212,7 +236,7 @@ adminHeader('Můj profil');
 ?>
 
 <?php if ($success): ?>
-  <p class="success" role="status">Profil byl uložen.</p>
+  <p class="success" role="status">Profil byl uložen.<?php if ($newPass !== '' || $enableTwoFactorRequested || isset($_POST['disable_2fa'])): ?> Pro další práci se znovu přihlaste.<?php endif; ?></p>
 <?php endif; ?>
 
 <?php if (!empty($errors)): ?>
@@ -254,7 +278,7 @@ adminHeader('Můj profil');
 
   <fieldset class="admin-fieldset-card admin-fieldset-spaced">
     <legend>Změna hesla</legend>
-    <small id="profile-password-help" class="field-help field-help--flush">Vyplňte jen pokud chcete změnit.</small>
+    <small id="profile-password-help" class="field-help field-help--flush">Vyplňte jen při změně hesla. Nejméně 8 znaků, nejvýše 72 bajtů. Po změně se znovu přihlaste.</small>
     <label for="new_pass">Nové heslo (min. 8 znaků)</label>
     <input type="password" id="new_pass" name="new_pass" minlength="8" autocomplete="new-password"<?= adminFieldAttributes('new_pass', $fieldErrors, [], ['profile-password-help']) ?>>
     <?php adminRenderFieldError('new_pass', $fieldErrors, [], $fieldErrorMessages['new_pass']); ?>
@@ -271,38 +295,40 @@ adminHeader('Můj profil');
       <p class="success"><strong>✓ TOTP ověření je aktivní.</strong></p>
       <p class="field-help">Při přihlášení budete vyzváni k zadání kódu z autentizační aplikace.</p>
       <label class="admin-checkbox-label">
-        <input type="checkbox" name="disable_2fa" value="1"> Deaktivovat dvoufázové ověření
+        <input type="checkbox" name="disable_2fa" value="1" data-autosave-confirmation> Deaktivovat dvoufázové ověření
       </label>
     <?php else: ?>
       <p class="field-help">Zvyšte zabezpečení svého účtu. Použijte FreeOTP, Authy, Google Authenticator nebo jinou TOTP aplikaci.</p>
-      <label class="admin-checkbox-label">
-        <input type="checkbox" name="enable_2fa" value="1" id="enable_2fa_check"<?= $enableTwoFactorRequested ? ' checked' : '' ?>> Aktivovat dvoufázové ověření
-      </label>
-      <div id="totp-setup" class="admin-profile-totp-panel"<?= $enableTwoFactorRequested ? '' : ' hidden' ?>>
+      <details id="totp-setup" class="admin-profile-totp-panel"<?= $enableTwoFactorRequested ? ' open' : '' ?>>
+        <summary>Nastavení dvoufázového ověření</summary>
         <?php
-          $totpSetupSecret = $totpSetupSecret !== '' ? $totpSetupSecret : totpGenerateSecret();
+        if ($totpSetupSecret === '') {
+            $totpSetupSecret = totpGenerateSecret();
+            $_SESSION['profile_totp_setup'] = [
+                'account_id' => $accountId,
+                'secret' => $totpSetupSecret,
+                'expires' => time() + 900,
+            ];
+        }
         $totpUri = totpUri($totpSetupSecret, $currentRow['email'], getSetting('site_name', 'Kora CMS'));
         $qrUrl = totpQrUrl($totpUri);
         ?>
-        <input type="hidden" name="totp_secret" value="<?= h($totpSetupSecret) ?>">
-        <p><strong>1.</strong> Naskenujte QR kód v autentizační aplikaci:</p>
-        <img src="<?= h($qrUrl) ?>" alt="QR kód pro TOTP nastavení" class="admin-totp-qr">
-        <p><strong>2.</strong> Nebo ručně zadejte klíč: <code class="admin-code-break"><?= h($totpSetupSecret) ?></code></p>
-        <p><strong>3.</strong> Zadejte ověřovací kód z aplikace pro potvrzení:</p>
-        <label for="totp_verify">Ověřovací kód <span aria-hidden="true">*</span></label>
+        <p>Klíč pro nastavení platí do <?= h(date('H:i:s', $_SESSION['profile_totp_setup']['expires'])) ?>. Nikomu ho nesdělujte.</p>
+        <?php if ($qrUrl !== ''): ?>
+          <p>V autentizační aplikaci naskenujte QR kód nebo zadejte klíč ručně.</p>
+          <img src="<?= h($qrUrl) ?>" alt="QR kód pro TOTP nastavení" class="admin-totp-qr">
+        <?php endif; ?>
+        <p>Klíč pro ruční zadání: <code class="admin-code-break"><?= h($totpSetupSecret) ?></code></p>
+        <p>Zadejte šestimístný kód z aplikace, zaškrtněte aktivaci a uložte profil.</p>
+        <label for="totp_verify">Ověřovací kód pro aktivaci</label>
         <input type="text" id="totp_verify" name="totp_verify" inputmode="numeric" pattern="[0-9]{6}"
-               maxlength="6" placeholder="000000" autocomplete="one-time-code"
-               class="admin-totp-code-input" value="<?= h((string)($_POST['totp_verify'] ?? '')) ?>"<?= adminFieldAttributes('totp_verify', $fieldErrors) ?>>
+               maxlength="6" autocomplete="one-time-code"
+               class="admin-totp-code-input"<?= adminFieldAttributes('totp_verify', $fieldErrors) ?>>
         <?php adminRenderFieldError('totp_verify', $fieldErrors, [], $fieldErrorMessages['totp_verify']); ?>
-      </div>
-      <script nonce="<?= cspNonce() ?>">
-      document.getElementById('enable_2fa_check')?.addEventListener('change', function(){
-        const setup = document.getElementById('totp-setup');
-        if (setup) {
-          setup.hidden = !this.checked;
-        }
-      });
-      </script>
+        <label class="admin-checkbox-label">
+          <input type="checkbox" name="enable_2fa" value="1" data-autosave-confirmation> Aktivovat dvoufázové ověření
+        </label>
+      </details>
     <?php endif; ?>
   </fieldset>
 
@@ -350,7 +376,7 @@ adminHeader('Můj profil');
     <?php if (!empty($currentRow['author_avatar'])): ?>
       <div class="admin-check-row">
         <label for="author_avatar_delete" class="admin-checkbox-label">
-          <input type="checkbox" id="author_avatar_delete" name="author_avatar_delete" value="1">
+          <input type="checkbox" id="author_avatar_delete" name="author_avatar_delete" data-autosave-confirmation value="1">
           Smazat stávající avatar
         </label>
       </div>

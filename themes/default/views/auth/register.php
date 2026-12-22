@@ -2,7 +2,7 @@
   <section class="surface surface--narrow" aria-labelledby="register-title">
     <p class="section-kicker">Nový účet</p>
     <h1 id="register-title" class="section-title section-title--hero">Registrace</h1>
-    <p class="section-subtitle">Vytvořte si veřejný účet pro rezervace, správu profilu a další služby webu.</p>
+    <p class="section-subtitle">Vytvořte si účet pro správu profilu a využívání služeb webu.</p>
 
     <?php if ($resent): ?>
       <div class="status-message status-message--warning" role="status" aria-atomic="true" aria-labelledby="register-resent-message">
@@ -53,15 +53,15 @@
           </div>
 
           <div class="field">
-            <label for="phone">Telefon <span aria-hidden="true">*</span></label>
-            <input type="tel" id="phone" name="phone" class="form-control" required aria-required="true"
+            <label for="phone">Telefon <?= $phoneRequired ? '<span aria-hidden="true">*</span>' : '(nepovinné)' ?></label>
+            <input type="tel" id="phone" name="phone" class="form-control"<?= $phoneRequired ? ' required aria-required="true"' : '' ?>
                    maxlength="20" value="<?= h($formData['phone']) ?>" autocomplete="tel"<?php if (isset($fieldErrors['phone'])): ?> aria-invalid="true" aria-describedby="phone-hint register-phone-error"<?php else: ?> aria-describedby="phone-hint"<?php endif; ?>>
             <?php if (isset($fieldErrors['phone'])): ?><small id="register-phone-error"><?= h($fieldErrors['phone']) ?></small><?php endif; ?>
-            <small id="phone-hint">Nutné pro rezervace</small>
+            <small id="phone-hint"><?= $phoneRequired ? 'Nutné pro rezervace. ' : '' ?>Nejvýše 20 znaků.</small>
           </div>
 
           <div class="field">
-            <label for="password">Heslo (min. 8 znaků) <span aria-hidden="true">*</span></label>
+            <label for="password">Heslo (alespoň 8 znaků, nejvýše 72 bajtů) <span aria-hidden="true">*</span></label>
             <input type="password" id="password" name="password" class="form-control" required aria-required="true"
                    minlength="8" autocomplete="new-password"<?php if (isset($fieldErrors['password'])): ?> aria-invalid="true" aria-describedby="register-password-error"<?php endif; ?>>
             <?php if (isset($fieldErrors['password'])): ?><small id="register-password-error"><?= h($fieldErrors['password']) ?></small><?php endif; ?>

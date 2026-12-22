@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/qr.php';
+
 /**
  * TOTP (Time-based One-Time Password) – RFC 6238 implementace.
  * Kompatibilní s FreeOTP, Authy, Google Authenticator a dalšími.
@@ -95,12 +97,15 @@ function totpUri(string $secret, string $email, string $issuer = 'Kora CMS'): st
          . '&digits=6&period=30&algorithm=SHA1';
 }
 
-/**
- * Vrátí URL pro QR kód obrázek (přes Google Charts API – veřejné).
- */
+/** URI obsahuje tajný klíč. Nikdy ho nepředáváme externímu generátoru. */
 function totpQrUrl(string $uri): string
 {
-    return 'https://chart.googleapis.com/chart?chs=200x200&chld=M|0&cht=qr&chl=' . rawurlencode($uri);
+    try {
+        return 'data:image/png;base64,' . base64_encode(koraQrPng($uri));
+    } catch (Throwable) {
+        // Ruční zadání klíče funguje i bez podpory PNG na hostingu.
+        return '';
+    }
 }
 
 /**

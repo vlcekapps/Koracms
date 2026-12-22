@@ -22,10 +22,11 @@ if ($accountId !== null) {
     }
 }
 
-$formErrors = $_SESSION['form_errors'] ?? [];
-$formErrorFields = $_SESSION['form_error_fields'] ?? [];
-$formData = $_SESSION['form_data'] ?? [];
-unset($_SESSION['form_errors'], $_SESSION['form_error_fields'], $_SESSION['form_data']);
+$flash = $_SESSION['account_edit_errors'][$accountId ?? 0] ?? [];
+unset($_SESSION['account_edit_errors'][$accountId ?? 0]);
+$formErrors = $flash['errors'] ?? [];
+$formErrorFields = $flash['fields'] ?? [];
+$formData = $flash['data'] ?? [];
 
 $defaults = [
     'email' => '',
@@ -61,8 +62,8 @@ $fieldErrorMessages = [
     'email' => 'Zadejte úplnou e-mailovou adresu ve tvaru jmeno@example.cz. Adresa musí být jedinečná, protože slouží k přihlášení.',
     'role' => 'Zkontrolujte aktuální a novou roli účtu a potvrďte, že chcete změnit oprávnění.',
     'new_pass' => $accountId !== null
-        ? 'Zadejte nové heslo dlouhé alespoň 8 znaků, nebo pole ponechte prázdné, pokud heslo nechcete měnit.'
-        : 'Zadejte heslo dlouhé alespoň 8 znaků.',
+        ? 'Zadejte alespoň 8 znaků do 72 bajtů, nebo obě pole ponechte prázdná.'
+        : 'Zadejte heslo dlouhé alespoň 8 znaků, nejvýše 72 bajtů.',
     'new_pass2' => 'Zopakujte stejné heslo jako v poli Heslo.',
     'author_slug' => 'Použijte jedinečný slug z malých písmen, číslic a pomlček, nebo upravte jméno či přezdívku pro automatické vytvoření.',
     'author_website' => 'Zadejte veřejnou http/https adresu, například https://example.com, nebo doménu bez schématu.',
@@ -144,7 +145,6 @@ adminHeader($accountId !== null ? 'Upravit uživatelský účet' : 'Nový uživa
       </dl>
       <label for="confirm_permission_change" class="admin-checkbox-label">
         <input type="checkbox" id="confirm_permission_change" name="confirm_permission_change" value="1"
-               <?= !empty($formData['confirm_permission_change']) ? 'checked' : '' ?>
                <?= adminFieldAttributes('confirm_permission_change', $formErrorFields, [], ['permission-review-help'], 'confirm-permission-change-error') ?>>
         Potvrzuji, že jsem zkontroloval(a) změnu role a související oprávnění tohoto účtu.
       </label>
@@ -154,17 +154,15 @@ adminHeader($accountId !== null ? 'Upravit uživatelský účet' : 'Nový uživa
 
   <fieldset class="admin-fieldset-card admin-fieldset-spaced">
     <legend><?= $accountId !== null ? 'Změna hesla' : 'Heslo <span aria-hidden="true">*</span>' ?></legend>
-    <?php if ($accountId !== null): ?>
-      <small id="password-help" class="field-help field-help--flush">Ponechte prázdné pro beze změny.</small>
-    <?php endif; ?>
+    <small id="password-help" class="field-help field-help--flush">Alespoň 8 znaků, nejvýše 72 bajtů.<?php if ($accountId !== null): ?> Pokud heslo nechcete měnit, ponechte obě pole prázdná.<?php endif; ?></small>
     <label for="new_pass">Heslo (min. 8 znaků)</label>
     <input type="password" id="new_pass" name="new_pass" minlength="8"
-           autocomplete="new-password"<?= adminFieldAttributes('new_pass', $formErrorFields, [], $accountId !== null ? ['password-help'] : []) ?> <?= $accountId !== null ? '' : 'required aria-required="true"' ?>>
+           autocomplete="new-password"<?= adminFieldAttributes('new_pass', $formErrorFields, [], ['password-help']) ?> <?= $accountId !== null ? '' : 'required aria-required="true"' ?>>
     <?php adminRenderFieldError('new_pass', $formErrorFields, [], $fieldErrorMessages['new_pass']); ?>
 
     <label for="new_pass2">Heslo znovu</label>
     <input type="password" id="new_pass2" name="new_pass2" minlength="8"
-           autocomplete="new-password"<?= adminFieldAttributes('new_pass2', $formErrorFields, [], $accountId !== null ? ['password-help'] : []) ?>>
+           autocomplete="new-password"<?= adminFieldAttributes('new_pass2', $formErrorFields, [], ['password-help']) ?><?= $accountId === null ? ' required aria-required="true"' : '' ?>>
     <?php adminRenderFieldError('new_pass2', $formErrorFields, [], $fieldErrorMessages['new_pass2']); ?>
   </fieldset>
 
@@ -217,7 +215,7 @@ adminHeader($accountId !== null ? 'Upravit uživatelský účet' : 'Nový uživa
       <?php if (!empty($account['author_avatar'])): ?>
         <div class="admin-field-row">
           <label for="author_avatar_delete" class="admin-checkbox-label">
-            <input type="checkbox" id="author_avatar_delete" name="author_avatar_delete" value="1">
+            <input type="checkbox" id="author_avatar_delete" name="author_avatar_delete" value="1" data-autosave-confirmation>
             Smazat stávající avatar
           </label>
         </div>
@@ -303,7 +301,11 @@ adminHeader($accountId !== null ? 'Upravit uživatelský účet' : 'Nový uživa
         });
     });
 
-    roleInput?.addEventListener('change', syncAuthorRole);
+    roleInput?.addEventListener('change', () => {
+        const confirmation = document.getElementById('confirm_permission_change');
+        if (confirmation) confirmation.checked = false;
+        syncAuthorRole();
+    });
     syncAuthorRole();
 })();
 </script>

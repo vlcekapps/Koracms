@@ -1,5 +1,17 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Účty, obnova hesla a nastavení ověření, 2026-12-22
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-194 | P1 | Opakovaná žádost rušila dřívější odkaz i při chybě odeslání. Změna účtu naopak odkaz nerušila. | Stejný odkaz do původního termínu, kontrola stavu při potvrzení a jednorázový zápis hesla se zrušením odkazu. |
+| RC2-195 | P1 | Adresa externího QR obrázku obsahovala nastavovací klíč. Aktivace brala klíč z formuláře. | Místní PNG, textový klíč, dočasné nastavení vázané na relaci a účet. Z původního kódu nelze dovodit, zda prohlížeč adresu skutečně načetl. |
+| RC2-196 | P1 | Po chybě úpravy uživatele se uchovávala i hesla a souhlas se změnou oprávnění. | Obnova vybraných polí jen ve formuláři daného účtu, potvrzení znovu ručně. |
+| RC2-197 | P2 | Chyba profilu zahodila kontaktní údaje, obnova měřila délku hesla v bajtech namísto znaků. | Oprava údajů bez opětovného vyplnění, sjednocení limitů nových hesel a srozumitelný návrat k přihlášení. |
+| RC2-198 | P2 | Patička byla závislá na Rezervacích i pro zákazníky Obchodu a telefon byl vždy povinný. | Cesta k profilu a objednávkám i při vypnutých Rezervacích, telefon povinný jen se zapnutými Rezervacemi. |
+
+Ověření: `build/rc_session_security_http.php`, `build/http_integration.php`, `build/unit_tests.php` a [příloha ACR](accessibility/modules/accounts.md). Bez změny schématu. Nepoužívá se externí generátor ani nový balíček.
+
 ## Odkazy v e-mailech a veřejná registrace, 2026-12-22
 
 | ID | Priorita | Nález | Oprava |

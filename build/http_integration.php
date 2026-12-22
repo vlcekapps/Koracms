@@ -726,6 +726,7 @@ try {
     httpIntegrationPrintResult('rc_publication_window_http', rcPublicationHttpChecks($pdo, $baseUrl), $failures);
     httpIntegrationClearLocalRateLimits($pdo, ['login_2fa']);
     httpIntegrationPrintResult('rc_session_security_http', rcSessionSecurityHttpChecks($pdo, $baseUrl), $failures);
+    httpIntegrationPrintResult('rc_account_recovery_http', rcAccountRecoveryHttpChecks($pdo, $baseUrl), $failures);
     httpIntegrationPrintResult('rc2_module_revisions_http', rc2ModuleRevisionHttpChecks($pdo, $baseUrl), $failures);
     httpIntegrationPrintResult('rc2_review_queue_http', rc2ReviewQueueHttpChecks($pdo, $baseUrl), $failures);
     httpIntegrationPrintResult('rc2_comment_moderation_http', rc2CommentModerationHttpChecks($pdo, $baseUrl), $failures);
@@ -5385,10 +5386,6 @@ try {
         'cms_user_name' => 'HTTP Validation Admin',
         'cms_user_role' => 'admin',
     ], 'kora-http-admin-validation-a11y-' . bin2hex(random_bytes(3)));
-    $adminAccountEmail = (string)($pdo->query(
-        'SELECT email FROM cms_users WHERE id = ' . (int)$adminUserId . ' LIMIT 1'
-    )->fetchColumn() ?: 'http-validation-admin@example.test');
-
     $profileUrl = $baseUrl . BASE_URL . '/admin/profile.php';
     $profilePage = fetchUrl($profileUrl, $adminAccountValidationSession['cookie'], 0);
     $profileCsrf = extractHiddenInputValue($profilePage['body'], 'csrf_token');
@@ -5433,36 +5430,6 @@ try {
         if (!str_contains($invalidProfileBody, 'id="profile-form-errors" aria-atomic="true"')
             || !str_contains($invalidProfileBody, 'aria-describedby="profile-form-errors"')) {
             $adminValidationA11yIssues[] = 'Můj profil nemá text-backed alert a form aria-describedby';
-        }
-
-        $profileTotpSecret = totpGenerateSecret();
-        $profileInvalidTotp = totpCalculate($profileTotpSecret) === '000000' ? '111111' : '000000';
-        $invalidProfileTotpResponse = postUrl(
-            $profileUrl,
-            [
-                'csrf_token' => $profileCsrf,
-                'first_name' => '',
-                'last_name' => '',
-                'nickname' => '',
-                'email' => $adminAccountEmail,
-                'new_pass' => '',
-                'new_pass2' => '',
-                'author_public_enabled' => '0',
-                'author_slug' => '',
-                'author_bio' => '',
-                'author_website' => '',
-                'enable_2fa' => '1',
-                'totp_secret' => $profileTotpSecret,
-                'totp_verify' => $profileInvalidTotp,
-            ],
-            $adminAccountValidationSession['cookie'],
-            0
-        );
-        $invalidProfileTotpBody = $invalidProfileTotpResponse['body'];
-        if (!str_contains($invalidProfileTotpBody, 'Ověřovací kód pro 2FA nesouhlasí. U pole Ověřovací kód je konkrétní nápověda.')
-            || !str_contains($invalidProfileTotpBody, 'Zadejte aktuální šestimístný kód z autentizační aplikace bez mezer.')
-            || !httpIntegrationFieldHasAriaInvalid($invalidProfileTotpBody, 'totp_verify')) {
-            $adminValidationA11yIssues[] = 'Můj profil neověřil 2FA field-level chybu s aria-invalid';
         }
     }
 

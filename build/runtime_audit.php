@@ -16551,7 +16551,7 @@ foreach ([
     '.admin-check-row',
     '.admin-check-row--separated',
     '.admin-profile-totp-panel',
-    '.admin-totp-qr',
+    '.admin-totp-qr { display:block; max-width:100%; height:auto;',
     '.admin-totp-code-input',
     '.admin-code-break',
     '.admin-inline-meta',
@@ -20292,7 +20292,8 @@ foreach ([
     'class="admin-fieldset-card admin-fieldset-spaced"',
     'class="field-help field-help--flush"',
     'class="admin-profile-totp-panel"',
-    'setup.hidden = !this.checked;',
+    '<summary>Nastavení dvoufázového ověření</summary>',
+    'totpQrUrl($totpUri)',
     'class="admin-totp-qr"',
     'class="admin-code-break"',
     'class="admin-totp-code-input"',
@@ -20313,7 +20314,7 @@ if (
     $adminFieldErrorIssues[] = 'form submission placeholder rendering is missing alias fallback for preset field names';
 }
 foreach ([
-    '$_SESSION[\'form_error_fields\']',
+    '$_SESSION[\'account_edit_errors\'][$accountId ?? 0]',
     '$errorFields[] = \'email\'',
     '$errorFields[] = \'role\'',
     '$errorFields[] = \'confirm_permission_change\'',
@@ -22744,16 +22745,18 @@ if (!str_contains($themeAccountReservationsViewSource, 'role="status" aria-atomi
 }
 foreach ([
     'profile success' => [
+        'source' => $themeAccountProfileViewSource,
         'status' => 'role="status" aria-atomic="true" aria-labelledby="profile-success-message"',
         'text' => '<p id="profile-success-message"><strong>Profil byl uložen.</strong></p>',
     ],
     'password success' => [
+        'source' => $themeLoginViewSource,
         'status' => 'role="status" aria-atomic="true" aria-labelledby="password-success-message"',
         'text' => '<p id="password-success-message"><strong>Heslo bylo změněno.</strong></p>',
     ],
 ] as $accountProfileStatusLabel => $accountProfileStatusSpec) {
-    if (!str_contains($themeAccountProfileViewSource, $accountProfileStatusSpec['status'])
-        || !str_contains($themeAccountProfileViewSource, $accountProfileStatusSpec['text'])) {
+    if (!str_contains($accountProfileStatusSpec['source'], $accountProfileStatusSpec['status'])
+        || !str_contains($accountProfileStatusSpec['source'], $accountProfileStatusSpec['text'])) {
         $themeLayoutIssues[] = 'account profile ' . $accountProfileStatusLabel . ' message is missing heading-backed status semantics';
     }
 }
@@ -22968,7 +22971,7 @@ foreach ([
     'reset request success' => [
         'source' => $themeResetPasswordViewSource,
         'status' => 'role="status" aria-atomic="true" aria-labelledby="reset-request-success-message"',
-        'text' => '<p id="reset-request-success-message"><strong>Pokud účet s tímto e-mailem existuje, odeslali jsme odkaz pro obnovení hesla.</strong></p>',
+        'text' => '<p id="reset-request-success-message"><strong>Žádost o obnovení hesla jsme přijali.</strong></p>',
     ],
     'reset password success' => [
         'source' => $themeResetPasswordViewSource,

@@ -11,6 +11,9 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- Obnova hesla veřejného účtu znovu použije dosud platný odkaz bez prodloužení platnosti. Po změně hesla, e-mailu nebo role už starý odkaz nefunguje. Oprava chyb v profilu zachová běžné údaje, nikoli hesla nebo potvrzení změny role.
+- Nastavení dvoufázového ověření v administraci vytváří QR kód přímo v Kora CMS, bez externí služby. Ruční zadání klíče a aktivace fungují i bez JavaScriptu.
+- Web se zapnutým Obchodem nabízí přístup k účtu a objednávkám i bez Rezervací. Při vypnutých Rezervacích je telefon v registraci a profilu nepovinný. Po změně hesla profil vysvětlí nutnost nového přihlášení.
 - Otevření odkazu v e-mailu již samo neaktivuje účet, nepotvrdí ani nezruší odběr Newsletteru či Vývěsky. Návštěvník změnu potvrdí tlačítkem, i bez JavaScriptu.
 - Registrace při chybě odeslání nehlásí úspěch. Opakování zachová platný odkaz i původní údaje, chyby jsou přiřazené k polím.
 - **Veřejný odběr:** po přihlášení návštěvník zjistí, kdy čekat potvrzovací e-mail. U již potvrzené adresy se další zpráva neposílá.

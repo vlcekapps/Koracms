@@ -1,113 +1,109 @@
 <?php
 
 require_once __DIR__ . '/db.php';
-checkMaintenanceMode();
 sendNoStoreNoIndexHeaders();
+$method = requireHttpMethods(['GET', 'POST']);
+$path = BASE_URL . '/reset_password.php';
+$hasToken = array_key_exists('token', $_GET);
+$token = is_string($_GET['token'] ?? null) ? trim($_GET['token']) : '';
+prepareEmailActionPage($path);
+checkMaintenanceMode();
 
 $siteName = getSetting('site_name', 'Kora CMS');
-$token    = trim($_GET['token'] ?? $_POST['token'] ?? '');
-$mode     = ($token !== '') ? 'reset' : 'request';
-$errors   = [];
-$success  = false;
+$errors = [];
+$success = false;
+$reviewKey = '';
+$email = is_string($_POST['email'] ?? null) ? trim($_POST['email']) : '';
+$mode = $hasToken || isset($_POST['email_review']) || isset($_POST['new_pass']) ? 'reset' : 'request';
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    rateLimit('password_reset', 3, 300);
-    if ($mode === 'request' && honeypotTriggered()) {
-        $success = true;
-    } else {
-        verifyCsrf();
-
-        $pdo = db_connect();
-
-        if ($mode === 'request') {
-            $email = trim($_POST['email'] ?? '');
-
-            if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                $errors[] = 'Zadejte platnou e-mailovou adresu.';
-            }
-
-            if (empty($errors)) {
-                rateLimitSubject('password_reset_email', $email, 3, 900);
-
-                $stmt = $pdo->prepare(
-                    "SELECT id, email FROM cms_users WHERE email = ? AND role = 'public' AND is_confirmed = 1"
-                );
-                $stmt->execute([$email]);
-                $userRow = $stmt->fetch();
-
-                if ($userRow) {
-                    $resetToken = bin2hex(random_bytes(32));
-                    $pdo->prepare(
-                        "UPDATE cms_users SET reset_token = ?, reset_expires = DATE_ADD(NOW(), INTERVAL 1 HOUR) WHERE id = ?"
-                    )->execute([$resetToken, $userRow['id']]);
-
-                    $resetUrl = siteUrl('/reset_password.php?token=' . $resetToken);
-                    $subject  = 'Obnovení hesla – ' . $siteName;
-                    $body     = "Dobrý den,\n\n"
-                              . "obdrželi jsme žádost o obnovení hesla na webu {$siteName}.\n"
-                              . "Pro nastavení nového hesla klikněte na odkaz:\n"
-                              . $resetUrl . "\n\n"
-                              . "Odkaz je platný 1 hodinu.\n\n"
-                              . "Pokud jste o obnovení nežádali, tento email ignorujte.\n\n"
-                              . "— " . $siteName;
-                    if (!sendMail($userRow['email'], $subject, $body)) {
-                        mailLogFailure('notification_failed', [
-                            'notification' => 'password_reset',
-                            'user_id' => (int)$userRow['id'],
-                            'recipient_domain' => mailEmailDomain((string)$userRow['email']),
-                        ]);
-                    }
-                }
-
-                // Úspěch zobrazujeme vždy – nechceme prozradit, zda e-mail existuje
-                $success = true;
-            }
+if ($method === 'POST') {
+    verifyCsrf();
+}
+try {
+    if ($mode === 'request' && $method === 'GET' && isset($_SESSION['password_reset_done'])) {
+        $success = $_SESSION['password_reset_done'] > time();
+        unset($_SESSION['password_reset_done']);
+        if ($success) {
+            $mode = 'reset';
+        }
+    } elseif ($mode === 'request' && $method === 'POST') {
+        rateLimit('password_reset', 3, 300);
+        if (honeypotTriggered()) {
+            $success = true;
+        } elseif (strlen($email) > 255 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $errors['email'] = 'Zadejte platnou e-mailovou adresu.';
         } else {
-            rateLimitSubject('password_reset_token', $token, 5, 300);
-
-            $newPass  = $_POST['new_pass'] ?? '';
-            $newPass2 = $_POST['new_pass2'] ?? '';
-
-            if (strlen($newPass) < 8) {
-                $errors[] = 'Heslo musí mít alespoň 8 znaků.';
-            }
-            if ($newPass !== $newPass2) {
-                $errors[] = 'Hesla se neshodují.';
-            }
-
-            if (empty($errors)) {
-                $stmt = $pdo->prepare(
-                    "SELECT id FROM cms_users WHERE reset_token = ? AND reset_expires > NOW()"
-                );
-                $stmt->execute([$token]);
-                $userRow = $stmt->fetch();
-
-                if ($userRow) {
-                    $hash = password_hash($newPass, PASSWORD_BCRYPT);
-                    $pdo->prepare(
-                        "UPDATE cms_users SET password = ?, reset_token = '', reset_expires = NULL WHERE id = ?"
-                    )->execute([$hash, $userRow['id']]);
-                    $success = true;
-                } else {
-                    $errors[] = 'Neplatný nebo vypršelý odkaz pro obnovení hesla.';
+            rateLimitSubject('password_reset_email', $email, 3, 900);
+            $link = publicPasswordResetRequest(db_connect(), $email);
+            // Do not distinguish unknown accounts and mail transport errors in the response.
+            $success = true;
+            if ($link) {
+                $resetUrl = siteUrl('/reset_password.php?token=' . rawurlencode($link['token']));
+                $expires = date('j. n. Y H:i T', $link['expires']);
+                $body = "Dobrý den,\n\nobdrželi jsme žádost o obnovení hesla na webu {$siteName}.\n"
+                    . "Pro nastavení nového hesla otevřete odkaz:\n{$resetUrl}\n\n"
+                    . "Odkaz platí do {$expires}. Další žádost jeho platnost neprodlouží.\n\n"
+                    . "Pokud jste o obnovení nežádali, tento e-mail ignorujte.\n\n" . $siteName;
+                if (!sendMail($link['email'], 'Obnovení hesla – ' . $siteName, $body)) {
+                    mailLogFailure('notification_failed', ['notification' => 'password_reset', 'user_id' => $link['id']]);
                 }
             }
         }
+    } elseif ($mode === 'reset') {
+        $pdo = db_connect();
+        $row = null;
+        if ($method === 'GET') {
+            rateLimit('password_reset_review', 30, 300);
+            $row = publicPasswordResetRow($pdo, $token);
+        } elseif (!$hasToken) {
+            $review = takeEmailActionReview($path, $_POST['email_review'] ?? null);
+            if ($review) {
+                $row = publicPasswordResetRow($pdo, '', $review['id']);
+                if ($row && hash_equals($review['snapshot'], emailActionSnapshot($row))) {
+                    $token = (string)$row['token'];
+                    rateLimitSubject('password_reset_token', $token, 5, 300);
+                    $newPass = is_string($_POST['new_pass'] ?? null) ? $_POST['new_pass'] : '';
+                    $newPass2 = is_string($_POST['new_pass2'] ?? null) ? $_POST['new_pass2'] : '';
+                    $errors = publicPasswordErrors($newPass, $newPass2);
+                    if (!$errors) {
+                        if (changePublicPassword($pdo, $row, $newPass, true)) {
+                            if (isLoggedIn() && currentUserId() === (int)$row['id']) {
+                                $_SESSION = [];
+                                session_regenerate_id(true);
+                            }
+                            $_SESSION['password_reset_done'] = time() + 120;
+                            header('Location: ' . $path, true, 303);
+                            exit;
+                        }
+                        $row = null;
+                    }
+                } else {
+                    $row = null;
+                }
+            }
+        }
+        if ($row) {
+            $reviewKey = issueEmailActionReview($path, $row);
+        } else {
+            $errors['link'] = 'Odkaz již není platný nebo vypršela platnost formuláře. Otevřete odkaz z e-mailu znovu nebo požádejte o nový.';
+        }
+    }
+} catch (Throwable $e) {
+    koraLog('warning', 'password reset failed', ['exception_class' => get_class($e)]);
+    if (!$success) {
+        $errors['service'] = 'Obnovení hesla se nepodařilo dokončit. Zkuste to prosím později.';
     }
 }
 
 renderPublicPage([
     'title' => 'Obnovení hesla – ' . $siteName,
-    'meta' => [
-        'title' => 'Obnovení hesla – ' . $siteName,
-    ],
     'view' => 'auth/reset-password',
     'view_data' => [
         'mode' => $mode,
-        'token' => $token,
+        'reviewKey' => $reviewKey,
         'errors' => $errors,
         'success' => $success,
-        'requestEmail' => trim($_POST['email'] ?? ''),
+        'requestEmail' => $email,
     ],
     'body_class' => 'page-auth page-reset-password',
     'page_kind' => 'utility',

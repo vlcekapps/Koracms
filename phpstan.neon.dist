@@ -18,6 +18,7 @@ parameters:
         - lib/github.php
         - lib/mail.php
         - lib/email_actions.php
+        - lib/qr.php
         - lib/media_library.php
         - lib/messages.php
         - lib/recipes.php
@@ -81,6 +82,7 @@ parameters:
         - lib/github.php
         - lib/mail.php
         - lib/email_actions.php
+        - lib/qr.php
         - lib/media_library.php
         - lib/messages.php
         - lib/recipes.php

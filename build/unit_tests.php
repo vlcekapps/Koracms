@@ -203,6 +203,31 @@ assert_equals('', internalRedirectTarget("/admin\x00evil"), 'null byte rejected'
 assert_equals('/page.php?id=5#section', internalRedirectTarget('/page.php?id=5#section'), 'query and fragment preserved');
 assert_equals('', internalRedirectTarget('admin/index.php'), 'relative path (no leading /) rejected');
 
+test_section('Účty: hesla, kontakty a obnova');
+assert_equals('', accountPasswordError(str_repeat('č', 36)), 'Accept 72 UTF-8 bytes');
+assert_true(accountPasswordError(str_repeat('č', 37)) !== '', 'Reject overlong bcrypt input');
+assert_true(accountPasswordError('čččč') !== '', 'Count characters, not bytes, for minimum length');
+assert_true(accountPasswordError("Password\0test") !== '', 'Reject embedded zero before hashing');
+assert_equals(['new_pass', 'new_pass2'], array_keys(publicPasswordErrors('abc', 'xyz')), 'Both invalid fields are identified');
+assert_equals([], publicContactErrors('Jiří', 'Test', '123456789', true), 'Ordinary profile fields accepted');
+assert_equals(['last_name', 'phone'], array_keys(publicContactErrors('Jiří', '', str_repeat('2', 21), false)), 'Reject missing or too long contacts');
+assert_equals([], publicContactErrors('Jiří', 'Test', '', false), 'No phone required without reservations');
+assert_equals(['phone'], array_keys(publicContactErrors('Jiří', 'Test', '', true)), 'Reservations require a contact phone');
+assert_equals(['phone'], array_keys(publicContactErrors('Jiří', 'Test', null, false)), 'Optional phone rejects malformed input');
+$resetRow = ['id' => 7, 'token' => bin2hex(random_bytes(32)), 'email' => 'review@example.test', 'confirmed' => 1,
+    'password' => 'old-hash', 'reset_expires' => '2030-01-01 09:00:00'];
+foreach (['email', 'token', 'password', 'reset_expires'] as $changedField) {
+    assert_false(
+        emailActionSnapshot($resetRow) === emailActionSnapshot([$changedField => 'changed'] + $resetRow),
+        'Stale password reset review after change: ' . $changedField
+    );
+}
+assert_equals(null, publicPasswordResetRow(new class () extends PDO {
+    public function __construct()
+    {
+    }
+}, 'invalid'), 'Malformed reset token requires no database query');
+
 test_section('safePublicReturnTarget()');
 
 foreach (['/confirm_email.php', '/subscribe_confirm.php', '/unsubscribe.php', '/board/subscribe_confirm.php', '/board/unsubscribe.php'] as $link) {
@@ -3104,6 +3129,12 @@ assert_equals([], githubIssueDraftPull(17), 'malformed session bucket ignored');
 // ─── 13. userHas2FA() / userHasPasskey() ───────────────────────────────────
 
 test_section('userHas2FA() / userHasPasskey()');
+
+$setupUri = totpUri(totpGenerateSecret(), 'setup@example.test');
+$setupQr = totpQrUrl($setupUri);
+assert_true(str_starts_with($setupQr, 'data:image/png;base64,iVBORw0KGgo'), '2FA setup uses an inline PNG');
+assert_equals(koraQrPng($setupUri), base64_decode(substr($setupQr, strlen('data:image/png;base64,')), true), '2FA encodes the setup URI locally');
+assert_equals('', totpQrUrl(str_repeat('x', 7090)), 'oversize setup URI falls back to manual entry');
 
 assert_true(userHas2FA(['totp_secret' => 'ABCDEFGH']), '2FA active with secret');
 assert_false(userHas2FA(['totp_secret' => '']), '2FA inactive with empty secret');

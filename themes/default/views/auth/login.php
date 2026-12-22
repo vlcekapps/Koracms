@@ -2,7 +2,14 @@
   <section class="surface surface--narrow" aria-labelledby="login-title">
     <p class="section-kicker">Uživatelský účet</p>
     <h1 id="login-title" class="section-title section-title--hero">Přihlášení</h1>
-    <p class="section-subtitle">Přihlaste se ke svému veřejnému účtu a pokračujte k rezervacím nebo správě profilu.</p>
+    <p class="section-subtitle">Přihlaste se ke svému veřejnému účtu a pokračujte ke službám webu nebo správě profilu.</p>
+
+    <?php if (!empty($passwordChanged)): ?>
+      <div class="status-message status-message--success" role="status" aria-atomic="true" aria-labelledby="password-success-message">
+        <p id="password-success-message"><strong>Heslo bylo změněno.</strong></p>
+        <p>Přihlaste se prosím novým heslem.</p>
+      </div>
+    <?php endif; ?>
 
     <?php if ($notConfirmed): ?>
       <div id="login-not-confirmed-message" class="status-message status-message--warning" role="alert" aria-atomic="true" aria-labelledby="login-not-confirmed-heading">

@@ -520,7 +520,7 @@ main > p > a:not(.btn) { display:inline-flex; align-items:center; min-height:2re
 .admin-check-row { margin:.3rem 0; }
 .admin-check-row--separated { margin:.5rem 0; padding-top:.3rem; border-top:1px solid var(--admin-border); }
 .admin-profile-totp-panel { margin-top:1rem; padding:1rem; background:var(--admin-surface); border:1px solid var(--admin-border); border-radius:8px; }
-.admin-totp-qr { display:block; margin:.5rem 0; }
+.admin-totp-qr { display:block; max-width:100%; height:auto; margin:.5rem 0; }
 .admin-totp-code-input { width:10rem; font-size:1.2rem; text-align:center; letter-spacing:.2rem; }
 .admin-code-break { word-break:break-all; }
 .admin-inline-meta { color:var(--admin-text-meta); font-size:.85rem; }

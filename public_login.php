@@ -1,6 +1,8 @@
 <?php
 
 require_once __DIR__ . '/db.php';
+sendNoStoreNoIndexHeaders();
+requireHttpMethods(['GET', 'POST']);
 checkMaintenanceMode();
 
 if (isLoggedIn()) {
@@ -18,16 +20,19 @@ if (!empty($_SESSION['auth_session_notice'])) {
     $errors[] = (string)$_SESSION['auth_session_notice'];
     unset($_SESSION['auth_session_notice']);
 }
+$passwordChanged = !empty($_SESSION['password_changed']);
+unset($_SESSION['password_changed']);
 $notConfirmed = false;
 $publicRegistrationEnabled = publicRegistrationEnabled();
-$redirect     = internalRedirectTarget(trim($_GET['redirect'] ?? $_POST['redirect'] ?? ''), '');
+$requestedRedirect = $_GET['redirect'] ?? $_POST['redirect'] ?? '';
+$redirect = internalRedirectTarget(is_string($requestedRedirect) ? $requestedRedirect : '', '');
+$email = is_string($_POST['email'] ?? null) ? trim($_POST['email']) : '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     rateLimit('public_login', 5, 300);
     verifyCsrf();
 
-    $email    = trim($_POST['email'] ?? '');
-    $password = $_POST['password'] ?? '';
+    $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
     rateLimitSubject('public_login_email', $email, 5, 900);
 
     if ($email === '' || $password === '') {
@@ -86,7 +91,8 @@ renderPublicPage([
         'notConfirmed' => $notConfirmed,
         'publicRegistrationEnabled' => $publicRegistrationEnabled,
         'redirect' => $redirect,
-        'postedEmail' => trim($_POST['email'] ?? ''),
+        'postedEmail' => $email,
+        'passwordChanged' => $passwordChanged,
     ],
     'body_class' => 'page-auth page-login',
     'page_kind' => 'utility',
