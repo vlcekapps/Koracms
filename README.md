@@ -522,6 +522,8 @@ Snippety fungují ve všech HTML polích, která CMS veřejně renderuje přes `
 
 ## Navigace webu
 
+Hlavní navigace i nabídka každého blogu mají tlačítka **Nahoru** a **Dolů** funkční i bez JavaScriptu. Změny platí až po volbě **Uložit pořadí**. S JavaScriptem lze navíc přetahovat nebo použít Ctrl a šipku nahoru či dolů. Stará správa pozic modulů vede na společný editor, kde se respektuje i dříve nastavené pořadí. Při souběžných změnách se starý seznam ani neaktuální úprava či smazání odkazu neuloží.
+
 Kora CMS používá jedno rozhraní pro správu pořadí navigace. V administraci (**Navigace webu**) lze řadit:
 
 - moduly

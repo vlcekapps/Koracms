@@ -59,7 +59,7 @@ foreach (loadNavigationLinks($pdo) as $row) {
     $navigationKeys[] = 'link:' . (int)$row['id'];
 }
 $pageNavigationPositions = [];
-foreach (orderedNavigationKeys($navigationKeys, explode(',', getSetting('nav_order_unified', ''))) as $index => $key) {
+foreach (siteNavigationOrder($navigationKeys, getSetting('nav_order_unified', ''), navModuleOrder()) as $index => $key) {
     if (str_starts_with($key, 'page:')) {
         $pageNavigationPositions[(int)substr($key, 5)] = $index + 1;
     }

@@ -1,5 +1,18 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Hlavní navigace a nabídky blogů, 2026-12-23
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-214 | P1 | Veřejné menu vkládalo nastavitelný název Vývěsky přímo do HTML. | Názvy a cílové adresy se při vykreslení escapují. Prázdné vlastní odkazy se nezobrazují. |
+| RC2-215 | P2 | První uložení mohlo změnit pořadí stránek a modulů; starý editor upravoval jiné nastavení. U jediného blogu chyběl aktuální stav. | Společné pořadí pro web, editor a přehled stránek, přechod ze starých obrazovek bez zápisu, jednotné odkazy blogů. |
+| RC2-216 | P1 | Neúplný či zastaralý seznam přepisoval pořadí, změny v blogu se zapisovaly po částech. | Ověření celé permutace a původního seznamu pod zámkem. Společná transakce pro stránky a odkazy, jedno pole nezávislé na počtu položek. |
+| RC2-217 | P1 | Starší editor mohl změnit či smazat upravený odkaz, hlásit úspěch bez zápisu nebo ukázat rozepsaný cíl v potvrzení smazání. | Kontrola identity, rozsahu a uložených hodnot, oddělení chybné editace od mazání a serverové ověření délek. |
+| RC2-218 | P2 | Řazení vyžadovalo JavaScript, oznamovalo i neprovedené přesuny a při zrušení přetažení zůstal seznam pozměněný. | Serverový náhled, jeden skript pro obě obrazovky, návrat fokusu, výsledná pozice a obnovení pořadí po zrušení. |
+| RC2-219 | P2 | Poloprůhlednost celého řádku zeslabovala i text a ovládací prvky, dlouhé adresy se nemusely zalomit. | Rozlišení okrajem při plné neprůhlednosti a zalamování dlouhých údajů. |
+
+[Důkazy a ruční zkoušky](accessibility/modules/navigation.md). Beze změny databázového schématu a formátu uložených hodnot.
+
 ## Přesměrování, 2026-12-23
 
 | ID | Priorita | Nález | Oprava |

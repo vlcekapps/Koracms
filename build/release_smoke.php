@@ -516,6 +516,8 @@ try {
         'migrate.php',
         'lib/redirects.php',
         'lib/redirect_schema.php',
+        'lib/navigation_admin.php',
+        'admin/assets/navigation.js',
         'admin/redirects.php',
         'admin/login.php',
         'assets/error.css',

@@ -13,6 +13,9 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- **Navigace webu a blogů:** editor i veřejné menu vycházejí ze stejného pořadí, včetně starších webů. U jediného blogu se používá jeho název, skutečná adresa a označení aktuální položky. Uživatelské názvy modulů se vykreslí jako text.
+- **Správa navigace:** tlačítka Nahoru a Dolů fungují i bez JavaScriptu. Přesun je možné zkontrolovat před uložením. Neúplné a zastaralé pořadí se odmítne, změny v blogu se uloží společně. Starší karta nemůže přepsat ani smazat mezitím změněný odkaz.
+
 - **Přesměrování:** přesná adresa s parametry má přednost před obecnou cestou. Pravidla už neodvádějí odeslané POST formuláře, kontrolují místní smyčky a při návratu na starý slug zachovají starší trvalé odkazy. Po záloze spusťte `migrate.php`: nový index rozliší celé staré adresy včetně velikosti písmen.
 - **Správa přesměrování:** vyhledávání, filtr 301/302 a stránkování nahrazují jediný dlouhý výpis. Při opravě chyb zůstává otevřené upravované pravidlo. Změnu ani smazání nelze potvrdit nad mezitím změněnými údaji.
 

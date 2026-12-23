@@ -709,7 +709,7 @@ function adminRouteCapability(?string $scriptPath = null): ?string
         return null;
     }
 
-    if (in_array($file, ['settings.php', 'settings_modules.php', 'settings_display.php'], true)) {
+    if (in_array($file, ['settings.php', 'settings_modules.php', 'settings_display.php', 'nav_reorder.php', 'menu.php'], true)) {
         return 'settings_manage';
     }
 
@@ -796,8 +796,7 @@ function adminRouteCapability(?string $scriptPath = null): ?string
         in_array($file, ['places.php'], true) ||
         str_starts_with($file, 'podcast') ||
         str_starts_with($file, 'poll') ||
-        $file === 'convert_content.php' ||
-        $file === 'nav_reorder.php'
+        $file === 'convert_content.php'
     ) {
         return 'content_manage_shared';
     }

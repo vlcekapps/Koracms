@@ -1074,229 +1074,95 @@ function loadPublicNavigationForms(): array
     return $visibleForms;
 }
 
+/**
+ * Expand the legacy module:blog placeholder at its original position.
+ * @param list<string> $available
+ * @param list<string> $legacyModules
+ * @return list<string>
+ */
+function siteNavigationOrder(array $available, string $saved, array $legacyModules): array
+{
+    $blogs = [];
+    $requested = [];
+    foreach ($available as $key) {
+        if (str_starts_with($key, 'blog:')) {
+            $blogs[] = $key;
+        } elseif ($saved === '' && str_starts_with($key, 'page:')) {
+            $requested[] = $key;
+        }
+    }
+    $entries = $saved === '' ? array_map(static fn (string $key): string => 'module:' . $key, $legacyModules) : explode(',', $saved);
+    foreach ($entries as $entry) {
+        if (trim($entry) === 'module:blog') {
+            array_push($requested, ...$blogs);
+            $blogs = [];
+        } else {
+            $requested[] = $entry;
+        }
+    }
+    return orderedNavigationKeys($available, $requested);
+}
+
 /** Navigace webu – zobrazí jen povolené moduly v nastavitelném pořadí */
 function siteNav(string $current = ''): string
 {
-    $b   = BASE_URL;
-    $cur = function (string $p) use ($current) {
-        return $current === $p ? ' aria-current="page"' : '';
-    };
-    $li  = function (string $href, string $label, string $page) use ($b, $cur) {
-        return '<li><a href="' . $b . $href . '"' . $cur($page) . '>' . $label . '</a></li>' . "\n";
+    $cur = static fn (string $key): string => $current === $key ? ' aria-current="page"' : '';
+    $li = static function (string $href, string $label, string $key) use ($cur): string {
+        return '<li><a href="' . h($href) . '"' . $cur($key) . '>' . h($label) . '</a></li>' . "\n";
     };
 
     $navHeadingId = 'site-nav-heading';
     $nav = '<nav aria-labelledby="' . $navHeadingId . '">';
     $nav .= '<h2 id="' . $navHeadingId . '" class="sr-only">Hlavní navigace</h2><ul>' . "\n";
-    $nav .= $li('/index.php', 'Domů', 'home');
+    $nav .= $li(BASE_URL . '/index.php', 'Domů', 'home');
 
-    $unifiedOrder = getSetting('nav_order_unified', '');
-
-    if ($unifiedOrder !== '') {
-        // Unified navigace – stránky, moduly, blogy a formuláře dohromady
-        $moduleMap = navModuleDefaults();
-        $visibleBlogEntries = [];
-        if (isModuleEnabled('blog')) {
-            foreach (getAllBlogs() as $blogEntry) {
-                if (!(int)($blogEntry['show_in_nav'] ?? 1)) {
-                    continue;
-                }
-                $visibleBlogEntries[(int)$blogEntry['id']] = $blogEntry;
-            }
+    $entries = [];
+    foreach (navModuleDefaults() as $key => [$href, $label]) {
+        if (!isModuleEnabled($key)) {
+            continue;
         }
-        $visibleForms = loadPublicNavigationForms();
-        $visibleLinks = [];
-        foreach (loadNavigationLinks(db_connect(), null, true) as $linkEntry) {
-            $visibleLinks[(int)$linkEntry['id']] = $linkEntry;
-        }
-        $pagesMap = [];
-        try {
-            $pageRows = db_connect()->query(
-                "SELECT id, title, slug FROM cms_pages
-                 WHERE blog_id IS NULL
-                   AND show_in_nav = 1
-                   AND is_published = 1
-                   AND COALESCE(status,'published') = 'published'
-                   AND deleted_at IS NULL
-                   AND (publish_at IS NULL OR publish_at <= NOW())
-                   AND (unpublish_at IS NULL OR unpublish_at > NOW())"
-            )->fetchAll();
-            foreach ($pageRows as $p) {
-                $pagesMap[(int)$p['id']] = $p;
-            }
-        } catch (\PDOException $e) {
-        }
-
-        $renderedEntries = [];
-        $renderUnifiedEntry = static function (string $entry) use (&$nav, &$renderedEntries, $moduleMap, $pagesMap, $visibleBlogEntries, $visibleForms, $visibleLinks, $li, $cur, $current): void {
-            if ($entry === '' || isset($renderedEntries[$entry])) {
-                return;
-            }
-
-            if (str_starts_with($entry, 'module:')) {
-                $mKey = substr($entry, 7);
-                if (!isModuleEnabled($mKey) || !isset($moduleMap[$mKey])) {
-                    return;
-                }
-                if ($mKey === 'blog') {
-                    foreach ($visibleBlogEntries as $blogId => $blogEntry) {
-                        $blogEntryKey = 'blog:' . $blogId;
-                        if (isset($renderedEntries[$blogEntryKey])) {
-                            continue;
-                        }
-                        $blogHref = blogIndexPath($blogEntry);
-                        $blogNavKey = 'blog:' . $blogEntry['slug'];
-                        $nav .= '<li><a href="' . h($blogHref) . '"' . $cur($blogNavKey) . '>' . h((string)$blogEntry['name']) . '</a></li>' . "\n";
-                        $renderedEntries[$blogEntryKey] = true;
-                    }
-                    $renderedEntries[$entry] = true;
-                    return;
-                }
-
-                [$href, $label] = $moduleMap[$mKey];
-                $nav .= $li($href, $label, $mKey);
-                $renderedEntries[$entry] = true;
-                return;
-            }
-
-            if (str_starts_with($entry, 'page:')) {
-                $pageId = (int)substr($entry, 5);
-                if (!isset($pagesMap[$pageId])) {
-                    return;
-                }
-                $p = $pagesMap[$pageId];
-                $nav .= '<li><a href="' . pagePublicPath($p) . '"' . ($current === 'page:' . $p['slug'] ? ' aria-current="page"' : '') . '>' . h($p['title']) . '</a></li>' . "\n";
-                $renderedEntries[$entry] = true;
-                return;
-            }
-
-            if (str_starts_with($entry, 'blog:')) {
-                $blogId = (int)substr($entry, 5);
-                if (!isset($visibleBlogEntries[$blogId])) {
-                    return;
-                }
-                $blogEntry = $visibleBlogEntries[$blogId];
-                $blogHref = blogIndexPath($blogEntry);
-                $blogNavKey = 'blog:' . $blogEntry['slug'];
-                $nav .= '<li><a href="' . h($blogHref) . '"' . $cur($blogNavKey) . '>' . h((string)$blogEntry['name']) . '</a></li>' . "\n";
-                $renderedEntries[$entry] = true;
-                return;
-            }
-
-            if (str_starts_with($entry, 'form:')) {
-                $formId = (int)substr($entry, 5);
-                if (!isset($visibleForms[$formId])) {
-                    return;
-                }
-                $form = $visibleForms[$formId];
-                $nav .= '<li><a href="' . h(formPublicPath($form)) . '"' . ($current === 'form:' . $formId ? ' aria-current="page"' : '') . '>' . h((string)$form['title']) . '</a></li>' . "\n";
-                $renderedEntries[$entry] = true;
-                return;
-            }
-
-            if (str_starts_with($entry, 'link:')) {
-                $linkId = (int)substr($entry, 5);
-                if (!isset($visibleLinks[$linkId])) {
-                    return;
-                }
-                $attributes = navigationLinkAnchorAttributes($visibleLinks[$linkId]);
-                if ($attributes === '') {
-                    return;
-                }
-                $nav .= '<li><a ' . $attributes . '>' . h((string)$visibleLinks[$linkId]['title'])
-                    . navigationLinkAccessibleSuffix($visibleLinks[$linkId]) . '</a></li>' . "\n";
-                $renderedEntries[$entry] = true;
-            }
-        };
-
-        foreach (explode(',', $unifiedOrder) as $entry) {
-            $entry = trim($entry);
-            $renderUnifiedEntry($entry);
-        }
-
-        foreach (array_keys($moduleMap) as $mKey) {
-            if ($mKey === 'blog') {
-                foreach (array_keys($visibleBlogEntries) as $blogId) {
-                    $renderUnifiedEntry('blog:' . $blogId);
-                }
-                continue;
-            }
-            $renderUnifiedEntry('module:' . $mKey);
-        }
-        foreach (array_keys($pagesMap) as $pageId) {
-            $renderUnifiedEntry('page:' . $pageId);
-        }
-        foreach (array_keys($visibleForms) as $formId) {
-            $renderUnifiedEntry('form:' . $formId);
-        }
-        foreach (array_keys($visibleLinks) as $linkId) {
-            $renderUnifiedEntry('link:' . $linkId);
-        }
-    } else {
-        // Fallback: starý systém (stránky, pak moduly)
-        try {
-            $pages = db_connect()->query(
-                "SELECT title, slug FROM cms_pages
-                 WHERE blog_id IS NULL
-                   AND show_in_nav = 1
-                   AND is_published = 1
-                   AND status = 'published' AND deleted_at IS NULL
-                   AND (publish_at IS NULL OR publish_at <= NOW())
-                   AND (unpublish_at IS NULL OR unpublish_at > NOW())
-                 ORDER BY nav_order, title"
-            )->fetchAll();
-            foreach ($pages as $p) {
-                $nav .= '<li><a href="' . pagePublicPath($p) . '"'
-                       . ($current === 'page:' . $p['slug'] ? ' aria-current="page"' : '')
-                       . '>' . h($p['title']) . '</a></li>' . "\n";
-            }
-        } catch (\PDOException $e) {
-        }
-
-        $moduleMap = navModuleDefaults();
-        foreach (navModuleOrder() as $key) {
-            if (!isModuleEnabled($key) || !isset($moduleMap[$key])) {
-                continue;
-            }
-            if ($key === 'blog') {
-                $visibleBlogs = array_filter(getAllBlogs(), static fn (array $blog): bool => (int)($blog['show_in_nav'] ?? 1) !== 0);
-                if (count($visibleBlogs) === 0) {
-                    continue;
+        if ($key === 'blog') {
+            foreach (getAllBlogs() as $blog) {
+                if ((int)($blog['show_in_nav'] ?? 1) === 1) {
+                    $entries['blog:' . (int)$blog['id']] = $li(blogIndexPath($blog), (string)$blog['name'], 'blog:' . $blog['slug']);
                 }
             }
-            if ($key === 'blog' && isMultiBlog()) {
-                foreach (getAllBlogs() as $blogEntry) {
-                    if (!(int)($blogEntry['show_in_nav'] ?? 1)) {
-                        continue;
-                    }
-                    $blogHref = blogIndexPath($blogEntry);
-                    $blogNavKey = 'blog:' . $blogEntry['slug'];
-                    $nav .= '<li><a href="' . h($blogHref) . '"' . $cur($blogNavKey) . '>' . h((string)$blogEntry['name']) . '</a></li>' . "\n";
-                }
-            } else {
-                [$href, $label] = $moduleMap[$key];
-                $nav .= $li($href, $label, $key);
-            }
+        } else {
+            $entries['module:' . $key] = $li(BASE_URL . $href, $label, $key);
         }
-
-        foreach (loadPublicNavigationForms() as $form) {
-            $nav .= '<li><a href="' . h(formPublicPath($form)) . '"' . ($current === 'form:' . (int)$form['id'] ? ' aria-current="page"' : '') . '>' . h((string)$form['title']) . '</a></li>' . "\n";
+    }
+    try {
+        $pages = db_connect()->query(
+            "SELECT id, title, slug FROM cms_pages
+             WHERE blog_id IS NULL AND show_in_nav = 1 AND is_published = 1
+               AND COALESCE(status, 'published') = 'published' AND deleted_at IS NULL
+               AND (publish_at IS NULL OR publish_at <= NOW())
+               AND (unpublish_at IS NULL OR unpublish_at > NOW())
+             ORDER BY nav_order, title, id"
+        )->fetchAll();
+        foreach ($pages as $page) {
+            $entries['page:' . (int)$page['id']] = $li(pagePublicPath($page), (string)$page['title'], 'page:' . $page['slug']);
         }
-
-        foreach (loadNavigationLinks(db_connect(), null, true) as $linkEntry) {
-            $attributes = navigationLinkAnchorAttributes($linkEntry);
-            if ($attributes === '') {
-                continue;
-            }
-            $nav .= '<li><a ' . $attributes . '>' . h((string)$linkEntry['title'])
+    } catch (\PDOException $e) {
+        koraLog('warning', 'public navigation pages unavailable', ['error_code' => $e->getCode()]);
+    }
+    foreach (loadPublicNavigationForms() as $formId => $form) {
+        $key = 'form:' . $formId;
+        $entries[$key] = $li(formPublicPath($form), (string)$form['title'], $key);
+    }
+    foreach (loadNavigationLinks(db_connect(), null, true) as $linkEntry) {
+        $attributes = navigationLinkAnchorAttributes($linkEntry);
+        if ($attributes !== '') {
+            $entries['link:' . (int)$linkEntry['id']] = '<li><a ' . $attributes . '>' . h((string)$linkEntry['title'])
                 . navigationLinkAccessibleSuffix($linkEntry) . '</a></li>' . "\n";
         }
     }
-
+    foreach (siteNavigationOrder(array_keys($entries), getSetting('nav_order_unified', ''), navModuleOrder()) as $key) {
+        $nav .= $entries[$key];
+    }
     if (isLoggedIn()) {
-        $nav .= $li('/admin/index.php', 'Administrace', 'admin');
+        $nav .= $li(BASE_URL . '/admin/index.php', 'Administrace', 'admin');
     }
 
-    $nav .= '</ul></nav>';
-    return $nav;
+    return $nav . '</ul></nav>';
 }

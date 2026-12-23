@@ -13,7 +13,7 @@ function getAllBlogs(): array
     if (!isset($_CMS_BLOGS_CACHE)) {
         try {
             $_CMS_BLOGS_CACHE = db_connect()->query(
-                "SELECT * FROM cms_blogs ORDER BY sort_order, name"
+                "SELECT * FROM cms_blogs ORDER BY sort_order, name, id"
             )->fetchAll();
         } catch (\PDOException $e) {
             $_CMS_BLOGS_CACHE = [];
@@ -8576,7 +8576,7 @@ function navigationLinkAccessibleSuffix(array $link): string
 /**
  * @return list<array<string, mixed>>
  */
-function loadNavigationLinks(PDO $pdo, ?int $blogId = null, bool $publicOnly = false): array
+function loadNavigationLinks(PDO $pdo, ?int $blogId = null, bool $publicOnly = false, bool $lock = false): array
 {
     try {
         if ($blogId === null) {
@@ -8593,18 +8593,21 @@ function loadNavigationLinks(PDO $pdo, ?int $blogId = null, bool $publicOnly = f
         if ($publicOnly) {
             $sql .= " AND is_active = 1";
         }
-        $sql .= " ORDER BY nav_order, title, id";
+        $sql .= " ORDER BY nav_order, title, id" . ($lock ? ' FOR UPDATE' : '');
 
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
         $links = $stmt->fetchAll();
     } catch (\PDOException $e) {
+        if ($lock) {
+            throw $e;
+        }
         return [];
     }
 
     return array_values(array_filter(
         $links,
-        static fn (array $link): bool => !$publicOnly || navigationLinkHref($link) !== ''
+        static fn (array $link): bool => !$publicOnly || (trim((string)$link['title']) !== '' && navigationLinkHref($link) !== '')
     ));
 }
 

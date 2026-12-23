@@ -620,6 +620,12 @@ Statická stránka přiřazená k blogu má veřejnou adresu `/{blog-slug}/stran
 
 Globální hlavní navigace v **Navigace webu** používá stejný model pro odkazy napříč celým webem. Blogové odkazy jsou ale oddělené od globální navigace a řadí se jen v kontextu konkrétního blogu.
 
+**Změna pořadí:** otevřete Navigaci webu nebo pořadí stránek konkrétního blogu. Tlačítka Nahoru a Dolů posouvají položku o jednu pozici. Bez JavaScriptu se po každém přesunu načte náhled. S JavaScriptem lze použít také Ctrl se šipkou nahoru či dolů, když je fokus na ovládacím prvku položky, nebo přetahování myší. Po posledním přesunu zvolte **Uložit pořadí**. Před odchodem do editoru odkazu nejprve uložte pořadí.
+
+První otevření hlavní navigace respektuje i původní řazení stránek před moduly. Staré odkazy na pozice modulů vedou sem. Skryté položky jsou v editoru kvůli své budoucí pozici, na webu se neukážou. Při změně seznamu v jiné kartě zkontrolujte aktuální pořadí a opakujte přesun. Neúplný seznam se neuloží.
+
+**Úpravy odkazu:** název a popis mají nejvýše 255 znaků, adresa 1 000 znaků. Po chybě opravte označené pole. Při konfliktu se v jiném okně změnila uložená data. Znovu otevřete aktuální odkaz z přehledu a porovnejte jej s rozepsanými hodnotami. Smazání se nabízí jen u načtených uložených údajů, nikoli u chybně vyplněného formuláře.
+
 Trvalé smazání odkazu otevřete přes jeho editaci. Kontrolní blok ukáže název, cílovou adresu, stav a dopad na příslušné pořadí a vyžaduje samostatné potvrzení; bez něj server akci odmítne a zobrazí chybu přímo u checkboxu. Globální endpoint nemůže odstranit odkaz blogu ani blogový endpoint globální odkaz. Potvrzené smazání proběhne transakčně, uklidí `nav_order_unified` nebo znovu očísluje pořadí konkrétního blogu a oznámí výsledek textovým PRG stavem.
 
 V přehledech `Statické stránky` a `Články` se pro převod obsahu dál zobrazuje šipka jako vizuální vodítko, ale pro čtečky obrazovky je nově skrytá. Asistivní technologie tak hlásí jen samotnou akci `Článek` nebo `Stránka`, ne dekorativní symbol před ní.

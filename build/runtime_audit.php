@@ -17016,8 +17016,7 @@ foreach ([
             'class="admin-sort-list"',
             'class="admin-sort-item',
             'admin-sort-item--muted',
-            "classList.add('admin-sort-item--dragging')",
-            "classList.remove('admin-sort-item--dragging')",
+            '/admin/assets/navigation.js',
             'class="admin-sort-item__body"',
             'class="table-meta"',
             'button-row admin-action-row',
@@ -17609,10 +17608,8 @@ foreach ([
     'settings display overview' => [
         'source' => $settingsDisplaySource,
         'fragments' => [
-            'class="admin-order-list"',
-            'class="admin-order-item"',
-            'admin-order-item__label',
-            'admin-order-item__label--muted',
+            '/admin/menu.php?module_positions=1',
+            "requireCapability('settings_manage'",
         ],
     ],
     'user form' => [
@@ -21651,7 +21648,7 @@ foreach ([
     'class="admin-sort-item__body"',
     'class="table-meta"',
     'class="admin-action-row"',
-    'admin-sort-item--dragging',
+    '/admin/assets/navigation.js',
 ] as $blogStaticPagesAdminUtilityFragment) {
     if (!str_contains($blogStaticPagesAdminSource, $blogStaticPagesAdminUtilityFragment)) {
         $blogStaticPageIssues[] = 'blog page ordering admin screen is missing utility class fragment: ' . $blogStaticPagesAdminUtilityFragment;
@@ -22574,16 +22571,30 @@ foreach ([
         $menuAdminIssues[] = 'admin menu reorder buttons still use aria-label instead of hidden button text: ' . $adminMenuMoveAriaLabelFragment;
     }
 }
-if (!str_contains($settingsDisplaySource, 'Nahoru<span class="sr-only"> v pořadí: <?= h($label) ?></span>')
-    || !str_contains($settingsDisplaySource, 'Dolů<span class="sr-only"> v pořadí: <?= h($label) ?></span>')) {
-    $menuAdminIssues[] = 'settings display reorder buttons are missing hidden item context inside the visible buttons';
+$navigationScript = (string)file_get_contents(dirname(__DIR__) . '/admin/assets/navigation.js');
+$navigationAdmin = (string)file_get_contents(dirname(__DIR__) . '/lib/navigation_admin.php');
+$navReorderSource = (string)file_get_contents(dirname(__DIR__) . '/admin/nav_reorder.php');
+foreach ([$settingsDisplaySource, $navReorderSource] as $legacyMenu) {
+    if (!str_contains($legacyMenu, "requireCapability('settings_manage'") || !str_contains($legacyMenu, '/admin/menu.php?module_positions=1')
+        || str_contains($legacyMenu, 'saveSetting(')) {
+        $menuAdminIssues[] = 'Legacy navigation must delegate to the unified settings editor without writing.';
+    }
 }
-foreach ([
-    'aria-label="Posunout <?= h($label) ?> nahoru"',
-    'aria-label="Posunout <?= h($label) ?> dolů"',
-] as $settingsDisplayMoveAriaLabelFragment) {
-    if (str_contains($settingsDisplaySource, $settingsDisplayMoveAriaLabelFragment)) {
-        $menuAdminIssues[] = 'settings display reorder buttons still use aria-label instead of hidden button text: ' . $settingsDisplayMoveAriaLabelFragment;
+foreach ([$adminMenuSource, $blogPagesAdminSource] as $orderForm) {
+    foreach (['name="link_review"', 'checkNavigationLink(', 'name="order_review"', 'name="order"', 'name="move"', 'data-order-status', '/admin/assets/navigation.js', 'navigationOrderEditor('] as $fragment) {
+        if (!str_contains($orderForm, $fragment)) {
+            $menuAdminIssues[] = 'Missing link/order review or keyboard support: ' . $fragment;
+        }
+    }
+}
+foreach (['FOR UPDATE', 'hash_equals(navigationLinkReview(', 'hash_equals(navigationOrderReview(', 'array_diff($keys, $order)', '$pdo->rollBack()', '$pdo->commit()'] as $fragment) {
+    if (!str_contains($navigationAdmin, $fragment)) {
+        $menuAdminIssues[] = 'Missing navigation persistence check: ' . $fragment;
+    }
+}
+foreach (["classList.add('admin-sort-item--dragging')", "classList.remove('admin-sort-item--dragging')", 'event.ctrlKey', 'focus.disabled', 'clearTimeout(timer)', 'beforeDrag.forEach('] as $fragment) {
+    if (!str_contains($navigationScript, $fragment)) {
+        $menuAdminIssues[] = 'Missing shared navigation interaction: ' . $fragment;
     }
 }
 if (!str_contains($adminMenuSource, '/admin/blogs.php') || !str_contains($adminMenuSource, '/admin/settings_modules.php') || !str_contains($adminMenuSource, '/admin/page_form.php?id=')) {
@@ -22601,7 +22612,7 @@ if (!str_contains($pageFormSource, '/admin/menu.php') || str_contains($pageFormS
 if (!str_contains($pagePositionsSource, '/admin/menu.php?page_positions=1')) {
     $menuAdminIssues[] = 'page positions compatibility screen does not redirect to unified navigation management';
 }
-if (!str_contains($publicNavSource, '$renderUnifiedEntry') || !str_contains($publicNavSource, 'foreach (array_keys($pagesMap) as $pageId)')) {
+if (!str_contains($publicNavSource, 'siteNavigationOrder(array_keys($entries)') || !str_contains($publicNavSource, 'ORDER BY nav_order, title, id')) {
     $menuAdminIssues[] = 'public navigation does not append missing unified entries safely';
 }
 if (!str_contains($publicNavSource, "\$navHeadingId = 'site-nav-heading';") || !str_contains($publicNavSource, "aria-labelledby=\"' . \$navHeadingId . '\"")) {
@@ -22620,7 +22631,7 @@ if (!str_contains($publicHeaderSource, '<a class="brand__mark" href="<?= BASE_UR
 if (str_contains($publicHeaderSource, 'class="brand__mark" href="<?= BASE_URL ?>/index.php" aria-label=')) {
     $menuAdminIssues[] = 'public header logo link still uses aria-label instead of hidden DOM text';
 }
-if (!str_contains($publicNavSource, 'navigationLinkAccessibleSuffix($visibleLinks[$linkId])')
+if (!str_contains($publicNavSource, 'navigationLinkAnchorAttributes($linkEntry)')
     || !str_contains($publicNavSource, 'navigationLinkAccessibleSuffix($linkEntry)')) {
     $menuAdminIssues[] = 'public navigation is missing hidden accessible suffixes for external navigation links';
 }
@@ -22630,16 +22641,16 @@ if (!str_contains($adminMenuSource, 'FROM cms_forms')) {
 if (!str_contains($adminMenuSource, 'Upravit formulář')) {
     $menuAdminIssues[] = 'admin menu is missing form edit action';
 }
-if (!str_contains($publicNavSource, 'foreach (array_keys($visibleForms) as $formId)')) {
+if (!str_contains($publicNavSource, 'foreach (loadPublicNavigationForms() as $formId => $form)')) {
     $menuAdminIssues[] = 'public navigation does not append missing form entries safely';
 }
-if (!str_contains($publicNavSource, '$visibleBlogEntries, $visibleForms, $visibleLinks, $li, $cur, $current')) {
-    $menuAdminIssues[] = 'public navigation unified renderer is missing visible forms or links in closure scope';
+if (!str_contains($publicNavSource, 'blogIndexPath($blog)')) {
+    $menuAdminIssues[] = 'single and multiple blogs need canonical paths in the same renderer';
 }
 if (!str_contains($publicNavSource, 'loadPublicNavigationForms()')) {
     $menuAdminIssues[] = 'public navigation is not using the shared public form navigation helper';
 }
-if (!str_contains($publicNavSource, "current === 'form:'")) {
+if (!str_contains($publicNavSource, "\$key = 'form:' . \$formId;") || !str_contains($publicNavSource, '$li(formPublicPath($form)')) {
     $menuAdminIssues[] = 'public navigation is missing current state support for forms';
 }
 if (!str_contains($publicNavSource, 'function formVisibleInPublicNavigation(')

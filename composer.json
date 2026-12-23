@@ -110,6 +110,7 @@
       "node build/rc_clipboard_selftest.js",
       "node build/rc_command_selftest.js",
       "node build/rc_comment_selection_selftest.js",
+      "node build/rc_navigation_selftest.js",
       "php build/rc_pdo_fetch_selftest.php"
     ],
     "test:rc-runtime": [

@@ -18996,6 +18996,8 @@ try {
         $createdBlogs[] = (int)$pdo->lastInsertId();
     }
     [$blogStaticMainId, $blogStaticOtherId] = array_slice($createdBlogs, -2);
+    require_once __DIR__ . '/rc_navigation_http.php';
+    httpIntegrationPrintResult('rc_navigation_http', rcNavigationHttp($pdo, $baseUrl, $adminSession['cookie'], $blogStaticMainId), $failures);
     httpIntegrationPrintResult('rc2_page_integrity_http', rcPageIntegrityHttpChecks(
         $pdo, $baseUrl, $adminSession, $blogStaticMainId, $blogStaticMainSlug
     ), $failures);
@@ -19252,13 +19254,15 @@ try {
     }
 
     if ($blogPageOne && $blogPageTwo && $blogExternalLink) {
+        $blogOrderForm = fetchUrl($blogPagesAdminUrl, $adminSession['cookie'], 0)['body'];
         $reorderResponse = postUrl(
             $baseUrl . BASE_URL . '/admin/blog_pages.php?blog_id=' . $blogStaticMainId,
             [
                 'csrf_token' => $adminSession['csrf'],
                 'action' => 'reorder',
                 'redirect' => BASE_URL . '/admin/blog_pages.php?blog_id=' . $blogStaticMainId,
-                'order' => ['page:' . (int)$blogPageTwo['id'], 'link:' . (int)$blogExternalLink['id'], 'page:' . (int)$blogPageOne['id']],
+                'order_review' => extractHiddenInputValue($blogOrderForm, 'order_review'),
+                'order' => implode(',', ['page:' . (int)$blogPageTwo['id'], 'link:' . (int)$blogExternalLink['id'], 'page:' . (int)$blogPageOne['id']]),
             ],
             $adminSession['cookie'],
             0
@@ -20020,6 +20024,7 @@ try {
     $globalDeleteConfirmedResponse = postUrl($baseUrl . BASE_URL . '/admin/menu.php', [
         'csrf_token' => $adminSession['csrf'],
         'action' => 'delete_link',
+        'link_review' => extractHiddenInputValue($globalDeleteReviewResponse['body'], 'link_review'),
         'link_id' => (string)$globalDeleteLinkId,
         $globalDeleteConfirmField => '1',
     ], $adminSession['cookie'], 0);
@@ -20042,6 +20047,7 @@ try {
             [
                 'csrf_token' => $adminSession['csrf'],
                 'action' => 'delete_link',
+                'link_review' => extractHiddenInputValue($blogDeleteReviewResponse['body'], 'link_review'),
                 'link_id' => (string)$blogExternalLink['id'],
                 $blogDeleteConfirmField => '1',
             ],

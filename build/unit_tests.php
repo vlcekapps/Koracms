@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/unit_test_bootstrap.php';
 require_once dirname(__DIR__) . '/lib/admin_accounts.php';
+require_once dirname(__DIR__) . '/lib/navigation_admin.php';
 
 // ─── Assertion helpers ──────────────────────────────────────────────────────
 
@@ -1423,6 +1424,27 @@ assert_false(
 
 test_section('navigation links');
 
+test_section('Shared menu and blog ordering');
+$navKeys = ['module:news', 'blog:2', 'blog:3', 'page:1', 'form:4', 'link:5'];
+assert_equals(['page:1', 'blog:2', 'blog:3', 'module:news', 'form:4', 'link:5'], siteNavigationOrder($navKeys, '', ['blog', 'news']), 'No first-save jump from legacy order');
+assert_equals(['blog:3', 'blog:2', 'page:1', 'module:news', 'form:4', 'link:5'], siteNavigationOrder($navKeys, 'blog:3,module:blog,page:1,blog:3,form:999', []), 'Legacy placeholder expands in place exactly once');
+$orderPost = ['order' => implode(',', $navKeys), 'order_review' => navigationOrderReview($navKeys, null)];
+assert_equals($navKeys, navigationOrderRequest($navKeys, null, $orderPost), 'Exact order accepted');
+assert_equals('blog:2', navigationOrderRequest($navKeys, null, ['move' => 'down:module:news'] + $orderPost)[0], 'No-JS move swaps one pair');
+foreach (['', [], 'module:news', 'module:news,blog:2,blog:2,page:1,form:4,link:5', 'module:news,blog:2,blog:3,page:1,form:4,link:999'] as $badOrder) {
+    try {
+        navigationOrderRequest($navKeys, null, ['order' => $badOrder] + $orderPost);
+        assert_true(false, 'Invalid navigation order accepted');
+    } catch (DomainException $e) {
+        assert_contains('neuložilo', $e->getMessage(), 'Reject incomplete, foreign or duplicate items');
+    }
+}
+assert_true(navigationOrderReview($navKeys, null) !== navigationOrderReview($navKeys, 1), 'Reviews are scoped');
+assert_true(navigationOrderReview($navKeys, null) !== navigationOrderReview(array_reverse($navKeys), null), 'Order changes invalidate reviews');
+$sampleNavLink = ['id' => 4, 'title' => 'Test', 'url' => '/test', 'alt_text' => '', 'target_blank' => 0, 'is_active' => 1];
+assert_equals(navigationLinkReview($sampleNavLink), navigationLinkReview(['id' => '4', 'target_blank' => '0'] + $sampleNavLink), 'Navigation review supports both PDO modes');
+assert_true(navigationLinkReview($sampleNavLink) !== navigationLinkReview(['url' => '/other'] + $sampleNavLink), 'Destination change invalidates deletion');
+unset($navKeys, $orderPost, $badOrder, $sampleNavLink);
 assert_equals('/kontakt', navigationLinkUrl('/kontakt'), 'navigation link accepts internal path');
 assert_equals('https://example.com', navigationLinkUrl('https://example.com'), 'navigation link accepts https URL');
 assert_equals('', navigationLinkUrl('javascript:alert(1)'), 'navigation link rejects unsafe scheme');

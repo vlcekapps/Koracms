@@ -23,6 +23,8 @@ Audit 2026-09-05 opravil potvrzené P1 problémy: autosave mohl zaměnit perex a
 
 ## Kontakt a zpracování zpráv, 2026-12-22
 
+RC2-214 až RC2-219: [Navigace](modules/navigation.md). **P2, ručně ověřit:** čtení pozice po přesunu, návrat fokusu na okraji seznamu, ovládání bez skriptu, zalomení dlouhých adres a konflikt dvou karet.
+
 RC2-209 až RC2-213: [Přesměrování](modules/redirects.md). **P2, ručně ověřit:** pořadí fokusu při návratu do filtrované tabulky, čtení dlouhých adres a potvrzení ve čtečce, dostupnost akcí při 400% zvětšení.
 
 RC2-204 až RC2-208: [Galerie](modules/gallery.md). **P2, ručně ověřit:** návrat mezi stránkami přesunutého snímku, rozpoznatelnost jmenovitých akcí v tabulce a čtení výsledku částečného nahrání pomocí NVDA. Testovat i při 400% zvětšení. Automatická kontrola HTML sama neověří místo čtecího kurzoru.

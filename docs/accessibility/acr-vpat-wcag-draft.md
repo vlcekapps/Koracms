@@ -188,6 +188,8 @@ Process evidence, 2026-07-10: a retrospective found that earlier podcast expansi
 
 ## Doplnění důkazů 2026-12-22: Kontakt
 
+RC2-214 až RC2-219: [Navigace](modules/navigation.md). Pořadí hlavní nabídky i stránek blogu lze upravit bez přetažení a bez JavaScriptu. Testy ověřují koncové pozice, náhled před uložením a konflikty změn. Bez ručního ověření se stav shody produktu nemění.
+
 RC2-209 až RC2-213: [Přesměrování](modules/redirects.md). Správa používá jeden pojmenovaný editor, filtrovanou tabulku a potvrzení pro konkrétní pravidlo. Testuje se zachování editace a rozpoznání souběžné změny. Bez ruční zkoušky s asistivní technologií se hodnocení produktu nemění.
 
 RC2-204 až RC2-208: [Galerie](modules/gallery.md). Odkazy mezi fotografiemi respektují hledání a stránku alba. Administrace pojmenovává výběr aktuální stránky, chrání pořadí před neaktuální změnou a při částečném nahrání rozlišuje úspěchy a chyby. Dílčí důkaz, nikoli změna celkového hodnocení či ověření kvality autorských popisů.
