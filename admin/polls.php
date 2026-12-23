@@ -44,7 +44,7 @@ $pagination = paginate(
 $stmt = $pdo->prepare(
     "SELECT p.*,
             (SELECT COUNT(*) FROM cms_poll_votes WHERE poll_id = p.id) AS vote_count,
-            (SELECT COUNT(*) FROM cms_poll_vote_sessions WHERE poll_id = p.id) AS voter_count
+            (SELECT COUNT(DISTINCT ip_hash) FROM cms_poll_votes WHERE poll_id = p.id) AS voter_count
      FROM cms_polls p
      {$whereSql}
      ORDER BY COALESCE(p.start_date, p.created_at) DESC, p.id DESC
@@ -146,9 +146,9 @@ adminHeader('Ankety');
         <td><?= !empty($poll['start_date']) ? h(formatCzechDate((string)$poll['start_date'])) : '–' ?></td>
         <td><?= !empty($poll['end_date']) ? h(formatCzechDate((string)$poll['end_date'])) : '–' ?></td>
         <td class="actions">
-          <a href="polls_form.php?id=<?= (int)$poll['id'] ?>&amp;redirect=<?= urlencode($currentListUrl) ?>" class="btn">Upravit</a>
+          <a href="polls_form.php?id=<?= (int)$poll['id'] ?>&amp;redirect=<?= urlencode($currentListUrl) ?>" class="btn">Upravit<span class="sr-only">: <?= h((string)$poll['question']) ?></span></a>
           <?php if ($state !== 'scheduled'): ?>
-            <a href="<?= h(pollPublicPath($poll)) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
+            <a href="<?= h(pollPublicPath($poll)) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<span class="sr-only">: <?= h((string)$poll['question']) ?></span><?= newWindowLinkSrOnlySuffix() ?></a>
           <?php endif; ?>
           <?php adminRenderTrashForm('poll', (int)$poll['id'], (string)$poll['question'], $currentListUrl); ?>
         </td>

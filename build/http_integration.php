@@ -1203,7 +1203,7 @@ try {
     $pollPublicUrl = $baseUrl . $pollPublicPath;
     $pollLimitSession = koraPrimeTestSession([], 'kora-http-poll-limit-' . bin2hex(random_bytes(4)));
     $pollLimitPage = fetchUrl($pollPublicUrl, $pollLimitSession['cookie'], 0);
-    if (httpIntegrationStatusCode($pollLimitPage) !== 200 || !str_contains($pollLimitPage['body'], 'type="checkbox"') || !str_contains($pollLimitPage['body'], 'Můžete vybrat nejvýše 2 možností.')) {
+    if (httpIntegrationStatusCode($pollLimitPage) !== 200 || !str_contains($pollLimitPage['body'], 'type="checkbox"') || !str_contains($pollLimitPage['body'], 'Můžete vybrat nejvýše 2 možnosti.')) {
         $pollVotingModeIssues[] = 'veřejný formulář vícevýběrové ankety nevykreslil checkboxy a limit výběru';
     }
     $pollLimitCsrf = extractHiddenInputValue($pollLimitPage['body'], 'csrf_token');
@@ -1215,6 +1215,7 @@ try {
             $pollPublicUrl,
             [
                 'csrf_token' => $pollLimitCsrf,
+                'ballot_review' => extractHiddenInputValue($pollLimitPage['body'], 'ballot_review'),
                 'vote' => '1',
                 'option_ids' => [
                     (string)$pollMultipleOptions[0]['id'],
@@ -1229,6 +1230,12 @@ try {
             $pollVotingModeIssues[] = 'překročení limitu vícevýběru nevrátilo přístupnou validační chybu';
         }
         foreach ($pollMultipleOptions as $rejectedOption) {
+            if (!httpIntegrationInputHasAttributes($tooManyResponse['body'], 'poll-option-' . (int)$rejectedOption['id'], [
+                'aria-invalid' => 'true',
+                'aria-describedby' => 'poll-choice-limit poll-vote-error-message-' . $pollMultipleId,
+            ])) {
+                $pollVotingModeIssues[] = 'Chybné možnosti musí odkazovat na limit a vysvětlení chyby.';
+            }
             if (!httpIntegrationCheckboxIsChecked($tooManyResponse['body'], 'poll-option-' . (int)$rejectedOption['id'])) {
                 $pollVotingModeIssues[] = 'odmítnutý vícevýběr nezachoval vybrané odpovědi';
                 break;
@@ -1238,6 +1245,22 @@ try {
             $pollVotingModeIssues[] = 'skupina hlasovacích možností neodkazuje na vysvětlení chyby';
         }
         $tooManyCountStmt = $pdo->prepare("SELECT COUNT(*) FROM cms_poll_votes WHERE poll_id = ?");
+        $changePollQuestion = $pdo->prepare('UPDATE cms_polls SET question = ? WHERE id = ?');
+        $changePollQuestion->execute(['Změněná otázka', $pollMultipleId]);
+        try {
+            $changedBallot = postUrl($pollPublicUrl, [
+                'csrf_token' => extractHiddenInputValue($tooManyResponse['body'], 'csrf_token'),
+                'ballot_review' => extractHiddenInputValue($pollLimitPage['body'], 'ballot_review'),
+                'vote' => '1',
+                'option_ids' => [(string)$pollMultipleOptions[0]['id']],
+            ], $pollLimitSession['cookie'], 0);
+            if (!str_contains($changedBallot['body'], 'Anketa se mezitím změnila')
+                || httpIntegrationCheckboxIsChecked($changedBallot['body'], 'poll-option-' . (int)$pollMultipleOptions[0]['id'])) {
+                $pollVotingModeIssues[] = 'Změna otázky vyžaduje novou volbu odpovědi.';
+            }
+        } finally {
+            $changePollQuestion->execute([$pollMultipleQuestion, $pollMultipleId]);
+        }
         $tooManyCountStmt->execute([$pollMultipleId]);
         if ((int)$tooManyCountStmt->fetchColumn() !== 0) {
             $pollVotingModeIssues[] = 'překročení limitu vícevýběru přesto uložilo hlas';
@@ -1255,6 +1278,7 @@ try {
             $pollPublicUrl,
             [
                 'csrf_token' => $pollVoteCsrf,
+                'ballot_review' => extractHiddenInputValue($pollVotePage['body'], 'ballot_review'),
                 'vote' => '1',
                 'option_ids' => [
                     (string)$pollMultipleOptions[0]['id'],
@@ -1279,6 +1303,14 @@ try {
         }
 
         $votedHiddenResultsPage = fetchUrl($baseUrl . $pollPublicPath . '&voted=1', $pollVoteSession['cookie'], 0);
+        $privateListing = fetchUrl($baseUrl . BASE_URL . '/polls/index.php?q=' . rawurlencode($pollMultipleQuestion), $pollVoteSession['cookie'], 0);
+        if (!str_contains($privateListing['body'], 'Detail ankety<span class="sr-only">: ' . $pollMultipleQuestion)
+            || str_contains($privateListing['body'], 'Hlasujících:')
+            || str_contains($privateListing['body'], 'Zobrazit výsledky')
+            || !httpIntegrationHeaderContains($privateListing, 'Cache-Control', 'no-store')
+            || !httpIntegrationHeaderContains($votedHiddenResultsPage, 'Cache-Control', 'no-store')) {
+            $pollVotingModeIssues[] = 'Neveřejné výsledky nesmějí prozradit počet hlasujících ani nabízet výsledky ve výpisu.';
+        }
         if (!str_contains($votedHiddenResultsPage['body'], 'Výsledky nejsou veřejné') || str_contains($votedHiddenResultsPage['body'], 'poll-result__track')) {
             $pollVotingModeIssues[] = 'skrytá viditelnost výsledků po hlasování stále zobrazuje číselné výsledky';
         }
@@ -1287,6 +1319,7 @@ try {
             $pollPublicUrl,
             [
                 'csrf_token' => $pollVoteCsrf,
+                'ballot_review' => extractHiddenInputValue($pollVotePage['body'], 'ballot_review'),
                 'vote' => '1',
                 'option_ids' => [(string)$pollMultipleOptions[0]['id']],
             ],
@@ -1304,8 +1337,43 @@ try {
 
     if ($pollMultipleId > 0) {
         $pollCsvUrl = $baseUrl . BASE_URL . '/admin/polls_results_export.php?id=' . $pollMultipleId;
+        $editorUrl = $baseUrl . BASE_URL . '/admin/polls_form.php?id=' . $pollMultipleId;
+        $lockedEditor = fetchUrl($editorUrl, $adminSession['cookie'], 0);
+        if (!str_contains($lockedEditor['body'], 'id="poll-locked"') || str_contains($lockedEditor['body'], 'id="add-option"')
+            || !str_contains($lockedEditor['body'], 'Hlasujících: 1.') || !str_contains($lockedEditor['body'], 'Vybraných odpovědí: 2.')) {
+            $pollVotingModeIssues[] = 'Po hlasování musí editor oddělit uzamčený lístek a skutečné počty.';
+        }
+        $pollWrite = postUrl($baseUrl . BASE_URL . '/admin/polls_save.php', [
+            'csrf_token' => extractHiddenInputValue($lockedEditor['body'], 'csrf_token'),
+            'poll_review' => extractHiddenInputValue($lockedEditor['body'], 'poll_review'),
+            'id' => $pollMultipleId, 'question' => $pollMultipleQuestion, 'slug' => $pollMultipleSlug,
+            'description' => 'Kontrola výsledků', 'status' => 'active', 'vote_mode' => 'multiple',
+            'max_choices' => '2', 'results_visibility' => 'hidden', 'start_date' => '', 'start_time' => '',
+            'end_date' => '', 'end_time' => '', 'meta_title' => '', 'meta_description' => '',
+            'options' => ['Cizí znění', 'Druhá odpověď', 'Třetí odpověď'],
+            'option_ids' => array_column($pollMultipleOptions, 'id'),
+        ], $adminSession['cookie'], 0);
+        $lockedAgain = fetchUrl($editorUrl . '&err=has_votes', $adminSession['cookie'], 0);
+        if (!responseHasLocationHeader($pollWrite['headers'], BASE_URL . '/admin/polls_form.php?err=has_votes&id=' . $pollMultipleId, $baseUrl)
+            || str_contains($lockedAgain['body'], 'Cizí znění') || !str_contains($lockedAgain['body'], 'První odpověď')) {
+            $pollVotingModeIssues[] = 'Návrh nesmí změnit popisky již uložených hlasů.';
+        }
+        $wrongCsv = postUrl($pollCsvUrl, [
+            'csrf_token' => extractHiddenInputValue($lockedAgain['body'], 'csrf_token'),
+            'poll_id' => $pollMultipleId, 'confirm_poll_results_csv_export' => '1', 'poll_review' => 'old',
+        ], $adminSession['cookie'], 0);
+        if (!str_contains($wrongCsv['body'], 'Anketa se mezitím změnila')
+            || httpIntegrationHeaderContains($wrongCsv, 'Content-Disposition', 'attachment')
+            || httpIntegrationCheckboxIsChecked($wrongCsv['body'], 'confirm_poll_results_csv_export')) {
+            $pollVotingModeIssues[] = 'Zastaralý export vyžaduje novou kontrolu a potvrzení.';
+        }
         $pollCsvReviewResponse = fetchUrl($pollCsvUrl, $adminSession['cookie'], 0);
         $pollCsvCsrf = extractHiddenInputValue($pollCsvReviewResponse['body'], 'csrf_token');
+        if (!str_contains($pollCsvReviewResponse['body'], '<caption>Výsledky před stažením CSV</caption>')
+            || !preg_match('~<th scope="row">První odpověď</th>\s*<td>1</td>\s*<td>100 %</td>~u', $pollCsvReviewResponse['body'])
+            || !preg_match('~<th scope="row">Třetí odpověď</th>\s*<td>0</td>\s*<td>0 %</td>~u', $pollCsvReviewResponse['body'])) {
+            $pollVotingModeIssues[] = 'Kontrola CSV musí ukázat jednotlivé možnosti včetně nulových a procenta z hlasujících.';
+        }
         if (httpIntegrationStatusCode($pollCsvReviewResponse) !== 200
             || $pollCsvCsrf === ''
             || httpIntegrationHeaderContains($pollCsvReviewResponse, 'Content-Disposition', 'attachment')
@@ -1359,6 +1427,7 @@ try {
             $baseUrl . BASE_URL . '/admin/polls_results_export.php',
             [
                 'csrf_token' => $pollCsvConfirmedCsrf,
+                'poll_review' => extractHiddenInputValue($pollCsvMissingConfirmResponse['body'], 'poll_review'),
                 'poll_id' => (string)$pollMultipleId,
                 'confirm_poll_results_csv_export' => '1',
             ],

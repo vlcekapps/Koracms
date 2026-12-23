@@ -9429,7 +9429,8 @@ $foundationChecks = [
         && str_contains($adminPollResultsExportSource, 'confirm_poll_results_csv_export')
         && str_contains($adminPollResultsExportSource, "adminFieldAttributes('confirm_poll_results_csv_export', \$exportErrorFields, [], ['poll-results-csv-export-review-help'], 'confirm-poll-results-csv-export-error')")
         && str_contains($adminPollResultsExportSource, "adminRenderFieldError('confirm_poll_results_csv_export'")
-        && str_contains($adminPollResultsExportSource, "\$confirmPollResultsCsvExport = isset(\$_POST['confirm_poll_results_csv_export'])")
+        && str_contains($adminPollResultsExportSource, "\$confirmPollResultsCsvExport = (\$_POST['confirm_poll_results_csv_export'] ?? null) === '1'")
+        && str_contains($adminPollResultsExportSource, '<caption>Výsledky před stažením CSV</caption>')
         && str_contains($adminPollResultsExportSource, '!$confirmPollResultsCsvExport')
         && str_contains($adminPollResultsExportSource, "logAction('poll_results_export_csv'")
         && !str_contains($adminPollResultsExportSource, 'requireReadOnlyHttpMethod();'),
@@ -13878,7 +13879,7 @@ foreach ([
         $pollSourceIssues[] = 'poll index is missing multi-vote controller fragment: ' . $pollVotingControllerFragment;
     }
 }
-if (!str_contains($pollIndexControllerSource, "trim((string)(\$_GET['q'] ?? ''))")) {
+if (!str_contains($pollIndexControllerSource, "is_string(\$_GET['q'] ?? null) ? trim(\$_GET['q'])")) {
     $pollSourceIssues[] = 'poll index is missing public search support';
 }
 if (!str_contains($pollIndexControllerSource, 'paginate(')) {
@@ -13929,6 +13930,29 @@ if (!str_contains($pollSitemapSource, 'pollPublicVisibilitySql()')) {
 }
 if (!str_contains($pollWidgetSource, "pollPublicVisibilitySql('', 'active')")) {
     $pollSourceIssues[] = 'poll widget is missing shared visibility helper';
+}
+$pollVotingSource = (string)file_get_contents(dirname(__DIR__) . '/lib/poll_voting.php');
+$pollHomeView = (string)file_get_contents(dirname(__DIR__) . '/themes/default/views/home.php');
+if (!str_contains($pollVotingSource, 'unset($poll[\'vote_count\'], $poll[\'voter_count\'])')
+    || !str_contains($pollHomeSource, 'pollPublicSummary(')
+    || !str_contains($pollIndexControllerSource, 'pollPublicSummary(')
+    || str_contains($pollHomeView, '$homePoll[\'vote_count\']')
+    || !str_contains($pollIndexViewSource, 'Detail ankety')) {
+    $pollSourceIssues[] = 'Poll summaries must not disclose hidden results or offer unavailable results.';
+}
+foreach ([$pollSaveSource, $pollFormSource, $pollResultsExportSource] as $reviewedPollSource) {
+    if (!str_contains($reviewedPollSource, 'pollEditorReview(') || !str_contains($reviewedPollSource, 'poll_review')) {
+        $pollSourceIssues[] = 'Poll editing and CSV confirmation must be bound to the reviewed poll.';
+    }
+}
+if (!str_contains($pollSaveSource, 'pollBallotReview(') || !str_contains($pollSaveSource, "requireHttpMethods(['POST'])")
+    || !str_contains($pollSaveSource, "empty(\$existingPoll['deleted_at'])")
+    || !str_contains($pollFormSource, 'id="poll-locked"') || !str_contains($pollFormSource, 'foreach ($savedOptions as $option)')
+    || !str_contains($pollVotingSource, 'hash_equals(pollBallotReview(')
+    || !str_contains($pollIndexViewSource, 'name="ballot_review"')
+    || !str_contains($pollIndexControllerSource, "header('Cache-Control: private, no-store')")
+    || !str_contains($pollVotingSource, 'COUNT(DISTINCT ip_hash) AS voter_count')) {
+    $pollSourceIssues[] = 'Poll ballot protection, stored results or accessible locked fields are missing.';
 }
 if (!str_contains($pollHomeSource, "pollPublicVisibilitySql('p', 'active')")) {
     $pollSourceIssues[] = 'homepage poll highlight is missing shared visibility helper';
@@ -18275,12 +18299,13 @@ foreach ([
             '\'required\' => \'Anketu nejde uložit bez otázky a alespoň dvou možností odpovědi. U zvýrazněných polí je konkrétní nápověda.\',',
             '\'max_options\' => \'Anketa má příliš mnoho možností odpovědi. U sekce Možnosti odpovědi je konkrétní nápověda.\',',
             '\'max_choices\' => \'Limit vícevýběrové ankety není použitelný. U pole Maximální počet vybraných možností je konkrétní nápověda.\',',
-            '\'has_votes\' => \'Možnosti s uloženými hlasy nejde odebrat. U sekce Možnosti odpovědi je konkrétní nápověda.\',',
+            '\'has_votes\' => \'Anketa už má hlasy. Otázku, možnosti ani pravidla výběru nelze měnit. Zkontrolujte ostatní změny a uložte je znovu.\',',
             '\'slug\' => \'Slug ankety není použitelný nebo už existuje. U pole Slug veřejné stránky je konkrétní nápověda.\',',
-            '\'question\' => \'Doplňte otázku tak, jak ji návštěvník uvidí na webu.\',',
+            'Doplňte otázku tak, jak ji návštěvník uvidí na webu.',
+            'Otázka může mít nejvýše 500 znaků.',
             '\'slug\' => \'Použijte jedinečný slug z malých písmen, číslic a pomlček, nebo upravte otázku pro automatické vytvoření.\',',
             '\'max_choices\' => \'Zadejte celé číslo alespoň 2 a nejvýše tolik, kolik má anketa možností.\',',
-            '\'required\' => \'Doplňte alespoň dvě neprázdné možnosti odpovědi.\',',
+            '\'required\', \'few_options\' => \'Doplňte alespoň dvě neprázdné možnosti odpovědi.\',',
             '<p role="alert" class="error" id="form-error" aria-atomic="true"><?= h($formError) ?></p>',
         ],
         'forbidden' => [

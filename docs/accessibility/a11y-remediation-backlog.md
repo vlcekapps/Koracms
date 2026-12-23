@@ -23,6 +23,8 @@ Audit 2026-09-05 opravil potvrzené P1 problémy: autosave mohl zaměnit perex a
 
 ## Kontakt a zpracování zpráv, 2026-12-22
 
+RC2-235 až RC2-244: [Ankety](modules/polls.md). **P2, ručně ověřit:** čtení limitu a chyby výběru, jediného potvrzení, polí jen pro čtení a návratu ke kontrole CSV. Zkusit i bez skriptů a při zvětšení.
+
 RC2-228 až RC2-234: [Tým blogu](modules/blog.md). **P2, ručně ověřit:** rozlišení shodných jmen, oznámení konfliktu, návrat po odebrání vlastní role a orientaci v tabulce při zvětšení.
 
 RC2-220 až RC2-227: [Widgety a blogy](modules/widgets.md). **P2, ručně ověřit:** návrat fokusu z vnořeného dialogu, skutečný kontrast, zvětšení, pořadí a chyby se čtečkou a bez skriptu.

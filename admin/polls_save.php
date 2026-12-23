@@ -3,14 +3,21 @@
 require_once __DIR__ . '/layout.php';
 requireCapability('content_manage_shared', 'Přístup odepřen. Pro správu anket nemáte potřebné oprávnění.');
 requireModuleEnabled('polls');
+requireHttpMethods(['POST']);
 verifyCsrf();
 
 $pdo = db_connect();
 $id = inputInt('post', 'id');
 $defaultRedirect = BASE_URL . '/admin/polls.php';
-$redirectTarget = internalRedirectTarget(trim((string)($_POST['redirect'] ?? '')), $defaultRedirect);
+$redirectTarget = internalRedirectTarget(is_string($_POST['redirect'] ?? null) ? trim($_POST['redirect']) : '', $defaultRedirect);
+$submittedReview = is_string($_POST['poll_review'] ?? null) ? $_POST['poll_review'] : '';
+if ($id === null && (($_POST['id'] ?? '') !== '' || isset($_POST['poll_review']))) {
+    $_SESSION['admin_content_error'] = 'Anketu se nepodařilo určit. Zopakujte výběr.';
+    header('Location: ' . $defaultRedirect);
+    exit;
+}
 
-$redirectToForm = static function (?int $pollId, string $errorCode, string $backUrl) use ($defaultRedirect, $pdo) {
+$redirectToForm = static function (?int $pollId, string $errorCode, string $backUrl) use ($defaultRedirect, $pdo, $submittedReview) {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
@@ -18,13 +25,13 @@ $redirectToForm = static function (?int $pollId, string $errorCode, string $back
     $submittedOptions = [];
     $texts = is_array($_POST['options'] ?? null) ? $_POST['options'] : [];
     $ids = is_array($_POST['option_ids'] ?? null) ? $_POST['option_ids'] : [];
-    foreach ($texts as $index => $text) {
+    foreach (array_slice($texts, 0, 10, true) as $index => $text) {
         if (is_scalar($text)) {
             $submittedOptions[] = ['id' => is_scalar($ids[$index] ?? null) ? (int)$ids[$index] : 0,
                 'option_text' => (string)$text];
         }
     }
-    $_SESSION['cms_poll_options_flash'][$pollId ?? 'new'] = $submittedOptions;
+    $_SESSION['cms_poll_options_flash'][$pollId ?? 'new'] = ['review' => $submittedReview, 'options' => $submittedOptions];
     $params = ['err' => $errorCode];
     if ($pollId !== null) {
         $params['id'] = (string)$pollId;
@@ -37,17 +44,36 @@ $redirectToForm = static function (?int $pollId, string $errorCode, string $back
     exit;
 };
 
-$question = trim((string)($_POST['question'] ?? ''));
+foreach (['question', 'slug', 'description', 'vote_mode', 'max_choices', 'status', 'results_visibility',
+    'start_date', 'start_time', 'end_date', 'end_time', 'meta_title', 'meta_description'] as $name) {
+    if (!is_string($_POST[$name] ?? null) || str_contains($_POST[$name], "\0")) {
+        $redirectToForm($id, 'incomplete', $redirectTarget);
+    }
+}
+foreach (['status' => ['active', 'closed'], 'vote_mode' => array_keys(pollVoteModeOptions()),
+    'results_visibility' => array_keys(pollResultsVisibilityOptions())] as $setting => $permitted) {
+    if (!in_array($_POST[$setting], $permitted, true)) {
+        $redirectToForm($id, $setting, $redirectTarget);
+    }
+}
+$question = trim((string)$_POST['question']);
 $submittedSlug = trim((string)($_POST['slug'] ?? ''));
 $description = trim((string)($_POST['description'] ?? ''));
-$status = in_array((string)($_POST['status'] ?? ''), ['active', 'closed'], true)
-    ? (string)$_POST['status']
-    : 'active';
-$metaTitle = mb_substr(trim((string)($_POST['meta_title'] ?? '')), 0, 160);
+$status = $_POST['status'];
+$metaTitle = trim($_POST['meta_title']);
 $metaDescription = trim((string)($_POST['meta_description'] ?? ''));
 $voteMode = pollVoteMode((string)($_POST['vote_mode'] ?? 'single'));
 $resultsVisibility = pollResultsVisibility((string)($_POST['results_visibility'] ?? 'after_vote'));
 $rawMaxChoices = trim((string)($_POST['max_choices'] ?? ''));
+foreach (['question' => [$question, 500], 'slug' => [$submittedSlug, 255], 'meta_title' => [$metaTitle, 160],
+    'meta_description' => [$metaDescription, 320]] as $name => [$value, $limit]) {
+    if (mb_strlen($value) > $limit) {
+        $redirectToForm($id, $name, $redirectTarget);
+    }
+}
+if (($_POST['start_date'] === '' && $_POST['start_time'] !== '') || ($_POST['end_date'] === '' && $_POST['end_time'] !== '')) {
+    $redirectToForm($id, 'dates', $redirectTarget);
+}
 $isValidDate = static function (string $value): bool {
     $dateTime = DateTime::createFromFormat('Y-m-d', $value);
     $errors = DateTime::getLastErrors();
@@ -78,9 +104,9 @@ $composeDateTime = static function (string $date, string $time): ?string {
 };
 
 $startDate = null;
-if (!empty($_POST['start_date'])) {
+if ($_POST['start_date'] !== '') {
     $startDateInput = trim((string)$_POST['start_date']);
-    $startTimeInput = trim((string)($_POST['start_time'] ?? '00:00')) ?: '00:00';
+    $startTimeInput = $_POST['start_time'] === '' ? '00:00' : trim($_POST['start_time']);
     if (!$isValidDate($startDateInput) || !$isValidTime($startTimeInput)) {
         $redirectToForm($id, 'dates', $redirectTarget);
     }
@@ -90,9 +116,9 @@ if (!empty($_POST['start_date'])) {
     }
 }
 $endDate = null;
-if (!empty($_POST['end_date'])) {
+if ($_POST['end_date'] !== '') {
     $endDateInput = trim((string)$_POST['end_date']);
-    $endTimeInput = trim((string)($_POST['end_time'] ?? '00:00')) ?: '00:00';
+    $endTimeInput = $_POST['end_time'] === '' ? '00:00' : trim($_POST['end_time']);
     if (!$isValidDate($endDateInput) || !$isValidTime($endTimeInput)) {
         $redirectToForm($id, 'dates', $redirectTarget);
     }
@@ -107,15 +133,18 @@ if ($startDate !== null && $endDate !== null && $endDate <= $startDate) {
 
 $optionTexts = is_array($_POST['options'] ?? null) ? $_POST['options'] : [];
 $optionIds = is_array($_POST['option_ids'] ?? null) ? $_POST['option_ids'] : [];
+if (array_keys($optionTexts) !== array_keys($optionIds)) {
+    $redirectToForm($id, 'invalid_options', $redirectTarget);
+}
 $validOptions = [];
 $seenOptionIds = [];
 foreach ($optionTexts as $index => $text) {
-    if (!is_scalar($text)) {
+    if (!is_string($text) || !is_string($optionIds[$index]) || str_contains($text, "\0")) {
         $redirectToForm($id, 'invalid_options', $redirectTarget);
     }
     $normalizedText = trim((string)$text);
-    if ($normalizedText === '') {
-        continue;
+    if (mb_strlen($normalizedText) > 500) {
+        $redirectToForm($id, 'option_length', $redirectTarget);
     }
 
     $optionId = filter_var($optionIds[$index] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
@@ -125,6 +154,9 @@ foreach ($optionTexts as $index => $text) {
     if ($optionId > 0) {
         $seenOptionIds[$optionId] = true;
     }
+    if ($normalizedText === '') {
+        continue;
+    }
     $validOptions[] = [
         'id' => $optionId,
         'text' => $normalizedText,
@@ -133,7 +165,7 @@ foreach ($optionTexts as $index => $text) {
 }
 
 if ($question === '' || count($validOptions) < 2) {
-    $redirectToForm($id, 'required', $redirectTarget);
+    $redirectToForm($id, $question === '' ? (count($validOptions) < 2 ? 'required' : 'no_question') : 'few_options', $redirectTarget);
 }
 if (count($validOptions) > 10) {
     $redirectToForm($id, 'max_options', $redirectTarget);
@@ -169,17 +201,22 @@ try {
     $existingOptions = [];
     if ($id !== null) {
         $existingPoll = pollLockForWrite($pdo, $id);
-        if ($existingPoll === null) {
+        if ($existingPoll === null || !empty($existingPoll['deleted_at'])) {
             $pdo->rollBack();
+            $_SESSION['admin_content_error'] = 'Anketa už není dostupná. Nic se nezměnilo.';
             header('Location: ' . $defaultRedirect);
             exit;
         }
         $existingOptions = pollLockedOptions($pdo, $id);
-        $submittedExistingIds = array_column($validOptions, 'id');
-        foreach ($existingOptions as $existingOption) {
-            $existingOptionId = (int)$existingOption['id'];
-            if (!in_array($existingOptionId, $submittedExistingIds, true) && pollOptionHasVotes($pdo, $id, $existingOptionId)) {
-                $redirectToForm($id, 'has_votes', $redirectTarget);
+        if (!hash_equals(pollEditorReview($existingPoll, $existingOptions), $submittedReview)) {
+            $redirectToForm($id, 'changed', $redirectTarget);
+        }
+        $candidate = ['id' => $id, 'question' => $question, 'vote_mode' => $voteMode, 'max_choices' => $maxChoices];
+        if (pollBallotReview($existingPoll, $existingOptions) !== pollBallotReview($candidate, $validOptions)) {
+            foreach ($existingOptions as $existingOption) {
+                if (pollOptionHasVotes($pdo, $id, (int)$existingOption['id'])) {
+                    $redirectToForm($id, 'has_votes', $redirectTarget);
+                }
             }
         }
     }
@@ -250,8 +287,6 @@ try {
             }
         }
 
-        $pdo->commit();
-
         saveRevision(
             $pdo,
             'poll',
@@ -269,10 +304,12 @@ try {
                 'end_date' => $endDate,
                 'meta_title' => $metaTitle,
                 'meta_description' => $metaDescription,
-            ], $validOptions)
+            ], $validOptions),
+            true
         );
 
-        upsertPathRedirect($pdo, pollPublicPath($existingPoll), pollPublicPath(['id' => $id, 'slug' => $slug]));
+        upsertPathRedirect($pdo, pollPublicPath($existingPoll), pollPublicPath(['id' => $id, 'slug' => $slug]), 301, true);
+        $pdo->commit();
         logAction('poll_edit', "id={$id} question={$question} slug={$slug} status={$status}");
     } else {
         $pdo->prepare(
@@ -294,16 +331,17 @@ try {
             $metaDescription !== '' ? $metaDescription : null,
         ]);
 
-        $id = (int)$pdo->lastInsertId();
+        $newId = (int)$pdo->lastInsertId();
         $insertOptionStmt = $pdo->prepare(
             "INSERT INTO cms_poll_options (poll_id, option_text, sort_order)
              VALUES (?, ?, ?)"
         );
         foreach ($validOptions as $option) {
-            $insertOptionStmt->execute([$id, $option['text'], $option['sort']]);
+            $insertOptionStmt->execute([$newId, $option['text'], $option['sort']]);
         }
 
         $pdo->commit();
+        $id = $newId;
         logAction('poll_add', "id={$id} question={$question} slug={$slug} status={$status}");
     }
 } catch (\Throwable $e) {

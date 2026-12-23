@@ -42,6 +42,98 @@ function importDecodeJsonUpload(string $path, array &$errors): ?array
     return is_array($data) ? $data : null;
 }
 
+/**
+ * Option IDs are local to the installation. Never append options to a skipped
+ * poll or attach a new poll to orphaned votes. The caller owns the transaction.
+ * @param array<mixed> $polls
+ * @param array<mixed> $rows
+ */
+function importPollBallots(PDO $pdo, array $polls, array $rows): int
+{
+    if (!$pdo->inTransaction()) {
+        throw new LogicException('Poll import requires a transaction.');
+    }
+    $positiveId = static fn (mixed $value): int => is_int($value) || is_string($value)
+        ? (int)filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]])
+        : 0;
+    $groups = [];
+    $invalid = [];
+    foreach ($rows as $item) {
+        $id = $positiveId($item['poll_id'] ?? null);
+        if (!$id) {
+            continue;
+        }
+        $text = is_string($item['option_text'] ?? null) ? trim($item['option_text']) : '';
+        $optionId = $positiveId($item['id'] ?? null);
+        if ($text === '' || mb_strlen($text) > 500 || !$optionId || isset($groups[$id][$optionId])
+            || count($groups[$id] ?? []) >= 10) {
+            $invalid[$id] = true;
+            continue;
+        }
+        $groups[$id][$optionId] = ['id' => $optionId, 'sort' => (int)($item['sort_order'] ?? 0), 'text' => $text];
+    }
+
+    $occupied = $pdo->prepare(
+        'SELECT EXISTS(SELECT 1 FROM cms_polls WHERE id = ?)
+             OR EXISTS(SELECT 1 FROM cms_poll_options WHERE poll_id = ?)
+             OR EXISTS(SELECT 1 FROM cms_poll_votes WHERE poll_id = ?)
+             OR EXISTS(SELECT 1 FROM cms_poll_vote_sessions WHERE poll_id = ?)'
+    );
+    $ins = $pdo->prepare(
+        'INSERT INTO cms_polls
+         (id, question, slug, description, vote_mode, max_choices, results_visibility,
+          meta_title, meta_description, start_date, end_date, status, created_at, updated_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+    );
+    $insertOption = $pdo->prepare('INSERT INTO cms_poll_options (poll_id, option_text, sort_order) VALUES (?,?,?)');
+    $imported = 0;
+    foreach ($polls as $row) {
+        $id = $positiveId($row['id'] ?? null);
+        $options = $groups[$id] ?? [];
+        $question = is_string($row['question'] ?? null) ? trim($row['question']) : '';
+        if (!$id || isset($invalid[$id]) || !empty($row['deleted_at']) || count($options) < 2
+            || $question === '' || mb_strlen($question) > 500) {
+            continue;
+        }
+        $occupied->execute([$id, $id, $id, $id]);
+        if ($occupied->fetchColumn()) {
+            continue;
+        }
+        $slug = pollSlug((string)($row['slug'] ?? ''));
+        $slug = uniquePollSlug($pdo, $slug !== '' ? $slug : $question);
+        $createdAt = !empty($row['created_at']) ? (string)$row['created_at'] : date('Y-m-d H:i:s');
+        $updatedAt = !empty($row['updated_at']) ? (string)$row['updated_at'] : $createdAt;
+        $voteMode = pollVoteMode((string)($row['vote_mode'] ?? 'single'));
+        $maxChoices = !empty($row['max_choices']) ? max(2, min(count($options), (int)$row['max_choices'])) : null;
+        if ($voteMode !== 'multiple') {
+            $maxChoices = null;
+        }
+        $resultsVisibility = pollResultsVisibility((string)($row['results_visibility'] ?? 'after_vote'));
+        $ins->execute([
+            $id,
+            $question,
+            $slug,
+            $row['description'] ?? '',
+            $voteMode,
+            $maxChoices,
+            $resultsVisibility,
+            trim((string)($row['meta_title'] ?? '')),
+            trim((string)($row['meta_description'] ?? '')),
+            !empty($row['start_date']) ? (string)$row['start_date'] : null,
+            !empty($row['end_date']) ? (string)$row['end_date'] : null,
+            in_array(($row['status'] ?? ''), ['active', 'closed'], true) ? $row['status'] : 'active',
+            $createdAt,
+            $updatedAt,
+        ]);
+        usort($options, static fn (array $a, array $b): int => [$a['sort'], $a['id']] <=> [$b['sort'], $b['id']]);
+        foreach ($options as $order => $option) {
+            $insertOption->execute([$id, $option['text'], $order]);
+        }
+        ++$imported;
+    }
+    return $imported;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verifyCsrf();
     $jsonImportConfirmed = isset($_POST['confirm_json_import'])
@@ -2171,67 +2263,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $summary[] = 'Odkazy podcastů na platformy importovány.';
                 }
 
-                // Ankety (nejdřív ankety, pak možnosti)
                 if (!empty($data['polls']) && is_array($data['polls'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_polls
-                         (id, question, slug, description, vote_mode, max_choices, results_visibility,
-                          meta_title, meta_description, start_date, end_date, status, created_at, updated_at)
-                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
-                    );
-                    foreach ($data['polls'] as $row) {
-                        $question = trim((string)($row['question'] ?? ''));
-                        if ($question === '') {
-                            $question = 'Anketa';
-                        }
-                        $slug = pollSlug((string)($row['slug'] ?? ''));
-                        if ($slug === '') {
-                            $slug = uniquePollSlug($pdo, $question);
-                        } else {
-                            $slug = uniquePollSlug($pdo, $slug, (int)$row['id']);
-                        }
-                        $createdAt = !empty($row['created_at']) ? (string)$row['created_at'] : date('Y-m-d H:i:s');
-                        $updatedAt = !empty($row['updated_at']) ? (string)$row['updated_at'] : $createdAt;
-                        $voteMode = pollVoteMode((string)($row['vote_mode'] ?? 'single'));
-                        $maxChoices = !empty($row['max_choices']) ? max(2, min(10, (int)$row['max_choices'])) : null;
-                        if ($voteMode !== 'multiple') {
-                            $maxChoices = null;
-                        }
-                        $resultsVisibility = pollResultsVisibility((string)($row['results_visibility'] ?? 'after_vote'));
-                        $ins->execute([
-                            (int)$row['id'],
-                            $question,
-                            $slug,
-                            $row['description'] ?? '',
-                            $voteMode,
-                            $maxChoices,
-                            $resultsVisibility,
-                            trim((string)($row['meta_title'] ?? '')),
-                            trim((string)($row['meta_description'] ?? '')),
-                            !empty($row['start_date']) ? (string)$row['start_date'] : null,
-                            !empty($row['end_date']) ? (string)$row['end_date'] : null,
-                            in_array(($row['status'] ?? ''), ['active', 'closed'], true) ? $row['status'] : 'active',
-                            $createdAt,
-                            $updatedAt,
-                        ]);
-                    }
-                    $summary[] = 'Ankety importovány.';
-                }
-
-                // Možnosti ankety
-                if (!empty($data['poll_options']) && is_array($data['poll_options'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_poll_options
-                         (id, poll_id, option_text, sort_order)
-                         VALUES (?,?,?,?)"
-                    );
-                    foreach ($data['poll_options'] as $row) {
-                        $ins->execute([
-                            (int)$row['id'], (int)$row['poll_id'],
-                            $row['option_text'], (int)($row['sort_order'] ?? 0),
-                        ]);
-                    }
-                    $summary[] = 'Možnosti anket importovány.';
+                    $importedPolls = importPollBallots($pdo, $data['polls'], is_array($data['poll_options'] ?? null) ? $data['poll_options'] : []);
+                    $summary[] = 'Ankety: importováno ' . $importedPolls . ', přeskočeno (konflikt nebo neúplná data): '
+                        . (count($data['polls']) - $importedPolls) . '.';
                 }
 
                 // FAQ kategorie
@@ -2524,9 +2559,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 clearSettingsCache();
                 logAction('import_json');
                 $success = true;
-            } catch (\PDOException $e) {
-                $pdo->rollBack();
-                $errors[] = 'Chyba databáze: ' . h($e->getMessage());
+            } catch (\Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                koraLog('warning', 'admin JSON import failed', ['exception' => $e]);
+                $errors[] = 'Import se nepodařilo dokončit. Zkontrolujte exportní soubor a záznam v protokolu chyb.';
             }
         }
     }
@@ -2549,6 +2587,7 @@ adminHeader('Import / Export dat');
 <h2>Import dat</h2>
 <p>Importuje obsah z dříve staženého JSON souboru.
    Existující záznamy (stejné ID) jsou přeskočeny – data nebudou přepsána.</p>
+<p>Ankety se přenášejí včetně možností, bez hlasů a bez obsahu koše. Při shodě čísla ankety nebo neúplných možnostech se přeskočí celá anketa.</p>
 <p>JSON export i import používá UTF-8. Pokud import narazí na soubor s neplatným kódováním, odmítne ho, aby se česká diakritika neuložila poškozeně. Při ručním SQL restore používejte klientské spojení <code>utf8mb4</code>.</p>
 
 <?php if ($success): ?>

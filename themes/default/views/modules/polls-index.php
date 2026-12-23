@@ -39,12 +39,13 @@ $selectedOptionIds = $selectedOptionIds ?? [];
       <?php if ($showForm): ?>
         <form method="post" action="<?= h(pollPublicPath($poll, $isEmbedded ? ['embed' => '1'] : [])) ?>" class="form-stack poll-vote-form" novalidate>
           <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
+          <input type="hidden" name="ballot_review" value="<?= h(pollBallotReview($poll, $options)) ?>">
           <?= honeypotField() ?>
 
           <fieldset class="form-fieldset"<?= $voteErrorMessage !== '' ? ' aria-describedby="poll-vote-error-message-' . $pollFeedbackIdSuffix . '"' : '' ?>>
             <legend><?= $multipleMode ? 'Vyberte jednu nebo více možností' : 'Vyberte jednu možnost' ?></legend>
             <?php if ($multipleMode): ?>
-              <p id="poll-choice-limit" class="field-help">Můžete vybrat nejvýše <?= (int)$maxChoices ?> možností.</p>
+              <p id="poll-choice-limit" class="field-help">Můžete vybrat nejvýše <?= (int)$maxChoices ?> <?= $maxChoices === 1 ? 'možnost' : ($maxChoices <= 4 ? 'možnosti' : 'možností') ?>.</p>
             <?php endif; ?>
 
             <div class="stack-list">
@@ -57,7 +58,12 @@ $selectedOptionIds = $selectedOptionIds ?? [];
                     value="<?= (int)$option['id'] ?>"
                     <?= in_array((int)$option['id'], $selectedOptionIds, true) ? ' checked' : '' ?>
                     <?= !$multipleMode && $index === 0 ? ' aria-required="true"' : '' ?>
-                    <?= $multipleMode ? ' aria-describedby="poll-choice-limit"' : ' required' ?>
+                    <?= $multipleMode ? '' : ' required' ?>
+                    <?php if (!empty($choiceError) && $voteErrorMessage !== ''): ?>
+                      aria-invalid="true" aria-describedby="<?= $multipleMode ? 'poll-choice-limit ' : '' ?>poll-vote-error-message-<?= $pollFeedbackIdSuffix ?>"
+                    <?php elseif ($multipleMode): ?>
+                      aria-describedby="poll-choice-limit"
+                    <?php endif; ?>
                   >
                   <span><?= h((string)$option['option_text']) ?></span>
                 </label>
@@ -105,19 +111,15 @@ $selectedOptionIds = $selectedOptionIds ?? [];
 
           <?php if (!$isActive): ?>
             <p class="poll-note">Tato anketa je uzavřena.</p>
-          <?php elseif ($hasVoted || $voted): ?>
+          <?php elseif ($hasVoted && !$voted && $voteErrorMessage === ''): ?>
             <p class="poll-note">U této ankety už jste hlasoval/a.</p>
           <?php endif; ?>
         </section>
       <?php elseif (!$showForm): ?>
         <section aria-labelledby="poll-results-hidden-title">
-          <h2 id="poll-results-hidden-title" class="section-title section-title--compact">Výsledky nejsou veřejné</h2>
-          <?php if ($voted || $hasVoted): ?>
-            <p class="poll-note">Váš hlas byl zaznamenán, ale výsledky této ankety se veřejně nezobrazují.</p>
-          <?php elseif (!$isActive): ?>
-            <p class="poll-note">Výsledky této ankety nejsou veřejně dostupné.</p>
-          <?php else: ?>
-            <p class="poll-note">Výsledky se zobrazí podle nastavení ankety.</p>
+          <h2 id="poll-results-hidden-title" class="section-title section-title--compact"><?= ($poll['results_visibility'] ?? '') === 'closed' ? 'Výsledky budou dostupné po uzavření ankety' : 'Výsledky nejsou veřejné' ?></h2>
+          <?php if ($hasVoted && !$voted && $voteErrorMessage === ''): ?>
+            <p class="poll-note">U této ankety už bylo hlasováno.</p>
           <?php endif; ?>
         </section>
       <?php endif; ?>
@@ -207,7 +209,9 @@ $selectedOptionIds = $selectedOptionIds ?? [];
 
                 <p class="meta-row meta-row--tight">
                   <span><?= h((string)($listPoll['state_label'] ?? 'Anketa')) ?></span>
-                  <span><?= (int)($listPoll['voter_count'] ?? $listPoll['vote_count'] ?? 0) ?> hlasujících</span>
+                  <?php if (!empty($listPoll['results_visible'])): ?>
+                    <span>Hlasujících: <?= (int)$listPoll['voter_count'] ?></span>
+                  <?php endif; ?>
                   <span><?= h((string)($listPoll['vote_mode_label'] ?? 'Jedna možnost')) ?></span>
                   <time datetime="<?= h(str_replace(' ', 'T', (string)$listPoll['created_at'])) ?>"><?= formatCzechDate((string)$listPoll['created_at']) ?></time>
                   <?php if (!empty($listPoll['end_date'])): ?>
@@ -220,11 +224,11 @@ $selectedOptionIds = $selectedOptionIds ?? [];
                 <?php endif; ?>
 
                 <div class="button-row button-row--start">
-                  <?php if (!empty($listPoll['has_voted']) || $archiv || ((string)($listPoll['state'] ?? '') !== 'active')): ?>
-                    <a class="button-secondary" href="<?= h((string)$listPoll['public_path']) ?>">Zobrazit výsledky</a>
-                  <?php else: ?>
-                    <a class="button-secondary" href="<?= h((string)$listPoll['public_path']) ?>">Hlasovat</a>
-                  <?php endif; ?>
+                  <?php
+                    $canVote = empty($listPoll['has_voted']) && !$archiv && ($listPoll['state'] ?? '') === 'active';
+                    $actionLabel = $canVote ? 'Hlasovat' : (!empty($listPoll['results_visible']) ? 'Zobrazit výsledky' : 'Detail ankety');
+                    ?>
+                  <a class="button-secondary" href="<?= h((string)$listPoll['public_path']) ?>"><?= h($actionLabel) ?><span class="sr-only">: <?= h((string)$listPoll['question']) ?></span></a>
                 </div>
               </div>
             </article>

@@ -152,6 +152,7 @@ require_once dirname(__DIR__) . '/lib/gallery.php';
 require_once dirname(__DIR__) . '/lib/uploads.php';
 require_once dirname(__DIR__) . '/lib/media_library.php';
 require_once dirname(__DIR__) . '/lib/presentation.php';
+require_once dirname(__DIR__) . '/lib/poll_voting.php';
 require_once dirname(__DIR__) . '/lib/blog_teams.php';
 require_once dirname(__DIR__) . '/lib/recipes.php';
 require_once dirname(__DIR__) . '/lib/content.php';

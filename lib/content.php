@@ -846,7 +846,7 @@ function renderContentPollShortcode(string $slug): string
 
     try {
         $stmt = db_connect()->prepare(
-            "SELECT p.*, (SELECT COUNT(*) FROM cms_poll_votes WHERE poll_id = p.id) AS vote_count
+            "SELECT p.*
              FROM cms_polls p
              WHERE p.slug = ?
                AND " . pollPublicVisibilitySql('p') . "

@@ -1535,7 +1535,7 @@ function pollVoteSelectionLabel(int $count, bool $multiple): string
 {
     $count = max(0, $count);
     if (!$multiple) {
-        return $count === 1 ? '1 hlas' : $count . ' hlasů';
+        return $count === 1 ? '1 hlas' : $count . ($count >= 2 && $count <= 4 ? ' hlasy' : ' hlasů');
     }
 
     if ($count === 1) {
@@ -9039,7 +9039,7 @@ function uniqueFaqSlug(PDO $pdo, string $candidate, ?int $excludeId = null): str
 
 function uniquePollSlug(PDO $pdo, string $candidate, ?int $excludeId = null): string
 {
-    $baseSlug = pollSlug($candidate);
+    $baseSlug = rtrim(substr(pollSlug($candidate), 0, 255), '-');
     if ($baseSlug === '') {
         $baseSlug = 'anketa';
     }
@@ -9053,7 +9053,7 @@ function uniquePollSlug(PDO $pdo, string $candidate, ?int $excludeId = null): st
         if (!$stmt->fetch()) {
             return $slug;
         }
-        $slug = $baseSlug . '-' . $suffix;
+        $slug = rtrim(substr($baseSlug, 0, 254 - strlen((string)$suffix)), '-') . '-' . $suffix;
         $suffix++;
     }
 }

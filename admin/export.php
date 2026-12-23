@@ -226,8 +226,10 @@ $tables = [
                                  FROM cms_podcast_platform_links",
     'polls'         => "SELECT id, question, slug, description, vote_mode, max_choices, results_visibility,
                                meta_title, meta_description, start_date, end_date, status, created_at, updated_at
-                        FROM cms_polls",
-    'poll_options'  => "SELECT id, poll_id, option_text, sort_order FROM cms_poll_options",
+                        FROM cms_polls WHERE deleted_at IS NULL",
+    'poll_options'  => "SELECT o.id, o.poll_id, o.option_text, o.sort_order FROM cms_poll_options o
+                        JOIN cms_polls p ON p.id = o.poll_id WHERE p.deleted_at IS NULL
+                        ORDER BY o.poll_id, o.sort_order, o.id",
     'faq_categories' => "SELECT id, name, slug, description, meta_title, meta_description, parent_id, sort_order, created_at, updated_at FROM cms_faq_categories",
     'faqs'          => "SELECT id, question, slug, excerpt, answer, category_id, meta_title, meta_description,
                                is_published, status, created_at, updated_at FROM cms_faqs",

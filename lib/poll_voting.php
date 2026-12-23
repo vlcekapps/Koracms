@@ -1,5 +1,67 @@
 <?php
 
+/**
+ * Compare the actual ballot, including option identities and order, not vote totals.
+ * @param array<string,mixed> $poll
+ * @param array<int,array<string,mixed>> $options
+ */
+function pollBallotReview(array $poll, array $options): string
+{
+    $answers = [];
+    foreach ($options as $option) {
+        $answers[] = [(int)$option['id'], trim((string)($option['option_text'] ?? $option['text'] ?? ''))];
+    }
+    return hash('sha256', serialize([
+        (int)$poll['id'], trim((string)$poll['question']), pollAllowsMultipleChoices($poll),
+        pollConfiguredMaxChoices($poll, count($options)), $answers,
+    ]));
+}
+
+/**
+ * @param array<string,mixed> $poll
+ * @param array<int,array<string,mixed>> $options
+ */
+function pollEditorReview(array $poll, array $options): string
+{
+    $fields = [pollBallotReview($poll, $options)];
+    foreach (['slug', 'description', 'status', 'results_visibility', 'start_date', 'end_date', 'meta_title', 'meta_description', 'created_at'] as $name) {
+        $fields[] = (string)($poll[$name] ?? '');
+    }
+    return hash('sha256', serialize($fields));
+}
+
+/**
+ * @param array<string,mixed> $poll
+ * @return array<string,mixed>
+ */
+function pollPublicSummary(array $poll, bool $hasVoted): array
+{
+    $poll['has_voted'] = $hasVoted;
+    $poll['results_visible'] = pollResultsAreVisible($poll, $hasVoted);
+    if (!$poll['results_visible']) {
+        unset($poll['vote_count'], $poll['voter_count']);
+    }
+    return $poll;
+}
+
+/**
+ * Legacy and session-backed votes share a per-poll hash. Read the denominator
+ * and all option counts in one statement, even while votes are arriving.
+ * @return list<array<string,mixed>>
+ */
+function pollCountedOptions(PDO $pdo, int $pollId): array
+{
+    $stmt = $pdo->prepare(
+        'SELECT o.*, totals.voter_count,
+                (SELECT COUNT(*) FROM cms_poll_votes v WHERE v.poll_id = o.poll_id AND v.option_id = o.id) AS vote_count
+         FROM cms_poll_options o
+         CROSS JOIN (SELECT COUNT(DISTINCT ip_hash) AS voter_count FROM cms_poll_votes WHERE poll_id = ?) totals
+         WHERE o.poll_id = ? ORDER BY o.sort_order, o.id'
+    );
+    $stmt->execute([$pollId, $pollId]);
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
+
 /** Lock the shared parent before reading or changing its options and votes. */
 function pollWriteLockSql(PDO $pdo): string
 {
@@ -39,7 +101,7 @@ function pollOptionHasVotes(PDO $pdo, int $pollId, int $optionId): bool
  * takes the same parent lock, so validation and all selected votes are atomic.
  * @return array{error:string, selected:list<int>, poll?:array<string,mixed>}
  */
-function pollStoreVote(PDO $pdo, int $pollId, mixed $singleChoice, mixed $multipleChoices, string $voterHash): array
+function pollStoreVote(PDO $pdo, int $pollId, mixed $singleChoice, mixed $multipleChoices, string $voterHash, ?string $review = null): array
 {
     $poll = pollLockForWrite($pdo, $pollId);
     if ($poll === null) {
@@ -53,8 +115,21 @@ function pollStoreVote(PDO $pdo, int $pollId, mixed $singleChoice, mixed $multip
         return ['error' => 'closed', 'selected' => []];
     }
 
-    $selected = pollSelectedOptionIds(pollAllowsMultipleChoices($poll) ? $multipleChoices : $singleChoice);
     $options = pollLockedOptions($pdo, $pollId);
+    if ($review !== null && !hash_equals(pollBallotReview($poll, $options), $review)) {
+        return ['error' => 'changed', 'selected' => []];
+    }
+    $multiple = pollAllowsMultipleChoices($poll);
+    $values = $multiple ? $multipleChoices : ($singleChoice === null ? [] : [$singleChoice]);
+    if (!is_array($values)) {
+        return ['error' => 'invalid_option', 'selected' => []];
+    }
+    foreach ($values as $value) {
+        if ((!is_string($value) && !is_int($value)) || filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) === false) {
+            return ['error' => 'invalid_option', 'selected' => []];
+        }
+    }
+    $selected = pollSelectedOptionIds($values);
     if ($selected === []) {
         return ['error' => 'no_option', 'selected' => []];
     }

@@ -306,7 +306,7 @@ Moduly se zapínají a vypínají v administraci: **Obecná nastavení → Sprá
 | **Appmarket** | Katalog softwaru pro Windows, Linux, macOS a Android, více platforem, historie verzí, changelogy, systémové požadavky a soukromé úložiště instalačních balíčků |
 | **Jídelní lístek** | Karty jídel a nápojů s platností, denními nabídkami, strukturovanými položkami, cenovými a porčními variantami, alergeny, nutričními údaji, obrázky, veřejnými filtry, objednávkovými poptávkami, archivem, hledáním a revizemi |
 | **Recepty** | Strukturované recepty s přesnými množstvími, přepočtem porcí, nákupním seznamem, vratnou historií postupu, veřejnými filtry, Recipe JSON-LD a kuchařkou EPUB |
-| **Ankety** | Jedno- i vícevýběrové hlasování s plánováním, řízenou viditelností výsledků, CSV exportem, fulltextem, slug URL, SEO fallbacky a revizemi |
+| **Ankety** | Jedno- i vícevýběrové hlasování s plánováním, ochranou otázky a odpovědí po prvním hlasu, řízenou viditelností výsledků včetně počtů, souhrnným CSV, fulltextem, slug URL, SEO a revizemi |
 | **Znalostní báze** | FAQ s veřejnými kategoriemi, hledáním, stránkováním, SEO, zpětnou vazbou a FAQPage strukturovanými daty |
 | **Formuláře** | Form Builder s přílohami, podmínkami, stránkovaným přehledem odpovědí, kontrolou souběžných změn, exportem celého filtru, webhooky a GitHub issue bridge |
 | **Vývěska** | Úřední deska s typem položky, datem vyvěšení, připnutím, filtrováním, archivem, kategoriovými landing stránkami, evidencí zveřejnění a bezpečným odběrem |

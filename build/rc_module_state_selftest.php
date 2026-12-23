@@ -279,6 +279,7 @@ function rcModuleSeedRecipe(PDO $pdo, int $id, string $status): void
 try {
     rcModuleLoadFunctions('cron.php', ['cronMissingColumns', 'cronProcessReservationReminders', 'cronProcessScheduledBoardPublications']);
     rcModuleLoadFunctions('polls/index.php', ['pollDetailInteractionState']);
+    rcModuleLoadFunctions('lib/poll_voting.php', ['pollBallotReview', 'pollPublicSummary']);
     rcModuleLoadFunctions('subscribe.php', ['newsletterRequestSubscription']);
     rcModuleLoadFunctions('admin/recipe_content.php', ['recipeContentDeletePart']);
     rcModuleLoadFunctions('admin/recipe_history.php', ['recipeHistoryRestoreSnapshot']);
@@ -320,6 +321,10 @@ try {
                     };
                     rcModuleSame($state['voted'], $hasVoted && $requestedSuccess, 'Only a verified voter receives success feedback');
                     rcModuleSame($state['resultsVisible'], $expectedVisible, 'Query success flags do not grant result access');
+                    $summary = pollPublicSummary($poll + ['vote_count' => 4, 'voter_count' => 3], $hasVoted);
+                    rcModuleSame($summary['results_visible'], $expectedVisible, 'Listing and detail follow the same privacy policy');
+                    rcModuleSame($summary['voter_count'] ?? null, $expectedVisible ? 3 : null, 'No hidden voter counts in view data');
+                    rcModuleSame($summary['vote_count'] ?? null, $expectedVisible ? 4 : null, 'No hidden selection counts in view data');
                     $dom = rcModuleRenderPoll($poll, $hasVoted, $state);
                     rcModuleSame((int)$dom->evaluate('count(//form)'), $pollState === 'active' && !$hasVoted ? 1 : 0, 'Voting form availability');
                     rcModuleSame((int)$dom->evaluate('count(//*[@id="poll-results-title"])'), $expectedVisible ? 1 : 0, 'Results render independently of voting form');

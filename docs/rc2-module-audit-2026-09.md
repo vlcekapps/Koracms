@@ -1,5 +1,22 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Ankety, 2026-12-23
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-235 | P1 | Veřejné přehledy prozradily účast i u neveřejných výsledků. | Společná kontrola viditelnosti odstraňuje počty před předáním šabloně. Odkazy neslibují skryté výsledky. |
+| RC2-236 | P1 | Zastaralý lístek mohl připsat hlas změněné odpovědi. Neplatná část výběru se mohla zahodit. | Kontrola otázky, pravidel a uspořádaných odpovědí pod zámkem. Neplatný výběr se odmítne celý. |
+| RC2-237 | P1 | Úprava otázky nebo možností po hlasování mohla změnit význam výsledků. | Po prvním hlasu se podoba lístku uzamkne v editoru i při zápisu. |
+| RC2-238 | P1 | Stará karta mohla přepsat změny nebo upravit anketu v koši. Neúplný požadavek mohl změnit režim výsledků. | Kontrola úplnosti, uložené verze a koše při zápisu. |
+| RC2-239 | P2 | Uložení předcházelo zápisu revize a přesměrování. | Společná transakce včetně revize a změny adresy. |
+| RC2-240 | P2 | Součty směšovaly volby a hlasující nebo vynechaly starší hlasy. Chybný návrh mohl přejmenovat výsledky. | Počet různých hlasujících ze všech hlasů dané ankety a samostatné uložené popisky výsledků. |
+| RC2-241 | P2 | Potvrzení CSV nebylo vázáno na podobu ankety a chyběl náhled jednotlivých výsledků. | Tabulka počtů a procent všech možností před stažením. Po změně údajů je potřeba nová kontrola. Samotné příchozí hlasy kontrolu neruší. |
+| RC2-242 | P2 | Nejasné názvy akcí, chybějící vazba chyby na volby a nedostupné další možnosti bez skriptů. | Rozlišení odkazů, vysvětlení omezení, přístupné chyby a deset řádků i bez JavaScriptu. |
+| RC2-243 | P1 | JSON import mohl připojit cizí odpovědi k přeskočené anketě nebo vynechat možnosti při shodě ID. Export přenášel i koš bez příznaku smazání. | Import jen úplných nových anket s novými čísly možností v transakci. Souhrn přeskočených anket. Výběr pro export vynechá koš i osiřelé odpovědi. |
+| RC2-244 | P2 | Automatická adresa z dlouhé otázky nebo s číselnou příponou překročila velikost sloupce. | Zkrácení slugu na 255 znaků včetně přípony, otázka zůstává celá. |
+
+Automatické důkazy a zbývající ruční zkoušky: [Ankety](accessibility/modules/polls.md). Beze změny datového modelu.
+
 ## Týmy blogů a přístup autorů, 2026-12-23
 
 | ID | Priorita | Nález | Oprava |

@@ -1182,6 +1182,15 @@ assert_equals(0.0, pollResultPercentage(1, 0), 'poll result percentage handles z
 assert_equals('1 výběr', pollVoteSelectionLabel(1, true), 'poll multi selection singular label');
 assert_equals('3 výběry', pollVoteSelectionLabel(3, true), 'poll multi selection Czech plural label');
 assert_equals('5 hlasů', pollVoteSelectionLabel(5, false), 'poll single vote label');
+assert_equals('3 hlasy', pollVoteSelectionLabel(3, false), 'poll single Czech plural');
+$reviewedPoll = ['id' => 15, 'question' => 'Otázka', 'vote_mode' => 'multiple', 'max_choices' => 2];
+$ballotOptions = [['id' => 1, 'option_text' => 'A'], ['id' => 2, 'option_text' => 'B'], ['id' => 3, 'option_text' => 'C']];
+$reviewedBallot = pollBallotReview($reviewedPoll, $ballotOptions);
+assert_true($reviewedBallot !== pollBallotReview(['id' => 16] + $reviewedPoll, $ballotOptions), 'Different poll identity');
+assert_true($reviewedBallot !== pollBallotReview(['max_choices' => 3] + $reviewedPoll, $ballotOptions), 'Voting limit matters');
+assert_true($reviewedBallot !== pollBallotReview($reviewedPoll, array_reverse($ballotOptions)), 'Option order matters');
+assert_equals($reviewedBallot, pollBallotReview(['id' => '15', 'vote_count' => 3] + $reviewedPoll, $ballotOptions), 'PDO numeric strings and other votes do not stale a ballot');
+assert_true(pollEditorReview($reviewedPoll, $ballotOptions) !== pollEditorReview(['status' => 'closed'] + $reviewedPoll, $ballotOptions), 'Editor also checks settings');
 
 test_section('reservation reminders and calendar');
 

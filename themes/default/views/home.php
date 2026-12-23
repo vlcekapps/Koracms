@@ -455,8 +455,10 @@ $renderPollSection = static function () use ($showPoll, $homePoll): string {
     <section class="surface surface--accent home-section home-section--poll" data-home-section="poll" aria-labelledby="anketa-nadpis">
       <h2 id="anketa-nadpis" class="section-title">Anketa</h2>
       <p><strong><?= h($homePoll['question']) ?></strong></p>
-      <p class="meta-row"><span><?= (int)$homePoll['vote_count'] ?> hlasů</span></p>
-      <p><a class="section-link" href="<?= h((string)$homePoll['public_path']) ?>">Hlasovat <span aria-hidden="true">→</span></a></p>
+      <?php if (!empty($homePoll['results_visible'])): ?>
+        <p class="meta-row"><span>Hlasujících: <?= (int)$homePoll['voter_count'] ?></span></p>
+      <?php endif; ?>
+      <p><a class="section-link" href="<?= h((string)$homePoll['public_path']) ?>">Otevřít anketu <span aria-hidden="true">→</span></a></p>
     </section>
     <?php
 
@@ -644,9 +646,11 @@ $renderFeaturedSection = static function () use (
             <section class="surface surface--accent home-section home-section--featured-module" data-home-section="featured" data-feature-source="poll" aria-labelledby="featured-nadpis-poll">
               <h2 id="featured-nadpis-poll" class="section-title">Aktuální anketa</h2>
               <p><strong><?= h($homePoll['question']) ?></strong></p>
-              <p class="meta-row"><span><?= (int)$homePoll['vote_count'] ?> hlasů</span></p>
+              <?php if (!empty($homePoll['results_visible'])): ?>
+                <p class="meta-row"><span>Hlasujících: <?= (int)$homePoll['voter_count'] ?></span></p>
+              <?php endif; ?>
               <div class="button-row button-row--start">
-                <a class="button-primary" href="<?= h((string)$homePoll['public_path']) ?>">Hlasovat</a>
+                <a class="button-primary" href="<?= h((string)$homePoll['public_path']) ?>">Otevřít anketu</a>
                 <a class="button-secondary" href="<?= BASE_URL ?>/polls/index.php">Všechny ankety</a>
               </div>
             </section>

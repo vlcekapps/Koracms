@@ -31,18 +31,23 @@ function renderPollResultsCsvExportForm(
     array $options,
     int $selectionCount,
     int $voterCount,
-    bool $confirmExportError = false
+    bool $confirmExportError = false,
+    bool $changed = false
 ): void {
     require_once __DIR__ . '/layout.php';
 
     $exportErrorFields = $confirmExportError ? ['confirm_poll_results_csv_export'] : [];
     $exportConfirmErrorMessage = 'CSV export výsledků ankety nejde stáhnout bez potvrzení kontroly agregovaných výsledků. U pole Potvrzení stažení je konkrétní nápověda.';
     $pollId = (int)$poll['id'];
+    $percentageDenominator = pollAllowsMultipleChoices($poll) ? $voterCount : $selectionCount;
+    if ($changed) {
+        $exportConfirmErrorMessage = 'Anketa se mezitím změnila. Zkontrolujte aktuální údaje a export znovu potvrďte.';
+    }
 
     adminHeader('Export výsledků ankety');
     ?>
     <p class="admin-description">
-      Připraví CSV export agregovaných výsledků jedné ankety bez raw IP hashů nebo identifikátorů hlasujících.
+      Před stažením zkontrolujte otázku a výsledky. Soubor neobsahuje údaje o jednotlivých hlasujících.
     </p>
 
     <?php if ($confirmExportError): ?>
@@ -52,12 +57,13 @@ function renderPollResultsCsvExportForm(
     <form method="post" novalidate<?= $confirmExportError ? ' aria-describedby="poll-results-csv-export-form-error"' : '' ?>>
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <input type="hidden" name="poll_id" value="<?= $pollId ?>">
+      <input type="hidden" name="poll_review" value="<?= h(pollEditorReview($poll, $options)) ?>">
       <fieldset class="admin-fieldset-card">
         <legend>Export výsledků</legend>
         <p id="poll-results-csv-export-review-help" class="field-help field-help--flush">
           CSV export obsahuje otázku ankety, typ hlasování, nastavení viditelnosti výsledků, počet hlasujících,
-          počet vybraných odpovědí a agregované počty u jednotlivých možností. Neobsahuje IP hashe ani raw identifikátory hlasujících,
-          přesto může prozrazovat interní nebo citlivé rozhodování návštěvníků podle tématu ankety.
+          počet vybraných odpovědí a souhrnné počty u jednotlivých možností. I souhrnné výsledky mohou být citlivé.
+          Počty budou aktuální k okamžiku stažení.
         </p>
         <dl class="admin-summary-list">
           <div>
@@ -85,6 +91,27 @@ function renderPollResultsCsvExportForm(
             <dd><?= count($options) ?></dd>
           </div>
         </dl>
+        <div class="table-wrap">
+          <table>
+            <caption>Výsledky před stažením CSV</caption>
+            <thead>
+              <tr>
+                <th scope="col">Možnost</th>
+                <th scope="col">Počet výběrů</th>
+                <th scope="col">Podíl hlasujících</th>
+              </tr>
+            </thead>
+            <tbody>
+              <?php foreach ($options as $option): ?>
+                <tr>
+                  <th scope="row"><?= h((string)$option['option_text']) ?></th>
+                  <td><?= (int)$option['vote_count'] ?></td>
+                  <td><?= str_replace('.', ',', (string)pollResultPercentage((int)$option['vote_count'], $percentageDenominator)) ?> %</td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
         <label for="confirm_poll_results_csv_export" class="admin-checkbox-label">
           <input
             type="checkbox"
@@ -115,9 +142,7 @@ if ($pollId === null) {
 
 $pdo = db_connect();
 $pollStmt = $pdo->prepare(
-    "SELECT p.*,
-            (SELECT COUNT(*) FROM cms_poll_votes WHERE poll_id = p.id) AS selection_count,
-            (SELECT COUNT(*) FROM cms_poll_vote_sessions WHERE poll_id = p.id) AS voter_count
+    "SELECT p.*
      FROM cms_polls p
      WHERE p.id = ? AND p.deleted_at IS NULL
      LIMIT 1"
@@ -129,24 +154,9 @@ if (!$poll) {
 }
 
 $poll = hydratePollPresentation($poll);
-$optionsStmt = $pdo->prepare(
-    "SELECT o.option_text, COUNT(v.id) AS selection_count
-     FROM cms_poll_options o
-     LEFT JOIN cms_poll_votes v ON v.option_id = o.id
-     WHERE o.poll_id = ?
-     GROUP BY o.id, o.option_text, o.sort_order
-     ORDER BY o.sort_order, o.id"
-);
-$optionsStmt->execute([(int)$poll['id']]);
-$options = $optionsStmt->fetchAll();
-
-$selectionCount = (int)($poll['selection_count'] ?? 0);
-$voterCount = (int)($poll['voter_count'] ?? 0);
-if ($voterCount === 0 && $selectionCount > 0) {
-    $fallbackStmt = $pdo->prepare("SELECT COUNT(DISTINCT ip_hash) FROM cms_poll_votes WHERE poll_id = ?");
-    $fallbackStmt->execute([(int)$poll['id']]);
-    $voterCount = (int)$fallbackStmt->fetchColumn();
-}
+$options = pollCountedOptions($pdo, $pollId);
+$selectionCount = (int)array_sum(array_column($options, 'vote_count'));
+$voterCount = (int)($options[0]['voter_count'] ?? 0);
 
 if ($isHeadRequest) {
     sendAdminNoStoreHeaders();
@@ -161,10 +171,10 @@ if ($requestMethod !== 'POST') {
 }
 
 verifyCsrf();
-$confirmPollResultsCsvExport = isset($_POST['confirm_poll_results_csv_export'])
-    && (string)$_POST['confirm_poll_results_csv_export'] === '1';
-if (!$confirmPollResultsCsvExport) {
-    renderPollResultsCsvExportForm($poll, $options, $selectionCount, $voterCount, true);
+$confirmPollResultsCsvExport = ($_POST['confirm_poll_results_csv_export'] ?? null) === '1';
+$changed = $confirmPollResultsCsvExport && ($_POST['poll_review'] ?? null) !== pollEditorReview($poll, $options);
+if (!$confirmPollResultsCsvExport || $changed) {
+    renderPollResultsCsvExportForm($poll, $options, $selectionCount, $voterCount, true, $changed);
     exit;
 }
 
@@ -190,7 +200,7 @@ writeAdminCsvRow($output, []);
 writeAdminCsvRow($output, ['Možnost', 'Počet výběrů', 'Procento z hlasujících']);
 
 foreach ($options as $option) {
-    $optionSelections = (int)($option['selection_count'] ?? 0);
+    $optionSelections = (int)($option['vote_count'] ?? 0);
     writeAdminCsvRow($output, [
         (string)($option['option_text'] ?? ''),
         $optionSelections,

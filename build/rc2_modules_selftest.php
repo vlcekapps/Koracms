@@ -93,6 +93,9 @@ function requireModuleEnabled(string $module): void
 }
 function requireHttpMethods(array $methods): string
 {
+    if ($methods === ['GET', 'HEAD']) {
+        return 'GET';
+    }
     if (!in_array('POST', $methods, true)) {
         throw new RuntimeException('Unexpected method in fixture');
     }
@@ -151,14 +154,6 @@ function newWindowLinkSrOnlySuffix(): string
 {
     return ' (nové okno)';
 }
-function pollSlug(string $value): string
-{
-    return $value;
-}
-function uniquePollSlug(PDO $pdo, string $value, ?int $id): string
-{
-    return $value;
-}
 function hydratePollPresentation(array $poll): array
 {
     return $poll + ['excerpt' => ''];
@@ -203,16 +198,26 @@ function dispatchFormWebhook(array $form, string $event, array $submission, arra
 }
 function koraLog(string $level, string $message, array $context = []): void
 {
+    if ($message === 'admin poll save failed' && !empty($GLOBALS['pollWriteFailure'])
+        && ($context['exception'] ?? null) === $GLOBALS['pollWriteFailure']) {
+        return;
+    }
     if (!empty($GLOBALS['issueHistoryFailure']) && $message === 'GitHub issue link not committed') {
         return;
     }
     throw new RuntimeException('Unexpected production failure: ' . $message);
 }
-function saveRevision(PDO $pdo, string $type, int $id, array $old, array $new): void
+function saveRevision(PDO $pdo, string $type, int $id, array $old, array $new, bool $requireSuccess = false): void
 {
+    if ($requireSuccess && $type === 'poll' && ($GLOBALS['pollWriteStep'] ?? '') === 'revision') {
+        throw $GLOBALS['pollWriteFailure'];
+    }
 }
-function upsertPathRedirect(PDO $pdo, string $old, string $new): void
+function upsertPathRedirect(PDO $pdo, string $old, string $new, int $statusCode = 301, bool $requireSuccess = false): void
 {
+    if ($requireSuccess && $old !== $new && ($GLOBALS['pollWriteStep'] ?? '') === 'redirect') {
+        throw $GLOBALS['pollWriteFailure'];
+    }
 }
 function pollRevisionSnapshot(array $poll, array $options): array
 {
@@ -262,10 +267,10 @@ try {
         'adminFieldHasError', 'adminFieldErrorId', 'adminFieldAttributes', 'adminRenderFieldError'] as $function) {
         loadFunction('admin/layout.php', $function);
     }
-    foreach (['pollWriteLockSql', 'pollLockForWrite', 'pollLockedOptions', 'pollOptionHasVotes', 'pollStoreVote', 'pollDeletePermanently'] as $function) {
+    foreach (['pollBallotReview', 'pollEditorReview', 'pollCountedOptions', 'pollWriteLockSql', 'pollLockForWrite', 'pollLockedOptions', 'pollOptionHasVotes', 'pollStoreVote', 'pollDeletePermanently'] as $function) {
         loadFunction('lib/poll_voting.php', $function);
     }
-    foreach (['pollSelectedOptionIds', 'pollAllowsMultipleChoices', 'pollConfiguredMaxChoices', 'pollPublicVisibilitySql'] as $function) {
+    foreach (['slugify', 'pollSlug', 'uniquePollSlug', 'pollResultPercentage', 'pollVoteSelectionLabel', 'pollSelectedOptionIds', 'pollAllowsMultipleChoices', 'pollConfiguredMaxChoices', 'pollPublicVisibilitySql'] as $function) {
         loadFunction('lib/presentation.php', $function);
     }
 
@@ -348,7 +353,10 @@ try {
     $testDb->exec('CREATE TABLE cms_poll_vote_sessions (id INTEGER PRIMARY KEY, poll_id INTEGER, voter_hash TEXT,
         UNIQUE(poll_id, voter_hash))');
     $capabilities = ['content_manage_shared'];
+    $reviewPoll = static fn (): string => pollEditorReview(db_connect()->query('SELECT * FROM cms_polls WHERE id=1')->fetch(), pollCountedOptions(db_connect(), 1));
     $post = ['csrf_token' => 'test-csrf', 'id' => '1', 'question' => 'Rozepsaná otázka', 'slug' => 'updated',
+        'poll_review' => $reviewPoll(), 'status' => 'active', 'vote_mode' => 'single', 'max_choices' => '',
+        'results_visibility' => 'after_vote', 'end_date' => '', 'end_time' => '', 'meta_title' => '', 'meta_description' => '',
         'description' => 'Rozepsaný popis', 'options' => ['První', 'Druhá'], 'option_ids' => ['10', '11'],
         'start_date' => '2026-10-02', 'start_time' => '15:42'];
     foreach ([['10', '10'], ['10', '20'], ['10', '999'], ['10', ['11']], ['10', '-1']] as $ids) {
@@ -367,6 +375,7 @@ try {
         same(adminEditorFormFlashTake('poll', 1), [], 'Poll flash consumed once');
     }
     $_POST = array_replace($post, ['id' => '', 'option_ids' => ['0', '0'], 'start_time' => '99:99']);
+    unset($_POST['poll_review']);
     $_GET = ['err' => 'dates'];
     $_SESSION = [];
     same(str_contains(runFile('admin/polls_save.php'), 'err=dates'), true, 'Invalid time rejects new poll');
@@ -375,9 +384,34 @@ try {
     same($xpath->query('//input[@name="question"]')->item(0)->getAttribute('value'), $post['question'], 'New poll question survives date error');
     same($xpath->query('//input[@name="start_time" and @aria-invalid="true"]')->item(0)->getAttribute('value'), '99:99', 'New poll date error retains raw value');
     same($xpath->query('//input[@name="options[]"]')->item(0)->getAttribute('value'), 'První', 'New poll option survives date error');
+    same($xpath->query('//fieldset[@id="options-fieldset" and @aria-describedby="poll-options-help"]')->length, 1, 'Options instructions describe the group');
     $_POST = $post;
     same(runFile('admin/polls_save.php'), '/admin/polls.php', 'Valid poll edit succeeds');
     same($testDb->query('SELECT option_text FROM cms_poll_options WHERE id=10')->fetchColumn(), 'První', 'Valid option updated');
+    $_POST['question'] = 'Outdated question';
+    same(str_contains(runFile('admin/polls_save.php'), 'err=changed'), true, 'An old editor cannot replace the last saved ballot');
+    $_GET = ['id' => '1', 'err' => 'changed'];
+    same(str_contains(runFile('admin/polls_form.php'), 'Outdated question'), false, 'Stale draft is not replayed with a fresh review');
+    $post['poll_review'] = $reviewPoll();
+    foreach (['revision', 'redirect'] as $step) {
+        $GLOBALS['pollWriteStep'] = $step;
+        $GLOBALS['pollWriteFailure'] = new RuntimeException('Simulated poll ' . $step . ' failure');
+        $_POST = ['slug' => 'rollback', 'options' => ['Rollback', 'Druhá']] + $post;
+        same(str_contains(runFile('admin/polls_save.php'), 'err=save'), true, 'Report failed poll ' . $step);
+        same($testDb->inTransaction(), false, 'Release lock on failed ' . $step);
+        same($reviewPoll(), $post['poll_review'], 'Roll back slug and options on failed ' . $step);
+        unset($GLOBALS['pollWriteStep'], $GLOBALS['pollWriteFailure']);
+    }
+    $_POST = ['results_visibility' => 'invalid'] + $post;
+    same(str_contains(runFile('admin/polls_save.php'), 'err=results_visibility'), true, 'Reject invalid visibility');
+    $_POST = $post;
+    unset($_POST['results_visibility']);
+    same(str_contains(runFile('admin/polls_save.php'), 'err=incomplete'), true, 'Missing visibility must not silently open results');
+    $_POST = $post;
+    $testDb->exec("UPDATE cms_polls SET deleted_at='2026-01-01' WHERE id=1");
+    same(runFile('admin/polls_save.php'), '/admin/polls.php', 'Stale submit cannot edit trash');
+    same(runFile('admin/polls_form.php'), '/admin/polls.php', 'Editor cannot load trash');
+    $testDb->exec('UPDATE cms_polls SET deleted_at=NULL WHERE id=1');
 
     $testDb->exec('UPDATE cms_polls SET start_date=NULL, vote_mode="multiple", max_choices=2 WHERE id=1');
     $cast = static function (mixed $single, mixed $multiple, string $hash = 'visitor'): array {
@@ -403,6 +437,10 @@ try {
         same($testDb->inTransaction(), false, 'Parent lock requires a transaction');
     }
     same($cast(null, [])['error'], 'no_option', 'Empty vote rejected');
+    same($cast(null, [10, ['11']])['error'], 'invalid_option', 'Never silently save a partial vote');
+    $testDb->beginTransaction();
+    same(pollStoreVote($testDb, 1, null, [10], 'visitor', 'old')['error'], 'changed', 'Stale ballot rejected under lock');
+    $testDb->rollBack();
     same($cast(null, [10, 20])['error'], 'invalid_option', 'Foreign option rejected');
     same((int)$testDb->query('SELECT COUNT(*) FROM cms_poll_vote_sessions')->fetchColumn(), 0, 'Rejection creates no session');
     $testDb->exec('UPDATE cms_polls SET status="closed" WHERE id=1');
@@ -431,10 +469,66 @@ try {
     same($cast(null, [10])['error'], 'already_voted', 'Repeat vote detected under lock');
     $testDb->exec("INSERT INTO cms_poll_votes (poll_id, option_id, ip_hash) VALUES (1,10,'legacy')");
     same($cast(null, [11], 'legacy')['error'], 'already_voted', 'Legacy vote without session also deduplicates');
+    $post = ['poll_review' => $reviewPoll(), 'vote_mode' => 'multiple', 'max_choices' => '2', 'start_date' => '', 'start_time' => ''] + $post;
+    same((int)pollCountedOptions($testDb, 1)[0]['voter_count'], 2, 'Legacy and session votes count both voters once');
+    foreach (['question' => 'Jiná otázka', 'options' => ['Přepsáno', 'Druhá'], 'vote_mode' => 'single'] as $field => $value) {
+        $_POST = [$field => $value] + $post;
+        same(str_contains(runFile('admin/polls_save.php'), 'err=has_votes'), true, 'No relabelling of cast votes: ' . $field);
+    }
     $_POST = array_replace($post, ['options' => ['Druhá', 'Nová'], 'option_ids' => ['11', '0']]);
     same(str_contains(runFile('admin/polls_save.php'), 'err=has_votes'), true, 'Cannot remove voted option');
     same($testDb->inTransaction(), false, 'Rejected editor releases transaction');
+    $_GET = ['id' => '1', 'err' => 'has_votes'];
+    $lockedHtml = runFile('admin/polls_form.php');
+    $lockedDom = assertAriaReferences($lockedHtml);
+    same($lockedDom->query('//input[@name="options[]" and @readonly]')->length, 2, 'All options read only after voting');
+    same($lockedDom->query('//fieldset[@id="options-fieldset" and @aria-describedby="poll-locked"]')->length, 1, 'Locked group explains why options cannot be changed');
+    same($lockedDom->query('//input[@name="question" and @readonly]')->length, 1, 'Question read only after voting');
+    same($lockedDom->query('//input[@name="question" and (@required or @aria-required="true")]')->length, 0, 'Locked question does not demand input');
+    same(str_contains($lockedHtml, 'Nová'), false, 'Uncommitted option must not appear in results');
+    $_POST = ['status' => 'closed', 'results_visibility' => 'hidden'] + $post;
+    same(runFile('admin/polls_save.php'), '/admin/polls.php', 'Closing a voted poll remains possible');
+    same($testDb->query('SELECT status FROM cms_polls WHERE id=1')->fetchColumn(), 'closed', 'Closing poll preserves ballot');
     same((int)$testDb->query('SELECT COUNT(*) FROM cms_poll_options WHERE id=10')->fetchColumn(), 1, 'Voted option remains');
+    loadFunction('admin/import.php', 'importPollBallots');
+    $testDb->beginTransaction();
+    $testDb->exec('ALTER TABLE cms_polls ADD created_at TEXT');
+    $testDb->exec('ALTER TABLE cms_polls ADD updated_at TEXT');
+    $longQuestion = str_repeat('ž', 500);
+    $longSlug = uniquePollSlug($testDb, $longQuestion);
+    same($longSlug, str_repeat('z', 255), 'Generated poll slug fits its column');
+    $testDb->prepare('UPDATE cms_polls SET slug=? WHERE id=1')->execute([$longSlug]);
+    same(uniquePollSlug($testDb, $longQuestion), str_repeat('z', 253) . '-2', 'Poll slug reserves space for the suffix');
+    $incomingPolls = [];
+    $incomingOptions = [];
+    foreach ([1, 2, 3, 4, 5] as $sourceId) {
+        $incomingPolls[] = ['id' => (string)$sourceId, 'question' => 'Import ' . $sourceId, 'slug' => 'import-' . $sourceId,
+            'deleted_at' => $sourceId === 4 ? '2026-01-01' : null];
+        $incomingOptions[] = ['id' => 100 + $sourceId, 'poll_id' => $sourceId, 'option_text' => 'Last', 'sort_order' => 1];
+        if ($sourceId !== 5) {
+            $incomingOptions[] = ['id' => $sourceId === 3 ? 10 : 200 + $sourceId, 'poll_id' => $sourceId, 'option_text' => 'First'];
+        }
+    }
+    same(importPollBallots($testDb, $incomingPolls, $incomingOptions), 1, 'Skip occupied, orphaned, trashed and incomplete polls');
+    same(importPollBallots($testDb, $incomingPolls, $incomingOptions), 0, 'Re-import does not append options');
+    same(
+        $testDb->query('SELECT option_text FROM cms_poll_options WHERE poll_id=1 ORDER BY sort_order')->fetchAll(PDO::FETCH_COLUMN),
+        ['První', 'Druhá'],
+        'No imported options on a local voted poll'
+    );
+    same(
+        $testDb->query('SELECT option_text FROM cms_poll_options WHERE poll_id=3 ORDER BY sort_order')->fetchAll(PDO::FETCH_COLUMN),
+        ['First', 'Last'],
+        'Option ID collision preserves the full new ballot and order'
+    );
+    $testDb->exec("UPDATE cms_polls SET deleted_at='2026-01-01' WHERE id=1");
+    $exportSource = source('admin/export.php');
+    foreach (['polls' => 'id', 'poll_options' => 'poll_id'] as $name => $idField) {
+        same(preg_match('~\x27' . $name . '\x27\s*=>\s*"([^"]+)"~', $exportSource, $sql), 1, 'Find poll export query');
+        $exported = $testDb->query($sql[1])->fetchAll(PDO::FETCH_ASSOC);
+        same(array_map('intval', array_column($exported, $idField)), $name === 'polls' ? [3] : [3, 3], 'Skip trash and orphaned options in ' . $name);
+    }
+    $testDb->rollBack();
     $pollOptions = $testDb->query('SELECT * FROM cms_poll_options WHERE poll_id=1')->fetchAll();
     $html = runFile('themes/default/views/modules/polls-index.php', [
         'poll' => ['id' => 1, 'question' => 'Question', 'slug' => 'original', 'vote_mode' => 'multiple', 'max_choices' => 2],

@@ -98,7 +98,7 @@ if (isModuleEnabled('board') && $homeBoardCount > 0) {
 $homePoll = null;
 if (isModuleEnabled('polls')) {
     $pollStmt = db_connect()->prepare(
-        "SELECT p.*, (SELECT COUNT(*) FROM cms_poll_votes WHERE poll_id = p.id) AS vote_count
+        "SELECT p.*, (SELECT COUNT(DISTINCT ip_hash) FROM cms_poll_votes WHERE poll_id = p.id) AS voter_count
          FROM cms_polls p
          WHERE " . pollPublicVisibilitySql('p', 'active') . "
          ORDER BY p.created_at DESC LIMIT 1"
@@ -106,7 +106,8 @@ if (isModuleEnabled('polls')) {
     $pollStmt->execute();
     $homePoll = $pollStmt->fetch() ?: null;
     if ($homePoll !== null) {
-        $homePoll = hydratePollPresentation($homePoll);
+        // The shared homepage must not depend on the visitor's voting history.
+        $homePoll = pollPublicSummary(hydratePollPresentation($homePoll), false);
     }
 }
 

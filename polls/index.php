@@ -2,6 +2,8 @@
 
 require_once __DIR__ . '/../db.php';
 checkMaintenanceMode();
+requireHttpMethods(['GET', 'HEAD', 'POST']);
+header('Cache-Control: private, no-store');
 
 if (!isModuleEnabled('polls')) {
     header('Location: ' . BASE_URL . '/index.php');
@@ -29,10 +31,10 @@ function pollDetailInteractionState(array $poll, bool $hasVoted, bool $successRe
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 $pollId = inputInt('get', 'id');
-$pollSlugValue = pollSlug(trim((string)($_GET['slug'] ?? '')));
+$pollSlugValue = pollSlug(is_string($_GET['slug'] ?? null) ? trim($_GET['slug']) : '');
 $archiv = isset($_GET['archiv']);
-$isEmbedded = (string)($_GET['embed'] ?? '') === '1';
-$q = trim((string)($_GET['q'] ?? ''));
+$isEmbedded = ($_GET['embed'] ?? '') === '1';
+$q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
 
 $fetchPoll = static function (string $scope = 'all') use ($pdo, $pollId, $pollSlugValue): ?array {
     if ($pollId === null && $pollSlugValue === '') {
@@ -40,10 +42,7 @@ $fetchPoll = static function (string $scope = 'all') use ($pdo, $pollId, $pollSl
     }
 
     $whereSql = pollPublicVisibilitySql('p', $scope);
-    $selectSql = "SELECT p.*,
-                         (SELECT COUNT(*) FROM cms_poll_votes WHERE poll_id = p.id) AS vote_count,
-                         (SELECT COUNT(*) FROM cms_poll_vote_sessions WHERE poll_id = p.id) AS voter_count
-                  FROM cms_polls p";
+    $selectSql = "SELECT p.* FROM cms_polls p";
     if ($pollSlugValue !== '') {
         $stmt = $pdo->prepare(
             "{$selectSql}
@@ -107,7 +106,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $detailRequested && isset($_POST['v
         $selectedOptionIds = pollSelectedOptionIds(pollAllowsMultipleChoices($votePoll) ? ($_POST['option_ids'] ?? []) : ($_POST['option_id'] ?? null));
         try {
             $pdo->beginTransaction();
-            $result = pollStoreVote($pdo, (int)$votePoll['id'], $_POST['option_id'] ?? null, $_POST['option_ids'] ?? [], pollIpHash((int)$votePoll['id']));
+            $review = is_string($_POST['ballot_review'] ?? null) ? $_POST['ballot_review'] : '';
+            $result = pollStoreVote($pdo, (int)$votePoll['id'], $_POST['option_id'] ?? null, $_POST['option_ids'] ?? [], pollIpHash((int)$votePoll['id']), $review);
             $voteError = $result['error'];
             $selectedOptionIds = $result['selected'];
             if ($voteError !== '') {
@@ -176,14 +176,7 @@ if ($detailRequested) {
     $pageMetaTitle = $metaTitleBase . ' – ' . $siteName;
     $pageUrl = pollPublicUrl($poll);
 
-    $optionsStmt = $pdo->prepare(
-        "SELECT o.*, (SELECT COUNT(*) FROM cms_poll_votes WHERE option_id = o.id) AS vote_count
-         FROM cms_poll_options o
-         WHERE o.poll_id = ?
-         ORDER BY o.sort_order, o.id"
-    );
-    $optionsStmt->execute([(int)$poll['id']]);
-    $options = $optionsStmt->fetchAll();
+    $options = pollCountedOptions($pdo, (int)$poll['id']);
 
     $ipHash = pollIpHash((int)$poll['id']);
     $hasVotedStmt = $pdo->prepare("SELECT COUNT(*) FROM cms_poll_vote_sessions WHERE poll_id = ? AND voter_hash = ?");
@@ -198,18 +191,20 @@ if ($detailRequested) {
     foreach ($options as $option) {
         $totalVotes += (int)$option['vote_count'];
     }
-    $voterCount = (int)($poll['voter_count'] ?? 0);
-    if ($voterCount === 0 && $totalVotes > 0) {
-        $voterCountStmt = $pdo->prepare("SELECT COUNT(DISTINCT ip_hash) FROM cms_poll_votes WHERE poll_id = ?");
-        $voterCountStmt->execute([(int)$poll['id']]);
-        $voterCount = (int)$voterCountStmt->fetchColumn();
-    }
+    $voterCount = (int)($options[0]['voter_count'] ?? 0);
 
     $isActive = (string)($poll['state'] ?? '') === 'active';
     $interactionState = pollDetailInteractionState($poll, $hasVoted, $voted);
     $voted = $interactionState['voted'];
     $showForm = $interactionState['showForm'];
     $resultsVisible = $interactionState['resultsVisible'];
+    if (!$resultsVisible) {
+        $totalVotes = $voterCount = 0;
+        foreach ($options as &$answer) {
+            unset($answer['vote_count'], $answer['voter_count']);
+        }
+        unset($answer);
+    }
 
     if (!isset($_SESSION['cms_user_id'])) {
         trackPageView('poll', (int)$poll['id']);
@@ -246,7 +241,7 @@ if ($detailRequested) {
     $listStmt = $pdo->prepare(
         "SELECT p.*,
                 (SELECT COUNT(*) FROM cms_poll_votes WHERE poll_id = p.id) AS vote_count,
-                (SELECT COUNT(*) FROM cms_poll_vote_sessions WHERE poll_id = p.id) AS voter_count
+                (SELECT COUNT(DISTINCT ip_hash) FROM cms_poll_votes WHERE poll_id = p.id) AS voter_count
          FROM cms_polls p
          {$whereSql}
          ORDER BY COALESCE(p.start_date, p.created_at) DESC, p.id DESC
@@ -269,15 +264,17 @@ if ($detailRequested) {
         $voteLookupStmt = $pdo->prepare(
             "SELECT poll_id
              FROM cms_poll_vote_sessions
-             WHERE voter_hash IN ({$placeholders})"
+             WHERE voter_hash IN ({$placeholders})
+             UNION SELECT poll_id FROM cms_poll_votes
+             WHERE poll_id IN ({$placeholders}) AND ip_hash IN ({$placeholders})"
         );
-        $voteLookupStmt->execute(array_values($pollHashes));
+        $voteLookupStmt->execute(array_merge(array_values($pollHashes), array_keys($pollHashes), array_values($pollHashes)));
         foreach ($voteLookupStmt->fetchAll(PDO::FETCH_COLUMN) as $votedPollId) {
             $voteLookup[(int)$votedPollId] = true;
         }
 
         foreach ($polls as &$listPoll) {
-            $listPoll['has_voted'] = isset($voteLookup[(int)$listPoll['id']]);
+            $listPoll = pollPublicSummary($listPoll, isset($voteLookup[(int)$listPoll['id']]));
         }
         unset($listPoll);
     }
@@ -286,6 +283,7 @@ if ($detailRequested) {
 $voteErrorMessages = [
     'too_many' => 'Příliš mnoho pokusů, zkuste to prosím později.',
     'closed' => 'Tato anketa už není aktivní.',
+    'changed' => 'Anketa se mezitím změnila. Hlas nebyl uložen. Přečtěte si aktuální otázku a vyberte odpověď znovu.',
     'no_option' => 'Vyberte prosím jednu z možností.',
     'too_many_options' => 'Vybrali jste více možností, než tato anketa dovoluje.',
     'invalid_option' => 'Neplatná možnost hlasování.',
@@ -317,6 +315,7 @@ $pageData = [
         'hasVoted' => $hasVoted,
         'voted' => $voted,
         'voteErrorMessage' => $voteErrorMessages[$voteError] ?? '',
+        'choiceError' => in_array($voteError, ['no_option', 'too_many_options', 'invalid_option'], true),
         'selectedOptionIds' => $selectedOptionIds,
         'polls' => $polls,
         'totalPages' => $totalPages,

@@ -13,6 +13,10 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- **Přenos anket:** JSON export vynechá koš. Import nepřidá odpovědi k existující anketě ani neztratí možnost kvůli kolizi jejího čísla. Automatická adresa se vejde do 255 znaků i s číselnou příponou. Před stažením CSV lze zkontrolovat výsledky po jednotlivých odpovědích.
+
+- **Ankety:** také úvodní stránka a výpis respektují skryté výsledky včetně počtu hlasujících. Vícevýběr počítá lidi odděleně od odpovědí, včetně starších hlasů. Po prvním hlasu nelze změnit význam hlasovacího lístku. Zastaralý formulář hlasování, úprav ani exportu už nepotvrdí změněnou anketu. Editor odděluje uložené výsledky od návrhu, vysvětluje zamčená pole a funguje až s deseti možnostmi i bez JavaScriptu.
+
 - Blogy: odebrání posledního člena ani smazání jeho účtu už neotevře zápis ostatním autorům. Návrat k otevřenému zápisu vyžaduje samostatné potvrzení globálního správce. Po aktualizaci spusťte `migrate.php`.
 - Tým blogu: neúplný nebo zastaralý formulář nepřepíše oprávnění. Přehled respektuje rozsah správy a po odebrání vlastní role vede na dostupnou stránku. Import JSON zachová omezení blogu bez přiřazení cizích čísel účtů k místním uživatelům.
 

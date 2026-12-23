@@ -2078,6 +2078,30 @@ Každá anketa může mít:
 
 Pokud SEO pole nevyplníte, veřejný detail použije fallback z otázky a krátkého shrnutí.
 
+### Aktualizace vlastní šablony anket
+
+Pokud používáte dodanou šablonu, nemusíte ji ručně upravovat. Máte-li ve vlastním motivu kopii `views/modules/polls-index.php`, porovnejte ji s aktuální výchozí šablonou. V hlasovacím formuláři ponechte CSRF i ochranu proti robotům a vedle skrytého pole CSRF přidejte:
+
+```php
+<input type="hidden" name="ballot_review" value="<?= h(pollBallotReview($poll, $options)) ?>">
+```
+
+Použijte stejnou anketu a stejné pořadí možností jako u zobrazených voleb. Bez této hodnoty server hlas neuloží. Při chybě výběru propojte zprávu s volbami podle výchozí šablony. V detailu vykreslujte výsledky jen při platném `$resultsVisible`, v přehledech a na úvodní stránce ověřte `results_visible` u dané ankety. Chybějící počet neznamená nulu.
+
+### Přenos anket mezi weby
+
+Nový JSON export vynechá koš, hlasy i identifikátory hlasujících. U starších exportů bez příznaku smazání nelze koš zpětně rozlišit. Před přenosem proto raději vytvořte čerstvý export v aktualizovaném CMS.
+
+Import přeskočí celou anketu, pokud její číslo už na webu používá jiná anketa, zůstala k němu data nebo chybějí platné možnosti. Pořadí odpovědí se zachová, jejich interní čísla se přidělí znovu. Po dokončení importu zkontrolujte souhrn přenesených a přeskočených anket.
+
+### Úpravy po zahájení hlasování
+
+Před prvním hlasem lze upravit otázku, možnosti, jejich pořadí, režim i limit výběru. Bez JavaScriptu vyplňte dva až deset řádků, prázdné řádky se vynechají. Slug lze nechat vygenerovat. Čas zadávejte společně s datem.
+
+Jakmile někdo hlasuje, význam lístku už nelze změnit. Pro jinou otázku nebo jinou sadu odpovědí založte novou anketu. Dál můžete změnit popis, stav, termíny, viditelnost výsledků, slug a SEO údaje. Tabulka výsledků vždy používá uložené odpovědi, ne rozepsaný návrh.
+
+Pokud se anketa mezitím změnila, otevřete znovu editor nebo kontrolu exportu a ověřte aktuální údaje. Do koše se z otevřené karty neukládá. Změní-li se před odesláním podoba hlasovacího lístku, návštěvník musí zkontrolovat novou otázku a možnosti a hlasovat znovu. To platí i pro formuláře otevřené před nasazením této změny.
+
 ### Jak funguje veřejná viditelnost
 
 - Veřejný index nově používá stejný helper jako widget ankety, vyhledávání a sitemapu.
@@ -2092,7 +2116,7 @@ Pokud SEO pole nevyplníte, veřejný detail použije fallback z otázky a krát
 - Editor obsahuje fieldset `Nastavení hlasování`, kde se volí režim, limit vícevýběru a viditelnost výsledků.
 - Editor nově obsahuje SEO pole `Meta titulek` a `Meta popis`.
 - Revize zachycují otázku, slug, popis, stav, termíny, režim hlasování, viditelnost výsledků, možnosti i SEO metadata.
-- Detail/editace ankety zobrazuje počet hlasujících, počet vybraných odpovědí a odkaz `Přejít na kontrolu CSV exportu výsledků`. CSV export obsahuje jen agregované možnosti, počty a procenta, ne IP hashe ani voter hashe; stažení vyžaduje review tématu ankety a potvrzení oprávnění.
+- Odkaz `Přejít na kontrolu CSV exportu výsledků` zobrazí tabulku všech možností, počtů a procent včetně možností bez hlasů. Po kontrole potvrďte oprávnění ke stažení. Soubor neobsahuje identifikátory hlasujících. U otevřené ankety se počty mohou do stažení ještě změnit.
 
 ### Veřejný výpis a detail
 
@@ -2109,6 +2133,8 @@ Detail ankety respektuje zvolený režim hlasování:
 - u vícevýběru vykreslí checkboxy a jasně oznámí limit výběru
 - limit se ověřuje i serverově, takže podvržený formulář neuloží více možností
 - výsledky se zobrazí jen podle nastavené viditelnosti
+- když výsledky nejsou přístupné, výpis ani úvodní stránka neukazují počet hlasujících; úvodní stránka neposuzuje osobní hlas návštěvníka
+- při vícevýběru se jeden hlasující započte jednou, každá jeho volba zvlášť. Procenta se vztahují k hlasujícím, jejich součet tedy může přesáhnout 100 %
 - neexportují se jednotlivé hlasy
 - ochrana proti opakovanému hlasování používá anonymní hlasovací session nad stávajícím hash modelem
 
