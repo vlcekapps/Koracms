@@ -4,6 +4,15 @@ Stav: modulová příloha k hlavnímu WCAG/ACR draftu pro Kora CMS.
 
 Tento dokument hodnotí Blog jako součást produktu Kora CMS podle WCAG 2.2 Level AA. Nejde o právní certifikaci. Cílem je prakticky popsat pokryté obrazovky, automatické důkazy, ruční scénáře a místa, kde odpovědnost přechází z CMS na autora obsahu.
 
+## Tým blogu a práva k zápisu (23. 12. 2026)
+
+RC2-228 až RC2-234. Odpovědnost: jádro administrace, nikoli veřejná šablona nebo obsah autora. Rozsah: Tým blogu, výběr zakladatele, přehled blogů, změna účtu, přechod na nástěnku a informace o importu.
+
+- **1.3.1, 2.4.6, 4.1.2:** skupina polí s legendou, tabulka s řádkovými záhlavími a názvy ovladačů rozlišujícími shodná jména. U účtu bez jména stačí jeden identifikátor. Místní správce má jediný odkaz zpět na články. Stav zápisu je vyjádřen textem i pro prázdný tým.
+- **3.3.1 až 3.3.4:** kontrola dopadu a samostatná volba otevření zápisu. Chyba u volby je propojená s ovladačem. Obnova platného návrhu neobnovuje potvrzení; po souběžné změně se zobrazí aktuální data. Po odebrání vlastní role dostane správce zprávu na dostupné obrazovce.
+- **Automatické důkazy:** `build/rc_blog_teams_http.php` v HTTP sadě ověřuje formulář, účty, kontrolu souběhu a změnu přístupu. `build/unit_tests.php` ověřuje kontrolní údaj, platnost výběru a přenos omezení. `build/rc_session_security_selftest.php` pokrývá odebrání účtu a návrat při chybě.
+- **Ručně zbývá:** bez myši a s NVDA/Firefox vybrat a odebrat člena se shodným jménem, změnit roli, zkusit otevřít zápis s ponechaným členem a dohledat chybu. Ve druhé kartě vyvolat konflikt, ověřit čtení zprávy a nový výběr. Při zvětšení 200–400 % ověřit dostupnost všech polí i potvrzení a návrat na nástěnku. Nejde o potvrzení plné shody.
+
 ## Diskuse a hromadná moderace (2026-12-22)
 
 Veřejný detail nabízí navigaci po 20 komentářích s návratem na nadpis diskuse a přeskočením na formulář. Chybný komentář zůstane ve formuláři s popisem chyby; úspěšný výsledek má vlastní stavovou zprávu. CMS odpovídá za pořadí, escapování a ochranu kontaktů, ne za srozumitelnost textu od návštěvníků.
@@ -249,7 +258,7 @@ Riziko: tým se mazal a znovu vkládal bez transakce, neplatná role se tiše zm
 Oprava:
 
 - oba formuláře popisují dopad a vyžadují samostatný serverově ověřený checkbox,
-- atomické alerty a field-level chyby zachovají odeslané členství, role i vybraného zakladatele,
+- při chybě potvrzení se zachovají navržené členství, role i vybraný zakladatel, pokud se mezitím nezměnily podklady; samotné potvrzení se neobnovuje,
 - nepřístupný POST scope a neplatná role se odmítnou bez tichého fallbacku,
 - snapshot aktuálního týmu odmítne zastaralý formulář místo přepsání novější změny,
 - vykreslení role používá oddělenou proměnnou a víceblogový HTTP scénář hlídá úplný render všech členů,
@@ -297,7 +306,7 @@ Administrace Blogu:
 4. Ve správě blogů zkusit smazání celého blogu bez `confirm_blog_delete_<id>`: čtečka má oznámit review dopadu, alert i field-level chybu, obsah/tým/audit log se nesmí změnit; potvrzený průchod má vrátit PRG stav.
 5. U řádkového `Přesunout do Koše` odeslat vlastní publikovaný článek bez `confirm_article_delete_<id>`: ověřit review, alert, field-level chybu a nulovou změnu; po potvrzení ověřit veřejnou 404, Koš a obnovu souborů, komentářů, štítků, sérií, souvisejících vazeb, revizí i redirectů. Zopakovat jako autor a ověřit odmítnutí cizího článku.
 6. V přehledu článků vybrat článek s reprezentativními vazbami a odeslat přesun do Koše bez `confirm_article_bulk_delete`: ověřit alert, field-level chybu, zachovaný výběr a nulovou změnu; po potvrzení ověřit PRG stav, Koš a obnovu všech vazeb. Zopakovat jako autor nad vlastním článkem.
-7. Ve správě týmu odeslat změnu bez potvrzení, s neplatnou rolí a ze zastaralého druhého panelu; ověřit alert, field-level vazby, zachované hodnoty a nulovou změnu. Potom potvrdit očekávaný tým a jako globální správce stejným způsobem projít jednorázové doplnění zakladatele bez automatické změny členství.
+7. Ve správě týmu odeslat změnu bez potvrzení, s neplatnou rolí a ze zastaralého druhého panelu. Ověřit oznámení chyby a nulovou změnu v databázi. Po chybě potvrzení očekávat zachovaný návrh, po konfliktu aktuálně uložené role. Potom potvrdit očekávaný tým a jako globální správce stejným způsobem projít jednorázové doplnění zakladatele bez automatické změny členství.
 8. Dlouhá editace: nechat vypršet session, ověřit heartbeat live hlášku, návrat přes login a recovery koncept.
 9. Ověřit content/media picker, HTML helper `Jazyk části textu` a author-content checklist pro reálný článek.
 

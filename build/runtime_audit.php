@@ -12585,7 +12585,10 @@ if (
 if (!str_contains($blogsAdminSource, 'member_count')) {
     $blogAdminIssues[] = 'blog overview is missing assigned team counts';
 }
-if (!str_contains($blogsAdminSource, 'created_by_user_id') || !str_contains($blogsAdminSource, 'creator_label')) {
+if (!str_contains($blogsAdminSource, 'created_by_user_id') || !str_contains($blogsAdminSource, '$blogCreatorLabel = blogTeamName([')
+    || !str_contains($blogsAdminSource, "currentUserHasCapability('users_manage')")
+    || !str_contains($blogsAdminSource, 'if ($canSeeAccounts && !empty($blog[\'creator_email\'])')
+    || !str_contains($blogsAdminSource, "b.created_by_user_id AND u.role <> 'public'")) {
     $blogAdminIssues[] = 'blog overview is missing creator audit visibility';
 }
 if (!str_contains($blogsAdminSource, 'Doplníte na stránce Tým blogu.')) {
@@ -12934,11 +12937,12 @@ if (!str_contains($blogExportSource, 'created_by_user_id')) {
 if (!str_contains($blogExportSource, 'logo_alt_text')) {
     $blogAdminIssues[] = 'export is missing blog logo alt text field';
 }
-if (!str_contains($blogImportSource, 'cms_blog_members') || !str_contains($blogImportSource, 'cms_blog_slug_redirects')) {
-    $blogAdminIssues[] = 'import is missing blog membership or slug redirect restore';
-}
-if (!str_contains($blogImportSource, 'created_by_user_id')) {
-    $blogAdminIssues[] = 'import is missing blog creator audit restore';
+if (!str_contains($blogImportSource, 'importedBlogRestricted($row, $legacyTeams)')
+    || !str_contains($blogImportSource, 'cms_blog_slug_redirects')
+    || !str_contains($blogExportSource, 'AS team_restricted')
+    || str_contains($blogImportSource, 'INTO cms_blog_members')
+    || str_contains($blogImportSource, 'created_by_user_id')) {
+    $blogAdminIssues[] = 'transfer must preserve restrictions and redirects without assigning foreign account IDs';
 }
 if (!str_contains($blogImportSource, 'logo_alt_text')) {
     $blogAdminIssues[] = 'import is missing blog logo alt text restore';
@@ -21918,13 +21922,21 @@ foreach ([
     }
 }
 foreach ([
-    "\$postedMembershipSnapshot = trim((string)(\$_POST['team_membership_snapshot'] ?? ''))",
+    "\$postedMembershipSnapshot = is_string(\$_POST['team_membership_snapshot'] ?? null)",
     "preg_match('/\\A[a-f0-9]{64}\\z/'",
-    'hash_equals($membershipFingerprint($currentMemberMap), $postedMembershipSnapshot)',
-    'SELECT member_role',
-    'WHERE blog_id = ? AND user_id = ?',
-    'SELECT user_id, member_role',
-    'DELETE FROM cms_blog_members WHERE blog_id = ?',
+    'hash_equals(blogTeamReview($lockedBlog, $currentMemberMap, $lockedAccounts), $postedMembershipSnapshot)',
+    'blogTeamLockAccounts($pdo, $eligibleUsersById, [$selectedCreatorId])',
+    'blogTeamRoles($pdo, $blogId, true)',
+    'blogTeamSelection($_POST, $eligibleUsersById, $storedMemberMap)',
+    'DELETE FROM cms_blog_members WHERE blog_id = ? AND user_id = ?',
+    'UPDATE cms_blog_members SET member_role = ? WHERE blog_id = ? AND user_id = ?',
+    'UPDATE cms_blogs SET team_restricted = ? WHERE id = ?',
+    '$teamRestricted && !$openToAuthors',
+    'name="confirm_open_to_authors"',
+    'aria-labelledby="blog-team-title"',
+    '<th scope="row">',
+    '<legend>Výběr týmu</legend>',
+    "currentUserHasCapability('users_manage')",
     'INSERT INTO cms_blog_members (blog_id, user_id, member_role)',
     "'blog_members_save'",
 ] as $blogTeamPersistenceFragment) {
@@ -21932,14 +21944,22 @@ foreach ([
         $blogAccessGuardrailIssues[] = 'blog team save is missing persistence guardrail: ' . $blogTeamPersistenceFragment;
     }
 }
-if (str_contains($blogAccessSource, "if (!isset(\$roleOptions[\$memberRole])) {\n                \$memberRole = 'author';")) {
-    $blogAccessGuardrailIssues[] = 'blog team save silently falls back to the author role again';
+$blogTeamHelper = (string)file_get_contents(dirname(__DIR__) . '/lib/blog_teams.php');
+if (!str_contains($blogTeamHelper, 'SELECT user_id, member_role FROM cms_blog_members')
+    || !str_contains($blogTeamHelper, "role <> 'public' ORDER BY id FOR UPDATE")
+    || !str_contains($blogTeamHelper, 'blogMembershipRoleDefinitions()[$role]')
+    || !str_contains($blogPresentationSource, 'b.team_restricted = 0 AND NOT EXISTS')
+    || !str_contains($blogPresentationSource, 'SELECT id AS blog_id FROM cms_blogs WHERE team_restricted <> 0')
+    || !str_contains($blogMigrateSource, 'cms_blogs.team_restricted')
+    || !str_contains($blogInstallSource, 'team_restricted TINYINT(1) NOT NULL DEFAULT 0')) {
+    $blogAccessGuardrailIssues[] = 'blog teams require valid roles, locked users and a persisted writing policy';
 }
 if (str_contains($blogAccessSource, 'foreach ($roleOptions as $roleKey => $roleLabel)')) {
     $blogAccessGuardrailIssues[] = 'blog team role option rendering shadows the cross-blog role-label helper';
 }
 foreach ([
     "httpIntegrationPrintResult('blog_access_error_prevention_http'",
+    "httpIntegrationPrintResult('blog_team_policy_http'",
     'správa týmu bez potvrzení změnila role nebo audit log',
     'neplatná role změnila tým nebo audit log místo přístupné validační chyby',
     'podvržený blog_id změnil vlastní/cizí tým nebo audit log',

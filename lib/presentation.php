@@ -126,18 +126,7 @@ function blogMembershipRoleDefinitions(): array
 
 function blogMembershipsEnabled(): bool
 {
-    global $_CMS_BLOG_MEMBERSHIPS_ENABLED_CACHE;
-    if (!isset($_CMS_BLOG_MEMBERSHIPS_ENABLED_CACHE)) {
-        try {
-            $_CMS_BLOG_MEMBERSHIPS_ENABLED_CACHE = (int)db_connect()->query(
-                "SELECT COUNT(*) FROM cms_blog_members"
-            )->fetchColumn() > 0;
-        } catch (\PDOException $e) {
-            $_CMS_BLOG_MEMBERSHIPS_ENABLED_CACHE = false;
-        }
-    }
-
-    return $_CMS_BLOG_MEMBERSHIPS_ENABLED_CACHE;
+    return getBlogsWithExplicitMembers() !== [];
 }
 
 /**
@@ -151,9 +140,8 @@ function getBlogsWithExplicitMembers(): array
         $_CMS_BLOG_MEMBERSHIP_BLOG_MAP_CACHE = [];
         try {
             $rows = db_connect()->query(
-                "SELECT DISTINCT blog_id
-                 FROM cms_blog_members
-                 WHERE blog_id IS NOT NULL"
+                "SELECT id AS blog_id FROM cms_blogs WHERE team_restricted <> 0
+                 UNION SELECT blog_id FROM cms_blog_members"
             )->fetchAll();
             foreach ($rows as $row) {
                 $blogId = (int)($row['blog_id'] ?? 0);
@@ -162,7 +150,10 @@ function getBlogsWithExplicitMembers(): array
                 }
             }
         } catch (\PDOException $e) {
-            $_CMS_BLOG_MEMBERSHIP_BLOG_MAP_CACHE = [];
+            // A failed permission lookup must not grant write access to all blogs.
+            foreach (getAllBlogs() as $blog) {
+                $_CMS_BLOG_MEMBERSHIP_BLOG_MAP_CACHE[(int)$blog['id']] = true;
+            }
         }
     }
 
@@ -369,7 +360,7 @@ function canCurrentUserManageAnyBlogTaxonomies(): bool
 
 /**
  * Shared scope for article reads and writes in the admin (alias a).
- * A blog without an explicit team remains open to all authors.
+ * Only a blog without a restriction and without members is open to all authors.
  * @return array{sql:string,params:list<int>}
  */
 function adminEditableArticleScope(): array
@@ -384,9 +375,9 @@ function adminEditableArticleScope(): array
     }
     return [
         'sql' => $scope . ' AND a.author_id = ?
-            AND EXISTS (SELECT 1 FROM cms_blogs b WHERE b.id = a.blog_id)
-            AND (NOT EXISTS (SELECT 1 FROM cms_blog_members team WHERE team.blog_id = a.blog_id)
-                OR EXISTS (SELECT 1 FROM cms_blog_members m WHERE m.blog_id = a.blog_id AND m.user_id = a.author_id))',
+            AND EXISTS (SELECT 1 FROM cms_blogs b WHERE b.id = a.blog_id
+                AND ((b.team_restricted = 0 AND NOT EXISTS (SELECT 1 FROM cms_blog_members team WHERE team.blog_id = b.id))
+                    OR EXISTS (SELECT 1 FROM cms_blog_members m WHERE m.blog_id = b.id AND m.user_id = a.author_id)))',
         'params' => [$authorId],
     ];
 }

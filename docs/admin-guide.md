@@ -511,7 +511,7 @@ Create i edit formulář blogu jsou nově rozdělené do srozumitelných sekcí 
 
 ### Týmy blogů
 
-Každý blog může mít vlastní tým v obrazovce **Tým blogu**.
+Na obrazovce **Tým blogu** zkontrolujete, kdo smí do vybraného blogu psát. Výchozí blog po čisté instalaci je otevřený všem interním autorům. Když vytvoříte další blog v administraci, dostanete v něm roli správce blogu a zápis se omezí na tým.
 
 Role v blogu:
 
@@ -522,13 +522,19 @@ Uložení týmu mění přístup okamžitě, proto obrazovka před odesláním p
 
 U starších blogů bez historicky evidovaného zakladatele může globální správce jednorázově doplnit interní účet. Jde o trvalý auditní údaj, nikoli o roli: formulář vyžaduje samostatné potvrzení a doplněním se uživatel automaticky nepřidá do týmu ani nezíská přístup. Členství je případně potřeba nastavit zvlášť v tabulce týmu.
 
-Jakmile začnete používat přiřazení blogů, autor už neuvidí všechny blogy v systému, ale jen ty, do kterých patří.
+**Kdo může psát:** rozhoduje konkrétní blog. Otevřený blog je dostupný všem autorům. Přidáním členů omezíte zápis na tým. Členství nenahrazuje systémové oprávnění psát články. Globální správci článků mají přístup i bez členství. Čtenářů veřejného webu se tato nastavení netýkají.
+
+**Prázdný tým není totéž co otevřený blog.** Po odebrání posledního člena, smazání účtu nebo změně na veřejný účet zůstane dříve omezený blog omezený. Pro návrat k otevřenému zápisu musí globální správce týmů zrušit všechna přiřazení, zvolit **Povolit zápis všem autorům**, potvrdit kontrolu změn a uložit. Místní správce po odebrání vlastní správcovské role přejde na nástěnku.
+
+Po běžné chybě zkontrolujte návrh znovu a opakujte potvrzení. Pokud se mezitím změnil tým nebo seznam účtů, formulář načte aktuální údaje místo starého návrhu. Neúplný formulář nikoho neodebere.
+
+**Aktualizace a import:** po záloze spusťte `migrate.php`. Migrace označí blogy s členy jako omezené. U původních blogů bez členů zkontrolujte, zda měly zůstat otevřené. Import JSON zachová omezení nového blogu i ze staršího exportu s členy, nikoli vazby na čísla účtů zdrojové instalace. Na cílovém webu znovu sestavte tým a zakladatele doplňte jen po ověření totožnosti. Týmy již existujících blogů import nemění.
 
 ### Přehled přiřazení
 
 Správa týmů je teď viditelná i z více míst:
 
-- **Tým blogu** ukazuje u každého uživatele i jeho další blogová přiřazení, takže je hned jasné, kdo píše do více blogů
+- **Tým blogu** rozliší uživatele se stejným jménem číslem účtu. Další přiřazení vidí pouze globální správce týmů, e-maily jen uživatel s oprávněním spravovat účty.
 - **Uživatelé a role**: hledejte podle části jména, přezdívky či e-mailu. Vyhledávání lze kombinovat s rolí a stavem potvrzení. Výpis má 25 účtů na stránku. Sloupec `Blogy` ukazuje členství a při zapnutém Blogu a odpovídajícím oprávnění také odkaz na každý tým. Po uložení nebo smazání zůstává výběr zachován.
 - Pokud se údaje účtu změnily v jiné kartě, zkontrolujte aktuální hodnoty a změny zadejte znovu. Před smazáním se navíc kontroluje aktuální členství v týmech. Převod na veřejný účet zruší členství, uvolní redakční zámky a vrátí přidělené odpovědi formulářů mezi nepřiřazené.
 - Před smazáním ověřte v Rezervacích termíny zákazníka. Čekající i potvrzené rezervace s dnešním nebo pozdějším datem je nutné nejprve vyřešit, i když je modul vypnutý. Mazání účtu neznamená smazání objednávek, historie rezervací ani obsahu. Odebere také osobní zkratky. Vlastní účet upravujte přes **Můj profil**.

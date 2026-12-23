@@ -217,6 +217,10 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 
 Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
 
+### Tým blogu (RC2-228 až RC2-234)
+
+Použijte testovací blog a dva stejně pojmenované účty. Klávesnicí a s NVDA/Firefox ověřte jméno i číslo u výběru člena a role, chybu při pokusu otevřít zápis se členy a nové potvrzení po opravě. Po změně týmu v druhé kartě nesmí zůstat starý návrh. Po odebrání vlastní role ověřte zprávu na nástěnce. Opakujte při zvětšení 200–400 %. Viz [Blog](modules/blog.md).
+
 ### Widgety a blogy (RC2-220 až RC2-227)
 
 Projít [ruční přijetí](modules/widgets.md) včetně zón, výchozího blogu, editace bez skriptu, souběžné úpravy a vnořeného výběru obsahu. Zapsat polohu fokusu po každém Escape a obsah oznámení čtečky.

@@ -961,7 +961,20 @@ foreach ($appmarketSchemaSources as $sourceName => $source) {
     }
 }
 
+schemaParityRequire(
+    str_contains($migrateSource, 'cms_blogs.team_restricted')
+    && str_contains($migrateSource, 'ALTER TABLE cms_blogs ADD COLUMN team_restricted TINYINT(1) NOT NULL DEFAULT 0')
+    && str_contains($migrateSource, 'UPDATE cms_blogs SET team_restricted = 1')
+    && str_contains($migrateSource, 'WHERE team_restricted = 0 AND EXISTS (SELECT 1 FROM cms_blog_members m WHERE m.blog_id = cms_blogs.id)'),
+    'migrate.php must retain previous blog team restrictions.',
+    $issues
+);
 foreach (['install.php' => $installSource, 'migrate.php' => $migrateSource] as $sourceName => $source) {
+    schemaParityRequire(
+        schemaParityTableContains($source, 'cms_blogs', 'team_restricted TINYINT(1) NOT NULL DEFAULT 0'),
+        $sourceName . ' must keep the blog writing policy separate from the current member count.',
+        $issues
+    );
     schemaParityRequire(
         schemaParityTableContains($source, 'cms_redirects', 'UNIQUE KEY uq_redirects_old_path (old_path)')
         && schemaParityTableContains($source, 'cms_redirects', 'VARCHAR(500) COLLATE utf8mb4_bin NOT NULL'),

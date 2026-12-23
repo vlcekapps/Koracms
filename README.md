@@ -469,6 +469,12 @@ V přehledu stránek rozlišíte naplánovanou a ukončenou publikaci od právě
 
 V přehledu, editoru i při kopírování a hromadných změnách platí pro autory stejná pravidla vlastnictví a členství v týmu blogu. Pokud některý vybraný článek už není přístupný, celá hromadná změna se zastaví. Editor po validační chybě znovu nabídne rozepsaný obsah. Smazání sdíleného obrázku nepoškodí další článek ani obnovitelnou kopii v koši.
 
+### Kdo může psát do blogu
+
+Zápis se řídí u každého blogu zvlášť. Po vytvoření týmu nestačí odstranit všechny členy k tomu, aby do blogu mohli znovu psát všichni autoři. Globální správce to musí výslovně povolit v **Týmu blogu**. Veřejné čtení se nemění.
+
+Při aktualizaci po záloze spusťte `migrate.php`. Blogy s členy se označí jako omezené. U starších blogů bez členů nelze zpětně určit záměr, proto je zkontrolujte. Při přenosu přes JSON se účty nepřenášejí: členy omezeného blogu přiřaďte na cílovém webu znovu. Viz [administrátorská příručka](docs/admin-guide.md).
+
 ### Hledání na webu
 
 Widget i stránka `/search.php` používají dotaz o délce 2 až 200 znaků. Znaky `%` a `_` se hledají jako součást textu. Pokud některá část webu není dostupná, stránka na neúplné výsledky upozorní. Počet se vztahuje k zobrazeným položkám, nikoli ke všem shodám v databázi.

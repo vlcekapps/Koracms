@@ -108,6 +108,10 @@ CREATE TABLE IF NOT EXISTS cms_rate_limit (
   expires_at DATETIME NULL DEFAULT NULL,
   INDEX idx_rate_limit_expires_at (expires_at)
 ) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS cms_blogs (
+  id INT,
+  team_restricted TINYINT(1) NOT NULL DEFAULT 0
+) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS cms_pages (
   id INT,
   slug VARCHAR(255) NOT NULL,
@@ -621,6 +625,14 @@ if ($columnExists('cms_rate_limit', 'expires_at')) {
 if (!$indexExists('cms_rate_limit', 'idx_rate_limit_expires_at')) {
     $pdo->exec("ALTER TABLE cms_rate_limit ADD INDEX idx_rate_limit_expires_at (expires_at)");
 }
+CREATE TABLE IF NOT EXISTS cms_blogs (
+  id INT,
+  team_restricted TINYINT(1) NOT NULL DEFAULT 0
+) ENGINE=InnoDB;
+// cms_blogs.team_restricted
+$pdo->exec('ALTER TABLE cms_blogs ADD COLUMN team_restricted TINYINT(1) NOT NULL DEFAULT 0 AFTER show_in_nav');
+$pdo->exec('UPDATE cms_blogs SET team_restricted = 1, updated_at = updated_at
+    WHERE team_restricted = 0 AND EXISTS (SELECT 1 FROM cms_blog_members m WHERE m.blog_id = cms_blogs.id)');
 // cms_pages.blog_id
 // cms_pages.slug_scope_id
 // cms_pages.blog_nav_order
@@ -1172,6 +1184,13 @@ if (!is_file($schemaParityAuditPath)) {
 $validFiles = validSchemaParityFixture();
 
 assertSchemaParityAuditPasses('Clean schema parity fixture', $validFiles);
+
+$missingBlogPolicy = $validFiles;
+$missingBlogPolicy['install.php'] = str_replace('team_restricted TINYINT(1)', 'missing_policy TINYINT(1)', $validFiles['install.php']);
+assertSchemaParityAuditFails('Missing blog policy', $missingBlogPolicy, 'install.php must keep the blog writing policy');
+$missingTeamBackfill = $validFiles;
+$missingTeamBackfill['migrate.php'] = str_replace('m.blog_id = cms_blogs.id', '0 = 1', $validFiles['migrate.php']);
+assertSchemaParityAuditFails('Missing team backfill', $missingTeamBackfill, 'migrate.php must retain previous blog team restrictions');
 
 $legacyRedirects = $validFiles;
 $legacyRedirects['install.php'] = str_replace('uq_redirects_old_path (old_path)', 'uq_redirects_old_path (old_path(191))', $legacyRedirects['install.php']);

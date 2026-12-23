@@ -518,6 +518,7 @@ try {
         'lib/redirect_schema.php',
         'lib/navigation_admin.php',
         'lib/widget_admin.php',
+        'lib/blog_teams.php',
         'admin/assets/navigation.js',
         'admin/redirects.php',
         'admin/login.php',

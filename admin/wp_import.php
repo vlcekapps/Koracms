@@ -199,7 +199,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['do_import']) && !empt
             $creatorUserId = (int)(currentUserId() ?? 0);
             try {
                 $pdo->beginTransaction();
-                $pdo->prepare("INSERT INTO cms_blogs (name, slug, description, sort_order, created_by_user_id) VALUES (?, ?, ?, ?, ?)")
+                $pdo->prepare("INSERT INTO cms_blogs (name, slug, description, sort_order, team_restricted, created_by_user_id) VALUES (?, ?, ?, ?, 1, ?)")
                     ->execute([
                         $data['title'],
                         $blogSlug,

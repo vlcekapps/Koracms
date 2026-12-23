@@ -4,6 +4,7 @@ require_once __DIR__ . '/content_reference_picker.php';
 requireCapability('blog_taxonomies_manage', 'Přístup odepřen. Pro správu blogů nemáte potřebné oprávnění.');
 requireModuleEnabled('blog');
 require_once dirname(__DIR__) . '/lib/navigation_admin.php';
+require_once dirname(__DIR__) . '/lib/blog_teams.php';
 requireHttpMethods(['GET', 'HEAD', 'POST']);
 
 $pdo = db_connect();
@@ -162,7 +163,7 @@ if ($ordering) {
         $creatorUserId = (int)(currentUserId() ?? 0);
         try {
             $pdo->beginTransaction();
-            $pdo->prepare("INSERT INTO cms_blogs (name, slug, description, intro_content, logo_file, logo_alt_text, meta_title, meta_description, rss_subtitle, comments_default, feed_item_limit, sort_order, show_in_nav, created_by_user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+            $pdo->prepare("INSERT INTO cms_blogs (name, slug, description, intro_content, logo_file, logo_alt_text, meta_title, meta_description, rss_subtitle, comments_default, feed_item_limit, sort_order, show_in_nav, team_restricted, created_by_user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)")
                 ->execute([$name, $slug, $desc, $introContent, $logoFile, $logoAltText, $metaTitle, $metaDescription, $rssSubtitle, $commentsDefault, $feedItemLimit, $sortOrder, $showInNav, $creatorUserId > 0 ? $creatorUserId : null]);
             $newBlogId = (int)$pdo->lastInsertId();
             if ($creatorUserId > 0 && $newBlogId > 0) {
@@ -207,17 +208,18 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' && $deleteConfirmError) {
     $error = 'Blog nejde smazat bez potvrzení kontroly dopadu. U pole Potvrzení smazání je konkrétní nápověda.';
 }
 
+$canSeeAccounts = currentUserHasCapability('users_manage');
 $blogs = $pdo->query(
     "SELECT b.*,
-            u.email AS creator_email,
-            COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),''), u.email, '') AS creator_label,
+            u.email AS creator_email, u.nickname AS creator_nickname,
+            u.first_name AS creator_first_name, u.last_name AS creator_last_name,
             (SELECT COUNT(*) FROM cms_articles WHERE blog_id = b.id) AS article_count,
             (SELECT COUNT(*) FROM cms_categories WHERE blog_id = b.id) AS category_count,
             (SELECT COUNT(*) FROM cms_tags WHERE blog_id = b.id) AS tag_count,
             (SELECT COUNT(*) FROM cms_blog_series WHERE blog_id = b.id) AS series_count,
             (SELECT COUNT(*) FROM cms_blog_members WHERE blog_id = b.id) AS member_count
      FROM cms_blogs b
-     LEFT JOIN cms_users u ON u.id = b.created_by_user_id
+     LEFT JOIN cms_users u ON u.id = b.created_by_user_id AND u.role <> 'public'
      ORDER BY b.sort_order, b.name, b.id"
 )->fetchAll();
 $blogOrder = adminListOrder($pdo, 'blogs', $blogs, $ordering && $error === '' ? $_POST : []);
@@ -390,15 +392,23 @@ adminHeader('Správa blogů');
           <?= (int)($blog['member_count'] ?? 0) ?>
           <?php if ((int)($blog['member_count'] ?? 0) > 0): ?>
             <br><small class="field-help">Přiřazených autorů a správců</small>
+          <?php elseif (!empty($blog['team_restricted'])): ?>
+            <br><small class="field-help">Bez členů, zápis jen pro globální správce článků</small>
           <?php else: ?>
-            <br><small class="field-help">Bez týmu</small>
+            <br><small class="field-help">Zápis pro všechny autory</small>
           <?php endif; ?>
         </td>
         <td>
           <?php if (!empty($blog['created_by_user_id'])): ?>
-            <?php $blogCreatorLabel = trim((string)($blog['creator_label'] ?? '')) !== '' ? (string)$blog['creator_label'] : ('Uživatel #' . (int)$blog['created_by_user_id']); ?>
+            <?php $blogCreatorLabel = blogTeamName([
+                'id' => $blog['created_by_user_id'],
+                'nickname' => $blog['creator_nickname'],
+                'first_name' => $blog['creator_first_name'],
+                'last_name' => $blog['creator_last_name'],
+                'email' => $blog['creator_email'],
+            ], $canSeeAccounts); ?>
             <?= h($blogCreatorLabel) ?>
-            <?php if (!empty($blog['creator_email']) && (string)$blog['creator_email'] !== $blogCreatorLabel): ?>
+            <?php if ($canSeeAccounts && !empty($blog['creator_email']) && (string)$blog['creator_email'] !== $blogCreatorLabel): ?>
               <br><small class="field-help"><?= h((string)$blog['creator_email']) ?></small>
             <?php endif; ?>
           <?php else: ?>

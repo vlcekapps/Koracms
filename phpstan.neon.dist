@@ -3,6 +3,7 @@ parameters:
     bootstrapFiles:
         - build/phpstan_bootstrap.php
     scanFiles:
+        - lib/blog_teams.php
         - lib/navigation_admin.php
         - lib/widget_admin.php
         - admin/content_reference_picker.php
@@ -39,6 +40,7 @@ parameters:
         - lib/webhooks.php
         - lib/widgets.php
     paths:
+        - lib/blog_teams.php
         - lib/navigation_admin.php
         - lib/widget_admin.php
         - lib/redirect_schema.php

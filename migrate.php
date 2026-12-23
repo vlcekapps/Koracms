@@ -90,6 +90,7 @@ $tables = [
         feed_item_limit INT NOT NULL DEFAULT 20,
         sort_order  INT          NOT NULL DEFAULT 0,
         show_in_nav TINYINT(1)   NOT NULL DEFAULT 1,
+        team_restricted TINYINT(1) NOT NULL DEFAULT 0,
         created_by_user_id INT NULL DEFAULT NULL,
         created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
         updated_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
@@ -1823,6 +1824,7 @@ $addColumns = [
     'cms_blogs.feed_item_limit'      => "ALTER TABLE cms_blogs ADD COLUMN feed_item_limit INT NOT NULL DEFAULT 20 AFTER comments_default",
     'cms_blogs.show_in_nav'          => "ALTER TABLE cms_blogs ADD COLUMN show_in_nav TINYINT(1) NOT NULL DEFAULT 1",
     'cms_blogs.created_by_user_id'   => "ALTER TABLE cms_blogs ADD COLUMN created_by_user_id INT NULL DEFAULT NULL AFTER show_in_nav",
+    'cms_blogs.team_restricted'      => "ALTER TABLE cms_blogs ADD COLUMN team_restricted TINYINT(1) NOT NULL DEFAULT 0 AFTER show_in_nav",
     // cms_pages
     'cms_pages.status'               => "ALTER TABLE cms_pages ADD COLUMN status ENUM('pending','published') NOT NULL DEFAULT 'published'",
     'cms_pages.publish_at'           => "ALTER TABLE cms_pages ADD COLUMN publish_at DATETIME NULL DEFAULT NULL",
@@ -3987,6 +3989,17 @@ try {
     }
 } catch (\PDOException $e) {
     $log[] = '· Tabulka cms_blogs – přeskočeno: ' . h($e->getMessage());
+}
+
+// Removing the last account must not implicitly reopen a previously restricted blog.
+try {
+    $changedTeams = $pdo->exec(
+        'UPDATE cms_blogs SET team_restricted = 1, updated_at = updated_at
+         WHERE team_restricted = 0 AND EXISTS (SELECT 1 FROM cms_blog_members m WHERE m.blog_id = cms_blogs.id)'
+    );
+    $log[] = '· Blogy: zachováno omezení zápisu podle týmu, doplněno ' . (int)$changedTeams . '.';
+} catch (PDOException $e) {
+    $log[] = '· Omezení zápisu do blogů – chyba: ' . h($e->getMessage());
 }
 
 // Přeindexování: slug unikátní v rámci blogu (ne globálně)

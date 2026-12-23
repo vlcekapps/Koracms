@@ -6001,6 +6001,9 @@ try {
                 'updated_at' => '2026-01-02 02:00:00',
             ],
         ],
+        'blog_members' => [
+            ['blog_id' => $importBlogId, 'user_id' => $adminUserId, 'member_role' => 'manager'],
+        ],
         'articles' => [
             [
                 'id' => $importArticleId,
@@ -6144,6 +6147,14 @@ try {
         || (string)($importedSeries['slug'] ?? '') !== $importSeriesSlug
         || (int)($importedSeries['article_id'] ?? 0) !== $importArticleId) {
         $jsonImportIssues[] = 'validní UTF-8 JSON import neobnovil blogovou sérii a vazbu na článek';
+    }
+    $importPolicy = $pdo->prepare('SELECT team_restricted, created_by_user_id,
+        (SELECT COUNT(*) FROM cms_blog_members WHERE blog_id = b.id) AS members FROM cms_blogs b WHERE id = ?');
+    $importPolicy->execute([$importBlogId]);
+    $importedTeam = $importPolicy->fetch();
+    if (!$importedTeam || (int)$importedTeam['team_restricted'] !== 1 || $importedTeam['created_by_user_id'] !== null
+        || (int)$importedTeam['members'] !== 0) {
+        $jsonImportIssues[] = 'Import týmového blogu musí držet omezení bez přiřazení původních čísel účtů.';
     }
     $importedDates = $pdo->prepare('SELECT category_id, publish_at, unpublish_at FROM cms_articles WHERE id = ?');
     $importedDates->execute([$importArticleId]);
@@ -10443,6 +10454,12 @@ try {
         'csrf' => $blogAccessTeamCsrf !== '',
         'snapshot' => preg_match('/\A[a-f0-9]{64}\z/', $blogAccessTeamSnapshot) === 1,
         'form' => httpIntegrationElementHasAttributes($blogAccessTeamPage['body'], 'form', 'blog-team-form', []),
+        'private' => !str_contains($blogAccessTeamPage['body'], 'http-blog-member-' . $blogAccessToken . '@example.test')
+            && !str_contains($blogAccessTeamPage['body'], 'HTTP cizí tým blogu')
+            && !str_contains($blogAccessTeamPage['body'], 'name="confirm_open_to_authors"'),
+        'table' => str_contains($blogAccessTeamPage['body'], '<th scope="row">')
+            && str_contains($blogAccessTeamPage['body'], 'aria-labelledby="blog-team-title"')
+            && str_contains($blogAccessTeamPage['body'], '<legend>Výběr týmu</legend>'),
         'confirmation' => httpIntegrationInputHasAttributes($blogAccessTeamPage['body'], 'confirm-blog-members-save', [
             'name' => 'confirm_blog_members_save',
             'aria-required' => 'true',
@@ -10613,6 +10630,11 @@ try {
     }
 
     $blogAccessStaleErrorPage = fetchUrl($blogAccessTargetUrl, $blogAccessManagerSession['cookie'], 0);
+    if (!httpIntegrationSelectHasSelectedValue($blogAccessStaleErrorPage['body'], 'member-role-' . $blogAccessCandidateId, 'manager')
+        || httpIntegrationCheckboxIsChecked($blogAccessStaleErrorPage['body'], 'confirm-blog-members-save')
+        || !str_contains($blogAccessStaleErrorPage['body'], 'Zobrazen je aktuální stav')) {
+        $blogAccessIssues[] = 'Po konfliktu se smějí nabídnout pouze aktuální role bez předchozího potvrzení.';
+    }
     $blogAccessConfirmedResponse = postUrl($blogAccessTargetUrl, [
         'csrf_token' => extractHiddenInputValue($blogAccessStaleErrorPage['body'], 'csrf_token'),
         'action' => 'save_team',
@@ -10657,6 +10679,7 @@ try {
 
     $blogAccessCreatorMissingConfirmResponse = postUrl($blogAccessTargetUrl, [
         'csrf_token' => $blogAccessCreatorCsrf,
+        'team_membership_snapshot' => extractHiddenInputValue($blogAccessCreatorPage['body'], 'team_membership_snapshot'),
         'action' => 'set_creator',
         'blog_id' => (string)$blogAccessTargetId,
         'redirect' => $blogAccessTargetPath,
@@ -10689,6 +10712,7 @@ try {
 
     $blogAccessCreatorConfirmedResponse = postUrl($blogAccessTargetUrl, [
         'csrf_token' => extractHiddenInputValue($blogAccessCreatorErrorPage['body'], 'csrf_token'),
+        'team_membership_snapshot' => extractHiddenInputValue($blogAccessCreatorErrorPage['body'], 'team_membership_snapshot'),
         'action' => 'set_creator',
         'blog_id' => (string)$blogAccessTargetId,
         'redirect' => $blogAccessTargetPath,
@@ -10705,6 +10729,10 @@ try {
     }
 
     httpIntegrationPrintResult('blog_access_error_prevention_http', $blogAccessIssues, $failures);
+    require_once __DIR__ . '/rc_blog_teams_http.php';
+    httpIntegrationPrintResult('blog_team_policy_http', rcBlogTeamPolicyHttp(
+        $pdo, $baseUrl, $adminSession['cookie'], $blogAccessManagerSession['cookie'], $blogAccessManagerId
+    ), $failures);
 
     $blogManagementValidationIssues = [];
     $existingBlogValidationSlug = 'http-blog-validation-existing-' . bin2hex(random_bytes(4));

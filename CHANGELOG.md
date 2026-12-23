@@ -13,6 +13,9 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- Blogy: odebrání posledního člena ani smazání jeho účtu už neotevře zápis ostatním autorům. Návrat k otevřenému zápisu vyžaduje samostatné potvrzení globálního správce. Po aktualizaci spusťte `migrate.php`.
+- Tým blogu: neúplný nebo zastaralý formulář nepřepíše oprávnění. Přehled respektuje rozsah správy a po odebrání vlastní role vede na dostupnou stránku. Import JSON zachová omezení blogu bez přiřazení cizích čísel účtů k místním uživatelům.
+
 - **Widgety:** volba zóny, úprava nastavení a přesuny tlačítky fungují i bez JavaScriptu. Po chybě zůstanou rozepsané hodnoty u označených polí. Nedostupný blog, pořad, album nebo formulář se při přejmenování widgetu svévolně nenahradí. Starší karta nemůže přepsat ani odebrat změněný widget.
 - **Řazení widgetů a blogů:** změny se uloží až po kontrole a volbě Uložit pořadí. Zrušení přetažení nic nezapíše. Neúplné a zastaralé seznamy ani položky cizí zóny se nepřijmou.
 - **Správa blogů a výběr obsahu:** neúspěšná změna adresy neodstraní logo ani rozepsaný úvod. Blog lze upravit i bez JavaScriptu a z odkazu v knihovně médií. Opraveno zavírání vnořeného výběru obsahu, kontrast dialogů v tmavém režimu a čitelnost neaktivních widgetů.

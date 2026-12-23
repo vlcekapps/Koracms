@@ -35,6 +35,7 @@ function renderJsonExportForm(bool $confirmExportError = false): void
         <p id="json-export-review-help" class="field-help field-help--flush">
           JSON export obsahuje články, stránky, média metadata, chatové zprávy, komentáře, odběratele, tokeny odběru a další provozní údaje.
           U chatu zahrnuje i soukromé dotazy, e-mailové adresy, interní poznámky a historii odpovědí.
+          U blogů obsahuje i původní čísla účtů pro evidenci. Import z nich neobnoví práva ani zakladatele.
           Heslo administrátora, osobní rezervace a historie rezervací se neexportují, přesto soubor ukládejte jen do oprávněného a bezpečného úložiště.
         </p>
         <label for="confirm_json_export" class="admin-checkbox-label">
@@ -83,7 +84,8 @@ $tables = [
     'categories'  => "SELECT id, name, slug, blog_id, parent_id, description, meta_title, meta_description, created_at, updated_at FROM cms_categories",
     'blogs'       => "SELECT id, name, slug, description, intro_content, logo_file, logo_alt_text, meta_title, meta_description,
                              rss_subtitle, comments_default, feed_item_limit, sort_order, show_in_nav,
-                             created_by_user_id,
+                             created_by_user_id, (team_restricted <> 0 OR EXISTS
+                                (SELECT 1 FROM cms_blog_members m WHERE m.blog_id = cms_blogs.id)) AS team_restricted,
                              created_at, updated_at
                       FROM cms_blogs",
     'blog_members' => "SELECT blog_id, user_id, member_role, created_at FROM cms_blog_members",

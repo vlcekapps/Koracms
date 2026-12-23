@@ -1891,6 +1891,30 @@ $xmlExpected = 'Čaj "Earl Grey" & <jazz> ]]>' . "\u{FFFD}\u{FFFD}";
 assert_equals($xmlExpected, $xmlDocument->documentElement?->getAttribute('title'), 'RSS attribute keeps quotes');
 assert_equals($xmlExpected, $xmlDocument->documentElement?->textContent, 'RSS text keeps CDATA terminator and replaces invalid characters');
 
+test_section('blog team access');
+$teamBlog = ['id' => 1, 'name' => 'Blog', 'slug' => 'blog', 'team_restricted' => 1, 'created_by_user_id' => null, 'created_at' => '2025-01-01'];
+$teamPerson = ['id' => 7, 'role' => 'author', 'nickname' => '', 'first_name' => '', 'last_name' => '',
+    'is_superadmin' => 0, 'email' => 'writer@example.test', 'created_at' => '2025-01-01'];
+$teamDirectory = [7 => $teamPerson];
+$teamRoles = [7 => 'manager'];
+$teamReview = blogTeamReview($teamBlog, $teamRoles, $teamDirectory);
+assert_true($teamReview !== blogTeamReview(['id' => 2] + $teamBlog, $teamRoles, $teamDirectory), 'Identical teams in different blogs do not share reviews');
+assert_true($teamReview !== blogTeamReview($teamBlog, [7 => 'author'], $teamDirectory), 'Roles are reviewed');
+assert_true($teamReview !== blogTeamReview($teamBlog, $teamRoles, [7 => ['email' => 'different@example.test'] + $teamPerson]), 'Changed identity invalidates review');
+assert_true($teamReview !== blogTeamReview(['team_restricted' => 0] + $teamBlog, $teamRoles, $teamDirectory), 'Writing policy is reviewed');
+assert_equals('Uživatel #7', blogTeamName($teamPerson, false), 'No fallback to private email for a team manager');
+assert_equals('Uživatel #7', blogTeamName($teamPerson, false, true), 'An unnamed account needs just one identifier');
+assert_equals('Karel (ID 7)', blogTeamName(['nickname' => 'Karel'] + $teamPerson, false, true), 'Team controls disambiguate duplicate display names');
+assert_equals('writer@example.test', blogTeamName($teamPerson, true), 'Account administrators can identify unnamed users');
+assert_true(blogTeamSelection([], $teamDirectory, $teamRoles)['invalid'], 'Partial form does not remove a member');
+assert_true(blogTeamSelection(['member_role_7' => 'unknown'], $teamDirectory, $teamRoles)['invalid'], 'Invalid unchecked role does not remove a member');
+assert_false(blogTeamSelection(['member_role_7' => 'manager'], $teamDirectory, $teamRoles)['invalid'], 'Intentional removal includes the role');
+assert_true(blogTeamSelection(['member_7' => ['1']], $teamDirectory, $teamRoles)['invalid'], 'Reject array checkbox values');
+assert_equals(['member_role_7'], blogTeamSelection(['member_7' => '1', 'member_role_7' => []], $teamDirectory, $teamRoles)['errors'], 'Malformed role has field error');
+assert_true(importedBlogRestricted(['id' => 7], [7 => true]), 'Legacy member rows preserve the restriction, not identities');
+assert_true(importedBlogRestricted(['id' => 7, 'team_restricted' => '1'], []), 'Empty restricted blog stays restricted');
+assert_false(importedBlogRestricted(['id' => 7], [8 => true]), 'Open legacy blog remains open');
+
 test_section('blog cache invalidation');
 foreach (['_CMS_BLOGS_CACHE', '_CMS_BLOG_MEMBERSHIPS_ENABLED_CACHE', '_CMS_BLOG_MEMBERSHIP_CACHE', '_CMS_BLOG_MEMBERSHIP_BLOG_MAP_CACHE'] as $cacheKey) {
     $GLOBALS[$cacheKey] = ['stale'];

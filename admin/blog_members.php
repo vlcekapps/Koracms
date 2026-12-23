@@ -2,6 +2,8 @@
 require_once __DIR__ . '/layout.php';
 requireLogin(BASE_URL . '/admin/login.php');
 requireModuleEnabled('blog');
+requireHttpMethods(['GET', 'HEAD', 'POST']);
+require_once dirname(__DIR__) . '/lib/blog_teams.php';
 
 if (!hasAnyBlogs()) {
     header('Location: ' . BASE_URL . '/admin/blogs.php?msg=no_blog');
@@ -28,28 +30,29 @@ $blogId = $requestedBlogIsAccessible
     : (int)($allBlogs[0]['id'] ?? 0);
 $postBlogScopeValid = !$isPostRequest || $requestedBlogIsAccessible;
 
-$currentBlog = getBlogById($blogId) ?? ($allBlogs[0] ?? null);
+if (!$isPostRequest && isset($_GET['blog_id']) && !$requestedBlogIsAccessible) {
+    adminForbidden('Vybraný tým není dostupný. Vyberte blog, který spravujete.');
+}
+$currentBlog = getBlogById($blogId);
+if (!$currentBlog) {
+    adminForbidden('Vybraný tým není dostupný.');
+}
 $blogId = (int)($currentBlog['id'] ?? 0);
 $success = '';
 $error = '';
 $roleOptions = blogMembershipRoleDefinitions();
-$membershipFingerprint = static function (array $memberMap): string {
-    $normalizedMap = [];
-    foreach ($memberMap as $memberUserId => $memberRole) {
-        $memberUserId = (int)$memberUserId;
-        if ($memberUserId > 0 && is_string($memberRole)) {
-            $normalizedMap[$memberUserId] = $memberRole;
-        }
-    }
-    ksort($normalizedMap, SORT_NUMERIC);
-    $encodedMap = json_encode($normalizedMap, JSON_UNESCAPED_UNICODE);
-
-    return hash('sha256', $encodedMap !== false ? $encodedMap : '');
-};
+$canSeeAccounts = currentUserHasCapability('users_manage');
+$eligibleUsersById = blogTeamDirectory($pdo);
+$eligibleUsers = array_values($eligibleUsersById);
+$storedMemberMap = blogTeamRoles($pdo, $blogId);
+$teamMembershipSnapshot = blogTeamReview($currentBlog, $storedMemberMap, $eligibleUsersById);
+$teamRestricted = !empty($currentBlog['team_restricted']) || $storedMemberMap !== [];
 $blogCreator = null;
 $canAssignBlogCreator = $canManageAllBlogTeams;
-$blogMemberFlash = $_SESSION['blog_members_flash'] ?? [];
-unset($_SESSION['blog_members_flash']);
+$blogMemberFlash = $isPostRequest ? [] : ($_SESSION['blog_members_flash'][$blogId] ?? []);
+if (!$isPostRequest) {
+    unset($_SESSION['blog_members_flash'][$blogId]);
+}
 $creatorForm = [
     'creator_user_id' => '',
 ];
@@ -68,7 +71,9 @@ if (is_array($blogMemberFlash) && (int)($blogMemberFlash['blog_id'] ?? 0) === $b
     $success = is_string($blogMemberFlash['success'] ?? null) ? (string)$blogMemberFlash['success'] : '';
     $error = is_string($blogMemberFlash['error'] ?? null) ? (string)$blogMemberFlash['error'] : '';
     $flashContext = is_string($blogMemberFlash['context'] ?? null) ? (string)$blogMemberFlash['context'] : '';
-    if ($flashContext === 'creator' && isset($blogMemberFlash['form']) && is_array($blogMemberFlash['form'])) {
+    if (isset($blogMemberFlash['review']) && !hash_equals($teamMembershipSnapshot, $blogMemberFlash['review'])) {
+        $error = 'Tým nebo nabídka účtů se mezitím změnily. Zobrazen je aktuální stav. Zkontrolujte jej a zadejte změny znovu.';
+    } elseif ($flashContext === 'creator' && isset($blogMemberFlash['form']) && is_array($blogMemberFlash['form'])) {
         $creatorForm = array_merge($creatorForm, $blogMemberFlash['form']);
         $creatorFieldErrors = array_values(array_unique(array_filter((array)($blogMemberFlash['field_errors'] ?? []), 'is_string')));
     } elseif ($flashContext === 'team') {
@@ -87,54 +92,30 @@ if (is_array($blogMemberFlash) && (int)($blogMemberFlash['blog_id'] ?? 0) === $b
 
 if ($blogId > 0) {
     $blogCreatorStmt = $pdo->prepare(
-        "SELECT b.created_by_user_id,
-                u.email,
-                COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),''), u.email, '') AS creator_label
+        "SELECT b.created_by_user_id, b.created_by_user_id AS id, u.email, u.first_name, u.last_name, u.nickname
          FROM cms_blogs b
-         LEFT JOIN cms_users u ON u.id = b.created_by_user_id
+         LEFT JOIN cms_users u ON u.id = b.created_by_user_id AND u.role <> 'public'
          WHERE b.id = ?"
     );
     $blogCreatorStmt->execute([$blogId]);
     $blogCreator = $blogCreatorStmt->fetch() ?: null;
 }
 
-$eligibleUsersStmt = $pdo->query(
-    "SELECT id, email, first_name, last_name, nickname, role, is_superadmin
-     FROM cms_users
-     WHERE role != 'public'
-     ORDER BY COALESCE(NULLIF(nickname,''), NULLIF(TRIM(CONCAT(first_name,' ',last_name)),''), email)"
-);
-$eligibleUsers = $eligibleUsersStmt->fetchAll();
-$eligibleUsersById = [];
-foreach ($eligibleUsers as $eligibleUserRow) {
-    $eligibleUserId = (int)($eligibleUserRow['id'] ?? 0);
-    if ($eligibleUserId > 0) {
-        $eligibleUsersById[$eligibleUserId] = $eligibleUserRow;
-    }
-}
-$allMembershipRows = [];
-try {
-    $allMembershipStmt = $pdo->query(
-        "SELECT bm.user_id, bm.blog_id, bm.member_role, b.name AS blog_name
-         FROM cms_blog_members bm
-         INNER JOIN cms_blogs b ON b.id = bm.blog_id
-         ORDER BY b.name ASC, bm.member_role ASC"
-    );
-    $allMembershipRows = $allMembershipStmt->fetchAll();
-} catch (\PDOException $e) {
-    $allMembershipRows = [];
-}
-
 if ($isPostRequest) {
     verifyCsrf();
-    $postAction = trim((string)($_POST['action'] ?? 'save_team'));
+    $postAction = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
     $redirectTarget = internalRedirectTarget(
-        trim((string)($_POST['redirect'] ?? '')),
+        is_string($_POST['redirect'] ?? null) ? $_POST['redirect'] : '',
         BASE_URL . '/admin/blog_members.php?blog_id=' . $blogId
     );
-    $redirectWithFlash = static function (array $flash) use ($redirectTarget, $blogId): void {
+    $postedMembershipSnapshot = is_string($_POST['team_membership_snapshot'] ?? null) ? $_POST['team_membership_snapshot'] : '';
+    $redirectWithFlash = static function (array $flash) use ($redirectTarget, $blogId, $postedMembershipSnapshot): void {
         $flash['blog_id'] = $blogId;
-        $_SESSION['blog_members_flash'] = $flash;
+        if (isset($flash['member_map']) || isset($flash['form'])) {
+            $flash['review'] = $postedMembershipSnapshot;
+        }
+        $_SESSION['blog_members_flash'][$blogId] = $flash;
+        $_SESSION['blog_members_flash'] = array_slice($_SESSION['blog_members_flash'], -5, null, true);
         header('Location: ' . $redirectTarget);
         exit;
     };
@@ -146,11 +127,18 @@ if ($isPostRequest) {
         ]);
     }
 
+    if (preg_match('/\A[a-f0-9]{64}\z/', $postedMembershipSnapshot) !== 1
+        || !hash_equals($teamMembershipSnapshot, $postedMembershipSnapshot)) {
+        $redirectWithFlash([
+            'context' => $postAction === 'set_creator' ? 'creator' : 'team',
+            'error' => 'Tým blogu nebo nabídka účtů se mezitím změnily. Zobrazen je aktuální stav. Zkontrolujte jej a zadejte změny znovu.',
+        ]);
+    }
+
     if ($postAction === 'set_creator') {
-        $creatorForm['creator_user_id'] = (string)($_POST['creator_user_id'] ?? '');
+        $creatorForm['creator_user_id'] = is_string($_POST['creator_user_id'] ?? null) ? $_POST['creator_user_id'] : '';
         $selectedCreatorId = inputInt('post', 'creator_user_id') ?? 0;
-        $confirmedCreatorBackfill = isset($_POST[$creatorConfirmField])
-            && (string)$_POST[$creatorConfirmField] === '1';
+        $confirmedCreatorBackfill = ($_POST[$creatorConfirmField] ?? '') === '1';
         $flashError = '';
 
         if ($blogId <= 0) {
@@ -177,7 +165,7 @@ if ($isPostRequest) {
         try {
             $pdo->beginTransaction();
             $blogCreatorCheckStmt = $pdo->prepare(
-                "SELECT created_by_user_id
+                "SELECT created_by_user_id, id, name, slug, team_restricted, created_at
                  FROM cms_blogs
                  WHERE id = ?
                  FOR UPDATE"
@@ -198,6 +186,16 @@ if ($isPostRequest) {
                     'context' => 'creator',
                     'error' => 'Zakladatel už je u tohoto blogu evidovaný. Zkontrolujte aktuální údaj před další akcí.',
                     'form' => $creatorForm,
+                ]);
+            }
+
+            $lockedAccounts = blogTeamLockAccounts($pdo, $eligibleUsersById, [$selectedCreatorId]);
+            if (!isset($lockedAccounts[$selectedCreatorId])
+                || !hash_equals(blogTeamReview($blogCreatorCheck, $storedMemberMap, $lockedAccounts), $postedMembershipSnapshot)) {
+                $pdo->rollBack();
+                $redirectWithFlash([
+                    'context' => 'creator',
+                    'error' => 'Blog nebo vybraný účet se změnil. Zkontrolujte aktuální údaje a vyberte zakladatele znovu.',
                 ]);
             }
 
@@ -243,23 +241,20 @@ if ($isPostRequest) {
         ]);
     }
 
-    $submittedMemberMap = [];
-    foreach ($eligibleUsers as $eligibleUser) {
-        $memberUserId = (int)($eligibleUser['id'] ?? 0);
-        if ($memberUserId <= 0 || !isset($_POST['member_' . $memberUserId])) {
-            continue;
-        }
-
-        $memberRoleField = 'member_role_' . $memberUserId;
-        $memberRole = trim((string)($_POST[$memberRoleField] ?? ''));
-        $submittedMemberMap[$memberUserId] = $memberRole;
-        if (!isset($roleOptions[$memberRole])) {
-            $teamFieldErrors[] = $memberRoleField;
-        }
+    $selection = blogTeamSelection($_POST, $eligibleUsersById, $storedMemberMap);
+    $submittedMemberMap = $selection['members'];
+    $teamFieldErrors = $selection['errors'];
+    $openToAuthors = ($_POST['confirm_open_to_authors'] ?? '') === '1';
+    if ($selection['invalid'] || (isset($_POST['confirm_open_to_authors']) && (!$teamRestricted || !$canManageAllBlogTeams || !$openToAuthors))) {
+        $redirectWithFlash([
+            'context' => 'team',
+            'error' => 'Výběr není úplný nebo neodpovídá dostupným účtům. Tým zůstal beze změny.',
+        ]);
     }
-
-    $confirmedTeamSave = isset($_POST[$teamConfirmField])
-        && (string)$_POST[$teamConfirmField] === '1';
+    if ($openToAuthors && $submittedMemberMap !== []) {
+        $teamFieldErrors[] = 'confirm_open_to_authors';
+    }
+    $confirmedTeamSave = ($_POST[$teamConfirmField] ?? '') === '1';
     if (!$confirmedTeamSave) {
         $teamFieldErrors[] = $teamConfirmField;
     }
@@ -271,89 +266,30 @@ if ($isPostRequest) {
         )) > 0;
         $redirectWithFlash([
             'context' => 'team',
-            'error' => $hasRoleError
+            'error' => in_array('confirm_open_to_authors', $teamFieldErrors, true)
+                ? 'Zápis pro všechny autory nelze kombinovat s vybranými členy týmu.'
+                : ($hasRoleError
                 ? 'Tým blogu nejde uložit, protože některá přiřazená role není platná. Opravte označenou roli a potvrďte kontrolu přístupů znovu.'
-                : 'Tým blogu nejde uložit bez potvrzení kontroly přístupů a rolí. U pole Potvrzení změny týmu je konkrétní nápověda.',
+                : 'Tým blogu nejde uložit bez potvrzení kontroly přístupů a rolí. U pole Potvrzení změny týmu je konkrétní nápověda.'),
             'field_errors' => $teamFieldErrors,
-            'member_map' => $submittedMemberMap,
-        ]);
-    }
-
-    $postedMembershipSnapshot = trim((string)($_POST['team_membership_snapshot'] ?? ''));
-    if (preg_match('/\A[a-f0-9]{64}\z/', $postedMembershipSnapshot) !== 1) {
-        $redirectWithFlash([
-            'context' => 'team',
-            'error' => 'Kontrolní stav týmu chybí nebo není platný. Zkontrolujte aktuální přiřazení a potvrďte změnu znovu.',
-            'field_errors' => [$teamConfirmField],
             'member_map' => $submittedMemberMap,
         ]);
     }
 
     try {
         $pdo->beginTransaction();
-        $blogLockStmt = $pdo->prepare("SELECT id FROM cms_blogs WHERE id = ? FOR UPDATE");
+        $blogLockStmt = $pdo->prepare("SELECT * FROM cms_blogs WHERE id = ? FOR UPDATE");
         $blogLockStmt->execute([$blogId]);
-        if ((int)$blogLockStmt->fetchColumn() !== $blogId) {
-            $pdo->rollBack();
-            $redirectWithFlash([
-                'context' => 'team',
-                'error' => 'Vybraný blog už není dostupný. Tým zůstal beze změny.',
-                'member_map' => $submittedMemberMap,
-            ]);
-        }
-
+        $lockedBlog = $blogLockStmt->fetch();
+        $lockedAccounts = blogTeamLockAccounts($pdo, $eligibleUsersById, array_keys($submittedMemberMap + $storedMemberMap));
+        $currentMemberMap = blogTeamRoles($pdo, $blogId, true);
         if (!$canManageAllBlogTeams) {
-            $managerScopeStmt = $pdo->prepare(
-                "SELECT member_role
-                 FROM cms_blog_members
-                 WHERE blog_id = ? AND user_id = ?
-                 FOR UPDATE"
-            );
-            $managerScopeStmt->execute([$blogId, currentUserId()]);
-            if ((string)$managerScopeStmt->fetchColumn() !== 'manager') {
-                $pdo->rollBack();
-                $redirectWithFlash([
-                    'context' => 'team',
-                    'error' => 'Oprávnění ke správě týmu se mezitím změnilo. Tým zůstal beze změny.',
-                    'member_map' => $submittedMemberMap,
-                ]);
+            if (($currentMemberMap[currentUserId()] ?? '') !== 'manager') {
+                throw new DomainException('Oprávnění ke správě týmu se mezitím změnilo. Tým zůstal beze změny.');
             }
         }
-
-        // A selected account may have been removed or switched to public since the form was loaded.
-        if ($submittedMemberMap !== []) {
-            $marks = implode(',', array_fill(0, count($submittedMemberMap), '?'));
-            $eligible = $pdo->prepare("SELECT id FROM cms_users WHERE id IN ({$marks}) AND role <> 'public' ORDER BY id FOR UPDATE");
-            $eligible->execute(array_keys($submittedMemberMap));
-            if (count($eligible->fetchAll(PDO::FETCH_COLUMN)) !== count($submittedMemberMap)) {
-                $pdo->rollBack();
-                $redirectWithFlash([
-                    'context' => 'team',
-                    'error' => 'Některý z vybraných účtů již není interním uživatelem. Zkontrolujte tým a potvrďte změnu znovu.',
-                ]);
-            }
-        }
-        $currentMembersStmt = $pdo->prepare(
-            "SELECT user_id, member_role
-             FROM cms_blog_members
-             WHERE blog_id = ?
-             ORDER BY user_id
-             FOR UPDATE"
-        );
-        $currentMembersStmt->execute([$blogId]);
-        $currentMemberMap = [];
-        foreach ($currentMembersStmt->fetchAll() as $currentMemberRow) {
-            $currentMemberMap[(int)$currentMemberRow['user_id']] = (string)$currentMemberRow['member_role'];
-        }
-
-        if (!hash_equals($membershipFingerprint($currentMemberMap), $postedMembershipSnapshot)) {
-            $pdo->rollBack();
-            $redirectWithFlash([
-                'context' => 'team',
-                'error' => 'Tým blogu byl mezitím změněn v jiném požadavku. Zkontrolujte aktuální přiřazení a potvrďte svou změnu znovu.',
-                'field_errors' => [$teamConfirmField],
-                'member_map' => $submittedMemberMap,
-            ]);
+        if (!$lockedBlog || !hash_equals(blogTeamReview($lockedBlog, $currentMemberMap, $lockedAccounts), $postedMembershipSnapshot)) {
+            throw new DomainException('Tým blogu nebo vybrané účty se mezitím změnily. Zkontrolujte aktuální přiřazení a zadejte změny znovu.');
         }
 
         $addedCount = count(array_diff_key($submittedMemberMap, $currentMemberMap));
@@ -365,13 +301,22 @@ if ($isPostRequest) {
             }
         }
 
-        $pdo->prepare("DELETE FROM cms_blog_members WHERE blog_id = ?")->execute([$blogId]);
-        $insertMember = $pdo->prepare(
-            "INSERT INTO cms_blog_members (blog_id, user_id, member_role)
-             VALUES (?, ?, ?)"
-        );
+        $restricted = $submittedMemberMap !== [] || ($teamRestricted && !$openToAuthors);
+        if ($restricted !== (bool)$lockedBlog['team_restricted']) {
+            $pdo->prepare('UPDATE cms_blogs SET team_restricted = ? WHERE id = ?')->execute([(int)$restricted, $blogId]);
+        }
+        $removeMember = $pdo->prepare('DELETE FROM cms_blog_members WHERE blog_id = ? AND user_id = ?');
+        foreach (array_keys(array_diff_key($currentMemberMap, $submittedMemberMap)) as $memberUserId) {
+            $removeMember->execute([$blogId, $memberUserId]);
+        }
+        $insertMember = $pdo->prepare('INSERT INTO cms_blog_members (blog_id, user_id, member_role) VALUES (?, ?, ?)');
+        $changeRole = $pdo->prepare('UPDATE cms_blog_members SET member_role = ? WHERE blog_id = ? AND user_id = ?');
         foreach ($submittedMemberMap as $memberUserId => $memberRole) {
-            $insertMember->execute([$blogId, $memberUserId, $memberRole]);
+            if (!isset($currentMemberMap[$memberUserId])) {
+                $insertMember->execute([$blogId, $memberUserId, $memberRole]);
+            } elseif ($currentMemberMap[$memberUserId] !== $memberRole) {
+                $changeRole->execute([$memberRole, $blogId, $memberUserId]);
+            }
         }
 
         logAction(
@@ -381,9 +326,15 @@ if ($isPostRequest) {
             . ';added=' . $addedCount
             . ';removed=' . $removedCount
             . ';role_changed=' . $roleChangeCount
+            . ';team_restricted=' . (int)$restricted
         );
         $pdo->commit();
         clearBlogCache();
+        if (!$canManageAllBlogTeams && ($submittedMemberMap[currentUserId()] ?? '') !== 'manager') {
+            $_SESSION['blog_team_access_ended'] = true;
+            header('Location: ' . BASE_URL . '/admin/index.php', true, 303);
+            exit;
+        }
         $redirectWithFlash([
             'context' => 'team',
             'success' => 'Tým blogu byl uložen.',
@@ -391,6 +342,9 @@ if ($isPostRequest) {
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
+        }
+        if ($e instanceof DomainException) {
+            $redirectWithFlash(['context' => 'team', 'error' => $e->getMessage()]);
         }
         koraLog('warning', 'blog team save failed', [
             'operation' => 'blog_members_save',
@@ -406,12 +360,15 @@ if ($isPostRequest) {
     }
 }
 
-$storedMemberMap = [];
-foreach (getBlogMembers($blogId) as $memberRow) {
-    $storedMemberMap[(int)($memberRow['user_id'] ?? 0)] = (string)($memberRow['member_role'] ?? 'author');
-}
 $memberMap = is_array($teamFormMemberMap) ? $teamFormMemberMap : $storedMemberMap;
-$teamMembershipSnapshot = $membershipFingerprint($storedMemberMap);
+$allMembershipRows = [];
+if ($canManageAllBlogTeams) {
+    $allMembershipRows = $pdo->query(
+        'SELECT bm.user_id, bm.blog_id, bm.member_role, b.name AS blog_name
+         FROM cms_blog_members bm INNER JOIN cms_blogs b ON b.id = bm.blog_id
+         ORDER BY b.name, bm.member_role'
+    )->fetchAll();
+}
 $allMembershipsByUser = [];
 foreach ($allMembershipRows as $membershipRow) {
     $membershipUserId = (int)($membershipRow['user_id'] ?? 0);
@@ -425,19 +382,7 @@ foreach ($allMembershipRows as $membershipRow) {
     ];
 }
 
-$displayName = static function (array $userRow): string {
-    $nickname = trim((string)($userRow['nickname'] ?? ''));
-    if ($nickname !== '') {
-        return $nickname;
-    }
-
-    $fullName = trim((string)($userRow['first_name'] ?? '') . ' ' . (string)($userRow['last_name'] ?? ''));
-    if ($fullName !== '') {
-        return $fullName;
-    }
-
-    return (string)($userRow['email'] ?? '');
-};
+$displayName = static fn (array $userRow): string => blogTeamName($userRow, $canSeeAccounts);
 $roleLabel = static fn (string $roleKey): string => $roleOptions[$roleKey] ?? 'Autor blogu';
 
 usort($eligibleUsers, static function (array $leftUser, array $rightUser) use ($memberMap, $displayName): int {
@@ -469,10 +414,10 @@ adminHeader('Tým blogu' . ($currentBlog ? ' – ' . (string)$currentBlog['name'
 <p class="button-row button-row--start">
   <?php if ($canManageAllBlogTeams): ?>
     <a href="blogs.php"><span aria-hidden="true">←</span> Zpět na správu blogů</a>
+    <a href="blog.php?blog=<?= $blogId ?>">Články blogu</a>
   <?php else: ?>
     <a href="blog.php?blog=<?= $blogId ?>"><span aria-hidden="true">←</span> Zpět na články blogu</a>
   <?php endif; ?>
-  <a href="blog.php?blog=<?= $blogId ?>">Články blogu</a>
   <a href="blog_cats.php?blog_id=<?= $blogId ?>">Kategorie blogu</a>
   <a href="blog_tags.php?blog_id=<?= $blogId ?>">Štítky blogu</a>
   <?php if ($currentBlog): ?>
@@ -483,6 +428,8 @@ adminHeader('Tým blogu' . ($currentBlog ? ' – ' . (string)$currentBlog['name'
 
 <?php if (count($allBlogs) > 1): ?>
   <form method="get" class="button-row admin-stack-sm">
+    <fieldset class="admin-inline-fieldset">
+    <legend>Výběr týmu</legend>
     <label for="blog_id" class="admin-inline-label">Blog:</label>
     <select id="blog_id" name="blog_id" class="admin-select-lg">
       <?php foreach ($allBlogs as $blogRow): ?>
@@ -490,6 +437,7 @@ adminHeader('Tým blogu' . ($currentBlog ? ' – ' . (string)$currentBlog['name'
       <?php endforeach; ?>
     </select>
     <button type="submit" class="btn">Zobrazit</button>
+    </fieldset>
   </form>
 <?php endif; ?>
 
@@ -497,15 +445,15 @@ adminHeader('Tým blogu' . ($currentBlog ? ' – ' . (string)$currentBlog['name'
   <p class="field-help">
     Přehled pro <strong><?= h((string)$currentBlog['name']) ?></strong>:
     přiřazeno <?= $assignedCount ?> <?= $assignedCount === 1 ? 'uživatel' : (($assignedCount >= 2 && $assignedCount <= 4) ? 'uživatelé' : 'uživatelů') ?>,
-    z toho <?= $managerCount ?> správc<?= $managerCount === 1 ? 'e' : 'ů' ?> blogu a
+    z toho <?= $managerCount ?> <?= $managerCount === 1 ? 'správce' : ($managerCount >= 2 && $managerCount <= 4 ? 'správci' : 'správců') ?> blogu a
     <?= $authorCount ?> autor<?= $authorCount === 1 ? '' : (($authorCount >= 2 && $authorCount <= 4) ? 'i' : 'ů') ?>.
   </p>
   <p class="field-help">
     Zakladatel blogu:
     <?php if (!empty($blogCreator['created_by_user_id'])): ?>
-      <?php $creatorLabel = trim((string)($blogCreator['creator_label'] ?? '')) !== '' ? (string)$blogCreator['creator_label'] : ('Uživatel #' . (int)$blogCreator['created_by_user_id']); ?>
+      <?php $creatorLabel = $displayName($blogCreator); ?>
       <strong><?= h($creatorLabel) ?></strong>
-      <?php if (!empty($blogCreator['email']) && (string)$blogCreator['email'] !== $creatorLabel): ?>
+      <?php if ($canSeeAccounts && !empty($blogCreator['email']) && (string)$blogCreator['email'] !== $creatorLabel): ?>
         (<?= h((string)$blogCreator['email']) ?>)
       <?php endif; ?>
       <?php if (!isset($storedMemberMap[(int)$blogCreator['created_by_user_id']])): ?>
@@ -524,6 +472,7 @@ adminHeader('Tým blogu' . ($currentBlog ? ' – ' . (string)$currentBlog['name'
     <form id="blog-creator-form" method="post" novalidate class="admin-action-row"<?= $creatorHasFormError ? ' aria-describedby="blog-creator-form-error"' : '' ?>>
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <input type="hidden" name="action" value="set_creator">
+      <input type="hidden" name="team_membership_snapshot" value="<?= h($teamMembershipSnapshot) ?>">
       <input type="hidden" name="blog_id" value="<?= $blogId ?>">
       <input type="hidden" name="redirect" value="<?= h(BASE_URL . '/admin/blog_members.php?blog_id=' . $blogId) ?>">
       <fieldset>
@@ -534,14 +483,14 @@ adminHeader('Tým blogu' . ($currentBlog ? ' – ' . (string)$currentBlog['name'
         <label for="creator_user_id">Zakladatel blogu</label>
         <select
           id="creator_user_id"
-          name="creator_user_id"
+          name="creator_user_id" required aria-required="true"
           <?= adminFieldAttributes('creator_user_id', $creatorFieldErrors, [], ['creator-user-help']) ?>
         >
           <option value="">Vyberte interního uživatele</option>
           <?php foreach ($eligibleUsers as $eligibleUser): ?>
             <?php $creatorUserId = (int)($eligibleUser['id'] ?? 0); ?>
             <option value="<?= $creatorUserId ?>"<?= (string)$creatorUserId === (string)($creatorForm['creator_user_id'] ?? '') ? ' selected' : '' ?>>
-              <?= h($displayName($eligibleUser)) ?> (<?= h((string)($eligibleUser['email'] ?? '')) ?>)
+              <?= h($displayName($eligibleUser)) ?> (ID <?= $creatorUserId ?>)<?php if ($canSeeAccounts && $displayName($eligibleUser) !== $eligibleUser['email']): ?>, <?= h((string)$eligibleUser['email']) ?><?php endif; ?>
             </option>
           <?php endforeach; ?>
         </select>
@@ -569,7 +518,12 @@ adminHeader('Tým blogu' . ($currentBlog ? ' – ' . (string)$currentBlog['name'
   <?php endif; ?>
 <?php endif; ?>
 
-<form id="blog-team-form" method="post" novalidate<?= $teamHasFormError ? ' aria-describedby="blog-team-form-error"' : '' ?>>
+<h2 id="blog-team-title">Členové a přístup k blogu</h2>
+<p><strong>Aktuální zápis článků:</strong>
+  <?= $teamRestricted ? ($storedMemberMap ? 'Jen členové týmu s oprávněním psát články.' : 'Tým je prázdný, zápis mají jen globální správci článků.') : 'Všichni autoři.' ?>
+  Globální oprávnění spravovat všechny články platí vždy. Čtení na webu se nemění.
+</p>
+<form id="blog-team-form" aria-labelledby="blog-team-title" method="post" novalidate<?= $teamHasFormError ? ' aria-describedby="blog-team-form-error"' : '' ?>>
   <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
   <input type="hidden" name="blog_id" value="<?= $blogId ?>">
   <input type="hidden" name="action" value="save_team">
@@ -580,6 +534,8 @@ adminHeader('Tým blogu' . ($currentBlog ? ' – ' . (string)$currentBlog['name'
     <legend>Tým blogu</legend>
     <p id="<?= h($teamReviewId) ?>" class="field-help">
       Uložení okamžitě přidá nebo odebere přístup k tomuto blogu a může změnit oprávnění jeho členů. Před potvrzením zkontrolujte u každého uživatele zařazení i roli; články ani účet uživatele se touto akcí nemažou. Role <strong>Správce blogu</strong> navíc umožňuje spravovat tým, kategorie a štítky tohoto blogu.
+      Přiřazením prvního člena se zápis omezí na tým. Odebrání posledního člena toto omezení nezruší.
+      <?php if (!$canManageAllBlogTeams): ?>Odebráním vlastní role správce ztratíte správu tohoto týmu.<?php endif; ?>
     </p>
 
     <?php if ($eligibleUsers === []): ?>
@@ -590,9 +546,10 @@ adminHeader('Tým blogu' . ($currentBlog ? ' – ' . (string)$currentBlog['name'
         <thead>
           <tr>
             <th scope="col">Uživatel</th>
-            <th scope="col">Systémová role</th>
-            <th scope="col">E-mail</th>
-            <th scope="col">Další blogy uživatele</th>
+            <?php if ($canManageAllBlogTeams): ?>
+              <th scope="col">Systémová role</th>
+              <th scope="col">Další blogy uživatele</th>
+            <?php endif; ?>
             <th scope="col">Zařadit do blogu</th>
             <th scope="col">Role v blogu</th>
           </tr>
@@ -600,8 +557,8 @@ adminHeader('Tým blogu' . ($currentBlog ? ' – ' . (string)$currentBlog['name'
         <tbody>
           <?php foreach ($eligibleUsers as $eligibleUser): ?>
             <?php
-            $userId = (int)($eligibleUser['id'] ?? 0);
-              $eligibleUserDisplayName = $displayName($eligibleUser);
+              $userId = (int)$eligibleUser['id'];
+              $eligibleUserDisplayName = blogTeamName($eligibleUser, $canSeeAccounts, true);
               $assignedRole = $memberMap[$userId] ?? '';
               $isAssigned = $assignedRole !== '';
               $memberRoleField = 'member_role_' . $userId;
@@ -612,14 +569,17 @@ adminHeader('Tým blogu' . ($currentBlog ? ' – ' . (string)$currentBlog['name'
               ));
               ?>
             <tr>
-              <td>
+              <th scope="row">
                 <?= h($eligibleUserDisplayName) ?>
-                <?php if ((int)($eligibleUser['is_superadmin'] ?? 0) === 1): ?>
+                <?php if ($canSeeAccounts && $displayName($eligibleUser) !== $eligibleUser['email']): ?>
+                  <br><small><?= h((string)$eligibleUser['email']) ?></small>
+                <?php endif; ?>
+                <?php if ($canManageAllBlogTeams && (int)($eligibleUser['is_superadmin'] ?? 0) === 1): ?>
                   <small class="field-help">(hlavní administrátor)</small>
                 <?php endif; ?>
-              </td>
-              <td><?= h((string)($eligibleUser['role'] ?? '')) ?></td>
-              <td><?= h((string)($eligibleUser['email'] ?? '')) ?></td>
+              </th>
+              <?php if ($canManageAllBlogTeams): ?>
+              <td><?= h(userRoleLabel((string)$eligibleUser['role'])) ?></td>
               <td>
                 <?php if ($otherMemberships === []): ?>
                   <small class="field-help">Jen tento blog nebo zatím bez dalších přiřazení.</small>
@@ -634,6 +594,7 @@ adminHeader('Tým blogu' . ($currentBlog ? ' – ' . (string)$currentBlog['name'
                   </ul>
                 <?php endif; ?>
               </td>
+              <?php endif; ?>
               <td>
                 <label for="member-<?= $userId ?>" class="visually-hidden">Zařadit uživatele <?= h($eligibleUserDisplayName) ?> do blogu</label>
                 <input type="checkbox" id="member-<?= $userId ?>" name="member_<?= $userId ?>" value="1"<?= $isAssigned ? ' checked' : '' ?>>
@@ -651,6 +612,15 @@ adminHeader('Tým blogu' . ($currentBlog ? ' – ' . (string)$currentBlog['name'
           <?php endforeach; ?>
         </tbody>
       </table>
+    <?php endif; ?>
+
+    <?php if ($teamRestricted && $canManageAllBlogTeams): ?>
+      <p class="field-help" id="open-authors-help">Pro obnovení zápisu pro všechny autory nejdříve zrušte všechna přiřazení a potvrďte i tuto volbu. Jinak zůstane prázdný tým omezený.</p>
+      <label for="confirm-open-authors" class="admin-checkbox-label">
+        <input type="checkbox" id="confirm-open-authors" name="confirm_open_to_authors" value="1"<?= adminFieldAttributes('confirm_open_to_authors', $teamFieldErrors, [], ['open-authors-help']) ?>>
+        Povolit zápis všem autorům
+      </label>
+      <?php adminRenderFieldError('confirm_open_to_authors', $teamFieldErrors, [], 'Nechte volbu vypnutou, nebo zrušte přiřazení všech členů.'); ?>
     <?php endif; ?>
 
     <label for="confirm-blog-members-save" class="admin-checkbox-label">

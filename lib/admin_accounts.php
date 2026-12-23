@@ -65,6 +65,9 @@ function adminLockAccount(PDO $pdo, int $id): ?array
 
 function adminReleaseStaffAssignments(PDO $pdo, int $id): void
 {
+    // Also cover membership rows created before the explicit restriction was introduced.
+    $pdo->prepare('UPDATE cms_blogs SET team_restricted = 1
+        WHERE team_restricted = 0 AND id IN (SELECT blog_id FROM cms_blog_members WHERE user_id = ?)')->execute([$id]);
     $pdo->prepare('DELETE FROM cms_blog_members WHERE user_id = ?')->execute([$id]);
     $pdo->prepare('DELETE FROM cms_content_locks WHERE user_id = ?')->execute([$id]);
     $pdo->prepare('UPDATE cms_form_submissions SET assigned_user_id = NULL WHERE assigned_user_id = ?')->execute([$id]);

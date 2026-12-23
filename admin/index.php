@@ -537,6 +537,10 @@ if (isSuperAdmin()) {
 }
 
 adminHeader('Přehled', $pendingReviewTotal);
+if (!empty($_SESSION['blog_team_access_ended'])) {
+    unset($_SESSION['blog_team_access_ended']);
+    echo '<p class="success" role="status">Tým blogu byl uložen. Tento tým už nespravujete.</p>';
+}
 ?>
 
 <p>

@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/layout.php';
+require_once dirname(__DIR__) . '/lib/blog_teams.php';
 requireCapability('import_export_manage', 'Přístup odepřen. Pro import a export dat nemáte potřebné oprávnění.');
 
 $errors  = [];
@@ -158,10 +159,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 // Blogy
                 if (!empty($data['blogs']) && is_array($data['blogs'])) {
+                    $legacyTeams = [];
+                    foreach (is_array($data['blog_members'] ?? null) ? $data['blog_members'] : [] as $membership) {
+                        $legacyBlogId = (int)($membership['blog_id'] ?? 0);
+                        if ($legacyBlogId > 0) {
+                            $legacyTeams[$legacyBlogId] = true;
+                        }
+                    }
                     $ins = $pdo->prepare(
                         "INSERT IGNORE INTO cms_blogs
                          (id, name, slug, description, intro_content, logo_file, logo_alt_text, meta_title, meta_description,
-                          rss_subtitle, comments_default, feed_item_limit, sort_order, show_in_nav, created_by_user_id, created_at, updated_at)
+                          rss_subtitle, comments_default, feed_item_limit, sort_order, show_in_nav, team_restricted, created_at, updated_at)
                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
                     );
                     foreach ($data['blogs'] as $row) {
@@ -178,35 +186,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             max(1, min(100, (int)($row['feed_item_limit'] ?? 20))),
                             (int)($row['sort_order'] ?? 0),
                             (int)($row['show_in_nav'] ?? 1),
-                            !empty($row['created_by_user_id']) ? (int)$row['created_by_user_id'] : null,
+                            (int)importedBlogRestricted($row, $legacyTeams),
                             $row['created_at'] ?? date('Y-m-d H:i:s'),
                             $row['updated_at'] ?? ($row['created_at'] ?? date('Y-m-d H:i:s')),
                         ]);
                     }
-                    $summary[] = 'Blogy importovány.';
-                }
-
-                if (!empty($data['blog_members']) && is_array($data['blog_members'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_blog_members (blog_id, user_id, member_role, created_at)
-                         VALUES (?,?,?,?)"
-                    );
-                    foreach ($data['blog_members'] as $row) {
-                        $userId = (int)($row['user_id'] ?? 0);
-                        if ($userId <= 0) {
-                            continue;
-                        }
-                        $memberRole = in_array((string)($row['member_role'] ?? ''), ['author', 'manager'], true)
-                            ? (string)$row['member_role']
-                            : 'author';
-                        $ins->execute([
-                            max(1, (int)($row['blog_id'] ?? 1)),
-                            $userId,
-                            $memberRole,
-                            $row['created_at'] ?? date('Y-m-d H:i:s'),
-                        ]);
-                    }
-                    $summary[] = 'Členové týmů blogů importováni.';
+                    $summary[] = 'Blogy importovány. U nových blogů zkontrolujte tým a zakladatele. Původní čísla účtů se nepřiřazují.';
                 }
 
                 if (!empty($data['blog_slug_redirects']) && is_array($data['blog_slug_redirects'])) {
@@ -2591,6 +2576,7 @@ adminHeader('Import / Export dat');
     <legend>Kontrola před importem</legend>
     <p id="json-import-review-help" class="field-help">
       Import přidá obsah, metadata a nastavení z JSON exportu do databáze. Existující záznamy se stejným ID se přeskočí, nové záznamy a povolená nastavení se uloží.
+      Nové blogy si zachovají omezení zápisu. Tým a zakladatele přiřaďte ručně, protože uživatelské účty se nepřenášejí.
     </p>
     <label for="confirm_json_import" class="admin-checkbox-label">
       <input type="checkbox" id="confirm_json_import" name="confirm_json_import" value="1" required

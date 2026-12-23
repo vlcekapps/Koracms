@@ -34,6 +34,8 @@ $directory = new class ('sqlite::memory:') extends PDO {
 $directory->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $directory->exec("CREATE TABLE cms_users (id INTEGER, role TEXT, is_superadmin INTEGER, author_avatar TEXT);
     INSERT INTO cms_users VALUES (3,'editor',0,'');
+    CREATE TABLE cms_blogs (id INTEGER, team_restricted INTEGER);
+    INSERT INTO cms_blogs VALUES (1,0);
     CREATE TABLE cms_blog_members (user_id INTEGER, blog_id INTEGER, member_role TEXT);
     INSERT INTO cms_blog_members VALUES (3,1,'author');
     CREATE TABLE cms_admin_shortcuts (user_id INTEGER);
@@ -55,6 +57,7 @@ try {
     $check(str_contains($e->getMessage(), 'fixture rejection'), 'Only the final write should fail.');
 }
 $check(!$directory->inTransaction(), 'Failed deletion must roll back.');
+$check((int)$directory->query('SELECT team_restricted FROM cms_blogs')->fetchColumn() === 0, 'Restriction rolled back with the account.');
 foreach (['cms_users' => 'id', 'cms_blog_members' => 'user_id', 'cms_admin_shortcuts' => 'user_id',
     'cms_content_locks' => 'user_id', 'cms_form_submissions' => 'assigned_user_id', 'cms_shop_orders' => 'user_id',
     'cms_res_bookings' => 'user_id'] as $table => $column) {
@@ -62,6 +65,7 @@ foreach (['cms_users' => 'id', 'cms_blog_members' => 'user_id', 'cms_admin_short
 }
 $directory->exec('DROP TRIGGER reject_delete');
 $check(adminDeleteReviewedAccount($directory, 3, $review)['error'] === '', 'Retry after rollback must succeed.');
+$check((int)$directory->query('SELECT team_restricted FROM cms_blogs')->fetchColumn() === 1, 'Last account removal must not reopen a blog.');
 $check((int)$directory->query('SELECT COUNT(*) FROM cms_shop_orders WHERE user_id IS NULL')->fetchColumn() === 1, 'Orders are detached, not removed.');
 unset($directory);
 

@@ -1,5 +1,19 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Týmy blogů a přístup autorů, 2026-12-23
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-228 | P1 | Odebrání posledního člena včetně zrušení účtu otevřelo zápis ostatním autorům. | Trvalé omezení blogu nezávislé na počtu členů. Výslovné otevření globálním správcem. Shodné podmínky výpisu, palety a úprav. |
+| RC2-229 | P1 | Kontrola týmu nerozlišila shodné týmy dvou blogů. Po konfliktu mohl starý návrh získat nové potvrzení stavu. | Kontrola blogu, členství i účtů při zobrazení a pod zámkem při uložení. Stejná ochrana pro jednorázovou volbu zakladatele. |
+| RC2-230 | P1 | Import bez uživatelských účtů mohl přiřadit roli či zakladatelství podle shody čísel účtů. | Přenos omezení bez dosazování místních identit. Starší exporty s členy se interpretují jako omezené blogy. |
+| RC2-231 | P1 | Neúplný formulář mohl odebrat členy, přepis celého týmu měnil i původní data přiřazení. | Kontrola rolí a úplnosti, zápis jen změněných řádků v transakci. |
+| RC2-232 | P2 | Místní správce viděl cizí přiřazení a kontaktní údaje. Přehled blogů mohl vypsat e-mail zakladatele místo jména. | Samostatná kontrola práv ke správě týmů a účtů v přehledu i detailu. Neoprávněný výběr blogu se odmítne. |
+| RC2-233 | P2 | U shodných jmen a prázdného týmu nebylo jasné, koho a jak se změna týká. | Jednoznačné názvy ovladačů, stav zápisu, oddělené potvrzení rozšíření přístupu a chyby u voleb. |
+| RC2-234 | P2 | Po odebrání vlastní správcovské role mohl následovat zákaz přístupu místo potvrzení. | Návrat na nástěnku se zprávou o úspěchu. |
+
+Důkazy: `build/unit_tests.php`, `build/rc_session_security_selftest.php`, `build/rc_blog_teams_http.php`, `build/http_integration.php`, `build/schema_parity_audit.php`, `build/runtime_audit.php`, [ACR Blog](accessibility/modules/blog.md). Nová část migrace ověřena i opakovaně na dočasných tabulkách. Původní omezení blogu, který už před migrací neměl členy, nelze zpětně odvodit.
+
 ## Widgety, pořadí blogů a editory, 2026-12-23
 
 | ID | Priorita | Nález | Oprava |

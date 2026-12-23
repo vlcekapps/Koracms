@@ -221,6 +221,8 @@ RC2-167 (2.4.1, 2.4.3, 2.4.7): ve výchozí šabloně, administraci, přihláše
 
 ## Kontakt a zpracování zpráv (2026-12-22)
 
+RC2-228 až RC2-234: [Tým blogu](modules/blog.md) doplňuje důkazy k 1.3.1, 2.4.6, 3.3.1 až 3.3.4 a 4.1.2. Názvy ovladačů, kontrola změn a oddělená potvrzení jsou pokryty v kódu a HTTP sadě. Čtení chyb a navigace při zvětšení čekají na ruční ověření.
+
 RC2-220 až RC2-227: [Widgety a blogy](modules/widgets.md) doplňují dílčí důkazy k 1.3.1, 1.4.3, 1.4.10, 1.4.11, 2.1.1, 2.1.2, 2.4.3, 2.4.4, 2.5.7, 3.3.1 až 3.3.4, 4.1.2 a 4.1.3. Ruční přijetí zůstává otevřené.
 
 RC2-214 až RC2-219: [Navigace](modules/navigation.md) doplňuje důkazy k 1.3.1, 1.4.3, 1.4.10, 2.1.1, 2.4.3, 2.4.4, 2.5.7, 3.2.3, 3.3.1 až 3.3.4, 4.1.2 a 4.1.3. Testy pokrývají náhled pořadí, souběh, chyby a simulaci klávesnice. Skutečné čtení a fokus je třeba ověřit ručně.
