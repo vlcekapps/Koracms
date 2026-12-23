@@ -965,6 +965,10 @@ require_once __DIR__ . '/lib/presentation.php';
 PHP,
     ];
     $shopFiles = validShopSchemaParityFixture();
+    $redirectTable = "CREATE TABLE IF NOT EXISTS cms_redirects (old_path VARCHAR(500) COLLATE utf8mb4_bin NOT NULL, UNIQUE KEY uq_redirects_old_path (old_path)) ENGINE=InnoDB;";
+    $files['install.php'] .= "\n" . $redirectTable;
+    $files['migrate.php'] .= "\n" . $redirectTable . "\n" . 'upgradeRedirectIndex($pdo);';
+    $files['lib/redirect_schema.php'] = 'ALTER TABLE cms_redirects DROP INDEX uq_redirects_old_path, ADD UNIQUE KEY uq_redirects_old_path (old_path);';
     $files['install.php'] .= "\n" . $shopFiles['install.php'];
     $files['migrate.php'] .= "\n" . $shopFiles['migrate.php'];
     $files['lib/shop.php'] = $shopFiles['lib/shop.php'];
@@ -1168,6 +1172,10 @@ if (!is_file($schemaParityAuditPath)) {
 $validFiles = validSchemaParityFixture();
 
 assertSchemaParityAuditPasses('Clean schema parity fixture', $validFiles);
+
+$legacyRedirects = $validFiles;
+$legacyRedirects['install.php'] = str_replace('uq_redirects_old_path (old_path)', 'uq_redirects_old_path (old_path(191))', $legacyRedirects['install.php']);
+assertSchemaParityAuditFails('Legacy redirect prefix index', $legacyRedirects, 'must distinguish full redirect paths');
 
 $shopTables = validShopSchemaParityTables();
 if (count($shopTables) !== 10) {

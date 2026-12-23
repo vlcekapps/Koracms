@@ -221,6 +221,8 @@ RC2-167 (2.4.1, 2.4.3, 2.4.7): ve výchozí šabloně, administraci, přihláše
 
 ## Kontakt a zpracování zpráv (2026-12-22)
 
+RC2-209 až RC2-213: [Přesměrování](modules/redirects.md) doplňují dílčí důkazy k 1.3.1, 2.4.4, 2.4.6, 3.3.1 až 3.3.4 a 4.1.2. HTTP test kontroluje filtr, názvy odkazů, zachování hodnot a odmítnutí zastaralé akce. Fokus a čtení při zvětšení čekají na ruční ověření.
+
 RC2-204 až RC2-208: [Galerie](modules/gallery.md) doplňuje podklady k 1.3.1, 2.4.4, 2.4.6, 3.3.1, 3.3.3 a 4.1.2. HTTP scénář `rc_gallery_navigation_http` ověřuje návraty podle výběru, jmenovité odkazy, kontext řazení a vazbu chyby na výběr souborů. Čtení ve čtečce a přiblížení zbývá ověřit ručně.
 
 RC2-199 až RC2-203: [Správa účtů](modules/accounts.md) doplňuje podklady k 1.3.1, 2.4.4, 2.4.6, 3.3.1, 3.3.3, 3.3.4, 4.1.2 a 4.1.3. HTTP kontroluje pojmenované hledání, akce účtu, návrat, změnu dat v jiné kartě a odmítnutí smazání. Skutečné čtení hlášek a ovládání klávesnicí zůstává k ručnímu ověření.

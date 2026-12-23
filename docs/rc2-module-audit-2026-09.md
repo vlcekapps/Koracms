@@ -1,5 +1,17 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Přesměrování, 2026-12-23
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-209 | P1 | Unikátní index porovnával jen 191 znaků. Automatický zápis mohl změnit cíl jiné dlouhé adresy. | Úplný index s rozlišením velikosti písmen v instalaci a migraci, aktualizace jen po shodě celé cesty. |
+| RC2-210 | P1 | Pravidla ignorovala parametry a mohla přerušit POST. | Přesná shoda před obecnou, veřejné GET a HEAD, počítání pouze GET a vynechání citlivých cest. |
+| RC2-211 | P1 | Návrat na starý slug mohl vytvořit cyklus. | Převod dřívějších trvalých odkazů, kontrola řetězce při editaci i při čtení. |
+| RC2-212 | P1 | Ze staré karty šlo změnit nebo odstranit již upravené pravidlo. | Kontrola údajů pod zámkem bez počítadla, potvrzení konkrétního smazání, v záznamu akce ID a stav místo adres. |
+| RC2-213 | P2 | Nepřehledný seznam s formulářem pro každý řádek a ztráta kontextu editace při chybě. | Hledání, typ, stránkování, jeden editor, názvy akcí podle adresy a chyby u polí. |
+
+[Důkazy a ruční zkoušky](accessibility/modules/redirects.md). Po záloze spustit `migrate.php`. Pravidla jsou provozní data konkrétní instalace, formát přenosu obsahu se nemění.
+
 ## Galerie, 2026-12-22
 
 | ID | Priorita | Nález | Oprava |

@@ -270,6 +270,22 @@ assert_equals('/subscribe.php', safePublicReturnTarget('/reservations/cancel_boo
 
 test_section('storedRedirectTarget()');
 
+assert_equals('/page.php?slug=ClAnek', redirectSourcePath('/page.php?slug=ClAnek'), 'Redirect preserves full query, including case');
+assert_equals('/článek?tag=a%2Bb', redirectSourcePath('/%C4%8Dl%C3%A1nek?tag=a%2Bb'), 'Decode path UTF-8 but not query');
+assert_equals('/a%3Fb', redirectSourcePath('/a%3fb'), 'Escaped question mark does not start query');
+assert_equals('/a%2Fb', redirectSourcePath('/a%2fb'), 'Escaped slash does not change hierarchy');
+assert_equals('', redirectSourcePath('/a#b'), 'Fragment cannot identify an incoming request');
+assert_equals('', redirectSourcePath('/admin/settings.php?tab=x'), 'Admin excluded from redirects');
+assert_equals('', redirectSourcePath('/reset_password.php?token=x'), 'Email action excluded from redirects');
+assert_equals('', redirectSourcePath('/shop/invoice.php'), 'Order documents excluded from redirects');
+assert_equals('', storedRedirectTarget('/a/%2e%2e/b'), 'Do not store dot segments');
+assert_equals('', internalRedirectTarget('/\\other'), 'Internal paths use URL separators');
+assert_equals('', storedRedirectTarget('http://other\\path'), 'Reject ambiguous external path');
+$redirectSample = ['id' => 1, 'old_path' => '/a', 'new_path' => '/b', 'status_code' => 302];
+assert_equals(redirectRuleReview($redirectSample), redirectRuleReview(['id' => '1', 'status_code' => '302', 'hit_count' => 9] + $redirectSample), 'Visits do not invalidate review');
+assert_true(redirectRuleReview($redirectSample) !== redirectRuleReview(['new_path' => '/c'] + $redirectSample), 'Target changes invalidate review');
+unset($redirectSample);
+
 assert_equals('/nova-stranka', storedRedirectTarget('/nova-stranka'), 'stored redirect accepts internal path');
 assert_equals('https://example.com/nova-stranka', storedRedirectTarget('https://example.com/nova-stranka'), 'stored redirect accepts https URL');
 assert_equals('http://example.com/nova-stranka', storedRedirectTarget('http://example.com/nova-stranka'), 'stored redirect accepts http URL');

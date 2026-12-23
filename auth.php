@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/lib/session_security.php';
+require_once __DIR__ . '/lib/redirects.php';
 
 function isSocialPreviewCrawler(): bool
 {
@@ -404,16 +405,16 @@ if ($isSocialPreviewCrawler) {
 
 // ── 301/302 přesměrování z tabulky cms_redirects ─────────────────────────────
 (function () {
-    $requestPath = rawurldecode(parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?? '/');
-    if (str_starts_with($requestPath, BASE_URL . '/admin/')) {
+    if (!in_array($_SERVER['REQUEST_METHOD'] ?? '', ['GET', 'HEAD'], true)) {
+        return;
+    }
+    $requestPath = redirectSourcePath((string)($_SERVER['REQUEST_URI'] ?? ''));
+    if ($requestPath === '') {
         return;
     }
     try {
-        $stmt = db_connect()->prepare(
-            "SELECT id, new_path, status_code FROM cms_redirects WHERE old_path = ? LIMIT 1"
-        );
-        $stmt->execute([$requestPath]);
-        $redirect = $stmt->fetch();
+        $pdo = db_connect();
+        $redirect = findPathRedirect($pdo, $requestPath);
         if ($redirect) {
             $redirectTarget = storedRedirectTarget((string)($redirect['new_path'] ?? ''), '');
             if ($redirectTarget === '') {
@@ -425,10 +426,15 @@ if ($isSocialPreviewCrawler) {
                 return;
             }
 
+            if (redirectChainBlocked($pdo, (string)$redirect['old_path'], $redirectTarget)) {
+                return;
+            }
             $statusCode = in_array((int)($redirect['status_code'] ?? 301), [301, 302], true)
                 ? (int)$redirect['status_code']
                 : 301;
-            db_connect()->prepare("UPDATE cms_redirects SET hit_count = hit_count + 1 WHERE id = ?")->execute([$redirect['id']]);
+            if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+                $pdo->prepare("UPDATE cms_redirects SET hit_count = hit_count + 1 WHERE id = ?")->execute([$redirect['id']]);
+            }
             header('Location: ' . $redirectTarget, true, $statusCode);
             exit;
         }
@@ -1033,7 +1039,7 @@ function currentUserContactDefaults(?PDO $pdo = null): array
 function internalRedirectTarget(string $target, string $default = ''): string
 {
     $target = trim(str_replace(["\r", "\n"], '', $target));
-    if ($target === '') {
+    if ($target === '' || str_contains(explode('?', explode('#', $target, 2)[0], 2)[0], '\\')) {
         return $default;
     }
 
@@ -1085,12 +1091,11 @@ function safePublicReturnTarget(string $target, string $default = ''): string
  */
 function storedRedirectTarget(string $target, string $default = ''): string
 {
-    $target = trim($target);
-    if ($target === '') {
+    if (preg_match('/[\x00-\x1F\x7F]/', $target) || str_contains($target, '\\')) {
         return $default;
     }
-
-    if (preg_match('/[\x00-\x1F\x7F]/', $target)) {
+    $target = trim($target);
+    if ($target === '' || str_contains($target, ' ')) {
         return $default;
     }
 
@@ -1100,6 +1105,9 @@ function storedRedirectTarget(string $target, string $default = ''): string
     }
 
     if (!isset($parts['scheme']) && !isset($parts['host'])) {
+        if (preg_match('~(?:^|/)\.{1,2}(?:/|$)~', rawurldecode((string)($parts['path'] ?? '')))) {
+            return $default;
+        }
         return internalRedirectTarget($target, $default);
     }
 

@@ -1664,11 +1664,13 @@ Výchozí 429 odpověď při překročení limitu posílá `Retry-After`, explic
 
 Návrat po administrátorském přihlášení zachovává původně otevřenou stránku jen tehdy, když jde o bezpečný interní cíl v administraci nebo `migrate.php`. Cíle mimo administraci, externí URL, protocol-relative adresy a návrat zpět na `admin/login.php` nebo `admin/login_2fa.php` se ignorují a uživatel skončí na dashboardu. Tuto ochranu hlídají unit testy i runtime audit, aby se login flow nestal otevřeným redirectem.
 
-Správa `301/302` přesměrování dovoluje jako starou adresu jen interní cestu webu. Nová adresa může být interní cesta nebo úplná `http://` či `https://` URL, ale CMS odmítá nebezpečná schémata, protocol-relative URL, CRLF znaky a adresy s přihlašovacími údaji; stejná validace platí i pro automatické redirecty při změně slugů.
+V **Přesměrováních** vyhledejte část staré nebo nové adresy, případně omezte seznam na trvalá (301) nebo dočasná (302) pravidla. Přehled nabízí 25 řádků na stránku. Odkaz **Upravit** otevře vybrané pravidlo ve formuláři nad seznamem. Chybnou hodnotu opravte přímo u označeného pole. **Zrušit úpravu** vrátí přehled se stejnými filtry.
 
-Řádková editace existujících přesměrování v tabulce používá skutečné skryté popisky polí (`label` + `id`) místo samotných `aria-label`, takže čtečka obrazovky oznamuje starou cestu, novou cestu a typ přesměrování stejně spolehlivě jako v hlavním formuláři.
+Stará cesta musí být interní, bez domény a bez části za `#`. Rozlišujte velikost písmen. Například `/cenik?rok=2025` má přednost před `/cenik` jen při přesné shodě parametrů včetně pořadí a kódování. Na `/cenik?rok=2024` se použije obecné pravidlo `/cenik`, pokud existuje. K cíli se žádné parametry návštěvníka automaticky nepřipojují. Do pravidel nezadávejte soukromé údaje ani jednorázové odkazy.
 
-Řádkové smazání přesměrování je POST akce s vlastním review textem. Správce musí zaškrtnout potvrzení u konkrétního redirectu; server bez něj požadavek odmítne s textovým alertem a field-level chybou, aniž smaže záznam nebo zapíše audit log.
+Cílem může být interní cesta nebo úplná adresa `http://` či `https://` bez přihlašovacích údajů. Zadejte pokud možno konečnou adresu. CMS kontroluje návaznost místních pravidel bez kontaktování cizích serverů. Přesměrování se provádí při čtení veřejných stránek (GET, HEAD), nikoli při odesílání formulářů metodou POST, ve správě nebo u chráněných systémových cest. Počet přístupů zvyšuje jen GET.
+
+Smazání potvrďte u konkrétního řádku až po kontrole obou adres. Pokud se mezitím změnila cesta, cíl nebo typ, úpravu ani smazání nelze dokončit ze staré karty. Zkontrolujte aktuální pravidlo a zopakujte akci. Běžné přístupy návštěvníků úpravu nezablokují.
 
 Koš v administraci funguje jako review krok před nevratným odstraněním. Běžné mazání přesune obsah do koše, trvalé smazání v koši zobrazuje typ, název a datum smazání v řádku, vyžaduje samostatné potvrzení checkboxem u konkrétní položky a server odmítne purge bez tohoto potvrzení. Chybějící potvrzení se vrátí na konkrétní položku s textovým alertem, `aria-invalid` a field-level chybou u checkboxu. HTTP integrace zároveň ověřuje, že nepotvrzené trvalé smazání položku neodstraní, nezapíše audit log a potvrzené smazání projde s PRG stavem.
 

@@ -250,6 +250,8 @@ http://vas-web.cz/migrate.php
 
 Přihlaste se jako superadmin. Migrace doplní nové tabulky, sloupce a výchozí nastavení bez přepisu existujících dat. Čerstvá instalace přes `install.php` má aktuální schéma a `migrate.php` po ní není potřeba.
 
+**Přesměrování:** po záloze spusťte migraci i na existujícím webu. V `cms_redirects` se jedním krokem nahradí index prvních 191 znaků indexem celé staré adresy (do 500 znaků). Zůstanou cíle i počty přístupů. Zkontrolujte varianty adres s odlišnou velikostí písmen a pravidla s parametry: přesná shoda včetně parametrů má přednost před samotnou cestou. Přehled v administraci nově podporuje hledání, filtr 301/302 a stránkování.
+
 ### 3. Smažte `migrate.php`
 
 Po dokončení migrace soubor odstraňte.

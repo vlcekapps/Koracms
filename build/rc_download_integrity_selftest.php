@@ -19,11 +19,7 @@ final class FixtureDatabase extends PDO
 
     public function prepare(string $query, array $options = []): \PDOStatement|false
     {
-        $query = str_replace(
-            'ON DUPLICATE KEY UPDATE new_path = VALUES(new_path), status_code = VALUES(status_code)',
-            'ON CONFLICT(old_path) DO UPDATE SET new_path = excluded.new_path, status_code = excluded.status_code',
-            $query
-        );
+        $query = str_replace(' FOR UPDATE', '', $query);
         return parent::prepare($query, $options);
     }
 

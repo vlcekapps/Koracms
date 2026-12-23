@@ -1613,13 +1613,13 @@ $tables = [
 
     'cms_redirects' => "CREATE TABLE IF NOT EXISTS cms_redirects (
         id          INT          NOT NULL AUTO_INCREMENT PRIMARY KEY,
-        old_path    VARCHAR(500) NOT NULL,
+        old_path    VARCHAR(500) COLLATE utf8mb4_bin NOT NULL,
         new_path    VARCHAR(500) NOT NULL,
         status_code SMALLINT     NOT NULL DEFAULT 301,
         hit_count   INT          NOT NULL DEFAULT 0,
         created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        UNIQUE KEY uq_redirects_old_path (old_path(191))
-    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4",
+        UNIQUE KEY uq_redirects_old_path (old_path)
+    ) ENGINE=InnoDB ROW_FORMAT=DYNAMIC DEFAULT CHARSET=utf8mb4",
 
     'cms_content_locks' => "CREATE TABLE IF NOT EXISTS cms_content_locks (
         id          INT          NOT NULL AUTO_INCREMENT PRIMARY KEY,
@@ -4081,6 +4081,16 @@ $indexExists = static function (string $tableName, string $indexName) use ($pdo)
     $stmt->execute([$tableName, $indexName]);
     return (int)$stmt->fetchColumn() > 0;
 };
+
+require_once __DIR__ . '/lib/redirect_schema.php';
+
+try {
+    if (upgradeRedirectIndex($pdo)) {
+        $log[] = 'Přesměrování rozlišují celé staré adresy včetně velikosti písmen.';
+    }
+} catch (\PDOException $e) {
+    $log[] = 'CHYBA: Index cest přesměrování: ' . h($e->getMessage());
+}
 
 try {
     if (!$indexExists('cms_rate_limit', 'idx_rate_limit_expires_at')) {

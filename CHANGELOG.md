@@ -13,6 +13,9 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- **Přesměrování:** přesná adresa s parametry má přednost před obecnou cestou. Pravidla už neodvádějí odeslané POST formuláře, kontrolují místní smyčky a při návratu na starý slug zachovají starší trvalé odkazy. Po záloze spusťte `migrate.php`: nový index rozliší celé staré adresy včetně velikosti písmen.
+- **Správa přesměrování:** vyhledávání, filtr 301/302 a stránkování nahrazují jediný dlouhý výpis. Při opravě chyb zůstává otevřené upravované pravidlo. Změnu ani smazání nelze potvrdit nad mezitím změněnými údaji.
+
 - Galerie při procházení fotografií dodržuje výsledky hledání a vrací čtenáře na správnou stránku alba. Odkaz na licenci se zobrazí i bez samostatného názvu.
 - Správa fotografií zachovává filtry a stránku při editaci, rozlišuje akce jednotlivých snímků a chrání pořadí i úpravy před přepsáním ze staré karty. Starší texty konceptu lze porovnat bez změny formuláře. Přesuny fungují i mezi stránkami úplného pořadí.
 - Při částečném nahrání Galerie označí neuložené soubory. U velmi úzkých fotografií už nevzniká miniatura s nulovým rozměrem.

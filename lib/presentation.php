@@ -7626,22 +7626,6 @@ function notifyBoardSubscribers(PDO $pdo, array $document): int
 /** Both paths come from articlePublicPath(), within the article write transaction. */
 function moveArticleRedirect(PDO $pdo, string $oldPath, string $newPath): void
 {
-    if ($oldPath === $newPath) {
-        return;
-    }
-
-    // Undo an earlier move back to this URL, but never silently remove an unrelated redirect.
-    $target = $pdo->prepare('SELECT id, new_path, status_code FROM cms_redirects WHERE old_path = ? FOR UPDATE');
-    $target->execute([$newPath]);
-    $redirect = $target->fetch();
-    if ($redirect) {
-        if ($redirect['new_path'] !== $oldPath || (int)$redirect['status_code'] !== 301) {
-            throw new DomainException('article_redirect_conflict');
-        }
-        $pdo->prepare('DELETE FROM cms_redirects WHERE id = ?')->execute([$redirect['id']]);
-    }
-    // Keep previous permanent aliases pointing directly to the new canonical address.
-    $pdo->prepare('UPDATE cms_redirects SET new_path = ? WHERE new_path = ? AND status_code = 301')->execute([$newPath, $oldPath]);
     upsertPathRedirect($pdo, $oldPath, $newPath, 301, true);
 }
 
@@ -7652,24 +7636,53 @@ function upsertPathRedirect(PDO $pdo, string $oldPath, string $newPath, int $sta
     if ($oldPath === '' || $newPath === '' || $oldPath === $newPath) {
         return;
     }
-
+    $statusCode = in_array($statusCode, [301, 302], true) ? $statusCode : 301;
+    $ownsTransaction = !$pdo->inTransaction();
     try {
-        $stmt = $pdo->prepare(
-            "INSERT INTO cms_redirects (old_path, new_path, status_code)
-             VALUES (?, ?, ?)
-             ON DUPLICATE KEY UPDATE new_path = VALUES(new_path), status_code = VALUES(status_code)"
-        );
-        $stmt->execute([$oldPath, $newPath, in_array($statusCode, [301, 302], true) ? $statusCode : 301]);
-    } catch (\PDOException $e) {
-        koraLog('warning', 'path redirect save failed', [
-            'old_path_hash' => hash('sha256', $oldPath),
-            'new_path_hash' => hash('sha256', $newPath),
-            'status_code' => in_array($statusCode, [301, 302], true) ? $statusCode : 301,
-            'exception' => $e,
-        ]);
-        if ($requireSuccess) {
+        if (mb_strlen($oldPath) > 500 || mb_strlen($newPath) > 500) {
+            throw new \LengthException('Redirect too long');
+        }
+        if ($ownsTransaction) {
+            $pdo->beginTransaction();
+        }
+        // Never update a different row on a legacy 191-character prefix collision.
+        $lookup = $pdo->prepare('SELECT old_path, new_path, status_code FROM cms_redirects WHERE old_path = ? FOR UPDATE');
+        $lookup->execute([$oldPath]);
+        $previous = $lookup->fetch(PDO::FETCH_ASSOC);
+        if ($previous && $previous['old_path'] !== $oldPath) {
+            throw new \DomainException('article_redirect_conflict');
+        }
+        if ($statusCode === 301 && $newPath[0] === '/') {
+            $lookup->execute([$newPath]);
+            $reverse = $lookup->fetch(PDO::FETCH_ASSOC);
+            if ($reverse) {
+                if ($reverse['old_path'] !== $newPath || $reverse['new_path'] !== $oldPath || (int)$reverse['status_code'] !== 301) {
+                    throw new \DomainException('article_redirect_conflict');
+                }
+                $pdo->prepare('DELETE FROM cms_redirects WHERE old_path = ?')->execute([$newPath]);
+            }
+            // Keep earlier aliases pointing at the canonical URL, not at an intermediate hop.
+            $pdo->prepare('UPDATE cms_redirects SET new_path = ? WHERE HEX(new_path) = HEX(?) AND status_code = 301')
+                ->execute([$newPath, $oldPath]);
+        }
+        if ($previous) {
+            $pdo->prepare('UPDATE cms_redirects SET new_path = ?, status_code = ? WHERE old_path = ?')
+                ->execute([$newPath, $statusCode, $oldPath]);
+        } else {
+            $pdo->prepare('INSERT INTO cms_redirects (old_path, new_path, status_code) VALUES (?, ?, ?)')
+                ->execute([$oldPath, $newPath, $statusCode]);
+        }
+        if ($ownsTransaction) {
+            $pdo->commit();
+        }
+    } catch (\Throwable $e) {
+        if ($ownsTransaction && $pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        if (!$ownsTransaction || $requireSuccess) {
             throw $e;
         }
+        koraLog('warning', 'path redirect save failed', ['exception_class' => get_class($e)]);
     }
 }
 
@@ -7681,7 +7694,7 @@ function deleteRedirectsTargetingPath(PDO $pdo, string $targetPath, bool $requir
     }
 
     try {
-        $pdo->prepare("DELETE FROM cms_redirects WHERE new_path = ?")->execute([$targetPath]);
+        $pdo->prepare("DELETE FROM cms_redirects WHERE HEX(new_path) = HEX(?)")->execute([$targetPath]);
     } catch (\PDOException $e) {
         koraLog('warning', 'path redirect cleanup failed', [
             'target_path_hash' => hash('sha256', $targetPath),

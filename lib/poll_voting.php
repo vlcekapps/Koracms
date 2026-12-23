@@ -97,7 +97,7 @@ function pollDeletePermanently(PDO $pdo, int $pollId, bool $onlyDeleted = true):
             $pdo->prepare('DELETE FROM ' . $table . ' WHERE poll_id = ?')->execute([$pollId]);
         }
         $pdo->prepare("DELETE FROM cms_revisions WHERE entity_type = 'poll' AND entity_id = ?")->execute([$pollId]);
-        $pdo->prepare('DELETE FROM cms_redirects WHERE new_path = ?')->execute([pollPublicPath($poll)]);
+        $pdo->prepare('DELETE FROM cms_redirects WHERE HEX(new_path) = HEX(?)')->execute([pollPublicPath($poll)]);
         $pdo->prepare('DELETE FROM cms_polls WHERE id = ?')->execute([$pollId]);
         $pdo->commit();
         return true;

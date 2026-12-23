@@ -100,6 +100,7 @@ function schemaParityRequire(bool $condition, string $message, array &$issues): 
 
 $installSource = schemaParityReadFile($projectRoot, 'install.php', $issues);
 $migrateSource = schemaParityReadFile($projectRoot, 'migrate.php', $issues);
+$redirectSchema = schemaParityReadFile($projectRoot, 'lib/redirect_schema.php', $issues);
 $blogIndexSource = schemaParityReadFile($projectRoot, 'blog/index.php', $issues);
 $blogPageSource = schemaParityReadFile($projectRoot, 'blog/page.php', $issues);
 $contentReferenceSearchSource = schemaParityReadFile($projectRoot, 'admin/content_reference_search.php', $issues);
@@ -960,6 +961,21 @@ foreach ($appmarketSchemaSources as $sourceName => $source) {
     }
 }
 
+foreach (['install.php' => $installSource, 'migrate.php' => $migrateSource] as $sourceName => $source) {
+    schemaParityRequire(
+        schemaParityTableContains($source, 'cms_redirects', 'UNIQUE KEY uq_redirects_old_path (old_path)')
+        && schemaParityTableContains($source, 'cms_redirects', 'VARCHAR(500) COLLATE utf8mb4_bin NOT NULL'),
+        $sourceName . ' must distinguish full redirect paths, including case and query.',
+        $issues
+    );
+}
+schemaParityRequire(
+    str_contains($migrateSource, 'upgradeRedirectIndex($pdo)')
+    && str_contains($redirectSchema, 'DROP INDEX uq_redirects_old_path, ')
+    && str_contains($redirectSchema, 'ADD UNIQUE KEY uq_redirects_old_path (old_path)'),
+    'migrate.php must replace the legacy redirect prefix index.',
+    $issues
+);
 schemaParityRequire(
     schemaParityTableContains($installSource, 'cms_pages', 'UNIQUE KEY uq_pages_scope_slug (slug_scope_id, slug)')
     && !schemaParityTableContains($installSource, 'cms_pages', 'slug         VARCHAR(255) NOT NULL UNIQUE'),

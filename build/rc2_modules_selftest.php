@@ -447,9 +447,10 @@ try {
     same($xpath->query('//fieldset[@aria-describedby="poll-vote-error-message-1"]')->length, 1, 'Group references existing error');
     same($xpath->query('//*[@role="alert"]')->length, 1, 'Vote failure announced once');
     $testDb->exec('CREATE TABLE cms_revisions (entity_type TEXT, entity_id INTEGER)');
-    $testDb->exec('CREATE TABLE cms_redirects (new_path TEXT)');
+    $testDb->exec('CREATE TABLE cms_redirects (new_path TEXT COLLATE NOCASE)');
     $testDb->exec("INSERT INTO cms_revisions VALUES ('poll',1),('poll',2)");
-    $testDb->prepare('INSERT INTO cms_redirects VALUES (?)')->execute([pollPublicPath(['id' => 1, 'slug' => 'updated'])]);
+    $pollTarget = pollPublicPath(['id' => 1, 'slug' => 'updated']);
+    $testDb->prepare('INSERT INTO cms_redirects VALUES (?), (?)')->execute([$pollTarget, strtoupper($pollTarget)]);
     $testDb->exec("INSERT INTO cms_redirects VALUES ('/unrelated')");
     $pollSnapshot = static fn (): array => array_map(
         static fn (string $table): array => db_connect()->query('SELECT * FROM ' . $table)->fetchAll(),
@@ -478,6 +479,7 @@ try {
     }
     same((int)$testDb->query('SELECT COUNT(*) FROM cms_revisions WHERE entity_id=2')->fetchColumn(), 1, 'Unrelated history preserved');
     same((int)$testDb->query("SELECT COUNT(*) FROM cms_redirects WHERE new_path='/unrelated'")->fetchColumn(), 1, 'Unrelated redirect preserved');
+    same($testDb->query("SELECT new_path FROM cms_redirects WHERE new_path <> '/unrelated'")->fetchAll(PDO::FETCH_COLUMN), [strtoupper($pollTarget)], 'Only the exact redirect target is removed');
     $testDb->exec("INSERT INTO cms_polls (id,question,slug,status) VALUES (2,'Bulk','bulk','active')");
     same(pollDeletePermanently($testDb, 2, false), true, 'Explicit bulk purge accepts active poll');
 

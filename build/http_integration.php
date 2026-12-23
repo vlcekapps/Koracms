@@ -3654,7 +3654,7 @@ try {
         $redirectValidationResponse = postUrl(
             $baseUrl . BASE_URL . '/admin/redirects.php',
             array_merge(
-                ['csrf_token' => $redirectsValidationSession['csrf']],
+                ['csrf_token' => $redirectsValidationSession['csrf'], 'form_action' => 'save_redirect'],
                 (array)$redirectValidationSpec['post']
             ),
             $redirectsValidationSession['cookie'],
@@ -3692,7 +3692,8 @@ try {
         'cms_user_name' => 'HTTP Redirect Delete Admin',
         'cms_user_role' => 'admin',
     ], 'kora-http-redirect-delete-' . bin2hex(random_bytes(3)));
-    $redirectDeletePage = fetchUrl($baseUrl . BASE_URL . '/admin/redirects.php', $redirectDeleteSession['cookie'], 0);
+    $redirectDeleteList = BASE_URL . '/admin/redirects.php?q=' . rawurlencode($redirectDeleteOldPath);
+    $redirectDeletePage = fetchUrl($baseUrl . $redirectDeleteList, $redirectDeleteSession['cookie'], 0);
     $redirectDeleteCsrf = extractHiddenInputValue($redirectDeletePage['body'], 'csrf_token');
     $redirectDeleteConfirmField = 'confirm_redirect_delete_' . $redirectDeleteId;
     $redirectDeleteConfirmId = 'confirm-redirect-delete-' . $redirectDeleteId;
@@ -3712,7 +3713,7 @@ try {
 
     $redirectDeleteLogCountBefore = (int)$pdo->query("SELECT COUNT(*) FROM cms_log WHERE action = 'redirect_delete'")->fetchColumn();
     $redirectDeleteMissingConfirmResponse = postUrl(
-        $baseUrl . BASE_URL . '/admin/redirects.php',
+        $baseUrl . $redirectDeleteList,
         [
             'csrf_token' => $redirectDeleteCsrf,
             'form_action' => 'delete_redirect',
@@ -3741,9 +3742,10 @@ try {
         $redirectDeleteErrorPreventionIssues[] = 'nepotvrzené smazání přesměrování nevrátilo nový csrf_token pro opravené odeslání';
     } else {
         $redirectDeleteConfirmedResponse = postUrl(
-            $baseUrl . BASE_URL . '/admin/redirects.php',
+            $baseUrl . $redirectDeleteList,
             [
                 'csrf_token' => $redirectDeleteConfirmedCsrf,
+                'review_' . $redirectDeleteId => extractHiddenInputValue($redirectDeleteMissingConfirmResponse['body'], 'review_' . $redirectDeleteId),
                 'form_action' => 'delete_redirect',
                 'delete_id' => (string)$redirectDeleteId,
                 $redirectDeleteConfirmField => '1',
@@ -3754,9 +3756,9 @@ try {
         $redirectDeleteCountAfterConfirmedStmt = $pdo->prepare('SELECT COUNT(*) FROM cms_redirects WHERE id = ?');
         $redirectDeleteCountAfterConfirmedStmt->execute([$redirectDeleteId]);
         $redirectDeleteLogCountAfterConfirmed = (int)$pdo->query("SELECT COUNT(*) FROM cms_log WHERE action = 'redirect_delete'")->fetchColumn();
-        $redirectDeleteSuccessPage = fetchUrl($baseUrl . BASE_URL . '/admin/redirects.php?deleted=1', $redirectDeleteSession['cookie'], 0);
+        $redirectDeleteSuccessPage = fetchUrl($baseUrl . $redirectDeleteList . '&deleted=1', $redirectDeleteSession['cookie'], 0);
         if (httpIntegrationStatusCode($redirectDeleteConfirmedResponse) !== 302
-            || !responseHasLocationHeader($redirectDeleteConfirmedResponse['headers'], BASE_URL . '/admin/redirects.php?deleted=1', $baseUrl)
+            || !responseHasLocationHeader($redirectDeleteConfirmedResponse['headers'], $redirectDeleteList . '&deleted=1', $baseUrl)
             || !str_contains($redirectDeleteSuccessPage['body'], '<p class="success" role="status">Přesměrování smazáno.</p>')
             || (int)$redirectDeleteCountAfterConfirmedStmt->fetchColumn() !== 0
             || $redirectDeleteLogCountAfterConfirmed !== $redirectDeleteLogCountBefore + 1) {
@@ -3764,6 +3766,8 @@ try {
         }
     }
     httpIntegrationPrintResult('redirect_delete_error_prevention_http', $redirectDeleteErrorPreventionIssues, $failures);
+    require_once __DIR__ . '/rc_redirects_http.php';
+    httpIntegrationPrintResult('redirect_rules_http', rcRedirectRulesHttp($pdo, $baseUrl, $redirectDeleteSession['cookie']), $failures);
 
     $adminConsistentHelpIssues = [];
     $adminDashboardForHelp = fetchUrl($baseUrl . BASE_URL . '/admin/index.php', $adminSession['cookie'], 0);

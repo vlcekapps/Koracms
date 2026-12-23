@@ -1,10 +1,19 @@
 <?php
 require_once __DIR__ . '/layout.php';
 requireCapability('settings_manage', 'Přístup odepřen. Pro správu přesměrování nemáte potřebné oprávnění.');
+requireHttpMethods(['GET', 'HEAD', 'POST']);
 
 $pdo = db_connect();
+$base = BASE_URL . '/admin/redirects.php';
+$search = is_string($_GET['q'] ?? null) ? mb_substr(trim($_GET['q']), 0, 500) : '';
+$type = in_array($_GET['typ'] ?? null, ['301', '302'], true) ? (int)$_GET['typ'] : 0;
+$page = inputInt('get', 'strana') ?? 1;
+$filters = ['q' => $search, 'typ' => $type ?: null];
+$context = $filters + ['strana' => $page > 1 ? $page : null];
+$listUrl = internalRedirectTarget(appendUrlQuery($base, $context), $base);
+$editId = inputInt('get', 'edit');
 $success = '';
-$error   = '';
+$error = '';
 $redirectDeleteError = '';
 $redirectDeleteErrorId = null;
 $redirectDeleteErrorFields = [];
@@ -12,114 +21,167 @@ $redirectFieldErrors = [];
 $redirectFieldErrorMessages = [
     'old_path' => 'Zadejte interní cestu bez domény, která začíná jedním lomítkem, například /stara-stranka.',
     'new_path' => 'Zadejte interní cestu začínající lomítkem, nebo úplnou http/https adresu bez přihlašovacích údajů.',
+    'status_code' => 'Vyberte trvalé přesměrování 301 nebo dočasné 302.',
 ];
-$redirectForm = [
-    'old_path' => '',
-    'new_path' => '',
-    'status_code' => 301,
-];
-
-if (trim((string)($_GET['deleted'] ?? '')) === '1') {
-    $success = 'Přesměrování smazáno.';
-}
-
-$editId = inputInt('get', 'edit');
+$emptyForm = ['old_path' => '', 'new_path' => '', 'status_code' => 301];
+$redirectForm = $emptyForm;
+$review = '';
+$readRule = static function (int $id, bool $lock = false) use ($pdo): ?array {
+    $stmt = $pdo->prepare('SELECT id, old_path, new_path, status_code FROM cms_redirects WHERE id = ?' . ($lock ? ' FOR UPDATE' : ''));
+    $stmt->execute([$id]);
+    return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+};
+$staleMessage = 'Přesměrování se mezitím změnilo nebo už neexistuje. Nic se neuložilo. Zkontrolujte aktuální pravidlo v přehledu.';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verifyCsrf();
-    $formAction = trim((string)($_POST['form_action'] ?? 'save_redirect'));
-
+    $read = static fn (string $field): string => is_string($_POST[$field] ?? null) ? trim($_POST[$field], ' ') : '';
+    $formAction = $read('form_action');
+    $editId = null;
     if ($formAction === 'delete_redirect') {
         $deleteId = inputInt('post', 'delete_id');
-        $confirmFieldName = $deleteId !== null ? 'confirm_redirect_delete_' . $deleteId : 'confirm_redirect_delete';
-        $redirectDeleteConfirmed = isset($_POST[$confirmFieldName])
-            && (string)$_POST[$confirmFieldName] === '1';
-
+        $confirmFieldName = 'confirm_redirect_delete_' . $deleteId;
         if ($deleteId === null) {
-            $redirectDeleteError = 'Přesměrování nejde smazat, protože požadavek neobsahuje platný identifikátor. Obnovte stránku a zkuste akci znovu.';
+            $redirectDeleteError = 'Přesměrování nejde smazat bez platného identifikátoru. Obnovte přehled.';
+        } elseif (($_POST[$confirmFieldName] ?? null) !== '1') {
+            $redirectDeleteError = 'Přesměrování nejde smazat bez potvrzení kontroly dopadu. U pole Potvrzení smazání je konkrétní nápověda.';
+            $redirectDeleteErrorId = $deleteId;
+            $redirectDeleteErrorFields[] = $confirmFieldName;
         } else {
-            $redirectToDeleteStmt = $pdo->prepare('SELECT id, old_path, new_path, status_code FROM cms_redirects WHERE id = ?');
-            $redirectToDeleteStmt->execute([$deleteId]);
-            $redirectToDelete = $redirectToDeleteStmt->fetch();
-
-            if (!$redirectToDelete) {
-                $redirectDeleteError = 'Přesměrování už není dostupné. Obnovte stránku a zkontrolujte aktuální seznam.';
-            } elseif (!$redirectDeleteConfirmed) {
-                $redirectDeleteError = 'Přesměrování nejde smazat bez potvrzení kontroly dopadu. U pole Potvrzení smazání je konkrétní nápověda.';
-                $redirectDeleteErrorId = $deleteId;
-                $redirectDeleteErrorFields[] = $confirmFieldName;
-            } else {
-                $pdo->prepare('DELETE FROM cms_redirects WHERE id = ?')->execute([$deleteId]);
-                logAction(
-                    'redirect_delete',
-                    'id=' . $deleteId
-                    . ' old=' . (string)$redirectToDelete['old_path']
-                    . ' new=' . (string)$redirectToDelete['new_path']
-                    . ' status=' . (int)$redirectToDelete['status_code']
-                );
-                header('Location: ' . BASE_URL . '/admin/redirects.php?deleted=1');
-                exit;
+            try {
+                $pdo->beginTransaction();
+                $current = $readRule($deleteId, true);
+                if (!$current || !hash_equals(redirectRuleReview($current), $read('review_' . $deleteId))) {
+                    $pdo->rollBack();
+                    $redirectDeleteError = $staleMessage;
+                } else {
+                    $pdo->prepare('DELETE FROM cms_redirects WHERE id = ?')->execute([$deleteId]);
+                    $pdo->commit();
+                    logAction('redirect_delete', 'id=' . $deleteId . ' status=' . (int)$current['status_code']);
+                    header('Location: ' . internalRedirectTarget(appendUrlQuery($listUrl, ['deleted' => 1]), $base));
+                    exit;
+                }
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                $redirectDeleteError = 'Přesměrování se nepodařilo smazat. Obnovte přehled a zkuste to znovu.';
             }
         }
-    } elseif ($formAction === 'save_redirect') {
-        $oldPathInput = trim((string)($_POST['old_path'] ?? ''));
-        $newPathInput = trim((string)($_POST['new_path'] ?? ''));
-        $redirectForm = [
-            'old_path' => $oldPathInput,
-            'new_path' => $newPathInput,
-            'status_code' => in_array((int)($_POST['status_code'] ?? 301), [301, 302], true) ? (int)$_POST['status_code'] : 301,
-        ];
-        $oldPath = internalRedirectTarget($oldPathInput, '');
+    } elseif (in_array($formAction, ['save_redirect', 'update_redirect'], true)) {
+        $updating = $formAction === 'update_redirect';
+        $editId = $updating ? inputInt('post', 'update_id') : null;
+        $review = $read('rule_review');
+        $oldPathInput = $read('old_path');
+        $newPathInput = $read('new_path');
+        $statusCode = in_array($read('status_code'), ['301', '302'], true) ? (int)$read('status_code') : 0;
+        $redirectForm = ['old_path' => $oldPathInput, 'new_path' => $newPathInput, 'status_code' => $statusCode];
+        $oldPath = redirectSourcePath($oldPathInput);
         $newPath = storedRedirectTarget($newPathInput, '');
-        $statusCode = (int)$redirectForm['status_code'];
-        $updateId   = inputInt('post', 'update_id');
-
-        if ($oldPathInput === '') {
+        if ($updating ? $editId === null || inputInt('get', 'edit') !== $editId : isset($_POST['update_id']) || isset($_GET['edit'])) {
+            $error = $staleMessage;
+            $redirectForm = $emptyForm;
+            $editId = null;
+        } elseif ($oldPathInput === '') {
             $error = 'Přesměrování nejde uložit bez staré cesty. U pole Stará cesta je konkrétní nápověda.';
             $redirectFieldErrors[] = 'old_path';
-        } elseif ($oldPath === '') {
+        } elseif ($oldPath === '' || mb_strlen($oldPathInput) > 500) {
             $error = 'Stará cesta přesměrování není použitelná. U pole Stará cesta je konkrétní nápověda.';
             $redirectFieldErrors[] = 'old_path';
         } elseif ($newPathInput === '') {
             $error = 'Přesměrování nejde uložit bez nové cesty. U pole Nová cesta je konkrétní nápověda.';
             $redirectFieldErrors[] = 'new_path';
-        } elseif ($newPath === '') {
+        } elseif ($newPath === '' || mb_strlen($newPath) > 500) {
             $error = 'Nová cesta přesměrování není použitelná. U pole Nová cesta je konkrétní nápověda.';
             $redirectFieldErrors[] = 'new_path';
         } elseif ($oldPath === $newPath) {
             $error = 'Stará a nová cesta přesměrování se nesmí shodovat. U obou polí je konkrétní nápověda.';
             $redirectFieldErrors = ['old_path', 'new_path'];
-        } elseif ($updateId !== null) {
-            try {
-                $pdo->prepare("UPDATE cms_redirects SET old_path = ?, new_path = ?, status_code = ? WHERE id = ?")
-                    ->execute([$oldPath, $newPath, $statusCode, $updateId]);
-                $success = 'Přesměrování uloženo.';
-                $editId = null;
-            } catch (\PDOException $e) {
-                $error = str_contains($e->getMessage(), 'Duplicate')
-                    ? 'Přesměrování pro tuto starou cestu už existuje. U pole Stará cesta je konkrétní nápověda.'
-                    : 'Přesměrování se nepodařilo uložit. Zkontrolujte zadané cesty a zkuste to znovu.';
-                $redirectFieldErrors = str_contains($e->getMessage(), 'Duplicate') ? ['old_path'] : ['old_path', 'new_path'];
-            }
+        } elseif (!$statusCode) {
+            $error = 'Typ přesměrování není platný.';
+            $redirectFieldErrors[] = 'status_code';
         } else {
             try {
-                $pdo->prepare("INSERT INTO cms_redirects (old_path, new_path, status_code) VALUES (?, ?, ?)")
-                    ->execute([$oldPath, $newPath, $statusCode]);
-                $success = 'Přesměrování přidáno.';
-                logAction('redirect_add', "old={$oldPath} new={$newPath} status={$statusCode}");
-            } catch (\PDOException $e) {
-                $error = str_contains($e->getMessage(), 'Duplicate')
-                    ? 'Přesměrování pro tuto starou cestu už existuje. U pole Stará cesta je konkrétní nápověda.'
-                    : 'Přesměrování se nepodařilo uložit. Zkontrolujte zadané cesty a zkuste to znovu.';
-                $redirectFieldErrors = str_contains($e->getMessage(), 'Duplicate') ? ['old_path'] : ['old_path', 'new_path'];
+                $pdo->beginTransaction();
+                $current = $editId !== null ? $readRule($editId, true) : null;
+                if ($updating && (!$current || !hash_equals(redirectRuleReview($current), $review))) {
+                    $pdo->rollBack();
+                    $error = $staleMessage;
+                    $redirectForm = $emptyForm;
+                    $editId = null;
+                } elseif (redirectChainBlocked($pdo, $oldPath, $newPath, $editId ?? 0)) {
+                    $pdo->rollBack();
+                    $error = 'Přesměrování by vytvořilo smyčku nebo neplatnou řadu odkazů.';
+                    $redirectFieldErrors = ['new_path'];
+                    $redirectFieldErrorMessages['new_path'] = 'Zadejte přímo konečnou adresu, která nevede zpět na starou cestu.';
+                } else {
+                    if ($editId !== null) {
+                        $pdo->prepare('UPDATE cms_redirects SET old_path = ?, new_path = ?, status_code = ? WHERE id = ?')
+                            ->execute([$oldPath, $newPath, $statusCode, $editId]);
+                        $savedId = $editId;
+                    } else {
+                        $pdo->prepare('INSERT INTO cms_redirects (old_path, new_path, status_code) VALUES (?, ?, ?)')
+                            ->execute([$oldPath, $newPath, $statusCode]);
+                        $savedId = (int)$pdo->lastInsertId();
+                    }
+                    $pdo->commit();
+                    logAction($updating ? 'redirect_edit' : 'redirect_add', 'id=' . $savedId . ' status=' . $statusCode);
+                    header('Location: ' . internalRedirectTarget(appendUrlQuery($listUrl, ['saved' => $updating ? 'edit' : 'add']), $base));
+                    exit;
+                }
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                if ($e instanceof PDOException && (int)($e->errorInfo[1] ?? 0) === 1062) {
+                    $error = 'Přesměrování pro tuto starou cestu už existuje. U pole Stará cesta je konkrétní nápověda.';
+                    $redirectFieldErrorMessages['old_path'] = 'Zvolte jinou starou cestu nebo upravte existující přesměrování.';
+                    $redirectFieldErrors[] = 'old_path';
+                } else {
+                    $error = 'Přesměrování se nepodařilo uložit. Zkontrolujte zadané cesty a zkuste to znovu.';
+                }
             }
         }
     } else {
         $error = 'Akce formuláře není platná. Vraťte se na stránku přesměrování a použijte dostupné tlačítko.';
     }
+} elseif (isset($_GET['edit'])) {
+    $current = $editId !== null ? $readRule($editId) : null;
+    if ($current) {
+        $redirectForm = $current;
+        $review = redirectRuleReview($current);
+    } else {
+        $error = $staleMessage;
+        $editId = null;
+    }
+} else {
+    $success = ($_GET['deleted'] ?? '') === '1' ? 'Přesměrování smazáno.' : match ($_GET['saved'] ?? '') {
+        'edit' => 'Přesměrování uloženo.',
+        'add' => 'Přesměrování přidáno.',
+        default => '',
+    };
 }
 
-$redirects = $pdo->query("SELECT * FROM cms_redirects ORDER BY old_path")->fetchAll();
+$conditions = [];
+$params = [];
+if ($search !== '') {
+    $conditions[] = "(old_path LIKE ? ESCAPE '!' OR new_path LIKE ? ESCAPE '!')";
+    $needle = '%' . strtr($search, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
+    $params = [$needle, $needle];
+}
+if ($type) {
+    $conditions[] = 'status_code = ?';
+    $params[] = $type;
+}
+$where = $conditions ? ' WHERE ' . implode(' AND ', $conditions) : '';
+$pager = paginate($pdo, 'SELECT COUNT(*) FROM cms_redirects' . $where, $params, 25);
+$list = $pdo->prepare("SELECT id, old_path, new_path, status_code, hit_count FROM cms_redirects{$where}
+    ORDER BY old_path, id LIMIT 25 OFFSET {$pager['offset']}");
+$list->execute($params);
+$redirects = $list->fetchAll(PDO::FETCH_ASSOC);
+$pagerUrl = appendUrlQuery($base, $filters);
+$pagerUrl .= str_contains($pagerUrl, '?') ? '&' : '?';
+$editUrl = appendUrlQuery($listUrl, ['edit' => $editId]);
 
 adminHeader('Přesměrování (301/302)');
 ?>
@@ -129,17 +191,23 @@ adminHeader('Přesměrování (301/302)');
 
 <p class="admin-description">Spravujte přesměrování starých URL na nové. Užitečné po importu obsahu z jiného webu nebo po změně slug adresy.</p>
 
-<form method="post" novalidate<?= $error !== '' ? ' aria-describedby="redirect-form-error"' : '' ?>>
+<form method="post" action="<?= h($editUrl) ?>" novalidate<?= $error !== '' ? ' aria-describedby="redirect-form-error"' : '' ?>>
   <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
-  <input type="hidden" name="form_action" value="save_redirect">
+  <?php if ($editId !== null): ?>
+    <input type="hidden" name="form_action" value="update_redirect">
+    <input type="hidden" name="update_id" value="<?= $editId ?>">
+    <input type="hidden" name="rule_review" value="<?= h($review) ?>">
+  <?php else: ?>
+    <input type="hidden" name="form_action" value="save_redirect">
+  <?php endif; ?>
   <fieldset>
-    <legend>Nové přesměrování</legend>
+    <legend><?= $editId === null ? 'Nové přesměrování' : 'Úprava přesměrování č. ' . $editId ?></legend>
 
     <label for="old_path">Stará cesta <span aria-hidden="true">*</span><span class="sr-only">(povinné)</span></label>
     <input type="text" id="old_path" name="old_path" required aria-required="true" maxlength="500"
            placeholder="/stara-stranka" value="<?= h((string)$redirectForm['old_path']) ?>"
            <?= adminFieldAttributes('old_path', $redirectFieldErrors, [], ['old-path-help']) ?>>
-    <small id="old-path-help" class="field-help">Interní cesta bez domény, např. <code>/blog/stary-clanek</code>.</small>
+    <small id="old-path-help" class="field-help">Interní cesta bez domény a bez #kotvy, např. <code>/blog/stary-clanek</code>. S parametry se musí shodovat celý dotaz včetně pořadí. Bez parametrů platí pravidlo i pro ostatní dotazy. Nepoužívejte osobní údaje ani přístupové kódy.</small>
     <?php adminRenderFieldError('old_path', $redirectFieldErrors, [], $redirectFieldErrorMessages['old_path']); ?>
 
     <label for="new_path">Nová cesta <span aria-hidden="true">*</span><span class="sr-only">(povinné)</span></label>
@@ -150,22 +218,41 @@ adminHeader('Přesměrování (301/302)');
     <?php adminRenderFieldError('new_path', $redirectFieldErrors, [], $redirectFieldErrorMessages['new_path']); ?>
 
     <label for="status_code">Typ přesměrování</label>
-    <select id="status_code" name="status_code" aria-describedby="status-code-help" class="admin-input-auto">
+    <select id="status_code" name="status_code" class="admin-input-auto"<?= adminFieldAttributes('status_code', $redirectFieldErrors, [], ['status-code-help']) ?>>
+      <?php if (!$redirectForm['status_code']): ?><option value="" selected>Vyberte typ</option><?php endif; ?>
       <option value="301"<?= (int)$redirectForm['status_code'] === 301 ? ' selected' : '' ?>>301 – Trvalé</option>
       <option value="302"<?= (int)$redirectForm['status_code'] === 302 ? ' selected' : '' ?>>302 – Dočasné</option>
     </select>
+    <?php adminRenderFieldError('status_code', $redirectFieldErrors, [], $redirectFieldErrorMessages['status_code']); ?>
     <small id="status-code-help" class="field-help">301 je vhodné pro trvalý přesun obsahu (vyhledávače přenesou hodnocení). 302 pro dočasné přesměrování.</small>
 
-    <button type="submit" class="btn admin-action-row">Přidat přesměrování</button>
+    <button type="submit" class="btn admin-action-row"><?= $editId === null ? 'Přidat přesměrování' : 'Uložit změny' ?></button>
+    <?php if ($editId !== null): ?><a href="<?= h($listUrl) ?>#redirect-list">Zrušit úpravu</a><?php endif; ?>
   </fieldset>
 </form>
 
-<h2>Přehled přesměrování</h2>
+<h2 id="redirect-list" tabindex="-1">Přehled přesměrování</h2>
+<form method="get" action="<?= h($base) ?>#redirect-list" role="search" aria-labelledby="redirect-filter-title">
+  <fieldset class="admin-filter-fieldset button-row button-row--baseline admin-stack-sm">
+    <legend id="redirect-filter-title">Filtrování přesměrování</legend>
+    <label for="redirect-search">Hledat ve staré nebo nové cestě</label>
+    <input type="search" name="q" id="redirect-search" maxlength="500" value="<?= h($search) ?>">
+    <label for="redirect-type">Typ</label>
+    <select name="typ" id="redirect-type" class="admin-input-auto">
+      <option value="">Všechny typy</option>
+      <option value="301"<?= $type === 301 ? ' selected' : '' ?>>301 – Trvalé</option>
+      <option value="302"<?= $type === 302 ? ' selected' : '' ?>>302 – Dočasné</option>
+    </select>
+    <button class="btn" type="submit">Použít filtr</button>
+    <?php if ($search !== '' || $type): ?><a href="<?= h($base) ?>#redirect-list">Zrušit filtr</a><?php endif; ?>
+  </fieldset>
+</form>
 <?php if (empty($redirects)): ?>
-  <p>Zatím tu nejsou žádná přesměrování.</p>
+  <p><?= $search !== '' || $type ? 'Zvolenému filtru neodpovídá žádné přesměrování.' : 'Zatím tu nejsou žádná přesměrování.' ?></p>
 <?php else: ?>
+  <div class="table-responsive">
   <table>
-    <caption>Přehled přesměrování</caption>
+    <caption>Přehled přesměrování. Počet: <?= $pager['total'] ?>, strana <?= $pager['page'] ?> z <?= $pager['totalPages'] ?>.</caption>
     <thead>
       <tr>
         <th scope="col">Stará cesta</th>
@@ -179,9 +266,6 @@ adminHeader('Přesměrování (301/302)');
     <?php foreach ($redirects as $r): ?>
       <?php
         $redirectId = (int)$r['id'];
-        $oldPathFieldId = 'redirect-old-path-' . $redirectId;
-        $newPathFieldId = 'redirect-new-path-' . $redirectId;
-        $statusCodeFieldId = 'redirect-status-code-' . $redirectId;
         $redirectDeleteConfirmField = 'confirm_redirect_delete_' . $redirectId;
         $redirectDeleteConfirmId = 'confirm-redirect-delete-' . $redirectId;
         $redirectDeleteReviewId = 'redirect-delete-review-' . $redirectId;
@@ -189,44 +273,17 @@ adminHeader('Přesměrování (301/302)');
         $redirectDeleteHasError = $redirectDeleteErrorId === $redirectId;
         ?>
       <tr>
-        <td>
-          <?php if ($editId === $redirectId): ?>
-            <form method="post" class="admin-inline-edit-form">
-              <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
-              <input type="hidden" name="form_action" value="save_redirect">
-              <input type="hidden" name="update_id" value="<?= $redirectId ?>">
-              <fieldset class="admin-inline-fieldset">
-                <legend class="sr-only">Úprava přesměrování <?= h((string)$r['old_path']) ?></legend>
-                <label for="<?= h($oldPathFieldId) ?>" class="sr-only">Stará cesta</label>
-                <input type="text" id="<?= h($oldPathFieldId) ?>" name="old_path" required aria-required="true" maxlength="500"
-                       value="<?= h((string)$r['old_path']) ?>">
-                <label for="<?= h($newPathFieldId) ?>" class="sr-only">Nová cesta</label>
-                <input type="text" id="<?= h($newPathFieldId) ?>" name="new_path" required aria-required="true" maxlength="500"
-                       value="<?= h((string)$r['new_path']) ?>">
-                <label for="<?= h($statusCodeFieldId) ?>" class="sr-only">Typ přesměrování</label>
-                <select id="<?= h($statusCodeFieldId) ?>" name="status_code" class="admin-input-auto">
-                  <option value="301"<?= (int)$r['status_code'] === 301 ? ' selected' : '' ?>>301</option>
-                  <option value="302"<?= (int)$r['status_code'] === 302 ? ' selected' : '' ?>>302</option>
-                </select>
-                <div class="button-row">
-                  <button type="submit" class="btn">Uložit</button>
-                  <a href="redirects.php">Zrušit</a>
-                </div>
-              </fieldset>
-            </form>
-          <?php else: ?>
-            <code><?= h((string)$r['old_path']) ?></code>
-          <?php endif; ?>
-        </td>
+        <th scope="row"><code><?= h((string)$r['old_path']) ?></code></th>
         <td><code><?= h((string)$r['new_path']) ?></code></td>
         <td><?= (int)$r['status_code'] ?></td>
         <td><?= (int)$r['hit_count'] ?></td>
         <td class="actions">
           <?php if ($editId !== $redirectId): ?>
-            <a href="redirects.php?edit=<?= $redirectId ?>" class="btn">Upravit</a>
-            <form method="post" class="admin-inline-form" novalidate<?= $redirectDeleteHasError ? ' aria-describedby="redirect-delete-error"' : '' ?>>
+            <a href="<?= h(appendUrlQuery($listUrl, ['edit' => $redirectId])) ?>" class="btn">Upravit<span class="sr-only"> přesměrování <?= h((string)$r['old_path']) ?></span></a>
+            <form method="post" action="<?= h($listUrl) ?>" class="admin-inline-form" novalidate<?= $redirectDeleteHasError ? ' aria-describedby="redirect-delete-error"' : '' ?>>
               <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
               <input type="hidden" name="form_action" value="delete_redirect">
+              <input type="hidden" name="review_<?= $redirectId ?>" value="<?= h(redirectRuleReview($r)) ?>">
               <input type="hidden" name="delete_id" value="<?= $redirectId ?>">
               <fieldset class="admin-inline-fieldset">
                 <legend class="sr-only">Smazání přesměrování <?= h((string)$r['old_path']) ?></legend>
@@ -241,11 +298,11 @@ adminHeader('Přesměrování (301/302)');
                     value="1"
                     required
                     aria-required="true"<?= adminFieldAttributes($redirectDeleteConfirmField, $redirectDeleteErrorFields, [], [$redirectDeleteReviewId], $redirectDeleteFieldErrorId) ?>>
-                  Potvrzuji smazání tohoto přesměrování.
+                  Potvrzuji smazání<span class="sr-only"> přesměrování <?= h((string)$r['old_path']) ?></span>.
                 </label>
                 <?php adminRenderFieldError($redirectDeleteConfirmField, $redirectDeleteErrorFields, [], 'Před smazáním přesměrování potvrďte, že jste zkontrolovali starou i novou cestu a dopad na veřejné URL.', $redirectDeleteFieldErrorId); ?>
                 <button type="submit" class="btn btn-danger"
-                        data-confirm="Smazat přesměrování? Veřejná stará URL přestane návštěvníky převádět na novou adresu.">Smazat</button>
+                        data-confirm="Smazat přesměrování? Veřejná stará URL přestane návštěvníky převádět na novou adresu.">Smazat<span class="sr-only"> přesměrování <?= h((string)$r['old_path']) ?></span></button>
               </fieldset>
             </form>
           <?php endif; ?>
@@ -254,6 +311,8 @@ adminHeader('Přesměrování (301/302)');
     <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
+  <?= renderPager($pager['page'], $pager['totalPages'], $pagerUrl, 'Stránkování přesměrování', 'Předchozí stránka', 'Další stránka', 'redirect-list') ?>
 <?php endif; ?>
 
 <?php adminFooter(); ?>

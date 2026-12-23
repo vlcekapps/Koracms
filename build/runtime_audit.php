@@ -17530,15 +17530,21 @@ foreach ([
             'class="admin-description"',
             'class="admin-input-auto"',
             'class="btn admin-action-row"',
-            'class="admin-inline-edit-form"',
-            '$oldPathFieldId = \'redirect-old-path-\' . $redirectId;',
-            '<label for="<?= h($oldPathFieldId) ?>" class="sr-only">Stará cesta</label>',
-            '<input type="text" id="<?= h($oldPathFieldId) ?>" name="old_path"',
-            '<label for="<?= h($newPathFieldId) ?>" class="sr-only">Nová cesta</label>',
-            '<input type="text" id="<?= h($newPathFieldId) ?>" name="new_path"',
-            '<label for="<?= h($statusCodeFieldId) ?>" class="sr-only">Typ přesměrování</label>',
-            '<select id="<?= h($statusCodeFieldId) ?>" name="status_code"',
-            'internalRedirectTarget($oldPathInput',
+            '<label for="old_path">Stará cesta',
+            '<input type="text" id="old_path" name="old_path"',
+            '<label for="new_path">Nová cesta',
+            '<input type="text" id="new_path" name="new_path"',
+            '<label for="status_code">Typ přesměrování</label>',
+            '<select id="status_code" name="status_code"',
+            'redirectSourcePath($oldPathInput',
+            'role="search" aria-labelledby="redirect-filter-title"',
+            '<legend id="redirect-filter-title">',
+            'Stránkování přesměrování',
+            'name="form_action" value="update_redirect"',
+            'name="rule_review"',
+            'redirectChainBlocked(',
+            'hash_equals(redirectRuleReview($current)',
+            'name="review_<?= $redirectId ?>"',
             'storedRedirectTarget($newPathInput',
             'http://</code> či <code>https://</code>',
         ],
@@ -17666,6 +17672,8 @@ if (str_contains($formSubmissionDetailSource, '<style') || str_contains($formSub
     $adminFieldErrorIssues[] = 'admin form submission detail still contains local style blocks or inline style attributes';
 }
 if (!str_contains($authSource, 'function storedRedirectTarget')
+    || !str_contains($authSource, 'findPathRedirect($pdo, $requestPath)')
+    || !str_contains($authSource, 'redirectChainBlocked(')
     || !str_contains($authSource, 'stored redirect skipped unsafe target')
     || !str_contains($authSource, "header('Location: ' . \$redirectTarget")
 ) {
@@ -18456,7 +18464,7 @@ foreach ([
             '$error = \'Přesměrování nejde uložit bez nové cesty. U pole Nová cesta je konkrétní nápověda.\';',
             '$error = \'Nová cesta přesměrování není použitelná. U pole Nová cesta je konkrétní nápověda.\';',
             '$error = \'Stará a nová cesta přesměrování se nesmí shodovat. U obou polí je konkrétní nápověda.\';',
-            '$formAction = trim((string)($_POST[\'form_action\'] ?? \'save_redirect\'));',
+            '$formAction = $read(\'form_action\');',
             '$formAction === \'delete_redirect\'',
             'Přesměrování nejde smazat bez potvrzení kontroly dopadu. U pole Potvrzení smazání je konkrétní nápověda.',
             '<p id="redirect-delete-error" class="error" role="alert" aria-atomic="true"><?= h($redirectDeleteError) ?></p>',
@@ -18469,7 +18477,7 @@ foreach ([
             'adminFieldAttributes($redirectDeleteConfirmField, $redirectDeleteErrorFields, [], [$redirectDeleteReviewId], $redirectDeleteFieldErrorId)',
             'adminRenderFieldError($redirectDeleteConfirmField, $redirectDeleteErrorFields',
             "'redirect_delete',",
-            "header('Location: ' . BASE_URL . '/admin/redirects.php?deleted=1');",
+            'internalRedirectTarget(appendUrlQuery($listUrl, [\'deleted\' => 1]), $base)',
             'class="admin-inline-fieldset"',
         ],
         'forbidden' => [

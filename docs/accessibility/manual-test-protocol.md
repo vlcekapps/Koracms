@@ -217,6 +217,10 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 
 Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
 
+### Přesměrování (RC2-209 až RC2-213)
+
+Podle [scénářů přesměrování](modules/redirects.md) projít hledání, druhou stránku, opravu neplatné cesty a smazání ve dvou kartách. Zapsat kombinaci čtečky a prohlížeče, fokus po návratu a chování dlouhých adres při zvětšení.
+
 ### Galerie (RC2-204 až RC2-208)
 
 1. Bez myši otevřete 18. výsledek hledání v albu, pokračujte na další snímek a vraťte se do alba. Ověřte druhou stranu, zachovaný dotaz, název odkazu na licenci bez popisku a nepřítomnost skrytých fotografií.
