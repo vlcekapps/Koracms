@@ -370,11 +370,21 @@ function renderAdminContentReferencePicker(string $textareaId): void
             searchButton.setAttribute('aria-disabled', pending ? 'true' : 'false');
         };
 
+        // A transformed parent dialog would clip the fixed picker and handle its Escape.
+        const ownerDialog = openButton.closest('[role="dialog"]');
+        if (ownerDialog) {
+            document.body.append(overlay, dialog);
+        }
+
         const closeDialog = (restoreFocus = true) => {
             dialog.hidden = true;
             overlay.hidden = true;
             openButton.setAttribute('aria-expanded', 'false');
-            document.body.classList.remove('admin-modal-open');
+            if (ownerDialog) {
+                ownerDialog.inert = false;
+            } else {
+                document.body.classList.remove('admin-modal-open');
+            }
             if (restoreFocus) {
                 (lastTrigger || openButton).focus();
             }
@@ -383,6 +393,7 @@ function renderAdminContentReferencePicker(string $textareaId): void
         const openDialog = () => {
             rememberSelection();
             lastTrigger = document.activeElement;
+            if (ownerDialog) ownerDialog.inert = true;
             document.body.classList.add('admin-modal-open');
             overlay.hidden = false;
             dialog.hidden = false;

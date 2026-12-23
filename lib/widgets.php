@@ -327,7 +327,9 @@ function widgetInstanceAvailability(array $widget): array
         case 'featured_article':
             $source = (string)($settings['source'] ?? 'blog');
             if ($source === 'blog') {
-                if (widgetCountByQuery(
+                if (!isModuleEnabled('blog')) {
+                    $reasons[] = 'modul Blog je vypnutý';
+                } elseif (widgetCountByQuery(
                     "SELECT COUNT(*)
                      FROM cms_articles
                      WHERE status = 'published'
@@ -597,7 +599,8 @@ function getAllWidgetsByZone(): array
 function widgetSettings(array $widget): array
 {
     $raw = $widget['settings'] ?? '{}';
-    return is_string($raw) ? (json_decode($raw, true) ?: []) : (is_array($raw) ? $raw : []);
+    $settings = is_string($raw) ? json_decode($raw, true) : $raw;
+    return is_array($settings) ? $settings : [];
 }
 
 function widgetLogError(string $operation, string $zone, \Throwable $e, int $widgetId = 0, string $widgetType = ''): void

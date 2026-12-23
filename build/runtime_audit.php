@@ -3979,6 +3979,13 @@ foreach ($pages as $page) {
             'id="widget-zone-sidebar"',
             'id="widget-zone-footer"',
             'id="widget-add-zone"',
+            'id="widget-add-zone" name="zone"',
+            'name="widget_blog_id"',
+            'name="widget_show_id"',
+            'name="widget_form_id"',
+            'aria-describedby="wd-blog-help"',
+            'aria-describedby="wd-form-help"',
+            'aria-describedby="wd-content-help"',
         ] as $expectedFragment) {
             if (!str_contains($result['body'], $expectedFragment)) {
                 $issues[] = 'admin widgets page is missing fragment: ' . $expectedFragment;
@@ -11652,10 +11659,9 @@ foreach ([
     'public-admin-bar__link--edit',
     'admin-sort-controls',
     'admin-sort-control',
-    'up.innerHTML="<span aria-hidden=\"true\">↑</span><span class=\"sr-only\">Posunout nahoru</span>";',
-    'dn.innerHTML="<span aria-hidden=\"true\">↓</span><span class=\"sr-only\">Posunout dolů</span>";',
-    'classList.add("admin-sort-item--dragging")',
-    'classList.remove("admin-sort-item--dragging")',
+    "['up' => 'Nahoru', 'down' => 'Dolů']",
+    '<span class="sr-only"> v pořadí: <?= h($title) ?></span>',
+    'name="move"',
 ] as $sharedUiClassFragment) {
     if (!str_contains($uiSource, $sharedUiClassFragment)) {
         $contentSecurityPolicyIssues[] = 'shared UI helper is missing class-based CSP-safe fragment: ' . $sharedUiClassFragment;
@@ -12138,6 +12144,7 @@ $blogRouterSource = (string)file_get_contents(dirname(__DIR__) . '/blog_router.p
 $blogHtaccessSource = (string)file_get_contents(dirname(__DIR__) . '/.htaccess');
 $blogWidgetAdminSource = (string)file_get_contents(dirname(__DIR__) . '/admin/widgets.php');
 $blogWidgetSaveSource = (string)file_get_contents(dirname(__DIR__) . '/admin/widget_save.php');
+$widgetEditorSource = (string)file_get_contents(dirname(__DIR__) . '/lib/widget_admin.php');
 $blogWidgetLibSource = (string)file_get_contents(dirname(__DIR__) . '/lib/widgets.php');
 $blogPresentationSource = (string)file_get_contents(dirname(__DIR__) . '/lib/presentation.php');
 $blogInstallSource = (string)file_get_contents(dirname(__DIR__) . '/install.php');
@@ -12168,8 +12175,11 @@ if (!str_contains($blogsAdminSource, '<button type="button" id="blog-dialog-clos
 if (str_contains($blogsAdminSource, 'id="blog-dialog-close" class="btn" aria-label=')) {
     $blogAdminIssues[] = 'blog dialog close button still uses aria-label instead of hidden button text';
 }
-if (!str_contains($blogsAdminSource, 'Upravit<span class="sr-only"> blog <?= h((string)$blog[\'name\']) ?></span></button>')) {
-    $blogAdminIssues[] = 'blog edit button is missing hidden context inside the button text';
+if (!str_contains($blogsAdminSource, 'Upravit<span class="sr-only"> blog <?= h((string)$blog[\'name\']) ?></span></a>')
+    || !str_contains($blogsAdminSource, 'href="blogs.php?edit=<?= $blogId ?>#blog-editor"')
+    || !str_contains($blogsAdminSource, 'id="blog-editor" tabindex="-1"')
+    || !str_contains($blogsAdminSource, 'aria-labelledby="blog-editor"')) {
+    $blogAdminIssues[] = 'blog edit link must name the blog and lead to a labelled standalone form';
 }
 if (str_contains($blogsAdminSource, 'aria-label="Upravit blog')) {
     $blogAdminIssues[] = 'blog edit button still uses aria-label instead of hidden button text';
@@ -12518,7 +12528,8 @@ foreach ([
     '<legend>Základní údaje blogu</legend>',
     '<legend>Obsah a metadata blogu</legend>',
     '<legend>Logo a zobrazení blogu</legend>',
-    'Slug se použije jako adresa blogu, např. <code>/recepty/</code>. Vyplní se automaticky z názvu. Použijte malá písmena, číslice a pomlčky.',
+    'Slug se použije jako adresa blogu, např. <code>/recepty/</code>. U nového blogu se předvyplní z názvu. Použijte malá písmena, číslice a pomlčky.',
+    'var slugManuallyEdited = slugInput.value !== \'\' || !!document.querySelector(\'#blog-editor-form [name="update_id"]\');',
     'aria-describedby="blog-description-help"',
     'aria-describedby="bd-slug-help"',
     'aria-describedby="bd-description-help"',
@@ -12932,14 +12943,14 @@ if (!str_contains($blogImportSource, 'created_by_user_id')) {
 if (!str_contains($blogImportSource, 'logo_alt_text')) {
     $blogAdminIssues[] = 'import is missing blog logo alt text restore';
 }
-if (!str_contains($blogWidgetAdminSource, 'value="-1">Aktuální blog (na blogových stránkách)')) {
+if (!str_contains($blogWidgetAdminSource, "-1 => 'Aktuální blog (na blogových stránkách)'")) {
     $blogAdminIssues[] = 'widget editor is missing current-blog context option for latest articles';
 }
 if (!str_contains($blogImportSource, "INSERT IGNORE INTO cms_newsletters\n                         (id, subject, body, recipient_count, sent_at, created_at)\n                         VALUES (?,?,?,?,?,?)")
     || str_contains($blogImportSource, "INSERT IGNORE INTO cms_newsletters\n                         (id, subject, body, recipient_count, sent_at, created_at)\n                         VALUES (?,?,?,?,?,?,?)")) {
     $blogAdminIssues[] = 'import newsletter restore has mismatched column/value placeholders';
 }
-if (!str_contains($blogWidgetSaveSource, '$rawBlogId === -1 ? -1')) {
+if (!str_contains($blogWidgetSaveSource, 'widgetEditInput(') || !str_contains($widgetEditorSource, "\$settings[\$field] = -1;")) {
     $blogAdminIssues[] = 'widget save is missing current-blog context persistence';
 }
 if (!str_contains($blogWidgetLibSource, "\$rawBlogId === -1")) {
@@ -16049,25 +16060,22 @@ if (str_contains($adminLayoutSource, 'removeAttribute("role")')
 if (str_contains($adminLayoutSource, '[role="status"]:not(#a11y-live),[role="alert"]')) {
     $adminFieldErrorIssues[] = 'admin layout still re-announces server-rendered status or alert messages through the client live region';
 }
-foreach ([
-    'var feedback=document.createElement("p");',
-    'feedback.className="field-help field-help--flush";',
-    'feedback.setAttribute("role","status");',
-    'feedback.setAttribute("aria-atomic","true");',
-    'feedbackAnchor.insertAdjacentElement("afterend",feedback);',
-    'function announceSort(message,isError){',
-    'feedback.classList.toggle("field-error",!!isError);',
-    'feedback.setAttribute("role",isError?"alert":"status");',
-    'Uložení pořadí selhalo. Zkontrolujte připojení a zkuste změnu znovu.',
-    'announceSort(msg,!d||!d.ok);',
-    '.catch(function(){announceSort("Pořadí se nepodařilo uložit. Zkontrolujte připojení a zkuste změnu znovu.",true);});',
-] as $sortableFeedbackFragment) {
-    if (!str_contains($uiSource, $sortableFeedbackFragment)) {
-        $adminFieldErrorIssues[] = 'shared sortable feedback is missing text-backed status fragment: ' . $sortableFeedbackFragment;
+$orderEditorSource = (string)file_get_contents(dirname(__DIR__) . '/lib/navigation_admin.php');
+foreach (['role="alert"', 'data-order-status role="status" aria-atomic="true"', 'navigationOrderRequest($keys, $scope, $post)',
+    'SELECT id FROM cms_widgets WHERE zone = ? ORDER BY sort_order, id FOR UPDATE',
+    'UPDATE cms_widgets SET sort_order = ? WHERE id = ? AND zone = ?', 'SELECT id FROM cms_blogs ORDER BY sort_order, name, id FOR UPDATE'] as $fragment) {
+    if (!str_contains($orderEditorSource, $fragment)) {
+        $adminFieldErrorIssues[] = 'Missing scoped sort/feedback protection: ' . $fragment;
     }
 }
-if (str_contains($uiSource, 'alert(msg)')) {
-    $adminFieldErrorIssues[] = 'shared sortable feedback still uses a browser alert on save failure';
+if (str_contains($adminReorderAjaxSource, 'UPDATE ') || !str_contains($adminReorderAjaxSource, '409);')
+    || !str_contains($httpIntegrationSource, 'widget_editor_order_http')
+    || !str_contains($blogsAdminSource, 'adminOrderButtons(')
+    || !str_contains($blogsAdminSource, 'hash_equals(blogSettingsReview(')
+    || !str_contains($blogsAdminSource, 'deleteUnusedBlogLogo($pdo, $oldLogo)')
+    || !str_contains($contentPickerSource, 'document.body.append(overlay, dialog)')
+    || !str_contains($contentPickerSource, 'ownerDialog.inert = false')) {
+    $adminFieldErrorIssues[] = 'Old unchecked reorder, blog settings, logo or nested dialog regression.';
 }
 foreach ([
     'function adminReplyFlashStore(',
@@ -16322,7 +16330,7 @@ foreach ([
     '.widget-sort-list',
     '.widget-sort-item',
     '.widget-sort-item--inactive',
-    '.widget-sort-item--dragging',
+    '.admin-sort-item--dragging',
     '.widget-sort-item__body',
     '.widget-sort-item__meta',
     '.widget-sort-item__tools',
@@ -18159,7 +18167,7 @@ foreach ([
     'blog management core form' => [
         'source' => $blogsManagementSource,
         'required' => [
-            '$deleteConfirmError = trim((string)($_GET[\'delete_error\'] ?? \'\')) === \'confirm_required\';',
+            '$deleteConfirmError = ($_GET[\'delete_error\'] ?? \'\') === \'confirm_required\';',
             '$error = \'Blog nejde uložit bez názvu. U pole Název blogu je konkrétní nápověda.\';',
             '$error = \'Slug blogu není možné vytvořit. U pole Slug (URL) je konkrétní nápověda.\';',
             '$error = \'Slug blogu je vyhrazený pro systémovou stránku. U pole Slug (URL) je konkrétní nápověda.\';',
@@ -20922,7 +20930,7 @@ if (!str_contains($migrateSource, "SELECT id, zone, sort_order, settings") || !s
 if (!str_contains($blogWidgetAdminSource, '$wMetaParts = [];') || !str_contains($blogWidgetAdminSource, "if (\$wTitle !== '' && \$wTitle !== \$wTypeName)")) {
     $widgetRegistryIssues[] = 'widgets admin still repeats the widget type label even when the title already matches it';
 }
-if (!str_contains($blogWidgetAdminSource, "if (type === 'intro') {") || !str_contains($blogWidgetAdminSource, "document.getElementById('wd-content').value = s.content || s.text || '';")) {
+if (!str_contains($widgetEditorSource, "'intro', 'custom_html' => ['content']") || !str_contains($widgetEditorSource, "'content' => \$settings['text']") || !str_contains($blogWidgetAdminSource, 'name="widget_content"')) {
     $widgetRegistryIssues[] = 'widgets admin does not edit intro widget through the shared HTML content field';
 }
 if (str_contains($blogWidgetAdminSource, 'id="wd-field-text"')) {
@@ -21120,10 +21128,10 @@ if (!str_contains($widgetsAdminSource, 'id="widget-add-zone"')) {
 if (str_contains($widgetsAdminSource, '>+ <?= h($wDef[\'name\']) ?>')) {
     $widgetRenderIssues[] = 'admin widgets page still uses plus-sign add buttons';
 }
-if (!str_contains($widgetsAdminSource, 'name="widget_form_id"')) {
+if (!str_contains($widgetsAdminSource, "'form_id' => ['Formulář'")) {
     $widgetRenderIssues[] = 'admin widgets page is missing selected form widget settings';
 }
-if (!str_contains($widgetsAdminSource, 'name="widget_show_id"')) {
+if (!str_contains($widgetsAdminSource, "'show_id' => ['Pořad'")) {
     $widgetRenderIssues[] = 'admin widgets page is missing podcast show widget settings';
 }
 if (!str_contains($widgetsAdminSource, 'Aktuální blog (na blogových stránkách)')) {
@@ -21133,9 +21141,9 @@ foreach ([
     '<legend>Základní nastavení widgetu</legend>',
     'id="wd-dynamic-fieldset"',
     '<legend id="wd-dynamic-legend">Doplňující nastavení widgetu</legend>',
-    'aria-describedby="wd-blog-help"',
-    'aria-describedby="wd-form-help"',
-    'aria-describedby="wd-content-help"',
+    '$attrs($key, [$helpId])',
+    'id="<?= h($helpId) ?>"',
+    "\$attrs('widget_content', ['wd-content-help'])",
     'class="widget-panel"',
     'class="widget-dialog"',
     'class="widget-dialog-overlay"',
@@ -21167,7 +21175,7 @@ foreach ([
     }
 }
 foreach ([
-    '$deleteError = trim((string)($_GET[\'delete_error\'] ?? \'\'));',
+    'is_string($_GET[\'delete_error\'] ?? null)',
     'Widget nejde odebrat bez potvrzení kontroly dopadu.',
     '$wDeleteConfirmField = \'confirm_widget_delete_\' . $wId;',
     'widget-delete-review-',
@@ -21183,7 +21191,8 @@ if (!str_contains($widgetDeleteSource, "if (\$_SERVER['REQUEST_METHOD'] !== 'POS
     || !str_contains($widgetDeleteSource, "\$confirmFieldName = 'confirm_widget_delete_' . \$id;")
     || !str_contains($widgetDeleteSource, "'delete_error' => 'confirm_required'")
     || !str_contains($widgetDeleteSource, 'DELETE FROM cms_widgets WHERE id = ?')
-    || !str_contains($widgetDeleteSource, "logAction(\n    'widget_delete'")) {
+    || !str_contains($widgetDeleteSource, 'lockedWidget(')
+    || !preg_match("/logAction\\(\\s*'widget_delete'/", $widgetDeleteSource)) {
     $widgetRenderIssues[] = 'widget delete handler is missing server-side review-and-confirm guardrails';
 }
 if ($httpIntegrationSource === ''
@@ -21203,10 +21212,10 @@ foreach ([
     }
 }
 foreach ([
-    'function toggleDialogField(fieldName, visible)',
+    'Object.prototype.hasOwnProperty.call(values, field.dataset.setting)',
     "field.hidden = !visible;",
     "field.setAttribute('aria-hidden', visible ? 'false' : 'true');",
-    "el.disabled = disabled;",
+    "el.disabled = !visible;",
     'function getDialogFocusableElements()',
     'el.offsetParent !== null',
     'lastTrigger = btn;',
@@ -21219,8 +21228,11 @@ foreach ([
     'focusable[0].focus();',
     "document.body.classList.add('admin-modal-open')",
     "document.body.classList.remove('admin-modal-open')",
-    "t.classList.add('widget-sort-item--dragging')",
-    "dragged.classList.remove('widget-sort-item--dragging')",
+    'data-widget-review=',
+    'href="widgets.php?edit=',
+    'adminListOrderForm(',
+    'adminOrderButtons(',
+    '/admin/assets/navigation.js',
 ] as $widgetAdminDialogJsFragment) {
     if (!str_contains($widgetsAdminSource, $widgetAdminDialogJsFragment)) {
         $widgetRenderIssues[] = 'admin widgets dialog is missing accessibility JS fragment: ' . $widgetAdminDialogJsFragment;
@@ -21235,13 +21247,13 @@ if (str_contains($widgetsAdminSource, '.style')) {
 foreach ([
     'widgetSocialLinkDefinitions()',
     'name="widget_<?= h($socialSettingKey) ?>"',
-    "type === 'social_links'",
+    'data-setting="widget_social_facebook"',
 ] as $socialWidgetFieldFragment) {
     if (!str_contains($widgetsAdminSource, $socialWidgetFieldFragment)) {
         $widgetRenderIssues[] = 'admin widgets page is missing social widget fragment: ' . $socialWidgetFieldFragment;
     }
 }
-if (!str_contains($widgetSaveSource, '$rawBlogId === -1 ? -1')) {
+if (!str_contains($widgetSaveSource, 'lockedWidget(') || !str_contains($widgetEditorSource, "\$field === 'blog_id' && \$value === '-1'")) {
     $widgetRenderIssues[] = 'widget save is missing current-blog persistence for latest articles';
 }
 if (!str_contains($widgetLibSource, "\$rawBlogId === -1")) {
@@ -21277,10 +21289,10 @@ foreach ([
         $widgetRenderIssues[] = 'gallery widget still contains legacy inline layout style: ' . $legacyGalleryWidgetInlineStyle;
     }
 }
-if (!str_contains($widgetSaveSource, "case 'social_links':")) {
+if (!str_contains($widgetEditorSource, "'social_links' => array_keys(widgetSocialLinkDefinitions())") || !str_contains($widgetEditorSource, 'normalizeWidgetExternalUrl($value)')) {
     $widgetRenderIssues[] = 'widget save handler is missing social links settings persistence';
 }
-if (!str_contains($widgetSaveSource, "case 'search':")) {
+if (!str_contains($widgetEditorSource, "'search', 'newsletter' => ['cta_text']")) {
     $widgetRenderIssues[] = 'widget save handler is missing search widget settings persistence';
 }
 if (!str_contains($widgetLibSource, "'visitor_stats'")) {

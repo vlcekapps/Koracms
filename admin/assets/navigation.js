@@ -1,8 +1,8 @@
-(() => {
-    'use strict';
-    const form = document.querySelector('[data-navigation-order]');
-    if (!form) return;
-    const list = form.querySelector('ol');
+'use strict';
+
+document.querySelectorAll('[data-navigation-order]').forEach(function setupOrder(form) {
+    const list = form.dataset.list ? document.getElementById(form.dataset.list) : form.querySelector('ol');
+    if (!list || list.children.length < 2) return;
     const order = form.querySelector('input[name="order"]');
     const status = form.querySelector('[data-order-status]');
     const initial = order.value;
@@ -57,7 +57,7 @@
 
     for (const row of list.children) row.draggable = true;
     list.addEventListener('dragstart', event => {
-        if (!event.dataTransfer || event.target.closest('a,button')) return;
+        if (!event.dataTransfer || event.target.closest('a,button,input,label,textarea,select')) return;
         dragged = event.target.closest('[data-sort-id]');
         if (!dragged) return;
         beforeDrag = Array.from(list.children);
@@ -90,4 +90,4 @@
         sync();
     });
     sync();
-})();
+});

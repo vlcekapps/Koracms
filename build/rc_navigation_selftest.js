@@ -47,9 +47,14 @@ for (const sortId of order.value.split(',')) {
   children.push(row);
 }
 
-const form = { querySelector(sel) { return sel === 'ol' ? list : sel.includes('input') ? order : status; } };
+const form = { dataset: {}, querySelector(sel) { return sel === 'ol' ? list : sel.includes('input') ? order : status; } };
+const widgetOrder = { value: '55,48' };
+const zone = { ...list, children: children.slice(0, 2).map((row, i) => ({
+  ...row, dataset: { sortId: ['55','48'][i] }, buttons: row.buttons.map(b => ({ ...b }))
+})) };
+const zoneForm = { dataset: { list: 'order-footer-list' }, querySelector(sel) { return sel.includes('input') ? widgetOrder : status; } };
 vm.runInNewContext(source, {
-  document: { querySelector: () => form },
+  document: { querySelectorAll: () => [form, zoneForm], getElementById: id => id === 'order-footer-list' ? zone : null },
   setTimeout(fn) { callbacks.set(fn, fn); return fn; },
   clearTimeout(fn) { callbacks.delete(fn); }
 });
@@ -82,4 +87,8 @@ list.drop(drag);
 list.dragend();
 assert.equal(order.value, 'link:8,link:4,page:2');
 assert.equal(focused, a);
+assert.equal(widgetOrder.value, '55,48', 'Independent list is untouched');
+assert.equal(zone.children[0].buttons[0].disabled, true, 'External list buttons initialized');
+assert.match(css, /\.widget-sort-item--inactive\s*\{[^}]*border-inline-start/);
+assert.doesNotMatch(css, /\.widget-sort-item--inactive\s*\{[^}]*opacity/);
 console.log('Navigation editor: keyboard, focus, live feedback and drag checks OK');

@@ -1,5 +1,20 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Widgety, pořadí blogů a editory, 2026-12-23
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-220 | P1 | Hromadný zápis pořadí přijímal cizí ID a zóny a zapisoval po částech. | Kontrola úplného seznamu včetně rozsahu a uloženého pořadí pod zámkem. Zápis v transakci. Stará cesta přes AJAX vrací 409 bez zápisu. |
+| RC2-221 | P2 | Zrušený přesun mohl uložit změnu, ovládání chybělo bez skriptu, tlačítka blogů vznikala mimo buňku. | Náhled, samostatné uložení, pojmenovaná tlačítka v buňce nebo řádku widgetu, informace o výchozím blogu. |
+| RC2-222 | P1 | Editace a odebrání widgetu nerozpoznaly změnu v jiné kartě. | Ověření uložených údajů včetně zóny před zápisem, potvrzení konkrétního widgetu. |
+| RC2-223 | P1 | Přejmenování mohlo odstranit omezení zdroje, chybná data se tiše přepisovala. | Ověření hodnot podle typu, zachování původního zdroje, chyby u polí a jednorázový návrat formuláře. |
+| RC2-224 | P2 | Bez skriptu se přidávalo do jiné zóny a nastavení nešlo otevřít. | Skutečná volba zóny ve formuláři a samostatná stránka nastavení se stejnými poli jako dialog. |
+| RC2-225 | P2 | Vnořený výběr obsahu mohl zavřít rodičovský dialog. Bílá pozadí a průhlednost snižovaly kontrast. | Oddělený výběr mimo rodiče, návrat fokusu, společné barvy a plná neprůhlednost. |
+| RC2-226 | P1 | Při neúspěšné změně blogu se mohlo ztratit logo. | Kontrola původních údajů, zápis v transakci a úklid až po ověření ostatních odkazů na soubor. |
+| RC2-227 | P2 | Chyba úprav blogu zahodila návrh a odkaz z médií neotevřel blog. | Přímý formulář při chybě i bez skriptu, chyby u polí, zachování textu a datových voleb bez převzetí souhlasu s odebráním loga. |
+
+[Důkazy a ruční zkoušky](accessibility/modules/widgets.md). Beze změny databázového schématu a formátu exportu.
+
 ## Hlavní navigace a nabídky blogů, 2026-12-23
 
 | ID | Priorita | Nález | Oprava |

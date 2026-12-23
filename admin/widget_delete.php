@@ -8,6 +8,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit;
 }
 
+require_once dirname(__DIR__) . '/lib/widget_admin.php';
 verifyCsrf();
 
 $id = inputInt('post', 'widget_id');
@@ -20,32 +21,31 @@ if ($id === null) {
     $redirectWithDeleteState(['delete_error' => 'invalid']);
 }
 
-$pdo = db_connect();
-$widgetStmt = $pdo->prepare(
-    "SELECT id, zone, widget_type, title, is_active
-     FROM cms_widgets
-     WHERE id = ?"
-);
-$widgetStmt->execute([$id]);
-$widget = $widgetStmt->fetch();
-if (!$widget) {
-    $redirectWithDeleteState(['delete_error' => 'invalid', 'delete_error_id' => $id]);
-}
-
 $confirmFieldName = 'confirm_widget_delete_' . $id;
-$confirmedWidgetDelete = isset($_POST[$confirmFieldName])
-    && (string)$_POST[$confirmFieldName] === '1';
-if (!$confirmedWidgetDelete) {
+if (($_POST[$confirmFieldName] ?? null) !== '1') {
     $redirectWithDeleteState(['delete_error' => 'confirm_required', 'delete_error_id' => $id]);
 }
 
-$pdo->prepare("DELETE FROM cms_widgets WHERE id = ?")->execute([$id]);
-logAction(
-    'widget_delete',
-    'id=' . $id
-    . ';zone=' . (string)$widget['zone']
-    . ';type=' . (string)$widget['widget_type']
-    . ';active=' . (int)$widget['is_active']
-);
-
+$pdo = db_connect();
+try {
+    $pdo->beginTransaction();
+    $widget = lockedWidget($pdo, $id, $_POST['widget_review'] ?? null);
+    $pdo->prepare("DELETE FROM cms_widgets WHERE id = ?")->execute([$id]);
+    logAction(
+        'widget_delete',
+        'id=' . $id
+        . ';zone=' . (string)$widget['zone']
+        . ';type=' . (string)$widget['widget_type']
+        . ';active=' . (int)$widget['is_active']
+    );
+    $pdo->commit();
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    if (!$e instanceof DomainException) {
+        widgetLogError('delete', 'admin', $e, $id);
+    }
+    $redirectWithDeleteState(['delete_error' => $e instanceof DomainException ? 'changed' : 'failed']);
+}
 $redirectWithDeleteState(['deleted' => '1']);

@@ -4,6 +4,7 @@ parameters:
         - build/phpstan_bootstrap.php
     scanFiles:
         - lib/navigation_admin.php
+        - lib/widget_admin.php
         - admin/content_reference_picker.php
         - admin/layout.php
         - admin/settings_shared.php
@@ -39,6 +40,7 @@ parameters:
         - lib/widgets.php
     paths:
         - lib/navigation_admin.php
+        - lib/widget_admin.php
         - lib/redirect_schema.php
         - lib/redirects.php
         - lib/session_security.php

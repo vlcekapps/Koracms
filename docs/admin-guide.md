@@ -533,6 +533,7 @@ Správa týmů je teď viditelná i z více míst:
 - Pokud se údaje účtu změnily v jiné kartě, zkontrolujte aktuální hodnoty a změny zadejte znovu. Před smazáním se navíc kontroluje aktuální členství v týmech. Převod na veřejný účet zruší členství, uvolní redakční zámky a vrátí přidělené odpovědi formulářů mezi nepřiřazené.
 - Před smazáním ověřte v Rezervacích termíny zákazníka. Čekající i potvrzené rezervace s dnešním nebo pozdějším datem je nutné nejprve vyřešit, i když je modul vypnutý. Mazání účtu neznamená smazání objednávek, historie rezervací ani obsahu. Odebere také osobní zkratky. Vlastní účet upravujte přes **Můj profil**.
 - **Správa blogů** zobrazuje i počet členů týmu u každého blogu
+- **Upravit blog** funguje i bez JavaScriptu a z odkazu v knihovně médií. Při chybě zůstane návrh v samostatném formuláři. Soubor s logem vyberte znovu, případné odebrání znovu potvrďte. Když někdo mezitím blog změní, před načtením aktuálního nastavení si zkopírujte rozepsaný text. Pouhé přejmenování existujícího blogu nezmění jeho adresu.
 - **Správa blogů** zároveň nově nabízí rychlé odkazy `Články blogu`, `Série článků`, `Kategorie blogu`, `Štítky blogu` a `Stránky a odkazy blogu`, takže lze z jednoho přehledu přejít rovnou na správu konkrétního blogu
 - **Správa blogů** používá pro formulář vytvoření blogu, dialog úprav a náhled loga sdílené admin CSS třídy bez lokálního `<style>` bloku a bez lokálních `style` atributů, takže méně zatěžuje CSP reporty a drží konzistentní modální chování
 
@@ -1946,6 +1947,12 @@ Vývojové kontroly:
 ## Kompletní seznam widgetů
 
 Widgety lze přidávat do tří zón: `homepage`, `sidebar`, `footer`.
+
+**Přidání a změna zóny.** Nejdříve vyberte cílovou zónu, potom použijte tlačítko Přidat pro zvolený typ. Pro přesun do jiné zóny otevřete Nastavení widgetu, změňte zónu a uložte. Widget se zařadí na konec cílové zóny. Bez JavaScriptu otevře Nastavení běžný formulář.
+
+**Pořadí.** Tlačítka Nahoru a Dolů jsou dostupná pro každou zónu s více položkami. Se zapnutým JavaScriptem lze použít i Ctrl a šipky nebo přetažení. Bez něj se po přesunu načte náhled. Před jinou akcí použijte **Uložit pořadí** u dané zóny. Stejný postup platí pro přehled ve Správě blogů: po uložení bude první blog výchozí. Vlastní pořadí v hlavním menu upravujte v Navigaci webu.
+
+**Chyby a souběžné úpravy.** Neplatný počet nebo odkaz opravte u označeného pole. Při návratu z chyby se jednorázově obnoví rozepsané nastavení, nikoli souhlas s odebráním. Nedostupný zdroj lze ponechat, nebo výslovně zvolit jiný. Widget s omezením na již smazaný zdroj se automaticky nerozšíří na veškerý obsah. Když někdo mezitím změnil widget, blog nebo pořadí, otevřete aktuální přehled a zkontrolujte ho znovu. Po aktualizaci CMS obnovte staré otevřené karty.
 
 | Widget | Popis |
 |--------|-------|

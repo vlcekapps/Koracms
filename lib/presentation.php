@@ -5238,17 +5238,45 @@ function blogLogoAltText(array $blog): string
 
 function deleteBlogLogoFile(string $filename): void
 {
-    $filename = basename($filename);
-    if ($filename === '') {
+    if (presentationStoredImageFilename($filename) === '') {
         return;
     }
 
-    $path = dirname(__DIR__) . '/uploads/blogs/' . $filename;
-    if (is_file($path)) {
-        if (!unlink($path)) {
+    $directory = dirname(__DIR__) . '/uploads/blogs/';
+    foreach (array_unique([$filename, pathinfo($filename, PATHINFO_FILENAME) . '.webp']) as $variant) {
+        $path = $directory . $variant;
+        if (!is_link($path) && is_file($path) && !unlink($path)) {
             presentationLogFileDeleteFailure('blog_logo', $path);
         }
     }
+}
+
+function deleteUnusedBlogLogo(PDO $pdo, string $filename): void
+{
+    if (presentationStoredImageFilename($filename) === '') {
+        return;
+    }
+    try {
+        $stem = str_replace(['=', '%', '_'], ['==', '=%', '=_'], pathinfo($filename, PATHINFO_FILENAME));
+        $stmt = $pdo->prepare("SELECT 1 FROM cms_blogs WHERE logo_file LIKE ? ESCAPE '=' LIMIT 1");
+        $stmt->execute([$stem . '.%']);
+        if (!$stmt->fetchColumn()) {
+            deleteBlogLogoFile($filename);
+        }
+    } catch (Throwable $e) {
+        presentationLogFileDeleteFailure('blog_logo', $filename);
+    }
+}
+
+/** @param array<string,mixed> $blog */
+function blogSettingsReview(array $blog): string
+{
+    $values = [];
+    foreach (['id', 'name', 'slug', 'description', 'intro_content', 'logo_file', 'logo_alt_text', 'meta_title',
+        'meta_description', 'rss_subtitle', 'comments_default', 'feed_item_limit', 'show_in_nav'] as $field) {
+        $values[] = (string)($blog[$field] ?? '');
+    }
+    return hash('sha256', serialize($values));
 }
 
 /**

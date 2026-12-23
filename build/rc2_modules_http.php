@@ -363,8 +363,11 @@ function rc2GalleryFileHttpChecks(PDO $pdo, string $baseUrl, array $adminSession
             try {
                 $readWidget = $pdo->prepare('SELECT settings FROM cms_widgets WHERE id=?');
                 foreach ([[], ['widget_album_id' => 'invalid'], ['widget_album_id' => '0']] as $fields) {
+                    $widgetEditHtml = fetchUrl($root . '/admin/widgets.php?edit=' . $widgetId, $adminSession['cookie'], 0)['body'];
+                    $widgetEditHtml = substr($widgetEditHtml, (int)strpos($widgetEditHtml, 'id="widget-dialog-form"'));
                     $saved = postUrl($root . '/admin/widget_save.php', $fields + [
-                        'csrf_token' => $adminSession['csrf'], 'widget_id' => $widgetId, 'title' => $leafSlug,
+                        'csrf_token' => extractHiddenInputValue($widgetEditHtml, 'csrf_token'), 'widget_id' => $widgetId, 'title' => $leafSlug,
+                        'widget_review' => extractHiddenInputValue($widgetEditHtml, 'widget_review'), 'zone' => 'footer',
                     ], $adminSession['cookie'], 0);
                     $readWidget->execute([$widgetId]);
                     $stored = json_decode((string)$readWidget->fetchColumn(), true);

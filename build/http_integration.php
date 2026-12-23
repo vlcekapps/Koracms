@@ -6872,6 +6872,9 @@ try {
 
     httpIntegrationPrintResult('widgets_admin_availability_http', $widgetsAdminAvailabilityIssues, $failures);
 
+    require_once __DIR__ . '/rc_widgets_http.php';
+    httpIntegrationPrintResult('widget_editor_order_http', rcWidgetsHttp($pdo, $baseUrl, $adminSession['cookie']), $failures);
+
     $widgetDeleteIssues = [];
     $widgetDeleteTitle = 'HTTP widget delete ' . bin2hex(random_bytes(4));
     $widgetDeleteSortOrder = (int)$pdo->query(
@@ -6949,6 +6952,7 @@ try {
         [
             'csrf_token' => extractHiddenInputValue($widgetDeleteErrorPage['body'], 'csrf_token'),
             'widget_id' => (string)$widgetDeleteId,
+            'widget_review' => extractHiddenInputValue(substr($widgetDeleteErrorPage['body'], (int)strpos($widgetDeleteErrorPage['body'], 'id="widget-item-' . $widgetDeleteId . '"')), 'widget_review'),
             'confirm_widget_delete_' . $widgetDeleteId => '1',
         ],
         $adminSession['cookie'],

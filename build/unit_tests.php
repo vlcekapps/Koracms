@@ -10,6 +10,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/unit_test_bootstrap.php';
 require_once dirname(__DIR__) . '/lib/admin_accounts.php';
 require_once dirname(__DIR__) . '/lib/navigation_admin.php';
+require_once dirname(__DIR__) . '/lib/widget_admin.php';
 
 // ─── Assertion helpers ──────────────────────────────────────────────────────
 
@@ -1659,6 +1660,30 @@ assert_equals('', normalizeFormWebhookUrl('example.com/hook'), 'webhook URL requ
 assert_equals('', normalizeFormWebhookUrl('http://example.com/hook'), 'webhook URL rejects non-https scheme');
 assert_equals('', normalizeFormWebhookUrl('https://user:pass@example.com/hook'), 'webhook URL rejects credentials');
 assert_equals('', normalizeFormWebhookUrl('https://localhost/hook'), 'webhook URL rejects localhost host');
+
+test_section('Widget settings and order integrity');
+$testWidget = [
+    'id' => 77, 'zone' => 'sidebar', 'widget_type' => 'latest_articles', 'title' => 'Články',
+    'is_active' => 1, 'settings' => '{"blog_id":19,"count":3}', 'created_at' => '2025-01-01 12:00:00',
+];
+$widgetData = ['title' => 'Jiný název', 'zone' => 'sidebar', 'is_active' => '1'];
+$noSelection = static fn (string $field, int $id): bool => false;
+$widgetEdit = widgetEditInput($testWidget, $widgetData, $noSelection, []);
+assert_equals(['blog_id' => 19, 'count' => 3], $widgetEdit['settings'], 'Missing widget fields cannot broaden the original scope');
+assert_equals([], widgetSettings(['settings' => '42']), 'Scalar JSON cannot break widget list');
+assert_equals('Text', widgetEditorValues(['settings' => '{"text":"Text"}', 'widget_type' => 'intro'] + $testWidget)['widget_content'], 'Legacy intro text in widget editor');
+assert_equals(-1, widgetEditInput($testWidget, ['widget_blog_id' => '-1'] + $widgetData, $noSelection, [])['settings']['blog_id'], 'Current blog selection');
+assert_equals(null, widgetEditInput($testWidget, ['widget_blog_id' => '0'] + $widgetData, $noSelection, [])['settings']['blog_id'], 'Explicit all blogs selection');
+assert_equals([], widgetEditInput($testWidget, ['widget_blog_id' => '19'] + $widgetData, $noSelection, [])['errors'], 'Missing source can be retained');
+foreach (['widget_blog_id' => '89', 'widget_count' => '51', 'title' => ['x'], 'zone' => 'bogus', 'is_active' => ['1']] as $name => $bad) {
+    assert_true(isset(widgetEditInput($testWidget, [$name => $bad] + $widgetData, $noSelection, [])['errors'][$name]), 'Invalid widget field: ' . $name);
+}
+assert_true(isset(widgetEditInput(['widget_type' => 'social_links'] + $testWidget, ['widget_social_facebook' => '//host.invalid'] + $widgetData, $noSelection, [])['errors']['widget_social_facebook']), 'Do not silently remove invalid social URL');
+assert_equals(widgetReview($testWidget), widgetReview(['sort_order' => 99, 'id' => '77'] + $testWidget), 'Order and numeric fetch type do not invalidate settings review');
+assert_true(widgetReview($testWidget) !== widgetReview(['zone' => 'footer'] + $testWidget), 'Review binds zone');
+assert_true(widgetReview($testWidget) !== widgetReview(['settings' => '{}'] + $testWidget), 'Review binds settings');
+assert_true(navigationOrderReview(['1','2'], 'footer') !== navigationOrderReview(['1','2'], 'sidebar'), 'Order review binds the zone');
+assert_true(blogSettingsReview(['name' => 'X']) !== blogSettingsReview(['name' => 'Y']), 'Blog review binds name');
 
 test_section('widget metadata semantics');
 

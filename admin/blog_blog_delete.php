@@ -131,7 +131,7 @@ try {
 }
 
 if ($logoFile !== '') {
-    deleteBlogLogoFile($logoFile);
+    deleteUnusedBlogLogo($pdo, $logoFile);
 }
 
 resetAutoIncrementIfEmpty($pdo, 'cms_blogs');

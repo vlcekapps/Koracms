@@ -3,15 +3,19 @@ require_once __DIR__ . '/layout.php';
 require_once __DIR__ . '/content_reference_picker.php';
 requireCapability('blog_taxonomies_manage', 'Přístup odepřen. Pro správu blogů nemáte potřebné oprávnění.');
 requireModuleEnabled('blog');
+require_once dirname(__DIR__) . '/lib/navigation_admin.php';
+requireHttpMethods(['GET', 'HEAD', 'POST']);
 
 $pdo = db_connect();
 $success = '';
 $error   = '';
-$message = trim($_GET['msg'] ?? '');
-$deleteConfirmError = trim((string)($_GET['delete_error'] ?? '')) === 'confirm_required';
+$message = is_string($_GET['msg'] ?? null) ? trim($_GET['msg']) : '';
+$deleteConfirmError = ($_GET['delete_error'] ?? '') === 'confirm_required';
 $deleteErrorBlogId = inputInt('get', 'delete_error_id');
 $fieldErrors = [];
-$createFormHasError = false;
+$blogFormHasError = false;
+$editingBlog = null;
+$editConflict = false;
 $fieldErrorMessages = [
     'name' => 'Doplňte krátký název blogu, například Novinky školy.',
     'slug' => 'Použijte jedinečný slug z malých písmen, číslic a pomlček, například novinky-skoly.',
@@ -30,8 +34,20 @@ $blogFormValues = [
     'show_in_nav' => 1,
 ];
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+$ordering = $_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['order_scope']);
+if ($ordering) {
     verifyCsrf();
+    if ($_POST['order_scope'] !== 'blogs') {
+        $error = 'Neplatný seznam blogů. Pořadí se nezměnilo.';
+    }
+} elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    verifyCsrf();
+    foreach (['name', 'slug', 'description', 'intro_content', 'meta_title', 'meta_description', 'rss_subtitle', 'logo_alt_text', 'feed_item_limit', 'update_id'] as $field) {
+        if (isset($_POST[$field]) && !is_string($_POST[$field])) {
+            http_response_code(400);
+            exit('Neplatný formát údajů blogu. Nic se neuložilo.');
+        }
+    }
     $name      = trim($_POST['name'] ?? '');
     $slug      = slugify(trim($_POST['slug'] ?? ''));
     $desc      = trim($_POST['description'] ?? '');
@@ -58,6 +74,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     ];
 
     $existingBlog = null;
+    if ($updateId === null && (isset($_POST['update_id']) || isset($_POST['blog_review']))) {
+        $error = 'Neplatný výběr blogu. Otevřete nastavení znovu.';
+    }
     if ($updateId !== null) {
         $existingStmt = $pdo->prepare("SELECT * FROM cms_blogs WHERE id = ?");
         $existingStmt->execute([$updateId]);
@@ -83,17 +102,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    $logoFile = trim((string)($existingBlog['logo_file'] ?? ''));
+    $oldLogo = (string)($existingBlog['logo_file'] ?? '');
+    $logoFile = $oldLogo;
     $logoAltText = trim((string)($_POST['logo_alt_text'] ?? ($existingBlog['logo_alt_text'] ?? '')));
     $logoAltText = mb_substr($logoAltText, 0, 255);
     if ($error === '') {
-        $logoUpload = uploadBlogLogo($_FILES['logo_file'] ?? [], $logoFile);
+        $logoUpload = uploadBlogLogo($_FILES['logo_file'] ?? []);
         if ($logoUpload['error'] !== '') {
             $error = $logoUpload['error'];
         } else {
-            $logoFile = $logoUpload['filename'];
-            if (isset($_POST['logo_file_delete']) && empty($_FILES['logo_file']['name']) && $logoFile !== '') {
-                deleteBlogLogoFile($logoFile);
+            if ($logoUpload['uploaded']) {
+                $logoFile = $logoUpload['filename'];
+            } elseif (($_POST['logo_file_delete'] ?? '') === '1') {
                 $logoFile = '';
             }
             if ($logoFile === '') {
@@ -104,19 +124,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($error === '' && $updateId !== null) {
         try {
-            $oldSlug = (string)($existingBlog['slug'] ?? '');
+            $pdo->beginTransaction();
+            $locked = $pdo->prepare('SELECT * FROM cms_blogs WHERE id = ? FOR UPDATE');
+            $locked->execute([$updateId]);
+            $current = $locked->fetch();
+            if (!$current || !is_string($_POST['blog_review'] ?? null)
+                || !hash_equals(blogSettingsReview($current), $_POST['blog_review'])) {
+                $editConflict = true;
+                throw new DomainException('Blog se mezitím změnil. Nic se neuložilo. Otevřete jeho aktuální nastavení.');
+            }
+            $oldSlug = (string)$current['slug'];
+            $pdo->prepare("UPDATE cms_blogs SET name = ?, slug = ?, description = ?, intro_content = ?, logo_file = ?, logo_alt_text = ?, meta_title = ?, meta_description = ?, rss_subtitle = ?, comments_default = ?, feed_item_limit = ?, show_in_nav = ? WHERE id = ?")
+                ->execute([$name, $slug, $desc, $introContent, $logoFile, $logoAltText, $metaTitle, $metaDescription, $rssSubtitle, $commentsDefault, $feedItemLimit, $showInNav, $updateId]);
             if ($oldSlug !== '' && $oldSlug !== $slug) {
                 saveBlogSlugRedirect($pdo, $updateId, $oldSlug);
             }
-            $pdo->prepare("UPDATE cms_blogs SET name = ?, slug = ?, description = ?, intro_content = ?, logo_file = ?, logo_alt_text = ?, meta_title = ?, meta_description = ?, rss_subtitle = ?, comments_default = ?, feed_item_limit = ?, show_in_nav = ? WHERE id = ?")
-                ->execute([$name, $slug, $desc, $introContent, $logoFile, $logoAltText, $metaTitle, $metaDescription, $rssSubtitle, $commentsDefault, $feedItemLimit, $showInNav, $updateId]);
+            $pdo->commit();
+            if ($oldLogo !== $logoFile) {
+                deleteUnusedBlogLogo($pdo, $oldLogo);
+            }
             clearBlogCache();
             $success = 'Blog upraven.';
-        } catch (\PDOException $e) {
-            $error = str_contains($e->getMessage(), 'Duplicate')
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            if (!empty($logoUpload['uploaded'])) {
+                deleteUnusedBlogLogo($pdo, $logoFile);
+            }
+            $error = $e instanceof DomainException ? $e->getMessage() : (str_contains($e->getMessage(), 'Duplicate')
                 ? 'Slug blogu už používá jiný blog. U pole Slug (URL) je konkrétní nápověda.'
-                : 'Blog se nepodařilo uložit. Zkontrolujte zadané hodnoty a zkuste to znovu.';
-            $fieldErrors = str_contains($e->getMessage(), 'Duplicate') ? ['slug'] : ['name', 'slug'];
+                : 'Blog se nepodařilo uložit. Zkontrolujte zadané hodnoty a zkuste to znovu.');
+            $fieldErrors = str_contains($e->getMessage(), 'Duplicate') ? ['slug'] : [];
         }
     } elseif ($error === '') {
         $sortOrder = (int)$pdo->query("SELECT COALESCE(MAX(sort_order),0)+1 FROM cms_blogs")->fetchColumn();
@@ -141,7 +180,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->rollBack();
             }
             if (!empty($logoUpload['uploaded']) && $logoFile !== '') {
-                deleteBlogLogoFile($logoFile);
+                deleteUnusedBlogLogo($pdo, $logoFile);
             }
             $error = str_contains($e->getMessage(), 'Duplicate')
                 ? 'Slug blogu už používá jiný blog. U pole Slug (URL) je konkrétní nápověda.'
@@ -150,15 +189,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    if ($updateId === null && $error !== '') {
+    if ($error !== '' && ($updateId === null || $existingBlog)) {
         $blogFormValues = $submittedBlogFormValues;
-        $createFormHasError = true;
-    } elseif ($updateId !== null) {
-        $fieldErrors = [];
+        $blogFormHasError = true;
+        $editingBlog = $existingBlog;
+        if ($editingBlog) {
+            $editConflict = $editConflict || !is_string($_POST['blog_review'] ?? null)
+                || !hash_equals(blogSettingsReview($editingBlog), $_POST['blog_review']);
+        }
     }
 }
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST' && trim((string)($_GET['deleted'] ?? '')) === '1') {
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' && ($_GET['deleted'] ?? '') === '1') {
     $success = 'Blog byl smazán.';
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST' && $deleteConfirmError) {
@@ -176,9 +218,25 @@ $blogs = $pdo->query(
             (SELECT COUNT(*) FROM cms_blog_members WHERE blog_id = b.id) AS member_count
      FROM cms_blogs b
      LEFT JOIN cms_users u ON u.id = b.created_by_user_id
-     ORDER BY b.sort_order, b.name"
+     ORDER BY b.sort_order, b.name, b.id"
 )->fetchAll();
+$blogOrder = adminListOrder($pdo, 'blogs', $blogs, $ordering && $error === '' ? $_POST : []);
+$blogs = $blogOrder['items'];
 $defaultBlogId = (int)(getDefaultBlog()['id'] ?? 0);
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' && isset($_GET['edit']) && !$deleteConfirmError) {
+    $editId = inputInt('get', 'edit');
+    foreach ($blogs as $candidate) {
+        if ((int)$candidate['id'] === $editId) {
+            $editingBlog = $candidate;
+            $blogFormValues = $candidate;
+            break;
+        }
+    }
+    if (!$editingBlog) {
+        $error = 'Vybraný blog nebyl nalezen.';
+    }
+}
 
 adminHeader('Správa blogů');
 ?>
@@ -192,8 +250,16 @@ adminHeader('Správa blogů');
   <a href="blog.php"><span aria-hidden="true">←</span> Zpět na články</a>
 </p>
 
-<form method="post" enctype="multipart/form-data" novalidate<?= $createFormHasError ? ' aria-describedby="blog-form-error"' : '' ?>>
+<h2 id="blog-editor" tabindex="-1"><?= $editingBlog ? 'Upravit blog: ' . h((string)$editingBlog['name']) : 'Nový blog' ?></h2>
+<form id="blog-editor-form" method="post" action="blogs.php" enctype="multipart/form-data" novalidate aria-labelledby="blog-editor"<?= $blogFormHasError ? ' aria-describedby="blog-form-error"' : '' ?>>
   <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
+  <?php if ($editingBlog): ?>
+    <input type="hidden" name="update_id" value="<?= (int)$editingBlog['id'] ?>">
+    <input type="hidden" name="blog_review" value="<?= $editConflict ? '' : h(blogSettingsReview($editingBlog)) ?>">
+    <?php if ($editConflict): ?>
+      <p>Rozepsané hodnoty si můžete zkopírovat. Před další úpravou <a href="blogs.php?edit=<?= (int)$editingBlog['id'] ?>#blog-editor">načtěte aktuální nastavení blogu</a>.</p>
+    <?php endif; ?>
+  <?php endif; ?>
   <fieldset class="blog-admin-fieldset">
     <legend>Základní údaje blogu</legend>
     <label for="name">Název blogu <span aria-hidden="true">*</span><span class="sr-only">(povinné)</span></label>
@@ -205,7 +271,7 @@ adminHeader('Správa blogů');
     <input type="text" id="slug" name="slug" required aria-required="true" maxlength="100"
            pattern="[a-z0-9\-]+"
            value="<?= h((string)$blogFormValues['slug']) ?>"<?= adminFieldAttributes('slug', $fieldErrors, [], ['blog-slug-help']) ?>>
-    <small id="blog-slug-help" class="field-help">Slug se použije jako adresa blogu, např. <code>/recepty/</code>. Vyplní se automaticky z názvu. Použijte malá písmena, číslice a pomlčky.</small>
+    <small id="blog-slug-help" class="field-help">Slug se použije jako adresa blogu, např. <code>/recepty/</code>. U nového blogu se předvyplní z názvu. Použijte malá písmena, číslice a pomlčky.</small>
     <?php adminRenderFieldError('slug', $fieldErrors, [], $fieldErrorMessages['slug']); ?>
 
     <label for="description">Popis</label>
@@ -242,6 +308,12 @@ adminHeader('Správa blogů');
     <label for="logo_file">Logo blogu</label>
     <input type="file" id="logo_file" name="logo_file" accept="image/jpeg,image/png,image/gif,image/webp" aria-describedby="blog-logo-help">
     <small id="blog-logo-help" class="field-help">Volitelné. Logo se zobrazí nad popisem blogu na jeho veřejném indexu. Podporované jsou JPEG, PNG, GIF a WebP; pevný rozměr není nutný.</small>
+    <?php if ($blogFormHasError): ?>
+      <p class="field-help">Pokud chcete logo změnit, vyberte soubor nebo potvrďte odebrání znovu.</p>
+    <?php endif; ?>
+    <?php if (!empty($editingBlog['logo_file'])): ?>
+      <label><input type="checkbox" name="logo_file_delete" value="1" data-autosave-confirmation> Odebrat aktuální logo</label>
+    <?php endif; ?>
 
     <label for="logo_alt_text">Alternativní text loga</label>
     <input type="text" id="logo_alt_text" name="logo_alt_text" maxlength="255" aria-describedby="blog-logo-alt-help"
@@ -257,11 +329,18 @@ adminHeader('Správa blogů');
     </div>
   </fieldset>
   <div class="button-row blog-admin-form-actions">
-    <button type="submit" class="btn">Vytvořit blog</button>
+    <?php if (!$editConflict): ?>
+      <button type="submit" class="btn"><?= $editingBlog ? 'Uložit změny blogu' : 'Vytvořit blog' ?></button>
+    <?php endif; ?>
+    <?php if ($editingBlog): ?><a href="blogs.php#blogs-order" class="btn">Zrušit úpravy</a><?php endif; ?>
   </div>
 </form>
 
-<h2>Přehled blogů</h2>
+<h2 id="blogs-order" tabindex="-1">Přehled blogů</h2>
+<?php if (count($blogs) > 1 || $ordering): ?>
+  <p>Po uložení bude první blog výchozí. Vlastní pořadí v hlavní navigaci se nastavuje v Navigaci webu.</p>
+  <?php adminListOrderForm('blogs', 'blogy', $blogOrder); ?>
+<?php endif; ?>
 <?php if (empty($blogs)): ?>
   <p>Zatím tu nejsou žádné blogy.</p>
 <?php else: ?>
@@ -277,8 +356,8 @@ adminHeader('Správa blogů');
         <th scope="col">Akce</th>
       </tr>
     </thead>
-    <tbody data-sortable="blogs">
-    <?php foreach ($blogs as $blog): ?>
+    <tbody id="order-blogs-list">
+    <?php foreach ($blogs as $blogIndex => $blog): ?>
       <?php
         $blogId = (int)$blog['id'];
         $blogDeleteConfirmField = 'confirm_blog_delete_' . $blogId;
@@ -289,9 +368,12 @@ adminHeader('Správa blogů');
         $blogDeleteErrorFields = $blogDeleteHasError ? [$blogDeleteConfirmField] : [];
         $isLastBlog = count($blogs) === 1;
         ?>
-      <tr data-sort-id="<?= $blogId ?>" tabindex="0" class="blog-sort-row">
+      <tr data-sort-id="<?= $blogId ?>" tabindex="-1" class="blog-sort-row">
         <td>
-          <?= h((string)$blog['name']) ?>
+          <strong><?= h((string)$blog['name']) ?></strong>
+          <?php if (count($blogs) > 1): ?>
+            <?php adminOrderButtons('order-blogs', (string)$blogId, (string)$blog['name'], $blogIndex, count($blogs)); ?>
+          <?php endif; ?>
           <?php if ($blogId === $defaultBlogId): ?>
             <small class="field-help">(výchozí blog)</small>
           <?php endif; ?>
@@ -327,11 +409,9 @@ adminHeader('Správa blogů');
         <td class="actions">
           <a href="<?= h(blogIndexPath($blog)) ?>" class="btn" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
           <a href="<?= h(blogFeedPath($blog)) ?>" class="btn" target="_blank" rel="noopener noreferrer">RSS feed<?= newWindowLinkSrOnlySuffix() ?></a>
-          <button type="button" class="btn blog-button--compact blog-edit-btn"
-                  aria-haspopup="dialog"
-                  aria-controls="blog-dialog"
-                  aria-expanded="false"
+          <a href="blogs.php?edit=<?= $blogId ?>#blog-editor" class="btn blog-button--compact blog-edit-btn"
                   data-blog-id="<?= (int)$blog['id'] ?>"
+                  data-blog-review="<?= h(blogSettingsReview($blog)) ?>"
                   data-blog-name="<?= h((string)$blog['name']) ?>"
                   data-blog-slug="<?= h((string)$blog['slug']) ?>"
                   data-blog-desc="<?= h((string)($blog['description'] ?? '')) ?>"
@@ -343,7 +423,7 @@ adminHeader('Správa blogů');
                   data-blog-feed-item-limit="<?= (int)($blog['feed_item_limit'] ?? 20) ?>"
                   data-blog-nav="<?= (int)($blog['show_in_nav'] ?? 1) ?>"
                   data-blog-logo-alt="<?= h((string)($blog['logo_alt_text'] ?? '')) ?>"
-                  data-blog-logo-url="<?= h(blogLogoUrl($blog)) ?>">Upravit<span class="sr-only"> blog <?= h((string)$blog['name']) ?></span></button>
+                  data-blog-logo-url="<?= h(blogLogoUrl($blog)) ?>">Upravit<span class="sr-only"> blog <?= h((string)$blog['name']) ?></span></a>
           <a href="blog.php?blog=<?= $blogId ?>" class="btn">Články blogu</a>
           <a href="blog_series.php?blog_id=<?= $blogId ?>" class="btn">Série článků</a>
           <a href="blog_cats.php?blog_id=<?= $blogId ?>" class="btn">Kategorie blogu</a>
@@ -399,6 +479,7 @@ adminHeader('Správa blogů');
   <form method="post" enctype="multipart/form-data" novalidate id="blog-dialog-form">
     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
     <input type="hidden" name="update_id" id="bd-id">
+    <input type="hidden" name="blog_review" id="bd-review">
 
     <fieldset class="blog-admin-fieldset">
       <legend>Základní údaje blogu</legend>
@@ -456,7 +537,7 @@ adminHeader('Správa blogů');
       <small id="bd-logo-alt-help" class="field-help">Volitelné. Když pole necháte prázdné, logo zůstane dekorativní a čtečky ho přeskočí.</small>
 
       <div id="bd-logo-delete-wrap" class="blog-admin-check-row" hidden>
-        <label><input type="checkbox" name="logo_file_delete" value="1" id="bd-logo-delete"> Odebrat aktuální logo</label>
+        <label><input type="checkbox" name="logo_file_delete" value="1" id="bd-logo-delete" data-autosave-confirmation> Odebrat aktuální logo</label>
       </div>
 
       <div class="blog-admin-check-row">
@@ -501,6 +582,7 @@ adminHeader('Správa blogů');
         lastTrigger = btn;
         dialogTitle.textContent = 'Upravit blog: ' + (btn.dataset.blogName || 'Blog');
         document.getElementById('bd-id').value = btn.dataset.blogId;
+        document.getElementById('bd-review').value = btn.dataset.blogReview;
         document.getElementById('bd-name').value = btn.dataset.blogName;
         document.getElementById('bd-slug').value = btn.dataset.blogSlug;
         document.getElementById('bd-desc').value = btn.dataset.blogDesc;
@@ -545,7 +627,14 @@ adminHeader('Správa blogů');
     }
 
     document.querySelectorAll('.blog-edit-btn').forEach(function(btn) {
-        btn.addEventListener('click', function() { openDialog(this); });
+        btn.setAttribute('aria-haspopup', 'dialog');
+        btn.setAttribute('aria-controls', 'blog-dialog');
+        btn.setAttribute('aria-expanded', 'false');
+        btn.addEventListener('click', function(event) {
+            if (event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || event.button) return;
+            openDialog(this);
+            event.preventDefault();
+        });
     });
     closeBtn.addEventListener('click', closeDialog);
     cancelBtn.addEventListener('click', closeDialog);
@@ -562,7 +651,7 @@ adminHeader('Správa blogů');
 
     var nameInput = document.getElementById('name');
     var slugInput = document.getElementById('slug');
-    var slugManuallyEdited = false;
+    var slugManuallyEdited = slugInput.value !== '' || !!document.querySelector('#blog-editor-form [name="update_id"]');
     slugInput.addEventListener('input', function () { slugManuallyEdited = true; });
     nameInput.addEventListener('input', function () {
         if (slugManuallyEdited) return;
@@ -575,5 +664,5 @@ adminHeader('Správa blogů');
 })();
 </script>
 
-<?= sortableJs() ?>
+<script src="<?= h(BASE_URL . '/admin/assets/navigation.js?v=' . rawurlencode(KORA_VERSION)) ?>" nonce="<?= cspNonce() ?>"></script>
 <?php adminFooter(); ?>

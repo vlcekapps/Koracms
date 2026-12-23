@@ -13,6 +13,9 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- **Widgety:** volba zóny, úprava nastavení a přesuny tlačítky fungují i bez JavaScriptu. Po chybě zůstanou rozepsané hodnoty u označených polí. Nedostupný blog, pořad, album nebo formulář se při přejmenování widgetu svévolně nenahradí. Starší karta nemůže přepsat ani odebrat změněný widget.
+- **Řazení widgetů a blogů:** změny se uloží až po kontrole a volbě Uložit pořadí. Zrušení přetažení nic nezapíše. Neúplné a zastaralé seznamy ani položky cizí zóny se nepřijmou.
+- **Správa blogů a výběr obsahu:** neúspěšná změna adresy neodstraní logo ani rozepsaný úvod. Blog lze upravit i bez JavaScriptu a z odkazu v knihovně médií. Opraveno zavírání vnořeného výběru obsahu, kontrast dialogů v tmavém režimu a čitelnost neaktivních widgetů.
 - **Navigace webu a blogů:** editor i veřejné menu vycházejí ze stejného pořadí, včetně starších webů. U jediného blogu se používá jeho název, skutečná adresa a označení aktuální položky. Uživatelské názvy modulů se vykreslí jako text.
 - **Správa navigace:** tlačítka Nahoru a Dolů fungují i bez JavaScriptu. Přesun je možné zkontrolovat před uložením. Neúplné a zastaralé pořadí se odmítne, změny v blogu se uloží společně. Starší karta nemůže přepsat ani smazat mezitím změněný odkaz.
 

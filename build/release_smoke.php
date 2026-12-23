@@ -517,6 +517,7 @@ try {
         'lib/redirects.php',
         'lib/redirect_schema.php',
         'lib/navigation_admin.php',
+        'lib/widget_admin.php',
         'admin/assets/navigation.js',
         'admin/redirects.php',
         'admin/login.php',

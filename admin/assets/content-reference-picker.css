@@ -26,7 +26,7 @@
 .content-language-helper__status {
   min-height: 1.35rem;
   margin: 0.45rem 0 0;
-  color: #475467;
+  color: var(--admin-text-meta);
   font-size: 0.92rem;
   line-height: 1.45;
 }
@@ -34,7 +34,7 @@
 .content-reference-picker-overlay {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  z-index: 1010;
   background: rgba(15, 23, 42, 0.54);
 }
 
@@ -46,12 +46,14 @@
 .content-reference-picker-dialog {
   position: fixed;
   inset: 50% auto auto 50%;
-  z-index: 1001;
+  z-index: 1011;
   width: min(56rem, calc(100vw - 2rem));
   max-height: calc(100vh - 2rem);
   padding: 1rem 1.1rem 1.15rem;
   overflow: auto;
-  background: #fff;
+  background: var(--admin-bg);
+  color: var(--admin-text);
+  overflow-wrap: anywhere;
   border: 1px solid #cbd5e1;
   border-radius: 0.9rem;
   box-shadow: 0 28px 60px rgba(15, 23, 42, 0.28);
@@ -60,6 +62,7 @@
 
 .content-reference-picker-dialog__header {
   display: flex;
+  flex-wrap: wrap;
   gap: 1rem;
   align-items: flex-start;
   justify-content: space-between;
@@ -83,7 +86,7 @@
 
 .content-reference-picker-status {
   margin: 0.85rem 0 0;
-  color: #555;
+  color: var(--admin-field-help);
   font-size: 0.92rem;
   line-height: 1.45;
 }
@@ -117,7 +120,7 @@
 
 .content-reference-picker-result {
   padding: 0.85rem 1rem;
-  background: #f8fafc;
+  background: var(--admin-surface);
   border: 1px solid #d0d5dd;
   border-radius: 0.75rem;
 }
@@ -147,7 +150,7 @@
 
 .content-reference-picker-result__meta {
   margin: 0 0 0.35rem;
-  color: #475467;
+  color: var(--admin-text-meta);
   font-size: 0.86rem;
   font-weight: 700;
 }
@@ -160,14 +163,14 @@
 .content-reference-picker-result__path {
   display: block;
   margin-top: 0.35rem;
-  color: #475467;
+  color: var(--admin-text-meta);
   font-size: 0.85rem;
   word-break: break-word;
 }
 
 .content-reference-picker-result__excerpt {
   margin: 0.55rem 0 0;
-  color: #344054;
+  color: var(--admin-text);
 }
 
 .content-reference-picker-result__actions {
@@ -179,7 +182,7 @@
 }
 
 .content-reference-picker-result__actions a {
-  color: #0f4c81;
+  color: var(--admin-link);
 }
 
 @media (max-width: 720px) {
@@ -190,7 +193,7 @@
   }
 
   .content-reference-picker-toolbar {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .content-language-helper__controls {

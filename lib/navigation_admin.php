@@ -78,9 +78,9 @@ function saveNavigationLink(PDO $pdo, ?int $blogId, array $link, string $review)
 }
 
 /** @param list<string> $keys */
-function navigationOrderReview(array $keys, ?int $blogId): string
+function navigationOrderReview(array $keys, int|string|null $scope): string
 {
-    return hash('sha256', serialize([$blogId, $keys]));
+    return hash('sha256', serialize([$scope, $keys]));
 }
 
 /**
@@ -89,10 +89,10 @@ function navigationOrderReview(array $keys, ?int $blogId): string
  * @param array<string,mixed> $post
  * @return list<string>
  */
-function navigationOrderRequest(array $keys, ?int $blogId, array $post): array
+function navigationOrderRequest(array $keys, int|string|null $scope, array $post): array
 {
     $review = $post['order_review'] ?? null;
-    if (!is_string($review) || !hash_equals(navigationOrderReview($keys, $blogId), $review)) {
+    if (!is_string($review) || !hash_equals(navigationOrderReview($keys, $scope), $review)) {
         throw new DomainException('Seznam nebo pořadí položek se mezitím změnilo. Nic se neuložilo. Zkontrolujte aktuální pořadí a opakujte přesun.');
     }
     $order = is_string($post['order'] ?? null) ? explode(',', $post['order']) : [];
@@ -109,6 +109,98 @@ function navigationOrderRequest(array $keys, ?int $blogId, array $post): array
         [$order[$from], $order[$to]] = [$order[$to], $order[$from]];
     }
     return $order;
+}
+
+/**
+ * Blogs and widget zones use separate order forms so row actions never nest forms.
+ * The caller checks capability, method and CSRF before passing a submitted form.
+ * @param list<array<string,mixed>> $rows
+ * @param array<string,mixed> $post
+ * @return array{items:list<array<string,mixed>>,review:string,error:string,notice:string}
+ */
+function adminListOrder(PDO $pdo, string $scope, array $rows, array $post): array
+{
+    $blogs = $scope === 'blogs';
+    if (!$blogs && !isset(widgetZoneDefinitions()[$scope])) {
+        throw new InvalidArgumentException('Neznámá zóna.');
+    }
+    $keys = array_map(static fn (array $row): string => (string)$row['id'], $rows);
+    $review = navigationOrderReview($keys, $scope);
+    $result = ['items' => $rows, 'review' => $review, 'error' => '', 'notice' => ''];
+    if ($post === []) {
+        return $result;
+    }
+    try {
+        $pdo->beginTransaction();
+        $stmt = $pdo->prepare($blogs
+            ? 'SELECT id FROM cms_blogs ORDER BY sort_order, name, id FOR UPDATE'
+            : 'SELECT id FROM cms_widgets WHERE zone = ? ORDER BY sort_order, id FOR UPDATE');
+        $stmt->execute($blogs ? [] : [$scope]);
+        if ($keys !== array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN))) {
+            throw new DomainException('Pořadí se mezitím změnilo. Obnovte seznam a opakujte přesun.');
+        }
+        $order = navigationOrderRequest($keys, $scope, $post);
+        if (isset($post['move'])) {
+            $pdo->rollBack();
+            $map = array_column($rows, null, 'id');
+            $result['items'] = array_map(static fn (string $key): array => $map[$key], $order);
+            $id = explode(':', $post['move'], 2)[1];
+            $label = $blogs ? $map[$id]['name'] : ($map[$id]['title'] ?: 'Widget');
+            $result['notice'] = $label . ': pozice ' . ((int)array_search($id, $order, true) + 1)
+                . ' z ' . count($order) . '. Změnu potvrďte tlačítkem Uložit pořadí.';
+            return $result;
+        }
+        if ($order !== $keys) {
+            $update = $pdo->prepare($blogs
+                ? 'UPDATE cms_blogs SET sort_order = ? WHERE id = ?'
+                : 'UPDATE cms_widgets SET sort_order = ? WHERE id = ? AND zone = ?');
+            foreach ($order as $i => $id) {
+                $update->execute($blogs ? [$i + 1, $id] : [$i + 1, $id, $scope]);
+            }
+            logAction('reorder', ($blogs ? 'module=blogs' : 'module=widgets zone=' . $scope) . ' count=' . count($keys));
+        }
+        $pdo->commit();
+        $target = $blogs ? '/admin/blogs.php?ordered=1#blogs-order'
+            : '/admin/widgets.php?ordered=' . rawurlencode($scope) . '#widget-zone-' . rawurlencode($scope);
+        header('Location: ' . internalRedirectTarget(BASE_URL . $target, BASE_URL . '/admin/index.php'), true, 303);
+        exit;
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        $result['error'] = $e instanceof DomainException ? $e->getMessage() : 'Pořadí se nepodařilo uložit. Obnovte seznam a zkuste to znovu.';
+        if (!$e instanceof DomainException) {
+            koraLog('error', 'admin order save failed', ['scope' => $scope, 'exception_class' => get_class($e)]);
+        }
+        return $result;
+    }
+}
+
+/**
+ * @param array{items:list<array<string,mixed>>,review:string,error:string,notice:string} $editor
+ */
+function adminListOrderForm(string $scope, string $label, array $editor): void
+{
+    $formId = 'order-' . $scope;
+    $blogs = $scope === 'blogs';
+    $anchor = $blogs ? 'blogs-order' : 'widget-zone-' . $scope;
+    $saved = $_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['ordered'] ?? '') === ($blogs ? '1' : $scope);
+    ?>
+    <form method="post" id="<?= h($formId) ?>" data-navigation-order data-list="<?= h($formId) ?>-list"
+          action="<?= $blogs ? 'blogs.php' : 'widgets.php' ?>#<?= h($anchor) ?>">
+      <fieldset class="admin-inline-fieldset">
+        <legend>Pořadí: <?= h($label) ?></legend>
+        <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
+        <input type="hidden" name="order_scope" value="<?= h($scope) ?>">
+        <input type="hidden" name="order_review" value="<?= h($editor['review']) ?>">
+        <input type="hidden" name="order" value="<?= h(implode(',', array_column($editor['items'], 'id'))) ?>">
+        <p class="field-help">Použijte Nahoru a Dolů, s JavaScriptem také přetažení nebo Ctrl a šipky. Změny potvrďte před jinou akcí nebo odchodem ze stránky.</p>
+        <?php if ($editor['error'] !== ''): ?><p class="error" role="alert"><?= h($editor['error']) ?></p><?php endif; ?>
+        <p data-order-status role="status" aria-atomic="true"><?= $saved ? 'Pořadí bylo uloženo.' : h($editor['notice']) ?></p>
+        <button type="submit" class="btn">Uložit pořadí<span class="sr-only">: <?= h($label) ?></span></button>
+      </fieldset>
+    </form>
+    <?php
 }
 
 /**

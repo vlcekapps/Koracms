@@ -619,101 +619,19 @@ function bulkCheckboxJs(): string
         . '</script>';
 }
 
-/**
- * Vrátí JS pro drag & drop řazení seznamu s AJAX uložením.
- * Seznam musí mít data-sortable="module" a položky data-sort-id="X".
- * Tlačítka Nahoru/Dolů zůstávají jako WCAG fallback.
- */
-function sortableJs(): string
+function adminOrderButtons(string $formId, string $key, string $title, int $index, int $total): void
 {
-    $nonce = cspNonce();
-    $endpoint = BASE_URL . '/admin/reorder_ajax.php';
-    $csrf = csrfToken();
-    return '<script nonce="' . $nonce . '">'
-        . '(function(){'
-        . 'document.querySelectorAll("[data-sortable]").forEach(function(list){'
-        . 'var module=list.dataset.sortable;'
-        . 'var items=function(){return Array.from(list.querySelectorAll("[data-sort-id]"));};'
-        . 'var dragged=null;'
-        . 'var live=document.getElementById("a11y-live");'
-        . 'var feedback=document.createElement("p");'
-        . 'var feedbackAnchor=list.closest("table")||list;'
-        . 'feedback.className="field-help field-help--flush";'
-        . 'feedback.setAttribute("role","status");'
-        . 'feedback.setAttribute("aria-atomic","true");'
-        . 'feedback.hidden=true;'
-        . 'feedbackAnchor.insertAdjacentElement("afterend",feedback);'
-        . 'function announceSort(message,isError){'
-        . 'feedback.textContent=message;feedback.hidden=false;'
-        . 'feedback.classList.toggle("field-error",!!isError);'
-        . 'feedback.setAttribute("role",isError?"alert":"status");'
-        . 'if(live)live.textContent=message;'
-        . '}'
-        // Drag events
-        . 'items().forEach(function(el){el.setAttribute("draggable","true");});'
-        . 'list.addEventListener("dragstart",function(e){'
-        . 'var t=e.target.closest("[data-sort-id]");if(!t)return;'
-        . 'dragged=t;t.classList.add("admin-sort-item--dragging");'
-        . 'e.dataTransfer.effectAllowed="move";'
-        . '});'
-        . 'list.addEventListener("dragover",function(e){'
-        . 'e.preventDefault();e.dataTransfer.dropEffect="move";'
-        . 'var t=e.target.closest("[data-sort-id]");'
-        . 'if(t&&t!==dragged){var r=t.getBoundingClientRect();'
-        . 'var mid=r.top+r.height/2;'
-        . 'if(e.clientY<mid)list.insertBefore(dragged,t);else list.insertBefore(dragged,t.nextSibling);'
-        . '}'
-        . '});'
-        . 'list.addEventListener("dragend",function(){'
-        . 'if(dragged)dragged.classList.remove("admin-sort-item--dragging");dragged=null;save();'
-        . '});'
-        // Save function
-        . 'function save(){'
-        . 'var order=items().map(function(el){return el.dataset.sortId;});'
-        . 'var fd=new FormData();fd.append("csrf_token",' . json_encode($csrf) . ');'
-        . 'fd.append("module",module);'
-        . 'order.forEach(function(id){fd.append("order[]",id);});'
-        . 'fetch(' . json_encode($endpoint) . ',{method:"POST",body:fd,credentials:"same-origin"})'
-        . '.then(function(r){return r.json();})'
-        . '.then(function(d){'
-        . 'var msg=d&&d.ok?"Pořadí uloženo.":"Uložení pořadí selhalo. Zkontrolujte připojení a zkuste změnu znovu.";'
-        . 'announceSort(msg,!d||!d.ok);'
-        . '})'
-        . '.catch(function(){announceSort("Pořadí se nepodařilo uložit. Zkontrolujte připojení a zkuste změnu znovu.",true);});'
-        . '}'
-        // Move function (shared by keyboard and buttons)
-        . 'function moveItem(el,dir){'
-        . 'if(dir==="up"&&el.previousElementSibling)list.insertBefore(el,el.previousElementSibling);'
-        . 'else if(dir==="down"&&el.nextElementSibling)list.insertBefore(el.nextElementSibling,el);'
-        . 'else return;'
-        . 'save();el.focus();'
-        . 'if(live){var pos=items().indexOf(el)+1;live.textContent="Přesunuto na pozici "+pos+".";}'
-        . '}'
-        // Visible ↑/↓ buttons
-        . 'items().forEach(function(el){'
-        . 'var wrap=document.createElement("span");'
-        . 'wrap.className="admin-sort-controls";'
-        . 'var up=document.createElement("button");up.type="button";'
-        . 'up.innerHTML="<span aria-hidden=\"true\">↑</span><span class=\"sr-only\">Posunout nahoru</span>";'
-        . 'up.className="admin-sort-control";'
-        . 'up.addEventListener("click",function(){moveItem(el,"up");});'
-        . 'var dn=document.createElement("button");dn.type="button";'
-        . 'dn.innerHTML="<span aria-hidden=\"true\">↓</span><span class=\"sr-only\">Posunout dolů</span>";'
-        . 'dn.className="admin-sort-control";'
-        . 'dn.addEventListener("click",function(){moveItem(el,"down");});'
-        . 'wrap.appendChild(up);wrap.appendChild(dn);'
-        . 'el.appendChild(wrap);'
-        . '});'
-        // Keyboard: Ctrl+Arrow
-        . 'list.addEventListener("keydown",function(e){'
-        . 'if(!e.ctrlKey||!["ArrowUp","ArrowDown"].includes(e.key))return;'
-        . 'var t=e.target.closest("[data-sort-id]");if(!t)return;'
-        . 'e.preventDefault();'
-        . 'moveItem(t,e.key==="ArrowUp"?"up":"down");'
-        . '});'
-        . '});'
-        . '})();'
-        . '</script>';
+    ?>
+    <span class="admin-sort-controls">
+      <?php foreach (['up' => 'Nahoru', 'down' => 'Dolů'] as $direction => $label): ?>
+        <button type="submit" class="btn admin-sort-control" form="<?= h($formId) ?>"
+                name="move" value="<?= h($direction . ':' . $key) ?>" data-move="<?= h($direction) ?>"
+                <?= ($direction === 'up' ? $index === 0 : $index === $total - 1) ? 'disabled' : '' ?>>
+          <?= h($label) ?><span class="sr-only"> v pořadí: <?= h($title) ?></span>
+        </button>
+      <?php endforeach; ?>
+    </span>
+    <?php
 }
 
 /**
