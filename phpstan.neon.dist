@@ -5,6 +5,8 @@ parameters:
     scanFiles:
         - lib/blog_teams.php
         - lib/blog_transfer.php
+        - lib/board_categories.php
+        - lib/json_transfer.php
         - lib/navigation_admin.php
         - lib/widget_admin.php
         - admin/content_reference_picker.php
@@ -43,6 +45,8 @@ parameters:
     paths:
         - lib/blog_teams.php
         - lib/blog_transfer.php
+        - lib/board_categories.php
+        - lib/json_transfer.php
         - lib/navigation_admin.php
         - lib/widget_admin.php
         - lib/redirect_schema.php

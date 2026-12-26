@@ -1,53 +1,7 @@
 <?php
 
 require_once __DIR__ . '/blog_teams.php';
-
-/** Source identifiers must be unambiguous positive MySQL INTs, not coerced values. */
-function blogTransferId(mixed $value): int
-{
-    return is_int($value) || is_string($value)
-        ? (int)filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]])
-        : 0;
-}
-
-/**
- * @param array<string,mixed> $data
- * @return array<int,array<string,mixed>>
- */
-function blogTransferRows(array $data, string $key): array
-{
-    $rows = [];
-    $seen = [];
-    foreach ($data[$key] ?? [] as $row) {
-        $id = blogTransferId($row['id'] ?? null);
-        if (!$id || isset($seen[$id])) {
-            unset($rows[$id]);
-            continue;
-        }
-        $seen[$id] = true;
-        if (is_array($row) && empty($row['deleted_at'])) {
-            $rows[$id] = $row;
-        }
-    }
-    return $rows;
-}
-
-/** @param array<string,mixed> $row */
-function blogTransferScheduleValid(array $row): bool
-{
-    foreach (['publish_at', 'unpublish_at'] as $field) {
-        $value = $row[$field] ?? '';
-        if ($value === '') {
-            continue;
-        }
-        if (!is_string($value) || !preg_match('/^[1-9][0-9]{3}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$/D', $value)
-            || !checkdate((int)substr($value, 5, 2), (int)substr($value, 8, 2), (int)substr($value, 0, 4))
-            || substr($value, 11, 2) > 23 || substr($value, 14, 2) > 59 || substr($value, 17, 2) > 59) {
-            return false;
-        }
-    }
-    return empty($row['publish_at']) || empty($row['unpublish_at']) || $row['publish_at'] < $row['unpublish_at'];
-}
+require_once __DIR__ . '/json_transfer.php';
 
 /**
  * Never infer a different blog from an ID collision. Only a matching blog can
@@ -80,7 +34,7 @@ function importBlogContent(PDO $pdo, array $data): array
     $inserted = $detached = $invalidImages = 0;
     $legacyTeams = [];
     foreach ($data['blog_members'] ?? [] as $member) {
-        $legacyTeams[blogTransferId($member['blog_id'] ?? null)] = true;
+        $legacyTeams[jsonTransferId($member['blog_id'] ?? null)] = true;
     }
     $lock = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
     $local = $slugs = [];
@@ -102,7 +56,7 @@ function importBlogContent(PDO $pdo, array $data): array
           rss_subtitle, comments_default, feed_item_limit, sort_order, show_in_nav, team_restricted, created_at, updated_at)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
     );
-    foreach (blogTransferRows($data, 'blogs') as $id => $row) {
+    foreach (jsonTransferRows($data, 'blogs') as $id => $row) {
         $slug = trim((string)($row['slug'] ?? ''));
         $restricted = importedBlogRestricted($row, $legacyTeams);
         if (isset($local[$id])) {
@@ -131,7 +85,7 @@ function importBlogContent(PDO $pdo, array $data): array
     }
     $aliasInsert = $pdo->prepare('INSERT INTO cms_blog_slug_redirects (blog_id, old_slug, created_at) VALUES (?,?,?)');
     foreach ($data['blog_slug_redirects'] ?? [] as $row) {
-        $blogId = blogTransferId($row['blog_id'] ?? null);
+        $blogId = jsonTransferId($row['blog_id'] ?? null);
         $slug = (string)($row['old_slug'] ?? '');
         if (!isset($created[$blogId]) || $slug === '' || $slug !== slugify($slug) || strlen($slug) > 100
             || isset($slugs[$slug]) || in_array($slug, reservedBlogSlugs(), true) || is_dir(dirname(__DIR__) . '/' . $slug)) {
@@ -149,8 +103,8 @@ function importBlogContent(PDO $pdo, array $data): array
         $fields = $series ? 'title, description, is_active, sort_order' : 'name, description, meta_title, meta_description';
         $ins = $pdo->prepare("INSERT IGNORE INTO cms_{$section} (id, blog_id, slug, {$fields}, created_at, updated_at)
             VALUES (?,?,?,?,?,?,?,?,?)");
-        foreach (blogTransferRows($data, $section) as $id => $row) {
-            $blogId = array_key_exists('blog_id', $row) ? blogTransferId($row['blog_id']) : 1;
+        foreach (jsonTransferRows($data, $section) as $id => $row) {
+            $blogId = array_key_exists('blog_id', $row) ? jsonTransferId($row['blog_id']) : 1;
             $name = trim((string)($row[$series ? 'title' : 'name'] ?? ''));
             if (!isset($blogs[$blogId]) || $name === '') {
                 continue;
@@ -171,7 +125,7 @@ function importBlogContent(PDO $pdo, array $data): array
             ++$inserted;
             $owners[$section][$id] = $blogId;
             if ($section === 'categories' && !empty($row['parent_id'])) {
-                $parents[$id] = blogTransferId($row['parent_id']);
+                $parents[$id] = jsonTransferId($row['parent_id']);
             }
         }
     }
@@ -214,15 +168,15 @@ function importBlogContent(PDO $pdo, array $data): array
           meta_title, meta_description, publish_at, unpublish_at, admin_note, is_featured_in_blog, status, created_at)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
     );
-    foreach (blogTransferRows($data, 'articles') as $id => $row) {
-        $blogId = array_key_exists('blog_id', $row) ? blogTransferId($row['blog_id']) : 1;
+    foreach (jsonTransferRows($data, 'articles') as $id => $row) {
+        $blogId = array_key_exists('blog_id', $row) ? jsonTransferId($row['blog_id']) : 1;
         $title = trim((string)($row['title'] ?? ''));
         $status = $row['status'] ?? 'published';
-        if (!isset($blogs[$blogId]) || $title === '' || !blogTransferScheduleValid($row)
+        if (!isset($blogs[$blogId]) || $title === '' || !jsonTransferScheduleValid($row)
             || !in_array($status, ['draft', 'pending', 'published'], true)) {
             continue;
         }
-        $category = blogTransferId($row['category_id'] ?? null);
+        $category = jsonTransferId($row['category_id'] ?? null);
         $hasCategory = ($owners['categories'][$category] ?? null) === $blogId;
         $candidate = articleSlug((string)($row['slug'] ?? ''));
         $slug = uniqueArticleSlug($pdo, $candidate !== '' ? $candidate : $title, $id, $blogId);
@@ -244,8 +198,8 @@ function importBlogContent(PDO $pdo, array $data): array
 
     $tagInsert = $pdo->prepare('INSERT IGNORE INTO cms_article_tags (article_id, tag_id) VALUES (?,?)');
     foreach ($data['article_tags'] ?? [] as $row) {
-        $articleId = blogTransferId($row['article_id'] ?? null);
-        $tagId = blogTransferId($row['tag_id'] ?? null);
+        $articleId = jsonTransferId($row['article_id'] ?? null);
+        $tagId = jsonTransferId($row['tag_id'] ?? null);
         if (isset($articles[$articleId]) && ($owners['tags'][$tagId] ?? null) === $articles[$articleId]) {
             $tagInsert->execute([$articleId, $tagId]);
             $inserted += $tagInsert->rowCount();
@@ -253,8 +207,8 @@ function importBlogContent(PDO $pdo, array $data): array
     }
     $relatedInsert = $pdo->prepare('INSERT IGNORE INTO cms_article_related (article_id, related_article_id, sort_order, created_at) VALUES (?,?,?,?)');
     foreach ($data['article_related'] ?? [] as $row) {
-        $articleId = blogTransferId($row['article_id'] ?? null);
-        $relatedId = blogTransferId($row['related_article_id'] ?? null);
+        $articleId = jsonTransferId($row['article_id'] ?? null);
+        $relatedId = jsonTransferId($row['related_article_id'] ?? null);
         if ($articleId !== $relatedId && isset($articles[$articleId]) && ($articles[$relatedId] ?? null) === $articles[$articleId]) {
             $relatedInsert->execute([$articleId, $relatedId, (int)($row['sort_order'] ?? 0), $row['created_at'] ?? $now]);
             $inserted += $relatedInsert->rowCount();
@@ -262,8 +216,8 @@ function importBlogContent(PDO $pdo, array $data): array
     }
     $itemInsert = $pdo->prepare('INSERT IGNORE INTO cms_blog_series_items (series_id, article_id, sort_order, created_at) VALUES (?,?,?,?)');
     foreach ($data['blog_series_items'] ?? [] as $row) {
-        $seriesId = blogTransferId($row['series_id'] ?? null);
-        $articleId = blogTransferId($row['article_id'] ?? null);
+        $seriesId = jsonTransferId($row['series_id'] ?? null);
+        $articleId = jsonTransferId($row['article_id'] ?? null);
         if (isset($articles[$articleId]) && ($owners['blog_series'][$seriesId] ?? null) === $articles[$articleId]) {
             $itemInsert->execute([$seriesId, $articleId, (int)($row['sort_order'] ?? 0), $row['created_at'] ?? $now]);
             $inserted += $itemInsert->rowCount();
@@ -271,8 +225,8 @@ function importBlogContent(PDO $pdo, array $data): array
     }
     $commentInsert = $pdo->prepare('INSERT IGNORE INTO cms_comments
         (id, article_id, author_name, author_email, content, status, is_approved, created_at) VALUES (?,?,?,?,?,?,?,?)');
-    foreach (blogTransferRows($data, 'comments') as $id => $row) {
-        $articleId = blogTransferId($row['article_id'] ?? null);
+    foreach (jsonTransferRows($data, 'comments') as $id => $row) {
+        $articleId = jsonTransferId($row['article_id'] ?? null);
         $status = normalizeCommentStatus((string)($row['status'] ?? ((int)($row['is_approved'] ?? 0) === 1 ? 'approved' : 'pending')));
         if (isset($articles[$articleId]) && $status !== 'trash') {
             $commentInsert->execute([$id, $articleId, $row['author_name'], $row['author_email'] ?? '', $row['content'],
@@ -284,11 +238,11 @@ function importBlogContent(PDO $pdo, array $data): array
     $pageInsert = $pdo->prepare('INSERT IGNORE INTO cms_pages
         (id, title, slug, content, blog_id, blog_nav_order, show_in_nav, nav_order, is_published, status,
          publish_at, unpublish_at, admin_note, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
-    foreach (blogTransferRows($data, 'pages') as $id => $row) {
-        $blogId = isset($row['blog_id']) ? blogTransferId($row['blog_id']) : null;
+    foreach (jsonTransferRows($data, 'pages') as $id => $row) {
+        $blogId = isset($row['blog_id']) ? jsonTransferId($row['blog_id']) : null;
         $title = trim((string)($row['title'] ?? ''));
         $status = $row['status'] ?? 'published';
-        if (($blogId !== null && !isset($blogs[$blogId])) || $title === '' || !blogTransferScheduleValid($row)
+        if (($blogId !== null && !isset($blogs[$blogId])) || $title === '' || !jsonTransferScheduleValid($row)
             || !in_array($status, ['draft', 'pending', 'published'], true)) {
             continue;
         }
@@ -304,8 +258,8 @@ function importBlogContent(PDO $pdo, array $data): array
 
     $linkInsert = $pdo->prepare('INSERT IGNORE INTO cms_nav_links
         (id, blog_id, title, url, alt_text, target_blank, is_active, nav_order, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)');
-    foreach (blogTransferRows($data, 'nav_links') as $id => $row) {
-        $blogId = isset($row['blog_id']) ? blogTransferId($row['blog_id']) : null;
+    foreach (jsonTransferRows($data, 'nav_links') as $id => $row) {
+        $blogId = isset($row['blog_id']) ? jsonTransferId($row['blog_id']) : null;
         $title = trim((string)($row['title'] ?? ''));
         $url = navigationLinkUrl((string)($row['url'] ?? ''));
         if (($blogId !== null && !isset($blogs[$blogId])) || $title === '' || $url === '') {

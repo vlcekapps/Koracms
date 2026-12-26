@@ -7441,15 +7441,17 @@ function boardPublicationEvents(PDO $pdo, int $boardId): array
 
     try {
         $stmt = $pdo->prepare(
-            "SELECT e.*,
-                    COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),''), '') AS actor_name
+            "SELECT e.event_type, e.event_date, e.public_path, e.attachment_name, e.attachment_size, e.attachment_checksum
              FROM cms_board_publication_events e
-             LEFT JOIN cms_users u ON u.id = e.actor_user_id
              WHERE e.board_id = ?
              ORDER BY e.event_date DESC, e.id DESC"
         );
         $stmt->execute([$boardId]);
-        return $stmt->fetchAll() ?: [];
+        $events = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($events as $key => $event) {
+            $events[$key]['public_path'] = boardEvidencePath((string)$event['public_path'], $boardId);
+        }
+        return $events;
     } catch (\PDOException $e) {
         koraLog('warning', 'board publication events load failed', [
             'board_id' => $boardId,
@@ -7457,6 +7459,17 @@ function boardPublicationEvents(PDO $pdo, int $boardId): array
         ]);
         return [];
     }
+}
+
+function boardEvidencePath(string $path, int $boardId): string
+{
+    $target = internalRedirectTarget($path, '');
+    $prefix = BASE_URL . '/board/';
+    if ($target !== $path || !str_starts_with($target, $prefix)) {
+        return '';
+    }
+    $part = substr($target, strlen($prefix));
+    return ($part === 'document.php?id=' . $boardId || preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $part)) ? $target : '';
 }
 
 /**
@@ -7476,6 +7489,9 @@ function normalizeBoardSubscriberCategoryIds(array $values, array $validIds): ar
 
     $selected = [];
     foreach ($values as $value) {
+        if ((!is_string($value) && !is_int($value)) || !preg_match('/^[1-9][0-9]{0,9}$/D', (string)$value)) {
+            continue;
+        }
         $id = (int)$value;
         if ($id > 0 && isset($validMap[$id])) {
             $selected[$id] = $id;
@@ -7488,6 +7504,25 @@ function normalizeBoardSubscriberCategoryIds(array $values, array $validIds): ar
 }
 
 /**
+ * An empty or stale selection never authorizes delivery for every category.
+ * @param array<int, mixed> $validIds
+ * @return array{ids:list<int>,all:bool,error:string}
+ */
+function boardSubscriptionScope(mixed $values, mixed $all, array $validIds): array
+{
+    $ids = normalizeBoardSubscriberCategoryIds(is_array($values) ? $values : [], $validIds);
+    $error = '';
+    if (!is_array($values) || count($ids) !== count($values) || !in_array($all, [null, '1'], true)) {
+        $error = 'Výběr kategorií už není platný. Zkontrolujte aktuální seznam a vyberte rozsah znovu.';
+    } elseif ($all === '1' && $ids !== []) {
+        $error = 'Zvolte buď všechny kategorie, nebo jen konkrétní kategorie, ne obojí.';
+    } elseif ($all === null && $ids === []) {
+        $error = 'Vyberte alespoň jednu kategorii nebo potvrďte odběr všech kategorií.';
+    }
+    return ['ids' => $ids, 'all' => $all === '1', 'error' => $error];
+}
+
+/**
  * @param list<int> $categoryIds
  * @return array{id: int, email: string, token: string, confirmed: int}
  */
@@ -7496,13 +7531,22 @@ function prepareBoardSubscription(PDO $pdo, string $email, array $categoryIds): 
     $token = bin2hex(random_bytes(32));
     $pdo->beginTransaction();
     try {
+        $lock = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        if ($categoryIds !== []) {
+            $marks = implode(',', array_fill(0, count($categoryIds), '?'));
+            $check = $pdo->prepare("SELECT id FROM cms_board_categories WHERE id IN ({$marks}) ORDER BY id" . $lock);
+            $check->execute($categoryIds);
+            $found = array_map('intval', $check->fetchAll(PDO::FETCH_COLUMN));
+            if (array_diff($categoryIds, $found) !== []) {
+                throw new DomainException('Výběr kategorií se mezitím změnil. Zkontrolujte rozsah a odešlete formulář znovu.');
+            }
+        }
         // A repeated, unauthenticated request must not replace an existing token or scope.
         $pdo->prepare(
             "INSERT INTO cms_board_subscribers (email, token, confirmed, all_categories)
              VALUES (?, ?, 0, ?)
              ON DUPLICATE KEY UPDATE email = cms_board_subscribers.email"
         )->execute([$email, $token, $categoryIds === [] ? 1 : 0]);
-        $lock = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
         $stmt = $pdo->prepare('SELECT id, email, token, confirmed FROM cms_board_subscribers WHERE email = ?' . $lock);
         $stmt->execute([$email]);
         $subscriber = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -8890,9 +8934,19 @@ function reservationBookingStatusColors(): array
     ];
 }
 
+// New records must not inherit a URL already handled by the redirect router.
+// Edits validate the reverse 301 in upsertPathRedirect; migration keeps existing slugs.
+function boardPathReserved(PDO $pdo, string $path): bool
+{
+    $lock = $pdo->inTransaction() && $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+    $stmt = $pdo->prepare('SELECT old_path FROM cms_redirects WHERE old_path = ?' . $lock);
+    $stmt->execute([$path]);
+    return $stmt->fetchColumn() === $path;
+}
+
 function uniqueBoardSlug(PDO $pdo, string $candidate, ?int $excludeId = null): string
 {
-    $baseSlug = boardSlug($candidate);
+    $baseSlug = rtrim(substr(boardSlug($candidate), 0, 255), '-');
     if ($baseSlug === '') {
         $baseSlug = 'dokument';
     }
@@ -8903,17 +8957,17 @@ function uniqueBoardSlug(PDO $pdo, string $candidate, ?int $excludeId = null): s
 
     while (true) {
         $stmt->execute([$slug, $excludeId ?? 0]);
-        if (!$stmt->fetch()) {
+        if (!$stmt->fetch() && ($excludeId !== null || !boardPathReserved($pdo, boardPublicPath(['slug' => $slug])))) {
             return $slug;
         }
-        $slug = $baseSlug . '-' . $suffix;
+        $slug = rtrim(substr($baseSlug, 0, 254 - strlen((string)$suffix)), '-') . '-' . $suffix;
         $suffix++;
     }
 }
 
 function uniqueBoardCategorySlug(PDO $pdo, string $candidate, ?int $excludeId = null): string
 {
-    $baseSlug = boardCategorySlug($candidate);
+    $baseSlug = rtrim(substr(boardCategorySlug($candidate), 0, 150), '-');
     if ($baseSlug === '') {
         $baseSlug = 'kategorie';
     }
@@ -8924,10 +8978,10 @@ function uniqueBoardCategorySlug(PDO $pdo, string $candidate, ?int $excludeId = 
 
     while (true) {
         $stmt->execute([$slug, $excludeId ?? 0]);
-        if (!$stmt->fetch()) {
+        if (!$stmt->fetch() && ($excludeId !== null || !boardPathReserved($pdo, boardCategoryPath(['slug' => $slug])))) {
             return $slug;
         }
-        $slug = $baseSlug . '-' . $suffix;
+        $slug = rtrim(substr($baseSlug, 0, 149 - strlen((string)$suffix)), '-') . '-' . $suffix;
         $suffix++;
     }
 }

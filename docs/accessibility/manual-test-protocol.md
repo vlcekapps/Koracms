@@ -217,6 +217,13 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 
 Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
 
+### Vývěska (RC2-253 až RC2-261)
+
+1. V NVDA / Firefox a bez myši na testovacím webu otevřete odběr. Ověřte název skupiny, jednotlivé volby a možnost všech oznámení i na webu bez kategorií. Odešlete prázdný i rozporný výběr. Najděte chybu, zachovaný e-mail a volby.
+2. V druhé kartě odstraňte jednu z vybraných testovacích kategorií. Ověřte, že nová žádost není uložena, stále platná volba zůstala označená a odběr všech kategorií se sám nezapnul.
+3. Ve správě projděte odkazy a tlačítka podle názvu kategorie. Změňte kategorii nebo vazby ve druhé kartě a ověřte, že nelze potvrdit zastaralý stav. Při zvětšení 200 a 400 % zkontrolujte čitelnost počtů, chyby a dostupnost návratu k aktuálním údajům.
+4. Přejmenujte adresu kategorie a zkuste tu původní použít u nové kategorie. Ověřte, že čtečka u pole Slug oznámí chybu, nový název zůstal vyplněný a starý odkaz dál vede na přejmenovanou kategorii.
+
 ### Přenos blogů (RC2-245 až RC2-252)
 
 1. Na testovací kopii bez myši otevřete Import / Export. Ověřte v NVDA / Firefox popisek výběru souboru a dopad přepsání nastavení u potvrzení. Odešlete bez souhlasu a najděte konkrétní chybu.

@@ -188,6 +188,8 @@ Process evidence, 2026-07-10: a retrospective found that earlier podcast expansi
 
 ## Doplnění důkazů 2026-12-22: Kontakt
 
+RC2-253 až RC2-261: [Vývěska](modules/board.md). Výslovný rozsah, srozumitelné chyby a kontrola aktuálního dopadu smazání. Ruční průchod s odečítačem zůstává otevřený, bez zvýšení hodnocení shody.
+
 RC2-245 až RC2-252: [Přenos blogů](modules/blog.md). Administrace vysvětluje dopad importu, rozlišuje chybu exportu od chybějícího potvrzení a uvádí výsledek přenosu textem. Oznámení po navigaci čeká na ruční ověření, bez změny hodnocení produktu.
 
 RC2-235 až RC2-244: [Ankety](modules/polls.md). Hlasování uvádí limit a chyby u voleb. Editor vysvětluje zamčení po hlasování, CSV vyžaduje kontrolu aktuální ankety. Automatické důkazy nezastupují ruční test se čtečkou a nemění celkové hodnocení shody.

@@ -1263,9 +1263,19 @@ Kategorie vývěsky mají vlastní veřejné landing stránky. Ve správě kateg
 
 Veřejná adresa kategorie má tvar `/board/kategorie/slug-kategorie`. Zobrazuje stejný typ výpisu jako filtr vývěsky, ale s vlastním nadpisem, popisem, canonical URL a SEO metadaty. Starý filtr přes parametr kategorie zůstává funkční kvůli kompatibilitě.
 
+Když mezitím kategorii upraví jiný správce, starý formulář ji nepřepíše. Rozepsané hodnoty si můžete porovnat s aktuálními v jiné kartě. Při změně adresy se přesměrování uloží společně s kategorií. Konflikt přesměrování vrátí úpravu zpět.
+
+Původní adresa po přejmenování dál vede na stejnou kategorii. Nové kategorii nebo dokumentu proto dejte jiný slug. U nové kategorie můžete pole Slug nechat prázdné: CMS vybere volnou adresu, v případě potřeby s číselnou příponou. Stejnou kontrolu používá i import. Kvůli nové položce není nutné rušit funkční přesměrování.
+
+Před smazáním kategorie zkontrolujte počty dokumentů mimo koš, v koši a dotčených odběrů. Změní-li se jejich vazby, potvrďte nový stav až po kontrole. Dokumenty zůstanou bez kategorie. Po smazání poslední vybrané kategorie odběratel nedostává žádná upozornění; přehled Vývěsky takové odběry počítá samostatně. Odběr všech kategorií se nemění.
+
+Při přenosu JSON se historie připojí jen k nově vloženému dokumentu a bez čísla původního správce. Odkazy pro neveřejný náhled se nepřenášejí. Dokument bez přenesené kategorie zůstane nezařazený. Import nepřidává předvolby k místním odběrům. Nelze-li obnovit celý výběr z nově přidaných kategorií, odběr přeskočí. Zkontrolujte počty v souhrnu importu.
+
 ### Odběr vývěsky
 
-Odběr vývěsky je oddělený od běžného newsletteru. Návštěvník se přihlásí přes samostatnou stránku `/board/subscribe.php`, vyplní e-mail, volitelně vybere konkrétní kategorie, opíše captcha kód a otevře odkaz z e-mailu. Na stránce zvolí „Potvrdit odběr vývěsky“. Teprve potvrzený odběratel může dostávat upozornění.
+Odběr vývěsky je oddělený od běžného newsletteru. Na stránce `/board/subscribe.php` návštěvník vyplní e-mail a zvolí buď jednu či více konkrétních kategorií, nebo všechny včetně budoucích a položek bez kategorie. Bez výběru, při kombinaci obou možností nebo po smazání vybrané kategorie se nic neuloží. Formulář zachová e-mail a platné volby. Návštěvník vyřeší ověřovací otázku, otevře odkaz z e-mailu a zvolí „Potvrdit odběr vývěsky“. Teprve potvrzený odběratel může dostávat upozornění.
+
+**Vlastní motiv:** pokud přepisuje `views/modules/board-subscribe.php`, porovnejte jej s výchozí šablonou. Pro všechny položky přidejte samostatný, předem nezaškrtnutý checkbox `all_categories` s hodnotou `1`, i když zatím nejsou žádné kategorie. Výběr jednotlivých kategorií dál používá `category_ids[]`. Stav obnovte z `$allCategories` a `$selectedCategoryIds`; chybu `$scopeError` přiřaďte ke skupině voleb.
 
 Opakování přihlášení zachová původní potvrzovací odkaz, datum i vybraný rozsah odběru. Již potvrzeného odběratele nevrací do čekajícího stavu. Pro změnu kategorií se návštěvník nejprve přes odkaz v upozornění a tlačítko „Odhlásit odběr vývěsky“ odhlásí a potom se znovu přihlásí. Zápis odběru i jeho kategorií je atomický; při databázové chybě se ukáže chyba se zachovanými údaji. U matematické otázky zadávejte jen celé číslo, nikoli desetinnou hodnotu nebo číslo s připojeným textem.
 

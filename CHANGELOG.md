@@ -13,6 +13,10 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- **Vývěska:** prázdný ani zastaralý výběr kategorií už nezaloží odběr všech oznámení. Formulář vyžaduje výslovnou volbu. Vlastní šablony odběru je třeba aktualizovat podle příručky.
+- Nové kategorie a dokumenty vývěsky už nedostanou adresu, ze které přesměrování odvádí návštěvníka jinam. Automaticky vytvořené adresy i import obsazené cesty přeskočí.
+- **Správa kategorií vývěsky:** změny z jiné karty nelze tiše přepsat. Smazání zahrnuje kontrolu aktuálních vazeb včetně koše a odběrů. Přehled upozorní na odběry bez zbývající kategorie.
+- **Přenos vývěsky:** import nepřipojí historii ani předvolby ke shodnému číslu místního záznamu. Neobnoví cizí oprávnění k náhledu ani nepřiřadí událost místnímu správci. Veřejná historie nabízí pouze odkazy na dokumenty vývěsky.
 - **Blogy a stránky:** JSON export verze 11 zachová čas zveřejnění a stažení stránky i redakční poznámku. Vynechá koš a při chybě nenabídne neúplný soubor. Import nepřiřadí komentáře ani vazby k cizím článkům a nezmění stránku ani odkaz neznámého blogu na globální. Správce se dozví počty přidaných a přeskočených záznamů.
 - **Import nastavení:** kontrola chráněných klíčů respektuje rozdíly v porovnávání názvů databází. Potvrzení importu upozorní na možnost přepsání nastavení.
 - **Přenos anket:** JSON export vynechá koš. Import nepřidá odpovědi k existující anketě ani neztratí možnost kvůli kolizi jejího čísla. Automatická adresa se vejde do 255 znaků i s číselnou příponou. Před stažením CSV lze zkontrolovat výsledky po jednotlivých odpovědích.

@@ -68,19 +68,26 @@ $subscriberStats = [
     'confirmed' => 0,
     'pending' => 0,
     'category_specific' => 0,
+    'paused' => 0,
 ];
 try {
     $stats = $pdo->query(
         "SELECT
             SUM(CASE WHEN confirmed = 1 THEN 1 ELSE 0 END) AS confirmed_count,
             SUM(CASE WHEN confirmed = 0 THEN 1 ELSE 0 END) AS pending_count,
-            SUM(CASE WHEN all_categories = 0 THEN 1 ELSE 0 END) AS category_specific_count
-         FROM cms_board_subscribers"
+            SUM(CASE WHEN all_categories = 0 THEN 1 ELSE 0 END) AS category_specific_count,
+            SUM(CASE WHEN all_categories = 0 AND NOT EXISTS (
+                SELECT 1 FROM cms_board_subscriber_categories sc
+                JOIN cms_board_categories c ON c.id = sc.category_id
+                WHERE sc.subscriber_id = s.id
+            ) THEN 1 ELSE 0 END) AS paused_count
+         FROM cms_board_subscribers s"
     )->fetch() ?: [];
     $subscriberStats = [
         'confirmed' => (int)($stats['confirmed_count'] ?? 0),
         'pending' => (int)($stats['pending_count'] ?? 0),
         'category_specific' => (int)($stats['category_specific_count'] ?? 0),
+        'paused' => (int)($stats['paused_count'] ?? 0),
     ];
 } catch (\PDOException $e) {
     koraLog('warning', 'board subscriber summary failed', ['exception' => $e]);
@@ -107,6 +114,9 @@ adminHeader('Úřední deska');
     Potvrzení odběratelé: <strong><?= (int)$subscriberStats['confirmed'] ?></strong>,
     čekající na potvrzení: <strong><?= (int)$subscriberStats['pending'] ?></strong>,
     odběr jen vybraných kategorií: <strong><?= (int)$subscriberStats['category_specific'] ?></strong>.
+    <?php if ($subscriberStats['paused'] > 0): ?>
+      Z toho bez zbývající kategorie: <strong><?= (int)$subscriberStats['paused'] ?></strong>. Tyto odběry nedostávají upozornění.
+    <?php endif; ?>
   </p>
 </section>
 <p class="button-row button-row--start">

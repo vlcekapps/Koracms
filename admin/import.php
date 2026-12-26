@@ -2025,26 +2025,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 // Kategorie úřední desky
+                $boardTransferTotal = 0;
+                foreach (['board_categories', 'board', 'board_publication_events', 'board_subscribers', 'board_subscriber_categories'] as $section) {
+                    if (array_key_exists($section, $data) && !is_array($data[$section])) {
+                        throw new \UnexpectedValueException('Invalid Board export section.');
+                    }
+                    $boardTransferTotal += count($data[$section] ?? []);
+                }
+                $importedBoardCategories = $importedBoardIds = [];
+                $boardTransferCount = $boardWithoutCategory = $boardSkippedSubscriptions = 0;
                 if (!empty($data['board_categories']) && is_array($data['board_categories'])) {
                     $ins = $pdo->prepare(
                         "INSERT IGNORE INTO cms_board_categories
                          (id, name, slug, description, meta_title, meta_description, sort_order, created_at, updated_at)
                          VALUES (?,?,?,?,?,?,?,?,?)"
                     );
-                    foreach ($data['board_categories'] as $row) {
+                    foreach (jsonTransferRows($data, 'board_categories') as $categoryId => $row) {
                         $categoryName = trim((string)($row['name'] ?? ''));
-                        if ($categoryName === '') {
+                        if ($categoryName === '' || mb_strlen($categoryName) > 255) {
                             continue;
                         }
                         $categorySlug = boardCategorySlug((string)($row['slug'] ?? ''));
                         $categorySlug = uniqueBoardCategorySlug(
                             $pdo,
-                            $categorySlug !== '' ? $categorySlug : $categoryName,
-                            (int)$row['id']
+                            $categorySlug !== '' ? $categorySlug : $categoryName
                         );
                         $createdAt = $row['created_at'] ?? date('Y-m-d H:i:s');
                         $ins->execute([
-                            (int)$row['id'],
+                            $categoryId,
                             $categoryName,
                             $categorySlug,
                             $row['description'] ?? '',
@@ -2054,8 +2062,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $createdAt,
                             $row['updated_at'] ?? $createdAt,
                         ]);
+                        if ($ins->rowCount() === 1) {
+                            $importedBoardCategories[$categoryId] = true;
+                            ++$boardTransferCount;
+                        }
                     }
-                    $summary[] = 'Kategorie úřední desky importovány.';
                 }
 
                 // Úřední deska
@@ -2069,7 +2080,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                           publish_at, unpublish_at, preview_token, deleted_at, created_at)
                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
                     );
-                    foreach ($data['board'] as $row) {
+                    foreach (jsonTransferRows($data, 'board', true) as $boardId => $row) {
+                        $categoryId = jsonTransferId($row['category_id'] ?? null);
+                        $hasCategory = isset($importedBoardCategories[$categoryId]);
+                        $posted = $row['posted_date'] ?? null;
+                        $removal = ($row['removal_date'] ?? null) === '' ? null : ($row['removal_date'] ?? null);
+                        if (!is_string($posted) || !jsonTransferDateValid($posted)
+                            || ($removal !== null && (!is_string($removal) || !jsonTransferDateValid($removal) || $removal < $posted))
+                            || !jsonTransferScheduleValid($row)
+                            || !in_array($row['status'] ?? 'published', ['draft', 'pending', 'published'], true)) {
+                            continue;
+                        }
                         foreach (['filename' => false, 'image_file' => true] as $fileColumn => $isImage) {
                             $importFilename = (string)($row[$fileColumn] ?? '');
                             $row[$fileColumn] = boardStoredFilename($importFilename, $isImage);
@@ -2082,21 +2103,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $importTitle = 'Dokument';
                         }
                         $importSlug = boardSlug((string)($row['slug'] ?? ''));
-                        if ($importSlug === '') {
-                            $importSlug = uniqueBoardSlug($pdo, $importTitle);
-                        } else {
-                            $importSlug = uniqueBoardSlug($pdo, $importSlug, (int)$row['id']);
-                        }
+                        $importSlug = uniqueBoardSlug($pdo, $importSlug !== '' ? $importSlug : $importTitle);
                         $ins->execute([
-                            (int)$row['id'],
+                            $boardId,
                             $importTitle,
                             $importSlug,
                             normalizeBoardType((string)($row['board_type'] ?? 'document')),
                             $row['excerpt'] ?? '',
                             $row['description'] ?? '',
-                            ($row['category_id'] ?? null) ?: null,
-                            $row['posted_date'],
-                            ($row['removal_date'] ?? null) ?: null,
+                            $hasCategory ? $categoryId : null,
+                            $posted,
+                            $removal,
                             $row['image_file'] ?? '',
                             $row['contact_name'] ?? '',
                             $row['contact_phone'] ?? '',
@@ -2110,12 +2127,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $row['status'] ?? 'published',
                             $row['publish_at'] ?? null,
                             $row['unpublish_at'] ?? null,
-                            $row['preview_token'] ?? '',
+                            '',
                             $row['deleted_at'] ?? null,
                             $row['created_at'] ?? date('Y-m-d H:i:s'),
                         ]);
+                        if ($ins->rowCount() === 1) {
+                            $importedBoardIds[$boardId] = true;
+                            $boardWithoutCategory += (int)(!empty($row['category_id']) && !$hasCategory);
+                            ++$boardTransferCount;
+                        }
                     }
-                    $summary[] = 'Úřední deska importována.';
                     if ($invalidBoardFileReferences > 0) {
                         $summary[] = 'Neplatné odkazy na soubory vývěsky byly vynechány: ' . $invalidBoardFileReferences . '. Soubory se JSON importem nepřenášejí.';
                     }
@@ -2129,61 +2150,73 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                           attachment_name, attachment_size, attachment_checksum, created_at)
                          VALUES (?,?,?,?,?,?,?,?,?,?)"
                     );
-                    foreach ($data['board_publication_events'] as $row) {
+                    foreach (jsonTransferRows($data, 'board_publication_events') as $eventId => $row) {
+                        $boardId = jsonTransferId($row['board_id'] ?? null);
+                        $type = $row['event_type'] ?? '';
+                        $date = $row['event_date'] ?? '';
+                        $checksum = $row['attachment_checksum'] ?? '';
+                        if (!isset($importedBoardIds[$boardId]) || !is_string($type) || !isset(boardPublicationEventLabels()[$type])
+                            || !is_string($date) || $date === '' || !jsonTransferScheduleValid(['publish_at' => $date])
+                            || !is_string($checksum) || ($checksum !== '' && !preg_match('/^[a-f0-9]{64}$/iD', $checksum))) {
+                            continue;
+                        }
                         $ins->execute([
-                            (int)($row['id'] ?? 0),
-                            (int)($row['board_id'] ?? 0),
-                            trim((string)($row['event_type'] ?? 'published')),
-                            $row['event_date'] ?? date('Y-m-d H:i:s'),
-                            isset($row['actor_user_id']) && $row['actor_user_id'] !== '' ? (int)$row['actor_user_id'] : null,
-                            (string)($row['public_path'] ?? ''),
+                            $eventId, $boardId, $type, $date, null,
+                            boardEvidencePath((string)($row['public_path'] ?? ''), $boardId),
                             (string)($row['attachment_name'] ?? ''),
-                            (int)($row['attachment_size'] ?? 0),
-                            (string)($row['attachment_checksum'] ?? ''),
-                            $row['created_at'] ?? date('Y-m-d H:i:s'),
+                            max(0, (int)($row['attachment_size'] ?? 0)),
+                            $checksum, $row['created_at'] ?? $date,
                         ]);
+                        $boardTransferCount += $ins->rowCount();
                     }
-                    $summary[] = 'Evidence zveřejnění vývěsky importována.';
                 }
 
-                // Odběratelé vývěsky
-                if (!empty($data['board_subscribers']) && is_array($data['board_subscribers'])) {
+                // Preserve exact subscription scopes; never graft preferences onto a local address.
+                if (!empty($data['board_subscribers'])) {
+                    $links = [];
+                    foreach ($data['board_subscriber_categories'] ?? [] as $row) {
+                        $subscriberId = jsonTransferId($row['subscriber_id'] ?? null);
+                        $categoryId = jsonTransferId($row['category_id'] ?? null);
+                        $links[$subscriberId][$categoryId] = true;
+                    }
                     $ins = $pdo->prepare(
                         "INSERT IGNORE INTO cms_board_subscribers
                          (id, email, token, confirmed, all_categories, created_at, confirmed_at)
                          VALUES (?,?,?,?,?,?,?)"
                     );
-                    foreach ($data['board_subscribers'] as $row) {
-                        $email = trim((string)($row['email'] ?? ''));
-                        $token = trim((string)($row['token'] ?? ''));
-                        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $token === '') {
+                    $linkInsert = $pdo->prepare('INSERT INTO cms_board_subscriber_categories (subscriber_id, category_id) VALUES (?, ?)');
+                    $boardSkippedSubscriptions = count($data['board_subscribers']);
+                    foreach (jsonTransferRows($data, 'board_subscribers') as $subscriberId => $row) {
+                        $email = is_string($row['email'] ?? null) ? trim($row['email']) : '';
+                        $token = $row['token'] ?? null;
+                        $all = $row['all_categories'] ?? null;
+                        $confirmed = $row['confirmed'] ?? 0;
+                        $scope = $links[$subscriberId] ?? [];
+                        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 255
+                            || !is_string($token) || !preg_match('/^(?:[a-f0-9]{32}|[a-f0-9]{64})$/iD', $token)
+                            || !in_array($all, [0, '0', 1, '1'], true) || !in_array($confirmed, [0, '0', 1, '1'], true)
+                            || ((int)$all === 1) !== ($scope === [])
+                            || array_diff_key($scope, $importedBoardCategories) !== []) {
                             continue;
                         }
                         $ins->execute([
-                            (int)($row['id'] ?? 0),
-                            $email,
-                            $token,
-                            (int)($row['confirmed'] ?? 0),
-                            (int)($row['all_categories'] ?? 1),
-                            $row['created_at'] ?? date('Y-m-d H:i:s'),
-                            $row['confirmed_at'] ?? null,
+                            $subscriberId, $email, $token, (int)$confirmed, (int)$all,
+                            $row['created_at'] ?? date('Y-m-d H:i:s'), $row['confirmed_at'] ?? null,
                         ]);
-                    }
-                    $summary[] = 'Odběratelé vývěsky importováni.';
-                }
-
-                if (!empty($data['board_subscriber_categories']) && is_array($data['board_subscriber_categories'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_board_subscriber_categories (subscriber_id, category_id) VALUES (?, ?)"
-                    );
-                    foreach ($data['board_subscriber_categories'] as $row) {
-                        $subscriberId = (int)($row['subscriber_id'] ?? 0);
-                        $categoryId = (int)($row['category_id'] ?? 0);
-                        if ($subscriberId > 0 && $categoryId > 0) {
-                            $ins->execute([$subscriberId, $categoryId]);
+                        if ($ins->rowCount() !== 1) {
+                            continue;
+                        }
+                        --$boardSkippedSubscriptions;
+                        ++$boardTransferCount;
+                        foreach (array_keys($scope) as $categoryId) {
+                            $linkInsert->execute([$subscriberId, $categoryId]);
+                            ++$boardTransferCount;
                         }
                     }
-                    $summary[] = 'Předvolby odběru vývěsky importovány.';
+                }
+                if ($boardTransferTotal > 0) {
+                    $summary[] = 'Vývěska včetně vazeb: přidáno ' . $boardTransferCount . ', přeskočeno ' . ($boardTransferTotal - $boardTransferCount)
+                        . '. Položky bez původní kategorie: ' . $boardWithoutCategory . '. Přeskočené odběry: ' . $boardSkippedSubscriptions . '.';
                 }
 
 
@@ -2286,6 +2319,7 @@ adminHeader('Import / Export dat');
     <legend>Kontrola před importem</legend>
     <p id="json-import-review-help" class="field-help">
       Import může přepsat nastavení webu. Starší exporty nemusí rozlišovat obsah koše nebo plánované zveřejnění stránek.
+      Vývěska přeskočí odběry, u nichž nelze bezpečně obnovit celý výběr kategorií. Místní odběry nezmění.
       Použijte jen důvěryhodný soubor a zkontrolujte, co se může zveřejnit.
     </p>
     <label for="confirm_json_import" class="admin-checkbox-label">

@@ -6,6 +6,7 @@ $errorFields = is_array($errorFields ?? null) ? $errorFields : [];
 $categories = is_array($categories ?? null) ? $categories : [];
 $selectedCategoryIds = is_array($selectedCategoryIds ?? null) ? array_map('intval', $selectedCategoryIds) : [];
 $postedEmail = (string)($postedEmail ?? '');
+$scopeError = (string)($scopeError ?? '');
 ?>
 <div class="auth-shell">
   <section class="surface surface--narrow" aria-labelledby="board-subscribe-title">
@@ -50,11 +51,17 @@ $postedEmail = (string)($postedEmail ?? '');
             <?php endif; ?>
           </div>
 
-          <?php if ($categories !== []): ?>
-            <fieldset class="form-fieldset" aria-describedby="board-subscribe-scope-help">
-              <legend>Rozsah odběru</legend>
-              <p id="board-subscribe-scope-help" class="field-help">Pokud nevyberete žádnou kategorii, budete dostávat upozornění na všechny nové položky vývěsky. Opakované přihlášení původní rozsah nemění; pro změnu se nejprve odhlaste odkazem z e-mailu a přihlaste znovu.</p>
+            <fieldset class="form-fieldset" aria-describedby="board-subscribe-scope-help<?= $scopeError !== '' ? ' board-subscribe-scope-error' : '' ?>"<?= $scopeError !== '' ? ' aria-invalid="true"' : '' ?>>
+              <legend>Rozsah odběru (povinné)</legend>
+              <p id="board-subscribe-scope-help" class="field-help">Zvolte všechny položky, nebo zaškrtněte jen požadované kategorie. Opakované přihlášení původní rozsah nemění. Pro změnu se nejprve odhlaste odkazem z e-mailu.</p>
+              <?php if ($scopeError !== ''): ?>
+                <p id="board-subscribe-scope-error" class="field-error"><?= h($scopeError) ?></p>
+              <?php endif; ?>
               <div class="checkbox-grid">
+                <label class="checkbox-line" for="board-subscribe-all">
+                  <input type="checkbox" id="board-subscribe-all" name="all_categories" value="1"<?= !empty($allCategories) ? ' checked' : '' ?>>
+                  <span>Všechny kategorie včetně budoucích i položky bez kategorie</span>
+                </label>
                 <?php foreach ($categories as $category): ?>
                   <?php $categoryId = (int)($category['id'] ?? 0); ?>
                   <?php if ($categoryId <= 0) {
@@ -68,7 +75,6 @@ $postedEmail = (string)($postedEmail ?? '');
                 <?php endforeach; ?>
               </div>
             </fieldset>
-          <?php endif; ?>
 
           <div class="field">
             <input type="hidden" name="captcha_id" value="<?= h((string)($captchaId ?? '')) ?>">

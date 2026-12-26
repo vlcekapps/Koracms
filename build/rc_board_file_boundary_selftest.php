@@ -14,6 +14,8 @@ if (PHP_SAPI !== 'cli') {
 }
 
 define('BASE_URL', '');
+require_once dirname(__DIR__) . '/lib/json_transfer.php';
+require_once dirname(__DIR__) . '/lib/board_categories.php';
 $root = sys_get_temp_dir() . '/kora-board-boundary-' . bin2hex(random_bytes(12));
 $GLOBALS['boardRoot'] = $root . '/board';
 $checks = 0;
@@ -71,9 +73,12 @@ try {
     }
     foreach (['catalogStoredFilename', 'catalogStoredFilePath', 'boardAttachmentMimeMap', 'boardStoredFilename', 'boardStoredFilePath', 'boardImageUrl',
         'boardAttachmentChecksum', 'deleteBoardStoredFile', 'deleteBoardImageFile', 'deleteUnusedBoardFiles',
-        'slugify', 'boardSlug', 'uniqueBoardSlug'] as $name) {
+        'slugify', 'boardSlug', 'uniqueBoardSlug', 'boardCategorySlug', 'uniqueBoardCategorySlug',
+        'boardPathReserved', 'boardPublicPath', 'boardPublicRequestPath', 'boardCategoryPath', 'boardCategoryRequestPath', 'appendUrlQuery',
+        'boardPublicationEventLabels', 'boardEvidencePath', 'boardPublicationEvents'] as $name) {
         loadFunction('lib/presentation.php', $name);
     }
+    loadFunction('auth.php', 'internalRedirectTarget');
     foreach (['boardTypeDefinitions', 'normalizeBoardType'] as $name) {
         loadFunction('lib/definitions.php', $name);
     }
@@ -145,20 +150,74 @@ try {
 
     // Execute the actual Board JSON-import block, not a second implementation.
     $source = file_get_contents(dirname(__DIR__) . '/admin/import.php');
-    $start = strpos($source, '                // Úřední deska');
-    $end = strpos($source, '                // Evidence zveřejnění vývěsky', $start);
+    $start = strpos($source, '                // Kategorie úřední desky');
+    $end = strpos($source, '                // Odběratelé newsletteru', $start);
     if ($start === false || $end === false) {
         throw new RuntimeException('Cannot find production import block');
     }
     $importCode = str_replace('INSERT IGNORE', 'INSERT OR IGNORE', substr($source, $start, $end - $start));
     $base = ['title' => 'Importovaný dokument', 'category_id' => null, 'posted_date' => '2026-01-01', 'removal_date' => null];
-    $data = ['board' => [
+    $pdo->exec("CREATE TABLE cms_board_categories (id INTEGER PRIMARY KEY, name TEXT, slug TEXT UNIQUE,
+        description TEXT, meta_title TEXT, meta_description TEXT, sort_order INTEGER, created_at TEXT, updated_at TEXT);
+        CREATE TABLE cms_board_publication_events (id INTEGER PRIMARY KEY, board_id INTEGER, event_type TEXT,
+        event_date TEXT, actor_user_id INTEGER, public_path TEXT, attachment_name TEXT, attachment_size INTEGER,
+        attachment_checksum TEXT, created_at TEXT);
+        CREATE TABLE cms_board_subscribers (id INTEGER PRIMARY KEY, email TEXT UNIQUE, token TEXT UNIQUE, confirmed INTEGER,
+        all_categories INTEGER, created_at TEXT, confirmed_at TEXT);
+        CREATE TABLE cms_board_subscriber_categories (subscriber_id INTEGER, category_id INTEGER, PRIMARY KEY (subscriber_id,category_id));
+        CREATE TABLE cms_redirects (old_path TEXT PRIMARY KEY);
+        INSERT INTO cms_redirects VALUES ('/board/kategorie/nova'), ('/board/detached'), ('/board/detached-2');
+        INSERT INTO cms_board_categories (id,name,slug) VALUES (9,'Místní','mistni');
+        INSERT INTO cms_board (id,title,slug) VALUES (9,'Místní','mistni');
+        INSERT INTO cms_board_subscribers (id,email,token,all_categories) VALUES (9,'local@example.test','local',0);
+        INSERT INTO cms_board_subscriber_categories VALUES (9,9)");
+    $event = ['event_type' => 'published', 'event_date' => '2026-01-02 12:00:00', 'actor_user_id' => 42];
+    $data = ['board_categories' => [['id' => 1, 'name' => 'Nová'], ['id' => 9, 'name' => 'Cizí']], 'board' => [
         ['id' => 1, 'slug' => 'unsafe', 'filename' => '.htaccess', 'image_file' => '../legacy.png'] + $base,
-        ['id' => 2, 'slug' => 'legacy', 'filename' => 'legacy.pdf', 'image_file' => 'legacy.png'] + $base,
+        ['id' => 2, 'slug' => 'legacy', 'category_id' => 1, 'preview_token' => 'old', 'filename' => 'legacy.pdf', 'image_file' => 'legacy.png'] + $base,
+        ['id' => 3, 'slug' => 'detached', 'category_id' => 9] + $base,
+        ['id' => 4, 'slug' => 'invalid-date', 'posted_date' => '2026-02-31'] + $base,
+        ['id' => 9, 'slug' => 'collision'] + $base,
+    ], 'board_publication_events' => [
+        ['id' => 1, 'board_id' => 9] + $event,
+        ['id' => 2, 'board_id' => 2, 'public_path' => '/board/legacy'] + $event,
+        ['id' => 3, 'board_id' => 1, 'public_path' => 'https://example.org/'] + $event,
+    ], 'board_subscribers' => [
+        ['id' => 1, 'email' => 'valid@example.test', 'token' => str_repeat('a', 64), 'all_categories' => 0],
+        ['id' => 2, 'email' => 'partial@example.test', 'token' => str_repeat('b', 64), 'all_categories' => 0],
+        ['id' => 3, 'email' => 'local@example.test', 'token' => str_repeat('c', 64), 'all_categories' => 0],
+        ['id' => 4, 'email' => 'all@example.test', 'token' => str_repeat('d', 64), 'all_categories' => 1],
+        ['id' => 5, 'email' => 'empty@example.test', 'token' => str_repeat('e', 64), 'all_categories' => 0],
+        ['id' => 9, 'email' => 'collision@example.test', 'token' => str_repeat('f', 64), 'all_categories' => 0],
+    ], 'board_subscriber_categories' => [
+        ['subscriber_id' => 1, 'category_id' => 1], ['subscriber_id' => 2, 'category_id' => 1],
+        ['subscriber_id' => 2, 'category_id' => 9], ['subscriber_id' => 3, 'category_id' => 1],
+        ['subscriber_id' => 9, 'category_id' => 1],
     ]];
     $summary = [];
     eval('namespace ' . __NAMESPACE__ . '; ' . $importCode);
-    $imported = $pdo->query('SELECT filename,image_file FROM cms_board ORDER BY id')->fetchAll();
+    same(str_contains(implode(' ', $summary), 'Přeskočené odběry: 4.'), true, 'Import reports skipped subscriptions');
+    eval('namespace ' . __NAMESPACE__ . '; ' . $importCode);
+    same((int)$pdo->query('SELECT COUNT(*) FROM cms_board')->fetchColumn(), 4, 'No duplicates or invalid posting dates');
+    same($pdo->query('SELECT slug FROM cms_board_categories WHERE id = 1')->fetchColumn(), 'nova-2', 'Existing category redirect stays reserved');
+    same($pdo->query('SELECT slug FROM cms_board WHERE id = 3')->fetchColumn(), 'detached-3', 'Existing document redirects stay reserved');
+    same($pdo->query('SELECT category_id FROM cms_board WHERE id = 3')->fetchColumn(), null, 'No foreign category');
+    same($pdo->query('SELECT preview_token FROM cms_board WHERE id = 2')->fetchColumn(), '', 'Foreign preview token dropped');
+    same((int)$pdo->query('SELECT COUNT(*) FROM cms_board_publication_events')->fetchColumn(), 2, 'Only newly inserted document receives evidence');
+    same($pdo->query('SELECT actor_user_id FROM cms_board_publication_events WHERE id = 2')->fetchColumn(), null, 'No local account impersonation');
+    same(boardPublicationEvents($pdo, 2)[0]['public_path'], '/board/legacy', 'History retains local document path');
+    same(boardPublicationEvents($pdo, 1)[0]['public_path'], '', 'Foreign link omitted');
+    $pdo->exec("UPDATE cms_board_publication_events SET public_path='/admin/index.php' WHERE id=2");
+    same(boardPublicationEvents($pdo, 2)[0]['public_path'], '', 'Legacy non-board path omitted on read');
+    same((int)$pdo->query('SELECT COUNT(*) FROM cms_board_subscribers')->fetchColumn(), 3, 'Only valid and full subscriptions inserted');
+    same($pdo->query("SELECT subscriber_id || ':' || category_id FROM cms_board_subscriber_categories ORDER BY subscriber_id")->fetchAll(PDO::FETCH_COLUMN),
+        ['1:1', '9:9'], 'No partial, collided or expanded subscriptions');
+    $affected = boardCategoryImpacts($pdo);
+    same($affected[1]['active'], 1, 'Count active documents without multiplying links');
+    same($affected[1]['subscribers'], 1, 'Count affected subscriptions');
+    $pdo->exec('UPDATE cms_board_subscriber_categories SET subscriber_id=7 WHERE subscriber_id=1');
+    same(boardCategoryImpacts($pdo, 1)[1]['review'] !== $affected[1]['review'], true, 'Replacing a link invalidates review even at equal counts');
+    $imported = $pdo->query('SELECT filename,image_file FROM cms_board WHERE id IN (1,2) ORDER BY id')->fetchAll();
     same($imported, [['filename' => '', 'image_file' => ''], ['filename' => 'legacy.pdf', 'image_file' => 'legacy.png']], 'Actual import drops malformed references and preserves valid ones');
     same(str_contains(implode(' ', $summary), 'byly vynechány: 2.'), true, 'Import reports dropped references without reflecting their values');
     deleteUnusedBoardFiles($pdo, ['image_file' => 'legacy.png']);

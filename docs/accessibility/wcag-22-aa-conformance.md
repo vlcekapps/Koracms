@@ -221,6 +221,8 @@ RC2-167 (2.4.1, 2.4.3, 2.4.7): ve výchozí šabloně, administraci, přihláše
 
 ## Kontakt a zpracování zpráv (2026-12-22)
 
+RC2-253 až RC2-261: [Vývěska](modules/board.md), 1.3.1, 2.4.4, 2.4.6, 3.3.1 až 3.3.4, 3.3.7, 4.1.2 a 4.1.3. Ověřena ochrana rozsahu, zachování platných voleb a kontrola dopadu změn. Čtení skupiny a chyby ověřit ručně.
+
 RC2-245 až RC2-252: [Přenos blogů](modules/blog.md), 1.3.1, 3.3.1 až 3.3.4, 4.1.2 a 4.1.3. Automatické kontroly odlišují povinné potvrzení, chybu přípravy exportu a textový výsledek včetně vynechaných položek. Ručně ověřit odezvu po navigaci.
 
 RC2-235 až RC2-244: [Ankety](modules/polls.md), 1.3.1, 2.4.4, 2.4.6, 3.3.1 až 3.3.4, 4.1.2 a 4.1.3. Automaticky ověřené vazby chyb na výběr, ochrana významu odpovědí a kontrola exportu. Skutečné oznámení čtečkou a ovládání klávesnicí vyžadují ruční zkoušku.

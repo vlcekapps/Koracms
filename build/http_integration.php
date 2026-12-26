@@ -13675,7 +13675,9 @@ try {
         $adminSession['cookie'],
         0
     );
-    if (httpIntegrationStatusCode($boardCategoryResponse) !== 200 || !str_contains($boardCategoryResponse['body'], 'Kategorie uložena.')) {
+    if (httpIntegrationStatusCode($boardCategoryResponse) !== 302
+        || !responseHasLocationHeader($boardCategoryResponse['headers'], BASE_URL . '/admin/board_cats.php?saved=1', $baseUrl)
+        || !str_contains(fetchUrl($baseUrl . BASE_URL . '/admin/board_cats.php?saved=1', $adminSession['cookie'], 0)['body'], 'Kategorie uložena.')) {
         $boardIssues[] = 'uložení kategorie vývěsky nevrátilo úspěšnou stránku';
     }
     $boardCategoryStmt = $pdo->prepare("SELECT * FROM cms_board_categories WHERE slug = ?");
@@ -13843,6 +13845,30 @@ try {
 
         httpIntegrationClearLocalRateLimits($pdo, ['board_subscribe']);
 
+        $staleEmail = 'http-board-stale-' . bin2hex(random_bytes(4)) . '@example.test';
+        $scopeSession = koraPrimeTestSession([], 'kora-http-board-invalid-scope');
+        $scopePage = fetchUrl($baseUrl . BASE_URL . '/board/subscribe.php', $scopeSession['cookie'], 0);
+        $scopeResponse = postUrl($baseUrl . BASE_URL . '/board/subscribe.php', [
+            'csrf_token' => extractHiddenInputValue($scopePage['body'], 'csrf_token'),
+            'email' => $staleEmail,
+            'category_ids[0]' => (string)$boardCategoryId,
+            'category_ids[1]' => '0',
+            'captcha_id' => extractHiddenInputValue($scopePage['body'], 'captcha_id'),
+            'captcha' => httpIntegrationExtractCaptchaAnswer($scopePage['body']),
+        ], $scopeSession['cookie'], 0);
+        $scopeRecord = $pdo->prepare('SELECT id FROM cms_board_subscribers WHERE email = ?');
+        $scopeRecord->execute([$staleEmail]);
+        $scopeId = (int)$scopeRecord->fetchColumn();
+        if ($scopeId > 0) {
+            $createdBoardSubscriberIds[] = $scopeId;
+        }
+        if ($scopeId || httpIntegrationStatusCode($scopeResponse) !== 200
+            || !str_contains($scopeResponse['body'], 'aria-describedby="board-subscribe-scope-help board-subscribe-scope-error" aria-invalid="true"')
+            || !str_contains($scopeResponse['body'], 'id="board-subscribe-scope-error"')
+            || !str_contains($scopeResponse['body'], 'value="' . $staleEmail . '"')
+            || !preg_match('~id="board-subscribe-category-' . $boardCategoryId . '"[^>]*checked~', $scopeResponse['body'])) {
+            $boardIssues[] = 'Neplatný výběr nesmí založit odběr, ztratit e-mail a platné volby ani skrýt chybu rozsahu.';
+        }
         $invalidBoardSubscribeEmail = 'http-board-invalid-captcha-' . bin2hex(random_bytes(4)) . '@example.test';
         $invalidBoardSubscribeSession = koraPrimeTestSession([], 'kora-http-board-invalid-captcha');
         $invalidBoardSubscribePage = fetchUrl($baseUrl . BASE_URL . '/board/subscribe.php', $invalidBoardSubscribeSession['cookie'], 0);
@@ -13914,6 +13940,7 @@ try {
             $repeatBoardPage = fetchUrl($baseUrl . BASE_URL . '/board/subscribe.php', $validBoardSubscribeSession['cookie'], 0);
             $repeatBoardResponse = postUrl($baseUrl . BASE_URL . '/board/subscribe.php', [
                 'csrf_token' => extractHiddenInputValue($repeatBoardPage['body'], 'csrf_token'),
+                'all_categories' => '1',
                 'email' => $validBoardSubscribeEmail,
                 'captcha_id' => extractHiddenInputValue($repeatBoardPage['body'], 'captcha_id'),
                 'captcha' => httpIntegrationExtractCaptchaAnswer($repeatBoardPage['body']),
@@ -13951,6 +13978,7 @@ try {
             $confirmedRepeatPage = fetchUrl($baseUrl . BASE_URL . '/board/subscribe.php', $validBoardSubscribeSession['cookie'], 0);
             $confirmedRepeatResponse = postUrl($baseUrl . BASE_URL . '/board/subscribe.php', [
                 'csrf_token' => extractHiddenInputValue($confirmedRepeatPage['body'], 'csrf_token'),
+                'all_categories' => '1',
                 'email' => $validBoardSubscribeEmail,
                 'captcha_id' => extractHiddenInputValue($confirmedRepeatPage['body'], 'captcha_id'),
                 'captcha' => httpIntegrationExtractCaptchaAnswer($confirmedRepeatPage['body']),
@@ -14058,11 +14086,66 @@ try {
         $boardDeleteCategoryId,
     ]);
 
+    $categoryEditor = fetchUrl($baseUrl . BASE_URL . '/admin/board_cats.php?edit=' . $boardDeleteCategoryId, $adminSession['cookie'], 0);
+    $categoryEditFields = [
+        'csrf_token' => extractHiddenInputValue($categoryEditor['body'], 'csrf_token'),
+        'update_id' => (string)$boardDeleteCategoryId,
+        'edit_review' => extractHiddenInputValue($categoryEditor['body'], 'edit_review'),
+        'name' => 'HTTP aktuální kategorie',
+        'slug' => (string)$pdo->query('SELECT slug FROM cms_board_categories WHERE id = ' . $boardDeleteCategoryId)->fetchColumn(),
+        'sort_order' => '2',
+    ];
+    $savedEdit = postUrl($baseUrl . BASE_URL . '/admin/board_cats.php', $categoryEditFields, $adminSession['cookie'], 0);
+    $categoryEditFields['name'] = 'HTTP zastaralá úprava';
+    $staleEdit = postUrl($baseUrl . BASE_URL . '/admin/board_cats.php', $categoryEditFields, $adminSession['cookie'], 0);
+    if (httpIntegrationStatusCode($savedEdit) !== 302 || $categoryEditFields['edit_review'] === ''
+        || !str_contains($staleEdit['body'], 'Kategorie se mezitím změnila')
+        || !str_contains($staleEdit['body'], 'value="HTTP zastaralá úprava"')
+        || $pdo->query('SELECT name FROM cms_board_categories WHERE id = ' . $boardDeleteCategoryId)->fetchColumn() !== 'HTTP aktuální kategorie') {
+        $boardIssues[] = 'Souběžná úprava nesmí přepsat kategorii ani ztratit rozepsaný název.';
+    }
+    $categoryAdminUrl = $baseUrl . BASE_URL . '/admin/board_cats.php';
+    $categoryOldPath = boardCategoryPath(['slug' => $boardDeleteCategorySlug]);
+    $renamedSlug = $boardDeleteCategorySlug . '-nova';
+    $categoryNewPath = boardCategoryPath(['slug' => $renamedSlug]);
+    $createdRedirectPaths[] = $categoryOldPath;
+    $createdRedirectPaths[] = $categoryNewPath;
+    foreach ([$renamedSlug, $boardDeleteCategorySlug] as $targetSlug) {
+        $categoryEditor = fetchUrl($categoryAdminUrl . '?edit=' . $boardDeleteCategoryId, $adminSession['cookie'], 0);
+        $categoryEditFields['name'] = 'HTTP aktuální kategorie';
+        $categoryEditFields['slug'] = $targetSlug;
+        $categoryEditFields['edit_review'] = extractHiddenInputValue($categoryEditor['body'], 'edit_review');
+        $renamed = postUrl($categoryAdminUrl, $categoryEditFields, $adminSession['cookie'], 0);
+        $forward = $targetSlug === $renamedSlug;
+        $from = $forward ? $categoryOldPath : $categoryNewPath;
+        $to = $forward ? $categoryNewPath : $categoryOldPath;
+        $alias = fetchUrl($baseUrl . $from, '', 0);
+        if (httpIntegrationStatusCode($renamed) !== 302 || httpIntegrationStatusCode($alias) !== 301
+            || !responseHasLocationHeader($alias['headers'], $to, $baseUrl)
+            || httpIntegrationStatusCode(fetchUrl($baseUrl . $to, '', 0)) !== 200) {
+            $boardIssues[] = 'Změna adresy kategorie i návrat na původní adresu musí zachovat funkční přesměrování.';
+        }
+        if ($forward) {
+            $collision = postUrl($categoryAdminUrl, [
+                'csrf_token' => extractHiddenInputValue($categoryEditor['body'], 'csrf_token'),
+                'name' => 'HTTP obsazená adresa', 'slug' => $boardDeleteCategorySlug,
+            ], $adminSession['cookie'], 0);
+            $boardCategoryStmt->execute([$boardDeleteCategorySlug]);
+            $unexpectedCategoryId = (int)$boardCategoryStmt->fetchColumn();
+            if ($unexpectedCategoryId > 0) {
+                $createdBoardCategoryIds[] = $unexpectedCategoryId;
+            }
+            if ($unexpectedCategoryId > 0 || !str_contains($collision['body'], 'Adresu používá přesměrování.')
+                || !str_contains($collision['body'], 'id="slug-error"')) {
+                $boardIssues[] = 'Nová kategorie nesmí použít adresu s existujícím přesměrováním.';
+            }
+        }
+    }
     $boardCategoryDeletePage = fetchUrl($baseUrl . BASE_URL . '/admin/board_cats.php', $adminSession['cookie'], 0);
     if (httpIntegrationStatusCode($boardCategoryDeletePage) !== 200
         || !str_contains($boardCategoryDeletePage['body'], 'confirm_board_category_delete_' . $boardDeleteCategoryId)
         || !str_contains($boardCategoryDeletePage['body'], 'board-category-delete-review-' . $boardDeleteCategoryId)
-        || !str_contains($boardCategoryDeletePage['body'], 'Smazání odebere kategorii z 1 položek vývěsky a z 1 odběrů.')) {
+        || !str_contains($boardCategoryDeletePage['body'], 'Položky mimo koš: 1. V koši: 0. Dotčené odběry: 1.')) {
         $boardIssues[] = 'správa kategorií vývěsky nevykreslila review checkbox pro smazání kategorie';
     }
 
@@ -14119,11 +14202,29 @@ try {
         $boardIssues[] = 'smazání kategorie vývěsky bez potvrzení nezobrazilo text-backed alert a field-level chybu';
     }
 
+    $reviewName = 'category_review_' . $boardDeleteCategoryId;
+    $reviewBefore = extractHiddenInputValue($boardCategoryDeleteErrorPage['body'], $reviewName);
+    $pdo->prepare('UPDATE cms_board SET deleted_at = NOW() WHERE id = ?')->execute([$boardDeleteItemId]);
+    $changedResponse = postUrl($baseUrl . BASE_URL . '/admin/board_cat_delete.php', [
+        'csrf_token' => extractHiddenInputValue($boardCategoryDeleteErrorPage['body'], 'csrf_token'),
+        'id' => (string)$boardDeleteCategoryId, $reviewName => $reviewBefore,
+        'confirm_board_category_delete_' . $boardDeleteCategoryId => '1',
+    ], $adminSession['cookie'], 0);
+    $changedUrl = BASE_URL . '/admin/board_cats.php?delete_error=changed&delete_error_id=' . $boardDeleteCategoryId;
+    $boardCategoryDeleteErrorPage = fetchUrl($baseUrl . $changedUrl, $adminSession['cookie'], 0);
+    $boardCategorySubscriberLinkStmt->execute([$boardDeleteSubscriberId, $boardDeleteCategoryId]);
+    if (!responseHasLocationHeader($changedResponse['headers'], $changedUrl, $baseUrl)
+        || (int)$boardCategorySubscriberLinkStmt->fetchColumn() !== 1
+        || !str_contains($boardCategoryDeleteErrorPage['body'], 'Nic se nesmazalo.')
+        || !str_contains($boardCategoryDeleteErrorPage['body'], 'Položky mimo koš: 0. V koši: 1. Dotčené odběry: 1.')) {
+        $boardIssues[] = 'Změna dopadu mazání vývěsky musí vyžadovat novou kontrolu včetně koše.';
+    }
     $boardCategoryConfirmedDeleteResponse = postUrl(
         $baseUrl . BASE_URL . '/admin/board_cat_delete.php',
         [
             'csrf_token' => extractHiddenInputValue($boardCategoryDeleteErrorPage['body'], 'csrf_token'),
             'id' => (string)$boardDeleteCategoryId,
+            $reviewName => extractHiddenInputValue($boardCategoryDeleteErrorPage['body'], $reviewName),
             'confirm_board_category_delete_' . $boardDeleteCategoryId => '1',
         ],
         $adminSession['cookie'],
@@ -14145,6 +14246,11 @@ try {
         $boardIssues[] = 'potvrzené smazání kategorie vývěsky neproběhlo s očekávaným PRG stavem, odpojením vazeb nebo audit logem';
     }
 
+    $boardAfterDelete = fetchUrl($baseUrl . BASE_URL . '/admin/board.php', $adminSession['cookie'], 0);
+    if (!str_contains($boardAfterDelete['body'], 'Z toho bez zbývající kategorie:')
+        || (string)$pdo->query('SELECT all_categories FROM cms_board_subscribers WHERE id = ' . $boardDeleteSubscriberId)->fetchColumn() !== '0') {
+        $boardIssues[] = 'Smazání poslední kategorie nesmí rozšířit odběr a musí být vidět v přehledu.';
+    }
     httpIntegrationPrintResult('board_save_http', $boardIssues, $failures);
 
     $eventIssues = [];

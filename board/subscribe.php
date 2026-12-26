@@ -16,16 +16,16 @@ $boardLabel = boardModulePublicLabel();
 $state = 'form';
 $errors = [];
 $errorFields = [];
-$postedEmail = trim((string)($_POST['email'] ?? ''));
-$postedCategoryIds = is_array($_POST['category_ids'] ?? null) ? $_POST['category_ids'] : [];
+$postedEmail = is_string($_POST['email'] ?? null) ? trim($_POST['email']) : '';
 
-$categories = $pdo->query(
+$loadCategories = static fn (): array => $pdo->query(
     "SELECT id, name
      FROM cms_board_categories
      ORDER BY sort_order, name"
 )->fetchAll();
-$validCategoryIds = array_map(static fn (array $category): int => (int)$category['id'], $categories);
-$selectedCategoryIds = normalizeBoardSubscriberCategoryIds($postedCategoryIds, $validCategoryIds);
+$categories = $loadCategories();
+$scope = boardSubscriptionScope($_POST['category_ids'] ?? [], $_POST['all_categories'] ?? null, array_column($categories, 'id'));
+$scopeError = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     rateLimit('board_subscribe', 3, 300);
@@ -38,9 +38,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ? mb_strtolower($postedEmail, 'UTF-8')
             : strtolower($postedEmail);
 
-        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        if (strlen($email) > 255 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $errors[] = 'Zadejte platnou e-mailovou adresu.';
             $errorFields[] = 'email';
+        }
+        if ($scope['error'] !== '') {
+            $scopeError = $scope['error'];
+            $errors[] = $scopeError;
         }
         if (!captchaVerify('board')) {
             $errors[] = publicCaptchaErrorMessage();
@@ -50,12 +54,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($errors === []) {
             rateLimitSubject('board_subscribe_email', $email, 3, 3600);
             try {
-                $subscriber = prepareBoardSubscription($pdo, $email, $selectedCategoryIds);
+                $subscriber = prepareBoardSubscription($pdo, $email, $scope['ids']);
                 if ($subscriber['confirmed'] === 1) {
                     $state = 'ok';
                 } else {
                     $state = sendBoardSubscriptionConfirmation($subscriber['email'], $subscriber['token']) ? 'ok' : 'mail_error';
                 }
+            } catch (DomainException $e) {
+                $state = 'error';
+                $categories = $loadCategories();
+                $scopeError = $e->getMessage();
+                $errors[] = $scopeError;
             } catch (\Throwable $e) {
                 koraLog('warning', 'board subscribe failed', ['exception' => $e]);
                 $state = 'error';
@@ -84,7 +93,9 @@ renderPublicPage([
         'captchaExpr' => $captchaExpr,
         'postedEmail' => $postedEmail,
         'categories' => $categories,
-        'selectedCategoryIds' => $selectedCategoryIds,
+        'selectedCategoryIds' => $scope['ids'],
+        'allCategories' => $scope['all'],
+        'scopeError' => $scopeError,
     ],
     'current_nav' => 'board',
     'body_class' => 'page-board-subscribe',

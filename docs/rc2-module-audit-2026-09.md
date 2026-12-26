@@ -1,5 +1,21 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Vývěska, odběry a evidence, 2026-12-26
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-253 | P1 | Zastaralý výběr kategorií mohl založit odběr všech oznámení. | Výslovný rozsah, kontrola celé volby i pod zámkem, nápověda u skupiny. |
+| RC2-254 | P1 | Smazání kategorie měnilo vazby postupně i po změně dopadu. | Jedna transakce, porovnání kategorie i konkrétních vazeb, kontrola při ukládání dokumentu. |
+| RC2-255 | P1 | Starší editor mohl přepsat cizí změnu, přesměrování mohlo selhat samostatně. | Ověření uložených údajů pod zámkem, společný zápis a návrat na přehled po úspěchu. |
+| RC2-256 | P2 | Nesprávný nebo příliš dlouhý vstup mohl způsobit chybu uložení. | Kontrola délek, pořadí a typů, přípona slugu se vejde do sloupce. |
+| RC2-257 | P2 | Počty při mazání nezohlednily koš, osiřelé odběry nebyly rozpoznatelné. | Samostatné počty, názvy akcí podle kategorie, přehled pozastavené rozesílky. |
+| RC2-258 | P1 | Import mohl změnit místní předvolby nebo obnovit část souhlasu. | Výhradně nově vložené kategorie a odběry, celý výběr nebo přeskočení, souhrn bez adres. |
+| RC2-259 | P1 | Záznamy zveřejnění a náhledy se vázaly podle cizích čísel a tokenů. | Vazby jen k vloženým dokumentům, bez převzetí identity a tokenu náhledu. |
+| RC2-260 | P1 | Historie důvěřovala uložené adrese a načítala i identitu účtu. | Kontrola cest dokumentů při zápisu a čtení, dotaz pouze na veřejné údaje. |
+| RC2-261 | P2 | Nové kategorii nebo dokumentu šlo přidělit cestu obsazenou starším přesměrováním. | Automatické adresy i import přeskočí obsazené cesty, ručně zadaný konflikt vyžádá opravu. HTTP test pokrývá i návrat kategorie na vlastní starou adresu. |
+
+Důkazy: `build/unit_tests.php`, `build/rc_board_subscription_selftest.php`, `build/rc_board_file_boundary_selftest.php`, `build/http_integration.php`, `build/runtime_audit.php`, [ACR Vývěsky](accessibility/modules/board.md). Bez změny schématu. Při nasazení zkontrolovat případnou vlastní šablonu odběru.
+
 ## Přenos blogů a stránek, 2026-12-26
 
 | ID | Priorita | Nález | Oprava |

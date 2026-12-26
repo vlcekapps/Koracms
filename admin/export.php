@@ -248,10 +248,10 @@ $tables = [
     'board'         => "SELECT id, title, slug, board_type, excerpt, description, category_id, posted_date, removal_date,
                                image_file, contact_name, contact_phone, contact_email,
                                filename, original_name, file_size, sort_order, is_pinned, is_published,
-                               status, publish_at, unpublish_at, preview_token, deleted_at, created_at FROM cms_board",
-    'board_publication_events' => "SELECT id, board_id, event_type, event_date, actor_user_id, public_path,
+                               status, publish_at, unpublish_at, deleted_at, created_at FROM cms_board",
+    'board_publication_events' => "SELECT id, board_id, event_type, event_date, public_path,
                                           attachment_name, attachment_size, attachment_checksum, created_at
-                                   FROM cms_board_publication_events",
+                                   FROM cms_board_publication_events e WHERE EXISTS (SELECT 1 FROM cms_board b WHERE b.id = e.board_id)",
     'board_subscribers' => "SELECT id, email, token, confirmed, all_categories, created_at, confirmed_at
                             FROM cms_board_subscribers",
     'board_subscriber_categories' => "SELECT subscriber_id, category_id FROM cms_board_subscriber_categories",

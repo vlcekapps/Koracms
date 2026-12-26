@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../db.php';
+require_once __DIR__ . '/../lib/board_categories.php';
 requireCapability('content_manage_shared', 'Přístup odepřen. Pro správu kategorií úřední desky nemáte potřebné oprávnění.');
 requireModuleEnabled('board');
 
@@ -13,9 +14,7 @@ $redirectToCategories = static function (array $params = []): void {
     exit;
 };
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    $redirectToCategories();
-}
+requireHttpMethods(['POST']);
 
 verifyCsrf();
 
@@ -25,30 +24,38 @@ if ($id === null) {
 }
 
 $confirmFieldName = 'confirm_board_category_delete_' . $id;
-$confirmedCategoryDelete = isset($_POST[$confirmFieldName])
-    && (string)$_POST[$confirmFieldName] === '1';
+$confirmedCategoryDelete = ($_POST[$confirmFieldName] ?? null) === '1';
 if (!$confirmedCategoryDelete) {
     $redirectToCategories(['delete_error' => 'confirm_required', 'delete_error_id' => $id]);
 }
 
 $pdo = db_connect();
-$categoryStmt = $pdo->prepare('SELECT id FROM cms_board_categories WHERE id = ? LIMIT 1');
-$categoryStmt->execute([$id]);
-if (!$categoryStmt->fetch()) {
-    $redirectToCategories();
+try {
+    $pdo->beginTransaction();
+    $categoryStmt = $pdo->prepare('SELECT * FROM cms_board_categories WHERE id = ? FOR UPDATE');
+    $categoryStmt->execute([$id]);
+    $category = $categoryStmt->fetch(PDO::FETCH_ASSOC);
+    $impact = boardCategoryImpacts($pdo, $id)[$id] ?? null;
+    $review = $_POST['category_review_' . $id] ?? null;
+    if (!$category || !is_string($review) || !hash_equals(boardCategoryDeletionReview($category, $impact['review'] ?? ''), $review)) {
+        $pdo->rollBack();
+        $redirectToCategories(['delete_error' => 'changed', 'delete_error_id' => $id]);
+    }
+    $boardCount = $impact['active'] ?? 0;
+    $trashCount = $impact['trash'] ?? 0;
+    $subscriberCount = $impact['subscribers'] ?? 0;
+    $pdo->prepare("DELETE FROM cms_board_subscriber_categories WHERE category_id = ?")->execute([$id]);
+    $pdo->prepare("UPDATE cms_board SET category_id = NULL WHERE category_id = ?")->execute([$id]);
+    deleteRedirectsTargetingPath($pdo, boardCategoryPath($category), true);
+    $pdo->prepare("DELETE FROM cms_board_categories WHERE id = ?")->execute([$id]);
+    logAction('board_cat_delete', "id={$id};board_count={$boardCount};trash_count={$trashCount};subscriber_count={$subscriberCount}");
+    $pdo->commit();
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    koraLog('warning', 'board category deletion failed', ['category_id' => $id, 'exception' => $e]);
+    $redirectToCategories(['delete_error' => 'failed', 'delete_error_id' => $id]);
 }
-
-$boardCountStmt = $pdo->prepare('SELECT COUNT(*) FROM cms_board WHERE category_id = ? AND deleted_at IS NULL');
-$boardCountStmt->execute([$id]);
-$boardCount = (int)$boardCountStmt->fetchColumn();
-
-$subscriberCountStmt = $pdo->prepare('SELECT COUNT(*) FROM cms_board_subscriber_categories WHERE category_id = ?');
-$subscriberCountStmt->execute([$id]);
-$subscriberCount = (int)$subscriberCountStmt->fetchColumn();
-
-$pdo->prepare("DELETE FROM cms_board_subscriber_categories WHERE category_id = ?")->execute([$id]);
-$pdo->prepare("UPDATE cms_board SET category_id = NULL WHERE category_id = ?")->execute([$id]);
-$pdo->prepare("DELETE FROM cms_board_categories WHERE id = ?")->execute([$id]);
-logAction('board_cat_delete', "id={$id};board_count={$boardCount};subscriber_count={$subscriberCount}");
 
 $redirectToCategories(['deleted' => '1']);

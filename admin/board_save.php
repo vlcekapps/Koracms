@@ -137,12 +137,8 @@ if ($contactEmail !== '' && !filter_var($contactEmail, FILTER_VALIDATE_EMAIL)) {
     $redirectToForm($id, 'contact_email');
 }
 
-if ($categoryId !== null) {
-    $categoryCheck = $pdo->prepare("SELECT id FROM cms_board_categories WHERE id = ?");
-    $categoryCheck->execute([$categoryId]);
-    if (!$categoryCheck->fetch()) {
-        $redirectToForm($id, 'category');
-    }
+if (($_POST['category_id'] ?? '') !== '' && $categoryId === null) {
+    $redirectToForm($id, 'category');
 }
 
 $slug = boardSlug($submittedSlug !== '' ? $submittedSlug : $title);
@@ -150,21 +146,22 @@ if ($slug === '') {
     $redirectToForm($id, 'slug');
 }
 
-$uniqueSlug = uniqueBoardSlug($pdo, $slug, $id);
-if ($submittedSlug !== '' && $uniqueSlug !== $slug) {
-    $redirectToForm($id, 'slug');
-}
-$slug = $uniqueSlug;
-
 $imageUpload = ['uploaded' => false, 'filename' => ''];
 $storedFileUpload = ['uploaded' => false, 'filename' => ''];
 $noticeDocument = null;
 $saveError = 'save';
 try {
     $pdo->beginTransaction();
+    $lock = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+    if ($categoryId !== null) {
+        $categoryCheck = $pdo->prepare('SELECT id FROM cms_board_categories WHERE id = ?' . $lock);
+        $categoryCheck->execute([$categoryId]);
+        if (!$categoryCheck->fetchColumn()) {
+            throw new DomainException('board_category_missing');
+        }
+    }
     $visibilityNow = (string)$pdo->query('SELECT NOW()')->fetchColumn();
     if ($id !== null) {
-        $lock = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
         $current = $pdo->prepare('SELECT * FROM cms_board WHERE id = ? AND deleted_at IS NULL' . $lock);
         $current->execute([$id]);
         $existingDocument = $current->fetch() ?: null;
@@ -172,6 +169,11 @@ try {
             throw new RuntimeException('Položka vývěsky již není dostupná pro úpravu.');
         }
     }
+    $uniqueSlug = uniqueBoardSlug($pdo, $slug, $id);
+    if ($submittedSlug !== '' && $uniqueSlug !== $slug) {
+        throw new DomainException('article_redirect_conflict');
+    }
+    $slug = $uniqueSlug;
     $oldFiles = $existingDocument ?? [];
     $boardImageFilename = (string)($existingDocument['image_file'] ?? '');
     // Upload must not remove the old file before its database owner is committed.
@@ -306,6 +308,8 @@ try {
             if ($oldPath !== $newPath) {
                 recordBoardPublicationEvent($pdo, $updatedDocument, 'url_changed', currentUserId(), true);
             }
+        } elseif ($oldPath !== boardPublicPath($updatedDocument) && boardPathReserved($pdo, boardPublicPath($updatedDocument))) {
+            throw new DomainException('article_redirect_conflict');
         }
         if (!$oldPublic && $newPublic) {
             recordBoardPublicationEvent($pdo, $updatedDocument, 'published', currentUserId(), true);
@@ -399,6 +403,12 @@ try {
     }
     if ($storedFileUpload['uploaded']) {
         deleteBoardStoredFile((string)$storedFileUpload['filename']);
+    }
+    if ($exception instanceof DomainException && $exception->getMessage() === 'board_category_missing') {
+        $redirectToForm($formId, 'category');
+    }
+    if ($exception instanceof DomainException && $exception->getMessage() === 'article_redirect_conflict') {
+        $redirectToForm($formId, 'slug');
     }
     koraLog('error', 'board save failed', ['board_id' => $formId, 'exception' => $exception]);
     $redirectToForm($formId, $saveError);

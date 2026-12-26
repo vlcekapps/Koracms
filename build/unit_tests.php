@@ -1393,6 +1393,11 @@ assert_equals(
     'download series path falls back to downloads index without slug'
 );
 assert_equals([2, 5], normalizeBoardSubscriberCategoryIds(['5', 2, 2, 99, 0, -1], [2, 5, 8]), 'board subscriber category IDs are valid, positive and deduplicated');
+assert_equals(['ids' => [2, 5], 'all' => false, 'error' => ''], boardSubscriptionScope(['5', '2'], null, [2, 5]), 'explicit board selection');
+assert_equals(['ids' => [], 'all' => true, 'error' => ''], boardSubscriptionScope([], '1', []), 'explicit full board scope');
+foreach ([[[], null], [['2'], '1'], [['2', '99'], null], [['2abc'], null], [['2', '2'], null], [[[2]], null], ['2', null], [[], ['1']]] as [$ids, $all]) {
+    assert_true(boardSubscriptionScope($ids, $all, [2, 5])['error'] !== '', 'invalid scope must never expand a board subscription');
+}
 assert_true(
     boardIsPubliclyReachable([
         'slug' => 'verejna-polozka',

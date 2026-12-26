@@ -56,7 +56,7 @@ function production(string $path): string
 }
 function evaluate(string $code): mixed
 {
-    return eval('namespace ' . __NAMESPACE__ . '; use \\PDO; use \\PDOException; use \\Throwable; use \\RuntimeException; use \\DateTimeImmutable; ' . $code);
+    return eval('namespace ' . __NAMESPACE__ . '; use \\PDO; use \\PDOException; use \\Throwable; use \\RuntimeException; use \\DomainException; use \\DateTimeImmutable; ' . $code);
 }
 function loadFunction(string $path, string $name): void
 {
@@ -317,7 +317,7 @@ function aria(string $html): \DOMXPath
 }
 
 try {
-    foreach (['slugify', 'boardSlug', 'uniqueBoardSlug', 'boardTypeLabel', 'boardPublicRequestPath', 'boardPublicPath',
+    foreach (['slugify', 'boardSlug', 'uniqueBoardSlug', 'boardPathReserved', 'boardTypeLabel', 'boardPublicRequestPath', 'boardPublicPath',
         'boardPreviewPath', 'appendUrlQuery', 'boardIsPubliclyReachable', 'boardAttachmentChecksum',
         'boardPublicationEventLabels', 'recordBoardPublicationEvent', 'deleteUnusedBoardFiles',
         'catalogStoredFilename', 'catalogStoredFilePath', 'boardAttachmentMimeMap', 'boardStoredFilename', 'boardStoredFilePath', 'uploadBoardStoredFile', 'uploadBoardImage', 'deleteBoardStoredFile',
@@ -378,6 +378,32 @@ try {
     $_POST['publish_at'] = '2027-04-02T10:00';
     $_POST['unpublish_at'] = '2027-04-01T10:00';
     same(str_contains(runHandler('admin/board_save.php')['location'], 'err=publish_range'), true, 'Inverted schedule rejected');
+
+    $pdo = fixture();
+    $_POST['category_id'] = '999';
+    $before = snapshot();
+    same(str_contains(runHandler('admin/board_save.php')['location'], 'err=category'), true, 'Missing category rejected');
+    same($pdo->inTransaction(), false, 'Missing category transaction closed');
+    same(snapshot(), $before, 'No changes on missing category');
+    same(adminEditorFormFlashTake('board', 1)['description'] ?? '', $_POST['description'], 'Draft survives missing category');
+
+    foreach (['new', 'draft', 'published'] as $mode) {
+        $pdo = fixture();
+        $pdo->exec("INSERT INTO cms_redirects VALUES ('/board/archiv', '/board/jiny', 301)");
+        if ($mode === 'new') {
+            unset($_POST['id']);
+        }
+        if ($mode !== 'draft') {
+            $_POST['is_published'] = '1';
+        }
+        $_POST['slug'] = 'archiv';
+        $before = snapshot();
+        same(str_contains(runHandler('admin/board_save.php')['location'], 'err=slug'), true, 'Reserved board address rejected: ' . $mode);
+        same($pdo->inTransaction(), false, 'Address conflict transaction closed');
+        same(snapshot(), $before, 'No changes on address conflict');
+        same($GLOBALS['notices'], [], 'No notification on address conflict');
+        same(adminEditorFormFlashTake('board', $mode === 'new' ? null : 1)['description'] ?? '', $_POST['description'], 'Draft survives conflict');
+    }
 
     foreach (['upload', 'evidence', 'revision', 'redirect', 'commit'] as $failure) {
         $pdo = fixture();

@@ -36,6 +36,8 @@ $check = static function (bool $condition, string $label) use (&$checks): void {
     $checks++;
 };
 // Connection-local tables isolate all writes from real subscribers and mail.
+$pdo->exec('CREATE TEMPORARY TABLE cms_board_categories (id INT PRIMARY KEY) ENGINE=InnoDB');
+$pdo->exec('INSERT INTO cms_board_categories VALUES (3),(5),(8),(9)');
 $pdo->exec('CREATE TEMPORARY TABLE cms_board_subscribers (
     id INT AUTO_INCREMENT PRIMARY KEY, email VARCHAR(255) UNIQUE NOT NULL,
     token VARCHAR(64) UNIQUE NOT NULL, confirmed TINYINT NOT NULL DEFAULT 0,
@@ -57,6 +59,12 @@ try {
         $pdo->setAttribute(PDO::ATTR_STRINGIFY_FETCHES, $stringify);
         $pdo->exec('DELETE FROM cms_board_subscriber_categories');
         $pdo->exec('DELETE FROM cms_board_subscribers');
+        try {
+            prepareBoardSubscription($pdo, 'board-stale@example.test', [3, 99]);
+            $check(false, 'A vanished category must invalidate the entire request.');
+        } catch (DomainException $e) {
+            $check(!$pdo->inTransaction() && $snapshot() === [[], []], 'Stale scope must not register an address.');
+        }
         $subscriber = prepareBoardSubscription($pdo, 'board-test@example.test', [3, 8]);
         $check($subscriber['id'] > 0 && $subscriber['confirmed'] === 0, 'New subscription must be pending.');
         $check(preg_match('/^[a-f0-9]{64}$/D', $subscriber['token']) === 1, 'Subscription token must be random hex.');
@@ -113,5 +121,6 @@ try {
 } finally {
     $pdo->exec('DROP TEMPORARY TABLE cms_board_subscriber_categories');
     $pdo->exec('DROP TEMPORARY TABLE cms_board_subscribers');
+    $pdo->exec('DROP TEMPORARY TABLE cms_board_categories');
 }
 echo 'RC board subscriptions: ' . $checks . " isolated MySQL checks passed.\n";

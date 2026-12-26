@@ -12304,7 +12304,7 @@ if (!str_contains($blogDeleteSource, 'DELETE FROM cms_blog_series')
     $blogAdminIssues[] = 'article series links are missing cleanup on permanent article or blog deletion workflows';
 }
 if (!str_contains($blogExportSource, 'blog_series') || !str_contains($blogExportSource, 'blog_series_items')
-    || !str_contains($blogImportSource, "blogTransferRows(\$data, \$section)")
+    || !str_contains($blogImportSource, "jsonTransferRows(\$data, \$section)")
     || !str_contains($blogImportSource, 'cms_blog_series_items')) {
     $blogAdminIssues[] = 'JSON export/import is missing blog article series';
 }
@@ -13328,6 +13328,12 @@ if (!str_contains($boardCatsSource, 'uniqueBoardCategorySlug(')
     $boardSourceIssues[] = 'board category admin is missing landing metadata support';
 }
 if (!str_contains($boardSubscribeSource, "captchaVerify('board')")
+    || !str_contains($boardSubscribeSource, 'boardSubscriptionScope(')
+    || !str_contains($boardSubscribeViewSource, 'id="board-subscribe-scope-error"')
+    || !str_contains($boardSubscribeViewSource, 'name="all_categories"')
+    || !str_contains($presentationSource, 'boardEvidencePath(')
+    || !str_contains($blogImportSource, 'isset($importedBoardIds[$boardId])')
+    || !str_contains($blogImportSource, 'isset($importedBoardCategories[$categoryId])')
     || !str_contains($boardSubscribeSource, 'sendBoardSubscriptionConfirmation(')
     || !str_contains($boardSubscribeSource, 'publicCaptchaErrorMessage()')
     || !str_contains($boardSubscribeViewSource, 'aria-invalid="true"')) {
@@ -18977,7 +18983,10 @@ foreach ([
             '$error = \'Slug veřejné kategorie vývěsky už používá jiná kategorie. U pole Slug je konkrétní nápověda.\';',
             '$fieldErrorMessages[\'slug\'] = \'Zadejte jiný unikátní slug, nebo pole nechte prázdné a CMS ho vytvoří z názvu.\';',
             '$error = \'Meta title kategorie vývěsky je příliš dlouhý. U pole Meta title je konkrétní nápověda.\';',
-            '$deleteConfirmError = trim((string)($_GET[\'delete_error\'] ?? \'\')) === \'confirm_required\';',
+            '$deleteConfirmError = $deleteError === \'confirm_required\';',
+            'boardCategoryDeletionReview(',
+            'boardCategoryReview($existingCategory)',
+            'aria-hidden="true"',
             '$deleteConfirmField = \'confirm_board_category_delete_\' . $categoryId;',
             'adminFieldAttributes($deleteConfirmField, $deleteErrorFields, [], [$deleteReviewId], $deleteFieldErrorId)',
             'adminRenderFieldError($deleteConfirmField, $deleteErrorFields',
@@ -19129,6 +19138,10 @@ foreach ([
     }
 }
 if (!str_contains($boardCategoryDeleteSource, "\$confirmFieldName = 'confirm_board_category_delete_' . \$id;")
+    || !str_contains($boardCategoryDeleteSource, 'boardCategoryImpacts($pdo, $id)')
+    || !str_contains($boardCategoryDeleteSource, 'hash_equals(boardCategoryDeletionReview(')
+    || !str_contains($boardCategoryDeleteSource, '$pdo->rollBack()')
+    || !str_contains($boardCategoryDeleteSource, 'deleteRedirectsTargetingPath(')
     || !str_contains($boardCategoryDeleteSource, "'delete_error' => 'confirm_required'")
     || !str_contains($boardCategoryDeleteSource, "DELETE FROM cms_board_subscriber_categories WHERE category_id = ?")
     || !str_contains($boardCategoryDeleteSource, "UPDATE cms_board SET category_id = NULL WHERE category_id = ?")
