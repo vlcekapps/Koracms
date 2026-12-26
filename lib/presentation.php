@@ -943,7 +943,7 @@ function nextBlogTaxonomySlug(string $candidate, array $existingSlugs, string $f
 
 function uniqueBlogCategorySlug(PDO $pdo, string $candidate, int $blogId, ?int $excludeId = null): string
 {
-    $base = blogCategorySlug($candidate);
+    $base = rtrim(substr(blogCategorySlug($candidate), 0, 150), '-');
     if ($base === '') {
         $base = 'kategorie';
     }
@@ -964,14 +964,14 @@ function uniqueBlogCategorySlug(PDO $pdo, string $candidate, int $blogId, ?int $
             return $slug;
         }
 
-        $slug = $base . '-' . $suffix;
+        $slug = rtrim(substr($base, 0, 149 - strlen((string)$suffix)), '-') . '-' . $suffix;
         $suffix++;
     }
 }
 
 function uniqueBlogTagSlug(PDO $pdo, string $candidate, int $blogId, ?int $excludeId = null): string
 {
-    $base = blogTagSlug($candidate);
+    $base = rtrim(substr(blogTagSlug($candidate), 0, 100), '-');
     if ($base === '') {
         $base = 'stitek';
     }
@@ -992,7 +992,7 @@ function uniqueBlogTagSlug(PDO $pdo, string $candidate, int $blogId, ?int $exclu
             return $slug;
         }
 
-        $slug = $base . '-' . $suffix;
+        $slug = rtrim(substr($base, 0, 99 - strlen((string)$suffix)), '-') . '-' . $suffix;
         $suffix++;
     }
 }
@@ -1103,10 +1103,10 @@ function saveBlogSlugRedirect(PDO $pdo, int $blogId, string $oldSlug): void
 function reservedBlogSlugs(): array
 {
     return [
-        'admin', 'auth', 'authors', 'author', 'board', 'build', 'chat',
+        'admin', 'appmarket', 'auth', 'authors', 'author', 'board', 'build', 'changelog', 'chat',
         'contact', 'dist', 'docs', 'downloads', 'events', 'faq', 'feed',
         'food', 'forms', 'gallery', 'lib', 'news', 'places', 'podcast',
-        'polls', 'public', 'reservations', 'search', 'shop', 'sitemap', 'themes',
+        'polls', 'public', 'recipes', 'reservations', 'search', 'shop', 'sitemap', 'themes',
         'uploads', 'index', 'page', 'register', 'subscribe', 'unsubscribe',
     ];
 }
@@ -11683,7 +11683,7 @@ function blogSeriesSlug(string $value): string
 
 function uniqueBlogSeriesSlug(PDO $pdo, string $slug, int $blogId, ?int $excludeId = null): string
 {
-    $base = blogSeriesSlug($slug);
+    $base = rtrim(substr(blogSeriesSlug($slug), 0, 255), '-');
     if ($base === '') {
         $base = 'serie';
     }
@@ -11704,7 +11704,7 @@ function uniqueBlogSeriesSlug(PDO $pdo, string $slug, int $blogId, ?int $exclude
             return $candidate;
         }
 
-        $candidate = $base . '-' . $suffix;
+        $candidate = rtrim(substr($base, 0, 254 - strlen((string)$suffix)), '-') . '-' . $suffix;
         $suffix++;
     }
 }

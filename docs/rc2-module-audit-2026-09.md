@@ -1,5 +1,20 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Přenos blogů a stránek, 2026-12-26
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-245 | P1 | Obsah koše mohl po přenosu ožít, stránka ztratila termíny. | JSON 11 vynechá koš a přenese termíny i poznámku. Neplatné termíny se neimportují. |
+| RC2-246 | P1 | Samotné ID blogu nestačilo k rozpoznání cílového týmu. | Kontrola slugu a omezení zápisu, bez změny místních týmů a zakladatelů. |
+| RC2-247 | P1 | Komentáře a vazby mohly skončit na cizím článku. | Ověření vložených záznamů a jejich blogu na obou koncích vazby. |
+| RC2-248 | P1 | Z chybějícího blogu se mohl stát globální odkaz či stránka. | Neznámý kontext se přeskočí, globální kontext zůstává samostatný. |
+| RC2-249 | P2 | Rodič kategorie mohl patřit jinému blogu nebo vznikl cyklus. | Druhý průchod kontroluje vlastnictví i řetězec rodičů. Slugy respektují délku sloupce i s příponou. |
+| RC2-250 | P1 | Chyba dotazu se tvářila jako prázdná část zálohy. | Konzistentní čtení, kontrola JSON před odesláním, při chybě HTTP 500 s hláškou místo přílohy. |
+| RC2-251 | P1 | Porovnání chráněných názvů nastavení se lišilo od databáze. | Kontrola formátu a délky klíčů, porovnání bez ohledu na velikost písmen. |
+| RC2-252 | P2 | Potvrzení slibovalo nepřepsání dat, výsledek neodlišil vynechaný obsah. | Přesná nápověda, výslovné potvrzení hodnotou 1, souhrn počtů i omezení starých exportů. |
+
+Důkazy: `build/rc_blog_transfer_selftest.php` (dvě dočasné databáze a skutečné dotazy exportu), `build/http_integration.php`, `build/runtime_audit.php`, [ACR Blog](accessibility/modules/blog.md). Bez změny schématu.
+
 ## Ankety, 2026-12-23
 
 | ID | Priorita | Nález | Oprava |

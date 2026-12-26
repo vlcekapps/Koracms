@@ -217,6 +217,12 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 
 Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
 
+### Přenos blogů (RC2-245 až RC2-252)
+
+1. Na testovací kopii bez myši otevřete Import / Export. Ověřte v NVDA / Firefox popisek výběru souboru a dopad přepsání nastavení u potvrzení. Odešlete bez souhlasu a najděte konkrétní chybu.
+2. S připraveným souborem obsahujícím kolizi zkontrolujte po importu čitelnost počtů přidaných a přeskočených položek, návrat k výběru souboru a nezaškrtnuté potvrzení.
+3. Na testovací instalaci se simulovanou chybou čtení exportu ověřte, že se nestáhne soubor, chyba není připsána potvrzení a návod je čitelný i při zvětšení na 400 %.
+
 ### Ankety (RC2-235 až RC2-244)
 
 Bez myši překročte limit výběru, opravte jej a hlasujte. Ověřte oznámení chyby i úspěchu, skryté počty, čtení zamčených voleb v editoru a odmítnutí zastaralého exportu. Dále podle [scénářů modulu](modules/polls.md).

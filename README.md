@@ -816,6 +816,8 @@ Změny týmu blogu a jednorázové doplnění zakladatele používají stejný W
 
 ## Zálohování a údržba
 
+**Přenos obsahu není úplná záloha.** Před importem uchovejte databázi i soubory. JSON verze 11 přenáší u stránek také publikační termíny a redakční poznámku. Vynechává články, stránky a komentáře v koši. Při chybě čtení se export nestáhne. Při přenosu mezi weby se samotné shodné číslo blogu nepovažuje za shodu blogů. Po importu zkontrolujte souhrn, viditelnost obsahu a členství týmů. Podrobnosti uvádí [příručka pro správce](docs/admin-guide.md#import--export-dat-a-utf-8).
+
 ### Automatické zálohy
 
 Cron každý den vytvoří SQL zálohu databáze do privátního úložiště (`../kora_storage/backups/`). Zálohy se uchovávají 7 dní. Ruční export v administraci i automatická cron záloha používají stejný SQL dump helper, který povoluje jen CMS tabulky s bezpečným názvem a exportuje řádky explicitně jako asociativní data.

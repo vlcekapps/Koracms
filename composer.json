@@ -106,6 +106,7 @@
       "php build/rc_recipe_integrity_selftest.php",
       "php build/rc_editor_publication_selftest.php",
       "php build/rc_media_security_selftest.php",
+      "php build/rc_blog_transfer_selftest.php",
       "php build/rc2_modules_selftest.php",
       "node build/rc_clipboard_selftest.js",
       "node build/rc_command_selftest.js",

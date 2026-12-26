@@ -4,6 +4,14 @@ Stav: modulová příloha k hlavnímu WCAG/ACR draftu pro Kora CMS.
 
 Tento dokument hodnotí Blog jako součást produktu Kora CMS podle WCAG 2.2 Level AA. Nejde o právní certifikaci. Cílem je prakticky popsat pokryté obrazovky, automatické důkazy, ruční scénáře a místa, kde odpovědnost přechází z CMS na autora obsahu.
 
+## Přenos blogů a stránek (26. 12. 2026)
+
+RC2-245 až RC2-252. Rozsah: jádro administrace, Import / Export dat a kontrola před stažením JSON. Netýká se šablony ani přístupnosti importovaného autorského obsahu.
+
+- **1.3.1, 3.3.1 až 3.3.4, 4.1.2:** nápověda u potvrzení upozorňuje na přepsání nastavení a omezení starších souborů. Formulář vyžaduje nové potvrzení. Chyba sestavení souboru je samostatné upozornění, nikoli chyba uživatele u zaškrtávacího pole.
+- **4.1.3:** textový souhrn zahrnuje i přeskočené záznamy a vazby. Při chybě exportu není nabídnut soubor. Automatické důkazy: `build/http_integration.php` (nápověda, souhrn, termíny), `build/runtime_audit.php` (potvrzení a chybový stav), `build/rc_blog_transfer_selftest.php` (celistvost obsahu).
+- **Zbývá ručně:** v NVDA a Firefoxu projít potvrzení, chybu i návrat k výběru souboru a najít výsledek po načtení stránky. Při 400 % zkontrolovat zalomení nápovědy. Samotná přítomnost role nezaručuje automatické přečtení po navigaci.
+
 ## Tým blogu a práva k zápisu (23. 12. 2026)
 
 RC2-228 až RC2-234. Odpovědnost: jádro administrace, nikoli veřejná šablona nebo obsah autora. Rozsah: Tým blogu, výběr zakladatele, přehled blogů, změna účtu, přechod na nástěnku a informace o importu.

@@ -11,7 +11,7 @@ if ($requestMethod === 'HEAD') {
     exit;
 }
 
-function renderJsonExportForm(bool $confirmExportError = false): void
+function renderJsonExportForm(bool $confirmExportError = false, bool $exportFailed = false): void
 {
     require_once __DIR__ . '/layout.php';
 
@@ -24,7 +24,9 @@ function renderJsonExportForm(bool $confirmExportError = false): void
       Připraví JSON export obsahu, nastavení a vybraných provozních metadat CMS pro přenos nebo zálohu.
     </p>
 
-    <?php if ($confirmExportError): ?>
+    <?php if ($exportFailed): ?>
+      <p class="error" role="alert" aria-atomic="true">Úplný export se nepodařilo vytvořit. Soubor se nestáhl. Zkontrolujte migrace a protokol chyb, potom export opakujte.</p>
+    <?php elseif ($confirmExportError): ?>
       <p id="json-export-form-error" class="error" role="alert" aria-atomic="true"><?= h($exportConfirmErrorMessage) ?></p>
     <?php endif; ?>
 
@@ -33,9 +35,10 @@ function renderJsonExportForm(bool $confirmExportError = false): void
       <fieldset class="admin-fieldset-card">
         <legend>Export dat</legend>
         <p id="json-export-review-help" class="field-help field-help--flush">
-          JSON export obsahuje články, stránky, média metadata, chatové zprávy, komentáře, odběratele, tokeny odběru a další provozní údaje.
+          JSON export obsahuje články, stránky, metadata médií, chatové zprávy, komentáře, odběratele, tokeny odběru a další provozní údaje.
           U chatu zahrnuje i soukromé dotazy, e-mailové adresy, interní poznámky a historii odpovědí.
           U blogů obsahuje i původní čísla účtů pro evidenci. Import z nich neobnoví práva ani zakladatele.
+          Články a stránky v koši, jejich vazby a komentáře v koši se nepřenesou. Termíny zveřejnění a stažení stránek se zachovají.
           Heslo administrátora, osobní rezervace a historie rezervací se neexportují, přesto soubor ukládejte jen do oprávněného a bezpečného úložiště.
         </p>
         <label for="confirm_json_export" class="admin-checkbox-label">
@@ -60,8 +63,7 @@ if ($requestMethod !== 'POST') {
 }
 
 verifyCsrf();
-$confirmJsonExport = isset($_POST['confirm_json_export'])
-    && (string)$_POST['confirm_json_export'] === '1';
+$confirmJsonExport = ($_POST['confirm_json_export'] ?? null) === '1';
 if (!$confirmJsonExport) {
     renderJsonExportForm(true);
     exit;
@@ -72,7 +74,7 @@ $pdo = db_connect();
 $data = [
     'exported_at' => date('c'),
     'site'        => 'cms',
-    'version'     => 10,
+    'version'     => 11,
 ];
 
 $tables = [
@@ -92,14 +94,22 @@ $tables = [
     'blog_slug_redirects' => "SELECT blog_id, old_slug, created_at FROM cms_blog_slug_redirects",
     'articles'    => "SELECT id, title, slug, perex, content, category_id, blog_id, comments_enabled, image_file,
                              meta_title, meta_description, publish_at, unpublish_at, admin_note, is_featured_in_blog,
-                             status, created_at FROM cms_articles",
-    'article_tags' => "SELECT article_id, tag_id FROM cms_article_tags",
-    'article_related' => "SELECT article_id, related_article_id, sort_order, created_at FROM cms_article_related",
+                             status, created_at FROM cms_articles WHERE deleted_at IS NULL",
+    'article_tags' => "SELECT atg.article_id, atg.tag_id FROM cms_article_tags atg
+                       JOIN cms_articles a ON a.id = atg.article_id AND a.deleted_at IS NULL
+                       JOIN cms_tags t ON t.id = atg.tag_id AND t.blog_id = a.blog_id",
+    'article_related' => "SELECT r.article_id, r.related_article_id, r.sort_order, r.created_at FROM cms_article_related r
+                          JOIN cms_articles a ON a.id = r.article_id AND a.deleted_at IS NULL
+                          JOIN cms_articles b ON b.id = r.related_article_id AND b.deleted_at IS NULL AND b.blog_id = a.blog_id
+                          WHERE a.id <> b.id",
     'blog_series' => "SELECT id, blog_id, title, slug, description, is_active, sort_order, created_at, updated_at FROM cms_blog_series",
-    'blog_series_items' => "SELECT series_id, article_id, sort_order, created_at FROM cms_blog_series_items",
+    'blog_series_items' => "SELECT i.series_id, i.article_id, i.sort_order, i.created_at FROM cms_blog_series_items i
+                            JOIN cms_articles a ON a.id = i.article_id AND a.deleted_at IS NULL
+                            JOIN cms_blog_series s ON s.id = i.series_id AND s.blog_id = a.blog_id",
     'tags'        => "SELECT id, name, slug, blog_id, description, meta_title, meta_description, created_at, updated_at FROM cms_tags",
     'pages'       => "SELECT id, title, slug, content, blog_id, blog_nav_order, show_in_nav, nav_order,
-                             is_published, status, created_at FROM cms_pages",
+                             is_published, status, publish_at, unpublish_at, admin_note, created_at
+                      FROM cms_pages WHERE deleted_at IS NULL",
     'nav_links'   => "SELECT id, blog_id, title, url, alt_text, target_blank, is_active, nav_order, created_at, updated_at
                       FROM cms_nav_links",
     'news'          => "SELECT id, title, slug, content, author_id, status, created_at, updated_at,
@@ -245,23 +255,29 @@ $tables = [
     'board_subscribers' => "SELECT id, email, token, confirmed, all_categories, created_at, confirmed_at
                             FROM cms_board_subscribers",
     'board_subscriber_categories' => "SELECT subscriber_id, category_id FROM cms_board_subscriber_categories",
-    'comments'      => "SELECT id, article_id, author_name, author_email, content, status, is_approved, created_at
-                               FROM cms_comments",
+    'comments'      => "SELECT c.id, c.article_id, c.author_name, c.author_email, c.content, c.status, c.is_approved, c.created_at
+                        FROM cms_comments c JOIN cms_articles a ON a.id = c.article_id
+                        WHERE a.deleted_at IS NULL AND c.status <> 'trash'",
     'subscribers'   => "SELECT id, email, confirmed, token, created_at FROM cms_subscribers",
     'newsletters'   => "SELECT id, subject, body, recipient_count, sent_at, created_at FROM cms_newsletters",
 ];
 
-foreach ($tables as $key => $sql) {
-    try {
-        $data[$key] = $pdo->query($sql)->fetchAll();
-    } catch (\PDOException $e) {
-        $data[$key] = [];
+try {
+    $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+    $pdo->beginTransaction();
+    foreach ($tables as $key => $sql) {
+        $data[$key] = $pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
     }
-}
-
-$json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-if (!is_string($json)) {
-    $json = '{}';
+    $pdo->commit();
+    $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+} catch (Throwable $exception) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    koraLog('warning', 'admin JSON export failed', ['section' => $key ?? '', 'exception' => $exception]);
+    http_response_code(500);
+    renderJsonExportForm(false, true);
+    exit;
 }
 $filename = 'cms-export-' . date('Y-m-d') . '.json';
 

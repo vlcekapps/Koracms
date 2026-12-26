@@ -307,6 +307,13 @@ To je důležité hlavně po ručních úpravách nebo importech, kdy se nejčas
 
 Obrazovka **Import / Export** pracuje s JSON soubory v UTF-8.
 
+**Přenos blogů a stránek (JSON 11).** Před importem zazálohujte databázi a soubory. Použijte vlastní důvěryhodný export. Import může přepsat nastavení webu. Heslo správce ani přepínače zapnutí a připravenosti obchodu pomocí nastavení nepřenáší.
+
+1. Na zdrojovém webu vytvořte čerstvý export. Články, stránky a komentáře v koši se nepřenesou. U stránek zůstanou oba publikační termíny a redakční poznámka. Selže-li čtení některé části nebo sestavení JSON, soubor se nestáhne. Zkontrolujte migrace a protokol chyb.
+2. Na cílovém webu zkontrolujte čísla a adresy blogů. Existující blog přijme obsah jen při shodě ID a slugu a bez oslabení týmového omezení. Neznámý blog se nenahradí hlavním webem. Starý soubor bez seznamu blogů může použít původní výchozí blog s ID 1 a slugem `blog`.
+3. Po importu přečtěte souhrn. Počty zahrnují i vazby. Import neslučuje existující články podle čísla. Komentáře, štítky, díly série a související články se připojí jen k nově vloženým záznamům ve stejném blogu. Při neplatné vazbě na kategorii může obsah zůstat bez zařazení.
+4. U nových blogů ručně přiřaďte tým a zakladatele. U souborů starších než verze 11 mohly chybět údaje o koši nebo termínech. Není-li možné získat nový export, ověřte viditelnost nejdřív na neveřejné kopii webu.
+
 JSON export nejdřív zobrazí review citlivosti dat. Soubor může obsahovat obsah webu, nastavení, metadata médií, chatové zprávy, komentáře, odběratele, tokeny odběru a další provozní údaje, proto stažení vyžaduje potvrzení oprávnění. Bez potvrzení se vrátí field-level chyba u checkboxu a soubor se neodešle.
 
 CSV export odpovědí Form Builderu pracuje stejně: review obrazovka popíše citlivost odpovědí, aktuální filtr a počet exportovaných odpovědí. Bez potvrzovacího checkboxu se soubor neodešle a nevznikne audit log; po potvrzení se CSV stáhne přes bezpečné no-store/noindex/nosniff hlavičky.

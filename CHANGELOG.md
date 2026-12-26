@@ -13,6 +13,8 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- **Blogy a stránky:** JSON export verze 11 zachová čas zveřejnění a stažení stránky i redakční poznámku. Vynechá koš a při chybě nenabídne neúplný soubor. Import nepřiřadí komentáře ani vazby k cizím článkům a nezmění stránku ani odkaz neznámého blogu na globální. Správce se dozví počty přidaných a přeskočených záznamů.
+- **Import nastavení:** kontrola chráněných klíčů respektuje rozdíly v porovnávání názvů databází. Potvrzení importu upozorní na možnost přepsání nastavení.
 - **Přenos anket:** JSON export vynechá koš. Import nepřidá odpovědi k existující anketě ani neztratí možnost kvůli kolizi jejího čísla. Automatická adresa se vejde do 255 znaků i s číselnou příponou. Před stažením CSV lze zkontrolovat výsledky po jednotlivých odpovědích.
 
 - **Ankety:** také úvodní stránka a výpis respektují skryté výsledky včetně počtu hlasujících. Vícevýběr počítá lidi odděleně od odpovědí, včetně starších hlasů. Po prvním hlasu nelze změnit význam hlasovacího lístku. Zastaralý formulář hlasování, úprav ani exportu už nepotvrdí změněnou anketu. Editor odděluje uložené výsledky od návrhu, vysvětluje zamčená pole a funguje až s deseti možnostmi i bez JavaScriptu.

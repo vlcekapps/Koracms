@@ -4,6 +4,7 @@ parameters:
         - build/phpstan_bootstrap.php
     scanFiles:
         - lib/blog_teams.php
+        - lib/blog_transfer.php
         - lib/navigation_admin.php
         - lib/widget_admin.php
         - admin/content_reference_picker.php
@@ -41,6 +42,7 @@ parameters:
         - lib/widgets.php
     paths:
         - lib/blog_teams.php
+        - lib/blog_transfer.php
         - lib/navigation_admin.php
         - lib/widget_admin.php
         - lib/redirect_schema.php

@@ -9447,16 +9447,23 @@ $foundationChecks = [
         && str_contains($adminFormSubmissionsSource, 'Přejít na kontrolu CSV exportu'),
     'admin JSON export requires review confirmation' => str_contains($adminExportSource, "requireCapability('import_export_manage'")
         && str_contains($adminExportSource, "\$requestMethod = requireHttpMethods(['GET', 'HEAD', 'POST']);")
-        && str_contains($adminExportSource, 'function renderJsonExportForm(bool $confirmExportError = false): void')
+        && str_contains($adminExportSource, 'function renderJsonExportForm(bool $confirmExportError = false, bool $exportFailed = false): void')
+        && str_contains($adminExportSource, 'role="alert" aria-atomic="true">Úplný export se nepodařilo vytvořit.')
         && str_contains($adminExportSource, 'JSON export nejde stáhnout bez potvrzení kontroly citlivosti exportu')
         && str_contains($adminExportSource, 'id="json-export-form-error" class="error" role="alert" aria-atomic="true"')
         && str_contains($adminExportSource, 'id="json-export-review-help" class="field-help field-help--flush"')
         && str_contains($adminExportSource, 'confirm_json_export')
         && str_contains($adminExportSource, "adminFieldAttributes('confirm_json_export', \$exportErrorFields, [], ['json-export-review-help'], 'confirm-json-export-error')")
         && str_contains($adminExportSource, "adminRenderFieldError('confirm_json_export'")
-        && str_contains($adminExportSource, "\$confirmJsonExport = isset(\$_POST['confirm_json_export'])")
+        && str_contains($adminExportSource, "\$confirmJsonExport = (\$_POST['confirm_json_export'] ?? null) === '1'")
+        && str_contains($adminExportSource, 'JSON_THROW_ON_ERROR')
+        && str_contains($adminExportSource, 'renderJsonExportForm(false, true)')
+        && !str_contains($adminExportSource, '$data[$key] = [];')
         && str_contains($adminExportSource, '!$confirmJsonExport')
         && str_contains($adminImportSource, "requireCapability('import_export_manage'")
+        && str_contains($adminImportSource, "['admin_password', 'shop_ready', 'module_shop']")
+        && str_contains($adminImportSource, 'in_array(strtolower($key), $skip, true)')
+        && str_contains($adminImportSource, 'Import může přepsat nastavení webu.')
         && str_contains($adminImportSource, 'Přejít na kontrolu exportu (JSON)'),
     'admin HTML responses send no-store headers' => str_contains($authSource, 'function isAdminRequestPath')
         && str_contains($authSource, "BASE_URL . '/admin/'")
@@ -12131,6 +12138,7 @@ $blogsAdminSource = (string)file_get_contents(dirname(__DIR__) . '/admin/blogs.p
 $usersAdminSource = (string)file_get_contents(dirname(__DIR__) . '/admin/users.php');
 $blogExportSource = (string)file_get_contents(dirname(__DIR__) . '/admin/export.php');
 $blogImportSource = (string)file_get_contents(dirname(__DIR__) . '/admin/import.php');
+$blogImportSource .= (string)file_get_contents(dirname(__DIR__) . '/lib/blog_transfer.php');
 $blogWpImportSource = (string)file_get_contents(dirname(__DIR__) . '/admin/wp_import.php');
 $blogEstrankyImportSource = (string)file_get_contents(dirname(__DIR__) . '/admin/estranky_import.php');
 $blogIndexControllerSource = (string)file_get_contents(dirname(__DIR__) . '/blog/index.php');
@@ -12296,7 +12304,7 @@ if (!str_contains($blogDeleteSource, 'DELETE FROM cms_blog_series')
     $blogAdminIssues[] = 'article series links are missing cleanup on permanent article or blog deletion workflows';
 }
 if (!str_contains($blogExportSource, 'blog_series') || !str_contains($blogExportSource, 'blog_series_items')
-    || !str_contains($blogImportSource, 'cms_blog_series')
+    || !str_contains($blogImportSource, "blogTransferRows(\$data, \$section)")
     || !str_contains($blogImportSource, 'cms_blog_series_items')) {
     $blogAdminIssues[] = 'JSON export/import is missing blog article series';
 }
@@ -19467,7 +19475,7 @@ foreach ([
         'source' => $importAdminSource,
         'required' => [
             '$jsonImportConfirmErrorMessage',
-            "\$jsonImportConfirmed = isset(\$_POST['confirm_json_import'])",
+            "\$jsonImportConfirmed = (\$_POST['confirm_json_import'] ?? null) === '1'",
             '!$jsonImportConfirmed',
             "adminFieldAttributes('confirm_json_import'",
             "adminRenderFieldError('confirm_json_import'",
@@ -21716,8 +21724,13 @@ if (!str_contains($blogStaticConvertSource, '$slug = uniquePageSlug(')
 if (!str_contains($blogExportSource, 'blog_id, blog_nav_order') || !str_contains($blogImportSource, 'blog_id, blog_nav_order') || !str_contains($blogExportSource, 'nav_links') || !str_contains($blogImportSource, 'nav_links')) {
     $blogStaticPageIssues[] = 'export/import is missing blog page fields';
 }
-if (!str_contains($blogImportSource, 'uniquePageSlug($pdo, $importTitle, null, $importBlogId)')
-    || !str_contains($blogImportSource, 'uniquePageSlug($pdo, $importSlug, (int)$row[\'id\'], $importBlogId)')) {
+if (!str_contains($blogImportSource, 'uniquePageSlug($pdo, $candidate !== \'\' ? $candidate : $title, $id, $blogId)')
+    || !str_contains($blogImportSource, 'importBlogContent($pdo, $data)')
+    || !str_contains($blogImportSource, '$blogId !== null && !isset($blogs[$blogId])')
+    || !str_contains($blogImportSource, '$articleInsert->rowCount() === 1')
+    || !str_contains($blogExportSource, 'FROM cms_pages WHERE deleted_at IS NULL')
+    || !str_contains($blogExportSource, 'FROM cms_articles WHERE deleted_at IS NULL')
+    || !str_contains($blogExportSource, 'is_published, status, publish_at, unpublish_at, admin_note')) {
     $blogStaticPageIssues[] = 'JSON import does not generate page slugs in the imported blog context';
 }
 if (!str_contains($blogStaticHttpIntegrationSource, "blog_static_pages_http")) {

@@ -172,7 +172,7 @@ function httpIntegrationFetchConfirmedJsonExport(string $baseUrl, array &$adminS
     if (httpIntegrationStatusCode($exportPage) !== 200
         || $exportCsrf === ''
         || httpIntegrationHeaderContains($exportPage, 'Content-Disposition', 'attachment')
-        || !str_contains($exportPage['body'], 'JSON export obsahuje články, stránky, média metadata')) {
+        || !str_contains($exportPage['body'], 'JSON export obsahuje články, stránky, metadata médií')) {
         $issues[] = $label . ' nevykreslil review formulář JSON exportu';
     }
 
@@ -4203,7 +4203,7 @@ try {
     if (httpIntegrationStatusCode($jsonExportPageResponse) !== 200
         || $jsonExportCsrf === ''
         || httpIntegrationHeaderContains($jsonExportPageResponse, 'Content-Disposition', 'attachment')
-        || !str_contains($jsonExportPageResponse['body'], 'JSON export obsahuje články, stránky, média metadata')
+        || !str_contains($jsonExportPageResponse['body'], 'JSON export obsahuje články, stránky, metadata médií')
         || !httpIntegrationInputHasAttributes(
             $jsonExportPageResponse['body'],
             'confirm_json_export',
@@ -6029,6 +6029,16 @@ try {
     $createdBlogSeriesIds[] = $importBlogSeriesId;
     $importBlogSlug = 'http-import-blog-' . bin2hex(random_bytes(4));
     $importArticleSlug = 'http-import-series-article-' . bin2hex(random_bytes(4));
+    $importPageId = (int)$pdo->query('SELECT COALESCE(MAX(id), 0) + 1000 FROM cms_pages')->fetchColumn();
+    array_push($createdPageIds, $importPageId, $importPageId + 1, $importPageId + 2);
+    $importLinkId = (int)$pdo->query('SELECT COALESCE(MAX(id), 0) + 1000 FROM cms_nav_links')->fetchColumn();
+    $createdNavLinkIds[] = $importLinkId;
+    $scheduledPage = [
+        'id' => $importPageId, 'blog_id' => $importBlogId, 'title' => 'HTTP Import stránky',
+        'slug' => 'plan-' . $importBlogSlug, 'content' => 'Čeká na publikaci', 'status' => 'published',
+        'is_published' => 1, 'publish_at' => '2099-01-01 08:00:00', 'unpublish_at' => '2099-01-02 18:00:00',
+        'admin_note' => 'Časově omezená nabídka',
+    ];
     $importSeriesSlug = 'http-import-serie-' . bin2hex(random_bytes(4));
     $importNewsletterSubject = 'HTTP import newsletter ' . bin2hex(random_bytes(4));
     $importNewsletterBody = "Dobrý den,\n\nImport newsletteru funguje.";
@@ -6072,6 +6082,14 @@ try {
         ],
         'blog_members' => [
             ['blog_id' => $importBlogId, 'user_id' => $adminUserId, 'member_role' => 'manager'],
+        ],
+        'pages' => [
+            $scheduledPage,
+            ['id' => $importPageId + 1, 'blog_id' => $importBlogId + 1, 'show_in_nav' => 1] + $scheduledPage,
+            ['id' => $importPageId + 2, 'deleted_at' => '2026-01-02 03:00:00'] + $scheduledPage,
+        ],
+        'nav_links' => [
+            ['id' => $importLinkId, 'blog_id' => $importBlogId + 1, 'title' => 'HTTP cizí odkaz', 'url' => 'https://example.org/'],
         ],
         'articles' => [
             [
@@ -6174,6 +6192,10 @@ try {
     if (!str_contains($validImportResponse['body'], 'Import proběhl úspěšně.')) {
         $jsonImportIssues[] = 'validní UTF-8 JSON import nezobrazil success zprávu';
     }
+    if (!str_contains($validImportResponse['body'], 'Import může přepsat nastavení webu.')
+        || !preg_match('~role="status"[^>]*>[^<]*<strong>[^<]+</strong>\s*[^<]*Blogy, stránky, navigace a vazby: přidáno \d+, přeskočeno [1-9]\d*\.~u', $validImportResponse['body'])) {
+        $jsonImportIssues[] = 'Import musí vysvětlit dopad na nastavení a oznámit přeskočené položky v souhrnu.';
+    }
     clearSettingsCache();
     if (httpIntegrationSettingValue($pdo, 'site_name') !== $utf8ImportSiteName) {
         $jsonImportIssues[] = 'validní UTF-8 JSON import neuložil českou diakritiku do nastavení';
@@ -6229,6 +6251,15 @@ try {
     $importedDates->execute([$importArticleId]);
     if ($importedDates->fetch(PDO::FETCH_NUM) !== [null, null, null]) {
         $jsonImportIssues[] = 'starší článek bez kategorie a termínů nebyl importován s prázdnými hodnotami';
+    }
+    $importedPages = $pdo->prepare('SELECT id, blog_id, publish_at, unpublish_at, admin_note FROM cms_pages WHERE id BETWEEN ? AND ?');
+    $importedPages->execute([$importPageId, $importPageId + 2]);
+    $pageRows = $importedPages->fetchAll(PDO::FETCH_ASSOC);
+    if (count($pageRows) !== 1 || (int)$pageRows[0]['id'] !== $importPageId || (int)$pageRows[0]['blog_id'] !== $importBlogId
+        || $pageRows[0]['publish_at'] !== $scheduledPage['publish_at'] || $pageRows[0]['unpublish_at'] !== $scheduledPage['unpublish_at']
+        || $pageRows[0]['admin_note'] !== $scheduledPage['admin_note']
+        || $pdo->query('SELECT id FROM cms_nav_links WHERE id = ' . $importLinkId)->fetchColumn() !== false) {
+        $jsonImportIssues[] = 'Import ztratil termíny stránky, obnovil koš nebo změnil rozsah stránky či odkazu.';
     }
     httpIntegrationRestoreSettings($originalImportSettings);
 
@@ -11668,6 +11699,15 @@ try {
         || !str_contains($seriesExportResponse['body'], '"blog_series_items"')) {
         $blogSeriesIssues[] = 'JSON export neobsahuje série článků a jejich vazby';
     }
+    $blogJson = json_decode($seriesExportResponse['body'], true);
+    $exportedPage = array_column($blogJson['pages'] ?? [], null, 'id')[$importPageId] ?? [];
+    if ((int)($blogJson['version'] ?? 0) < 11 || (int)($exportedPage['blog_id'] ?? 0) !== $importBlogId
+        || ($exportedPage['publish_at'] ?? null) !== $scheduledPage['publish_at']
+        || ($exportedPage['unpublish_at'] ?? null) !== $scheduledPage['unpublish_at']
+        || ($exportedPage['admin_note'] ?? null) !== $scheduledPage['admin_note']) {
+        $blogSeriesIssues[] = 'JSON export nezachoval publikační okno nebo poznámku stránky blogu.';
+    }
+    unset($blogJson);
 
     httpIntegrationPrintResult('blog_article_series_http', $blogSeriesIssues, $failures);
 

@@ -1,7 +1,8 @@
 <?php
 require_once __DIR__ . '/layout.php';
-require_once dirname(__DIR__) . '/lib/blog_teams.php';
+require_once dirname(__DIR__) . '/lib/blog_transfer.php';
 requireCapability('import_export_manage', 'Přístup odepřen. Pro import a export dat nemáte potřebné oprávnění.');
+requireHttpMethods(['GET', 'HEAD', 'POST']);
 
 $errors  = [];
 $fieldErrors = [];
@@ -136,8 +137,7 @@ function importPollBallots(PDO $pdo, array $polls, array $rows): int
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verifyCsrf();
-    $jsonImportConfirmed = isset($_POST['confirm_json_import'])
-        && (string)$_POST['confirm_json_import'] === '1';
+    $jsonImportConfirmed = ($_POST['confirm_json_import'] ?? null) === '1';
 
     if (empty($_FILES['import_file']['name'])) {
         $errors[] = $jsonImportFileRequiredErrorMessage;
@@ -159,15 +159,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo = db_connect();
             $pdo->beginTransaction();
             try {
-                // Nastavení (přepíše jen existující klíče, heslo neimportujeme)
+                // Porovnávat chráněné klíče nezávisle na collation cílové DB.
                 if (!empty($data['settings']) && is_array($data['settings'])) {
                     $s = $pdo->prepare(
                         "INSERT INTO cms_settings (`key`, value) VALUES (?, ?)
                          ON DUPLICATE KEY UPDATE value = VALUES(value)"
                     );
-                    $skip = ['admin_password','shop_ready','module_shop'];
+                    $skip = ['admin_password', 'shop_ready', 'module_shop'];
                     foreach ($data['settings'] as $row) {
-                        if (in_array($row['key'], $skip, true)) {
+                        $key = $row['key'] ?? null;
+                        if (!is_string($key) || !preg_match('/\A[a-zA-Z0-9_.:-]{1,100}\z/', $key)
+                            || in_array(strtolower($key), $skip, true)) {
                             continue;
                         }
                         $s->execute([$row['key'], $row['value']]);
@@ -175,327 +177,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $summary[] = 'Nastavení importována.';
                 }
 
-                // Kategorie (přidá jen chybějící podle jména)
                 if (shopImportCatalog($pdo, $data)) {
                     $summary[] = 'Katalog obchodu importován bez souborů, objednávek a API klíčů; produkty, daňová pravidla a prodej jsou vypnuté do kontroly.';
                 }
 
-                // Kategorie (přidá jen chybějící podle jména)
-                if (!empty($data['categories']) && is_array($data['categories'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_categories
-                         (id, name, slug, blog_id, parent_id, description, meta_title, meta_description, created_at, updated_at)
-                         VALUES (?,?,?,?,?,?,?,?,?,?)"
-                    );
-                    foreach ($data['categories'] as $row) {
-                        $rowBlogId = max(1, (int)($row['blog_id'] ?? 1));
-                        $rowName = trim((string)($row['name'] ?? ''));
-                        if ($rowName === '') {
-                            continue;
-                        }
-                        $rowId = (int)($row['id'] ?? 0);
-                        $rowSlug = blogCategorySlug((string)($row['slug'] ?? ''));
-                        if ($rowSlug === '') {
-                            $rowSlug = blogCategorySlug($rowName);
-                        }
-                        $rowSlug = uniqueBlogCategorySlug($pdo, $rowSlug, $rowBlogId, $rowId > 0 ? $rowId : null);
-                        $ins->execute([
-                            $rowId,
-                            $rowName,
-                            $rowSlug,
-                            $rowBlogId,
-                            !empty($row['parent_id']) ? (int)$row['parent_id'] : null,
-                            (string)($row['description'] ?? ''),
-                            (string)($row['meta_title'] ?? ''),
-                            (string)($row['meta_description'] ?? ''),
-                            (string)($row['created_at'] ?? date('Y-m-d H:i:s')),
-                            (string)($row['updated_at'] ?? date('Y-m-d H:i:s')),
-                        ]);
-                    }
-                    $summary[] = 'Kategorie importovány.';
-                }
-
-                // Tagy
-                if (!empty($data['tags']) && is_array($data['tags'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_tags
-                         (id, name, slug, blog_id, description, meta_title, meta_description, created_at, updated_at)
-                         VALUES (?,?,?,?,?,?,?,?,?)"
-                    );
-                    foreach ($data['tags'] as $row) {
-                        $rowBlogId = max(1, (int)($row['blog_id'] ?? 1));
-                        $rowName = trim((string)($row['name'] ?? ''));
-                        if ($rowName === '') {
-                            continue;
-                        }
-                        $rowId = (int)($row['id'] ?? 0);
-                        $rowSlug = blogTagSlug((string)($row['slug'] ?? ''));
-                        if ($rowSlug === '') {
-                            $rowSlug = blogTagSlug($rowName);
-                        }
-                        $rowSlug = uniqueBlogTagSlug($pdo, $rowSlug, $rowBlogId, $rowId > 0 ? $rowId : null);
-                        $ins->execute([
-                            $rowId,
-                            $rowName,
-                            $rowSlug,
-                            $rowBlogId,
-                            (string)($row['description'] ?? ''),
-                            (string)($row['meta_title'] ?? ''),
-                            (string)($row['meta_description'] ?? ''),
-                            (string)($row['created_at'] ?? date('Y-m-d H:i:s')),
-                            (string)($row['updated_at'] ?? date('Y-m-d H:i:s')),
-                        ]);
-                    }
-                    $summary[] = 'Tagy importovány.';
-                }
-
-                // Blogy
-                if (!empty($data['blogs']) && is_array($data['blogs'])) {
-                    $legacyTeams = [];
-                    foreach (is_array($data['blog_members'] ?? null) ? $data['blog_members'] : [] as $membership) {
-                        $legacyBlogId = (int)($membership['blog_id'] ?? 0);
-                        if ($legacyBlogId > 0) {
-                            $legacyTeams[$legacyBlogId] = true;
-                        }
-                    }
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_blogs
-                         (id, name, slug, description, intro_content, logo_file, logo_alt_text, meta_title, meta_description,
-                          rss_subtitle, comments_default, feed_item_limit, sort_order, show_in_nav, team_restricted, created_at, updated_at)
-                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
-                    );
-                    foreach ($data['blogs'] as $row) {
-                        $ins->execute([
-                            (int)$row['id'], $row['name'], $row['slug'],
-                            $row['description'] ?? '',
-                            $row['intro_content'] ?? '',
-                            $row['logo_file'] ?? '',
-                            $row['logo_alt_text'] ?? '',
-                            $row['meta_title'] ?? '',
-                            $row['meta_description'] ?? '',
-                            $row['rss_subtitle'] ?? '',
-                            (int)($row['comments_default'] ?? 1),
-                            max(1, min(100, (int)($row['feed_item_limit'] ?? 20))),
-                            (int)($row['sort_order'] ?? 0),
-                            (int)($row['show_in_nav'] ?? 1),
-                            (int)importedBlogRestricted($row, $legacyTeams),
-                            $row['created_at'] ?? date('Y-m-d H:i:s'),
-                            $row['updated_at'] ?? ($row['created_at'] ?? date('Y-m-d H:i:s')),
-                        ]);
-                    }
-                    $summary[] = 'Blogy importovány. U nových blogů zkontrolujte tým a zakladatele. Původní čísla účtů se nepřiřazují.';
-                }
-
-                if (!empty($data['blog_slug_redirects']) && is_array($data['blog_slug_redirects'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_blog_slug_redirects (blog_id, old_slug, created_at)
-                         VALUES (?,?,?)"
-                    );
-                    foreach ($data['blog_slug_redirects'] as $row) {
-                        $oldSlug = slugify((string)($row['old_slug'] ?? ''));
-                        if ($oldSlug === '') {
-                            continue;
-                        }
-                        $ins->execute([
-                            max(1, (int)($row['blog_id'] ?? 1)),
-                            $oldSlug,
-                            $row['created_at'] ?? date('Y-m-d H:i:s'),
-                        ]);
-                    }
-                    $summary[] = 'Redirecty starých slugů blogů importovány.';
-                }
-
-                // Články
-                if (!empty($data['articles']) && is_array($data['articles'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_articles
-                         (id, title, slug, perex, content, category_id, blog_id, comments_enabled, image_file,
-                          meta_title, meta_description, publish_at, unpublish_at, admin_note, is_featured_in_blog, status, created_at)
-                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
-                    );
-                    foreach ($data['articles'] as $row) {
-                        $importBlogId = (int)($row['blog_id'] ?? 1);
-                        $importSlug = articleSlug((string)($row['slug'] ?? ''));
-                        if ($importSlug === '') {
-                            $importSlug = uniqueArticleSlug($pdo, (string)($row['title'] ?? 'clanek'), null, $importBlogId);
-                        } else {
-                            $importSlug = uniqueArticleSlug($pdo, $importSlug, (int)$row['id'], $importBlogId);
-                        }
-                        $ins->execute([
-                            (int)$row['id'], $row['title'], $importSlug, $row['perex'] ?? '',
-                            $row['content'] ?? '', ($row['category_id'] ?? null) ?: null,
-                            $importBlogId,
-                            (int)($row['comments_enabled'] ?? 1),
-                            $row['image_file'] ?? '',
-                            $row['meta_title'] ?? '', $row['meta_description'] ?? '',
-                            ($row['publish_at'] ?? null) ?: null,
-                            ($row['unpublish_at'] ?? null) ?: null,
-                            $row['admin_note'] ?? '',
-                            (int)($row['is_featured_in_blog'] ?? 0),
-                            $row['status'] ?? 'published', $row['created_at'],
-                        ]);
-                    }
-                    $summary[] = 'Články importovány.';
-                }
-
-                if (!empty($data['article_tags']) && is_array($data['article_tags'])) {
-                    $ins = $pdo->prepare("INSERT IGNORE INTO cms_article_tags (article_id, tag_id) VALUES (?, ?)");
-                    foreach ($data['article_tags'] as $row) {
-                        $articleId = (int)($row['article_id'] ?? 0);
-                        $tagId = (int)($row['tag_id'] ?? 0);
-                        if ($articleId <= 0 || $tagId <= 0) {
-                            continue;
-                        }
-                        $ins->execute([$articleId, $tagId]);
-                    }
-                    $summary[] = 'Vazby článků na štítky importovány.';
-                }
-
-                if (!empty($data['article_related']) && is_array($data['article_related'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_article_related (article_id, related_article_id, sort_order, created_at)
-                         VALUES (?, ?, ?, ?)"
-                    );
-                    foreach ($data['article_related'] as $row) {
-                        $articleId = (int)($row['article_id'] ?? 0);
-                        $relatedArticleId = (int)($row['related_article_id'] ?? 0);
-                        if ($articleId <= 0 || $relatedArticleId <= 0 || $articleId === $relatedArticleId) {
-                            continue;
-                        }
-                        $ins->execute([
-                            $articleId,
-                            $relatedArticleId,
-                            (int)($row['sort_order'] ?? 0),
-                            $row['created_at'] ?? date('Y-m-d H:i:s'),
-                        ]);
-                    }
-                    $summary[] = 'Ručně související články importovány.';
-                }
-
-                if (!empty($data['blog_series']) && is_array($data['blog_series'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_blog_series
-                         (id, blog_id, title, slug, description, is_active, sort_order, created_at, updated_at)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                    );
-                    foreach ($data['blog_series'] as $row) {
-                        $title = trim((string)($row['title'] ?? ''));
-                        if ($title === '') {
-                            continue;
-                        }
-                        $importBlogId = max(1, (int)($row['blog_id'] ?? 1));
-                        if (!getBlogById($importBlogId)) {
-                            continue;
-                        }
-                        $slug = blogSeriesSlug((string)($row['slug'] ?? $title));
-                        if ($slug === '') {
-                            $slug = blogSeriesSlug($title);
-                        }
-                        $slug = uniqueBlogSeriesSlug($pdo, $slug, $importBlogId, (int)($row['id'] ?? 0));
-                        $ins->execute([
-                            (int)$row['id'],
-                            $importBlogId,
-                            $title,
-                            $slug,
-                            (string)($row['description'] ?? ''),
-                            (int)($row['is_active'] ?? 1),
-                            (int)($row['sort_order'] ?? 0),
-                            $row['created_at'] ?? date('Y-m-d H:i:s'),
-                            $row['updated_at'] ?? ($row['created_at'] ?? date('Y-m-d H:i:s')),
-                        ]);
-                    }
-                    $summary[] = 'Série článků importovány.';
-                }
-
-                if (!empty($data['blog_series_items']) && is_array($data['blog_series_items'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_blog_series_items (series_id, article_id, sort_order, created_at)
-                         VALUES (?, ?, ?, ?)"
-                    );
-                    foreach ($data['blog_series_items'] as $row) {
-                        $seriesId = (int)($row['series_id'] ?? 0);
-                        $articleId = (int)($row['article_id'] ?? 0);
-                        if ($seriesId <= 0 || $articleId <= 0) {
-                            continue;
-                        }
-                        $ins->execute([
-                            $seriesId,
-                            $articleId,
-                            (int)($row['sort_order'] ?? 0),
-                            $row['created_at'] ?? date('Y-m-d H:i:s'),
-                        ]);
-                    }
-                    $summary[] = 'Vazby článků do sérií importovány.';
-                }
-
-                // Statické stránky
-                if (!empty($data['pages']) && is_array($data['pages'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_pages
-                         (id, title, slug, content, blog_id, blog_nav_order, show_in_nav, nav_order, is_published, status)
-                         VALUES (?,?,?,?,?,?,?,?,?,?)"
-                    );
-                    foreach ($data['pages'] as $row) {
-                        $importTitle = trim((string)($row['title'] ?? ''));
-                        if ($importTitle === '') {
-                            continue;
-                        }
-                        $importBlogId = !empty($row['blog_id']) ? (int)$row['blog_id'] : null;
-                        if ($importBlogId !== null && !getBlogById($importBlogId)) {
-                            $importBlogId = null;
-                        }
-                        $importSlug = trim((string)($row['slug'] ?? ''));
-                        if ($importSlug === '') {
-                            $importSlug = uniquePageSlug($pdo, $importTitle, null, $importBlogId);
-                        } else {
-                            $importSlug = uniquePageSlug($pdo, $importSlug, (int)$row['id'], $importBlogId);
-                        }
-                        $ins->execute([
-                            (int)$row['id'], $importTitle, $importSlug,
-                            $row['content'] ?? '', $importBlogId,
-                            $importBlogId !== null ? (int)($row['blog_nav_order'] ?? 0) : 0,
-                            $importBlogId === null ? (int)$row['show_in_nav'] : 0,
-                            (int)$row['nav_order'], (int)$row['is_published'],
-                            $row['status'] ?? 'published',
-                        ]);
-                    }
-                    $summary[] = 'Stránky importovány.';
-                }
-
-                // Externí odkazy navigace
-                if (!empty($data['nav_links']) && is_array($data['nav_links'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_nav_links
-                         (id, blog_id, title, url, alt_text, target_blank, is_active, nav_order, created_at, updated_at)
-                         VALUES (?,?,?,?,?,?,?,?,?,?)"
-                    );
-                    foreach ($data['nav_links'] as $row) {
-                        $importTitle = trim((string)($row['title'] ?? ''));
-                        $importUrl = navigationLinkUrl((string)($row['url'] ?? ''));
-                        if ($importTitle === '' || $importUrl === '') {
-                            continue;
-                        }
-                        $importBlogId = !empty($row['blog_id']) ? (int)$row['blog_id'] : null;
-                        if ($importBlogId !== null && !getBlogById($importBlogId)) {
-                            $importBlogId = null;
-                        }
-                        $createdAt = (string)($row['created_at'] ?? date('Y-m-d H:i:s'));
-                        $updatedAt = (string)($row['updated_at'] ?? $createdAt);
-                        $ins->execute([
-                            (int)($row['id'] ?? 0),
-                            $importBlogId,
-                            mb_substr($importTitle, 0, 255),
-                            $importUrl,
-                            mb_substr(trim((string)($row['alt_text'] ?? '')), 0, 255),
-                            !empty($row['target_blank']) ? 1 : 0,
-                            !isset($row['is_active']) || (int)$row['is_active'] === 1 ? 1 : 0,
-                            (int)($row['nav_order'] ?? 0),
-                            $createdAt,
-                            $updatedAt,
-                        ]);
-                    }
-                    $summary[] = 'Externí odkazy navigace importovány.';
-                }
+                array_push($summary, ...importBlogContent($pdo, $data));
 
                 // Novinky
                 if (!empty($data['news']) && is_array($data['news'])) {
@@ -2500,23 +2186,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $summary[] = 'Předvolby odběru vývěsky importovány.';
                 }
 
-                // Komentáře
-                if (!empty($data['comments']) && is_array($data['comments'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_comments
-                         (id, article_id, author_name, author_email, content, status, is_approved, created_at)
-                         VALUES (?,?,?,?,?,?,?,?)"
-                    );
-                    foreach ($data['comments'] as $row) {
-                        $status = normalizeCommentStatus((string)($row['status'] ?? ((int)($row['is_approved'] ?? 0) === 1 ? 'approved' : 'pending')));
-                        $ins->execute([
-                            (int)$row['id'], (int)$row['article_id'],
-                            $row['author_name'], $row['author_email'] ?? '', $row['content'],
-                            $status, commentStatusApprovalValue($status), $row['created_at'],
-                        ]);
-                    }
-                    $summary[] = 'Komentáře importovány.';
-                }
 
                 // Odběratelé newsletteru
                 if (!empty($data['subscribers']) && is_array($data['subscribers'])) {
@@ -2574,7 +2243,7 @@ adminHeader('Import / Export dat');
 ?>
 
 <h2>Export dat</h2>
-<p>Stáhne veškerý obsah (články, novinky, stránky, události, galerie, místa, soubory ke stažení,
+<p>Stáhne vybraná data (články, novinky, stránky, události, galerie, místa, soubory ke stažení,
    jídelní lístky, konfiguraci rezervací, podcasty, ankety, FAQ, úřední desku, komentáře,
    odběratele a newslettery, nastavení) jako JSON soubor.
    Heslo administrátora se neexportuje.
@@ -2585,8 +2254,10 @@ adminHeader('Import / Export dat');
 </p>
 
 <h2>Import dat</h2>
-<p>Importuje obsah z dříve staženého JSON souboru.
-   Existující záznamy (stejné ID) jsou přeskočeny – data nebudou přepsána.</p>
+<p>Import přidává obsah z JSON souboru a může přepsat nastavení webu. Předem zálohujte databázi i soubory.</p>
+<p>Existující blog přijme nový obsah jen při shodě čísla i adresy a zachování omezení zápisu.
+   Komentáře a vazby se přidají jen k nově vloženým článkům. Stránky ani odkazy neznámého blogu se do hlavního webu nepřesunou.
+   Nové blogy si zachovají omezení zápisu. Tým a zakladatele přiřaďte ručně, protože uživatelské účty se nepřenášejí.</p>
 <p>Ankety se přenášejí včetně možností, bez hlasů a bez obsahu koše. Při shodě čísla ankety nebo neúplných možnostech se přeskočí celá anketa.</p>
 <p>JSON export i import používá UTF-8. Pokud import narazí na soubor s neplatným kódováním, odmítne ho, aby se česká diakritika neuložila poškozeně. Při ručním SQL restore používejte klientské spojení <code>utf8mb4</code>.</p>
 
@@ -2614,8 +2285,8 @@ adminHeader('Import / Export dat');
   <fieldset>
     <legend>Kontrola před importem</legend>
     <p id="json-import-review-help" class="field-help">
-      Import přidá obsah, metadata a nastavení z JSON exportu do databáze. Existující záznamy se stejným ID se přeskočí, nové záznamy a povolená nastavení se uloží.
-      Nové blogy si zachovají omezení zápisu. Tým a zakladatele přiřaďte ručně, protože uživatelské účty se nepřenášejí.
+      Import může přepsat nastavení webu. Starší exporty nemusí rozlišovat obsah koše nebo plánované zveřejnění stránek.
+      Použijte jen důvěryhodný soubor a zkontrolujte, co se může zveřejnit.
     </p>
     <label for="confirm_json_import" class="admin-checkbox-label">
       <input type="checkbox" id="confirm_json_import" name="confirm_json_import" value="1" required
