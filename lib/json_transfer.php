@@ -89,3 +89,29 @@ function jsonTransferScheduleValid(array $row): bool
     }
     return empty($row['publish_at']) || empty($row['unpublish_at']) || $row['publish_at'] < $row['unpublish_at'];
 }
+
+/**
+ * Match both ends of a media link. IDs alone can refer to unrelated local files.
+ * @param array<int,array<string,mixed>> $media
+ */
+function jsonTransferPublicImage(PDO $pdo, array $media, mixed $value): ?int
+{
+    $id = jsonTransferId($value);
+    $source = $media[$id] ?? null;
+    if (!$source || !jsonTransferRowValid($source, []) || ($source['visibility'] ?? '') !== 'public'
+        || empty($source['filename']) || !mediaCanPreviewImage($source)) {
+        return null;
+    }
+    $stmt = $pdo->prepare("SELECT filename, folder, mime_type, file_size FROM cms_media WHERE id = ? AND visibility = 'public'");
+    $stmt->execute([$id]);
+    $target = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$target) {
+        return null;
+    }
+    foreach ($target as $field => $expected) {
+        if ((string)($source[$field] ?? '') !== (string)$expected) {
+            return null;
+        }
+    }
+    return $id;
+}

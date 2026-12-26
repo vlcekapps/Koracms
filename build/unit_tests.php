@@ -2903,6 +2903,24 @@ assert_equals(
 assert_equals(false, normalizeFoodOrderRequestedAt('2099-02-30T12:30'), 'food order requested time rejects invalid date');
 assert_equals(true, foodOrderRequestedAtIsFuture('2099-07-29 12:30:00'), 'food order requested time recognizes future value');
 assert_equals(false, foodOrderRequestedAtIsFuture('not-a-date'), 'food order requested time rejects malformed value');
+assert_equals(false, normalizeFoodOrderRequestedAt("2099-07-29T12:00\0"), 'food order rejects null bytes in date');
+$foodOffer = [
+    'id' => 14, 'title' => 'Obědy', 'slug' => 'obedy', 'valid_from' => '2099-07-28', 'valid_to' => '2099-07-30',
+    'order_fulfillment_modes' => 'pickup', 'order_requested_at_enabled' => 1, 'order_instructions' => '',
+    'sections' => [
+        ['title' => 'Středa', 'serving_date' => '2099-07-29', 'serving_time_from' => '11:00', 'serving_time_to' => '14:00',
+            'items' => [['id' => 1, 'title' => 'Příloha', 'price_amount' => '10.00']]],
+        ['title' => 'Čtvrtek', 'serving_date' => '2099-07-30', 'items' => [['id' => 2, 'title' => 'Polévka']]],
+    ],
+];
+$foodScheduleChoices = ['a' => ['item_id' => 1], 'b' => ['item_id' => 2]];
+assert_equals(true, foodOrderMatchesSchedule($foodOffer, '2099-07-29 11:00:00', $foodScheduleChoices, ['a' => 1, 'b' => 0]), 'food order ignores unselected day');
+assert_equals(false, foodOrderMatchesSchedule($foodOffer, '2099-07-29 14:01:00', $foodScheduleChoices, ['a' => 1]), 'food order respects end of serving');
+assert_equals(false, foodOrderMatchesSchedule($foodOffer, '2099-07-29 11:30:00', $foodScheduleChoices, ['a' => 1, 'b' => 1]), 'food order rejects conflicting days');
+assert_equals(false, foodOrderMatchesSchedule($foodOffer, '2099-08-01 11:30:00', $foodScheduleChoices, []), 'food order respects menu date range');
+$foodOfferVersion = foodOrderOfferVersion($foodOffer);
+$foodOffer['sections'][0]['items'][0]['price_amount'] = '12.00';
+assert_equals(false, $foodOfferVersion === foodOrderOfferVersion($foodOffer), 'food offer version detects a price change');
 
 $foodVariantFixture = hydrateFoodItemVariant([
     'id' => 101,

@@ -15220,6 +15220,9 @@ foreach ([
     'normalizeFoodOrderRequestedAt',
     'foodOrderRequestedAtIsFuture',
     'foodBuildOrderSnapshot',
+    'foodOrderOfferVersion(',
+    'foodOrderMatchesSchedule(',
+    'FOR UPDATE',
     'cms_food_orders',
     'cms_food_order_items',
     'variant_id',
@@ -15251,13 +15254,19 @@ foreach ([
         $editorialValidationIssues[] = 'food export is missing variants or order settings fragment: ' . $foodExportFragment;
     }
 }
+$foodTransferSource = (string)file_get_contents(__DIR__ . '/../lib/food_transfer.php');
+if (!str_contains($adminImportSource, 'importFoodCatalog($pdo, $data)')
+    || substr_count($adminExportSource, 'card_id IN (SELECT id FROM cms_food_cards WHERE deleted_at IS NULL)') !== 3) {
+    $editorialValidationIssues[] = 'Food transfer must remap the catalog and exclude deleted cards and their children';
+}
 foreach ([
-    "\$data['food_item_variants']",
+    "'food_item_variants'",
+    'jsonTransferPublicImage(',
     'normalizeFoodOrderFulfillmentModes',
     'order_requested_at_enabled',
     'cms_food_item_variants',
 ] as $foodImportFragment) {
-    if (!str_contains($adminImportSource, $foodImportFragment)) {
+    if (!str_contains($foodTransferSource, $foodImportFragment)) {
         $editorialValidationIssues[] = 'food import is missing variants or order settings fragment: ' . $foodImportFragment;
     }
 }
@@ -15278,6 +15287,7 @@ foreach ([
 foreach ([
     '<legend>Převzetí poptávky</legend>',
     'name="fulfillment_type"',
+    'name="offer_version"',
     'autocomplete="street-address"',
     'name="requested_at"',
     'maxlength="1000"',
@@ -19623,6 +19633,8 @@ foreach ([
     '\'status\' => $status',
     '<form method="post" novalidate',
     'aria-labelledby="food-order-status-error"',
+    'name="previous_status"',
+    'AND status = ?',
     "adminFieldAttributes('status', \$statusFieldErrors, [], ['food-order-status-review'], 'food-order-status-field-error')",
     "adminFieldAttributes(\$statusConfirmationField, \$statusConfirmationErrors, [], ['food-order-status-review'], 'food-order-status-confirm-error')",
     'zákazníkovi se automaticky neodešle e-mail',
@@ -24414,7 +24426,7 @@ if (!str_contains($adminExportSource, 'quantity_min')
 $recipeTransferSource = (string)file_get_contents(__DIR__ . '/../lib/recipe_transfer.php');
 if (!str_contains($adminImportSource, 'importRecipeCatalog($pdo, $data)')
     || !str_contains($recipeTransferSource, 'recipeNullableQuantity(')
-    || !str_contains($recipeTransferSource, 'recipeTransferImage(')
+    || !str_contains($recipeTransferSource, 'jsonTransferPublicImage(')
     || !str_contains($recipeTransferSource, 'recipeStructureSnapshotIsPublishable(')
     || !str_contains($recipeTransferSource, 'recipeRestoreStructure(')) {
     $recipeIssues[] = 'JSON import must validate recipes and remap their complete structure';

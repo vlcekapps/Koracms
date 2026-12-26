@@ -3,6 +3,8 @@ require_once __DIR__ . '/layout.php';
 requireCapability('content_manage_shared', 'Přístup odepřen. Pro správu objednávkových poptávek nemáte potřebné oprávnění.');
 requireModuleEnabled('food');
 
+requireHttpMethods(['GET', 'HEAD', 'POST']);
+sendNoStoreNoIndexHeaders();
 $pdo = db_connect();
 $orderId = inputInt('get', 'id') ?? inputInt('post', 'id');
 if ($orderId === null) {
@@ -13,7 +15,7 @@ if ($orderId === null) {
 $stmt = $pdo->prepare(
     "SELECT o.*, c.slug AS card_slug
      FROM cms_food_orders o
-     LEFT JOIN cms_food_cards c ON c.id = o.card_id
+     LEFT JOIN cms_food_cards c ON c.id = o.card_id AND " . foodCardPublicVisibilitySql('c') . "
      WHERE o.id = ?
      LIMIT 1"
 );
@@ -28,14 +30,18 @@ $statusLabels = foodOrderStatusLabels();
 $detailPath = BASE_URL . '/admin/food_order.php?id=' . $orderId;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verifyCsrf();
-    $status = trim((string)($_POST['status'] ?? ''));
+    if (inputInt('post', 'id') !== $orderId) {
+        header('Location: ' . $detailPath . '&error=changed');
+        exit;
+    }
+    $status = is_string($_POST['status'] ?? null) ? trim($_POST['status']) : '';
     if (!array_key_exists($status, $statusLabels)) {
         header('Location: ' . appendUrlQuery($detailPath, ['error' => 'status_invalid']));
         exit;
     }
 
     $confirmationField = 'confirm_food_order_status_' . $orderId;
-    $statusConfirmed = isset($_POST[$confirmationField]) && (string)$_POST[$confirmationField] === '1';
+    $statusConfirmed = isset($_POST[$confirmationField]) && $_POST[$confirmationField] === '1';
     if (!$statusConfirmed) {
         header('Location: ' . appendUrlQuery($detailPath, [
             'error' => 'status_confirm_required',
@@ -45,7 +51,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $previousStatus = normalizeFoodOrderStatus((string)$order['status']);
-    $pdo->prepare("UPDATE cms_food_orders SET status = ?, updated_at = NOW() WHERE id = ?")->execute([$status, $orderId]);
+    if (($_POST['previous_status'] ?? null) !== $previousStatus) {
+        header('Location: ' . $detailPath . '&error=changed');
+        exit;
+    }
+    if ($status === $previousStatus) {
+        header('Location: ' . $detailPath . '&error=unchanged');
+        exit;
+    }
+    $update = $pdo->prepare("UPDATE cms_food_orders SET status = ?, updated_at = NOW() WHERE id = ? AND status = ?");
+    $update->execute([$status, $orderId, $previousStatus]);
+    if ($update->rowCount() !== 1) {
+        header('Location: ' . $detailPath . '&error=changed');
+        exit;
+    }
+    $_SESSION['food_status_saved'][$orderId] = $status;
     logAction('food_order_status', "id={$orderId} from={$previousStatus} to={$status}");
     header('Location: ' . appendUrlQuery($detailPath, ['msg' => 'saved']));
     exit;
@@ -59,18 +79,24 @@ $itemsStmt = $pdo->prepare(
 );
 $itemsStmt->execute([$orderId]);
 $items = $itemsStmt->fetchAll();
-$message = trim((string)($_GET['msg'] ?? ''));
-$statusError = trim((string)($_GET['error'] ?? ''));
+$message = ($_GET['msg'] ?? '') === 'saved' && ($_SESSION['food_status_saved'][$orderId] ?? null) === $order['status']
+    ? 'saved' : '';
+if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+    unset($_SESSION['food_status_saved'][$orderId]);
+}
+$statusError = is_string($_GET['error'] ?? null) ? $_GET['error'] : '';
 $statusErrorMessage = match ($statusError) {
     'status_confirm_required' => 'Změnu stavu poptávky nelze uložit bez potvrzení kontroly referenčního kódu, aktuálního stavu a zvoleného nového stavu.',
+    'changed' => 'Poptávka se mezitím změnila. Zkontrolujte aktuální stav a případnou změnu potvrďte znovu.',
+    'unchanged' => 'Vybraný stav je již nastaven. Nic se nezměnilo.',
     'status_invalid' => 'Vyberte nový stav z nabízeného seznamu.',
     default => '',
 };
-$requestedStatus = trim((string)($_GET['status'] ?? ''));
+$requestedStatus = $statusError === 'status_confirm_required' && is_string($_GET['status'] ?? null) ? $_GET['status'] : '';
 $selectedStatus = array_key_exists($requestedStatus, $statusLabels)
     ? $requestedStatus
     : normalizeFoodOrderStatus((string)$order['status']);
-$statusFieldErrors = $statusError === 'status_invalid' ? ['status'] : [];
+$statusFieldErrors = in_array($statusError, ['status_invalid', 'changed', 'unchanged'], true) ? ['status'] : [];
 $statusConfirmationField = 'confirm_food_order_status_' . $orderId;
 $statusConfirmationErrors = $statusError === 'status_confirm_required' ? [$statusConfirmationField] : [];
 
@@ -166,6 +192,7 @@ adminHeader('Poptávka ' . (string)$order['reference_code']);
   <form method="post" novalidate<?= $statusErrorMessage !== '' ? ' aria-describedby="food-order-status-error"' : '' ?>>
     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
     <input type="hidden" name="id" value="<?= (int)$orderId ?>">
+    <input type="hidden" name="previous_status" value="<?= h((string)$order['status']) ?>">
     <fieldset>
       <legend>Stav poptávky</legend>
       <label for="food-order-status">Nový stav</label>
@@ -174,7 +201,7 @@ adminHeader('Poptávka ' . (string)$order['reference_code']);
           <option value="<?= h($statusKey) ?>"<?= $selectedStatus === $statusKey ? ' selected' : '' ?>><?= h($statusLabel) ?></option>
         <?php endforeach; ?>
       </select>
-      <?php adminRenderFieldError('status', $statusFieldErrors, [], 'Vyberte jeden z nabízených stavů poptávky.', 'food-order-status-field-error'); ?>
+      <?php adminRenderFieldError('status', $statusFieldErrors, [], $statusErrorMessage, 'food-order-status-field-error'); ?>
       <p id="food-order-status-review" class="field-help">
         Poptávka <?= h((string)$order['reference_code']) ?> má aktuálně stav „<?= h(foodOrderStatusLabel((string)$order['status'])) ?>“.
         Uložení přepíše její interní stav a zapíše změnu do auditního logu; zákazníkovi se automaticky neodešle e-mail.

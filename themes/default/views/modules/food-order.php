@@ -78,6 +78,7 @@ if (isset($fieldErrors['items'])) {
       <form method="post" novalidate class="form-stack"<?php if ($errors !== []): ?> aria-describedby="food-order-errors"<?php endif; ?>>
         <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
         <input type="hidden" name="slug" value="<?= h((string)($card['slug'] ?? '')) ?>">
+        <input type="hidden" name="offer_version" value="<?= h((string)($offerVersion ?? '')) ?>">
         <?= honeypotField() ?>
 
         <fieldset class="form-fieldset">
@@ -88,6 +89,7 @@ if (isset($fieldErrors['items'])) {
             <?php foreach ($selectableItems as $item): ?>
               <?php
               $itemId = (int)($item['id'] ?? 0);
+                $orderSection = trim((string)($item['order_section'] ?? ''));
                 $itemVariants = is_array($item['variants'] ?? null) ? array_values(array_filter(
                     $item['variants'],
                     static fn ($variant): bool => is_array($variant) && (int)($variant['is_available'] ?? 1) === 1
@@ -95,7 +97,7 @@ if (isset($fieldErrors['items'])) {
                 ?>
               <?php if ($itemVariants !== []): ?>
                 <fieldset class="food-order-item-group">
-                  <legend><?= h((string)($item['title'] ?? '')) ?></legend>
+                  <legend><?= h((string)($item['title'] ?? '')) ?><?= $orderSection !== '' ? ' (' . h($orderSection) . ')' : '' ?></legend>
                   <?php foreach ($itemVariants as $variant): ?>
                     <?php
                       $choiceKey = foodOrderChoiceKey($itemId, (int)$variant['id']);
@@ -104,10 +106,10 @@ if (isset($fieldErrors['items'])) {
                     <div class="food-order-item">
                       <div>
                         <label for="<?= h($quantityId) ?>"><strong><?= h(foodItemVariantDisplayLabel($variant)) ?></strong></label>
-                        <?php if ((string)$variant['price_label'] !== ''): ?><p class="meta-row meta-row--tight"><?= h((string)$variant['price_label']) ?></p><?php endif; ?>
+                        <?php if ((string)$variant['price_label'] !== ''): ?><p class="meta-row meta-row--tight" id="<?= h($quantityId) ?>-price"><?= h((string)$variant['price_label']) ?></p><?php endif; ?>
                       </div>
                       <input id="<?= h($quantityId) ?>" class="form-control form-control--compact" type="number" min="0" max="99" step="1"
-                             name="qty[<?= h($choiceKey) ?>]" value="<?= h((string)($quantities[$choiceKey] ?? '0')) ?>" inputmode="numeric"<?= $fieldAttributes('qty-' . $choiceKey, $itemsDescriptionIds) ?>>
+                             name="qty[<?= h($choiceKey) ?>]" value="<?= h((string)($quantities[$choiceKey] ?? '0')) ?>" inputmode="numeric"<?= $fieldAttributes('qty-' . $choiceKey, (string)$variant['price_label'] !== '' ? array_merge($itemsDescriptionIds, [$quantityId . '-price']) : $itemsDescriptionIds) ?>>
                       <?php if (isset($fieldErrors['qty-' . $choiceKey])): ?><small id="<?= h($fieldErrorId('qty-' . $choiceKey)) ?>" class="field-help field-error"><?= h($fieldErrors['qty-' . $choiceKey]) ?></small><?php endif; ?>
                     </div>
                   <?php endforeach; ?>
@@ -124,11 +126,11 @@ if (isset($fieldErrors['items'])) {
                   ?>
                 <div class="food-order-item">
                   <div>
-                    <label for="<?= h($quantityId) ?>"><strong><?= h((string)($item['title'] ?? '')) ?></strong></label>
-                    <?php if ($itemPrice !== ''): ?><p class="meta-row meta-row--tight"><?= h($itemPrice) ?></p><?php endif; ?>
+                    <label for="<?= h($quantityId) ?>"><strong><?= h((string)($item['title'] ?? '')) ?><?= $orderSection !== '' ? ' (' . h($orderSection) . ')' : '' ?></strong></label>
+                    <?php if ($itemPrice !== ''): ?><p class="meta-row meta-row--tight" id="<?= h($quantityId) ?>-price"><?= h($itemPrice) ?></p><?php endif; ?>
                   </div>
                   <input id="<?= h($quantityId) ?>" class="form-control form-control--compact" type="number" min="0" max="99" step="1"
-                         name="qty[<?= h($choiceKey) ?>]" value="<?= h((string)($quantities[$choiceKey] ?? '0')) ?>" inputmode="numeric"<?= $fieldAttributes('qty-' . $choiceKey, $itemsDescriptionIds) ?>>
+                         name="qty[<?= h($choiceKey) ?>]" value="<?= h((string)($quantities[$choiceKey] ?? '0')) ?>" inputmode="numeric"<?= $fieldAttributes('qty-' . $choiceKey, $itemPrice !== '' ? array_merge($itemsDescriptionIds, [$quantityId . '-price']) : $itemsDescriptionIds) ?>>
                   <?php if (isset($fieldErrors['qty-' . $choiceKey])): ?><small id="<?= h($fieldErrorId('qty-' . $choiceKey)) ?>" class="field-help field-error"><?= h($fieldErrors['qty-' . $choiceKey]) ?></small><?php endif; ?>
                 </div>
               <?php endif; ?>
@@ -175,7 +177,7 @@ if (isset($fieldErrors['items'])) {
                 <input type="datetime-local" id="requested_at" name="requested_at" class="form-control" required aria-required="true"
                        value="<?= h($fieldValue('requested_at')) ?>"
                        <?= $fieldAttributes('requested_at', ['food-order-requested-at-help']) ?>>
-                <small id="food-order-requested-at-help" class="field-help">Vyberte budoucí datum a čas. Provozovatel termín teprve potvrdí.</small>
+                <small id="food-order-requested-at-help" class="field-help">Vyberte budoucí termín v době podávání všech vybraných jídel. Provozovatel termín teprve potvrdí. <?= h((string)($card['validity_label'] ?? '')) ?></small>
                 <?php if (isset($fieldErrors['requested_at'])): ?><small id="<?= h($fieldErrorId('requested_at')) ?>" class="field-help field-error"><?= h((string)$fieldErrors['requested_at']) ?></small><?php endif; ?>
               </div>
             <?php endif; ?>

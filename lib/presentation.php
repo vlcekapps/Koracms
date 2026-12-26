@@ -4878,13 +4878,17 @@ function hydrateFoodItemPresentation(array $item): array
 /**
  * @return list<array<string, mixed>>
  */
-function foodLoadCardSections(PDO $pdo, int $cardId): array
+function foodLoadCardSections(PDO $pdo, int $cardId, bool $forUpdate = false): array
 {
+    if ($forUpdate && !$pdo->inTransaction()) {
+        throw new LogicException('Order verification requires a transaction.');
+    }
+    $lock = $forUpdate ? ' FOR UPDATE' : '';
     $sectionStmt = $pdo->prepare(
         "SELECT id, card_id, title, description, serving_date, serving_time_from, serving_time_to, serving_note, sort_order
          FROM cms_food_sections
          WHERE card_id = ?
-         ORDER BY sort_order, id"
+         ORDER BY sort_order, id" . $lock
     );
     $sectionStmt->execute([$cardId]);
     $sections = $sectionStmt->fetchAll();
@@ -4901,7 +4905,7 @@ function foodLoadCardSections(PDO $pdo, int $cardId): array
          FROM cms_food_items fi
          LEFT JOIN cms_media m ON m.id = fi.media_id
          WHERE fi.card_id = ?
-         ORDER BY fi.section_id, fi.sort_order, fi.id"
+         ORDER BY fi.section_id, fi.sort_order, fi.id" . $lock
     );
     $itemStmt->execute([$cardId]);
     $variantStmt = $pdo->prepare(
@@ -4909,7 +4913,7 @@ function foodLoadCardSections(PDO $pdo, int $cardId): array
                 price_note, is_available, sort_order
          FROM cms_food_item_variants
          WHERE card_id = ?
-         ORDER BY item_id, sort_order, id"
+         ORDER BY item_id, sort_order, id" . $lock
     );
     $variantStmt->execute([$cardId]);
     $variantsByItem = [];
@@ -5349,9 +5353,12 @@ function foodOrderFulfillmentLabel(string $value): string
  */
 function normalizeFoodOrderRequestedAt(string $value)
 {
-    $value = trim($value);
+    $value = trim($value, " \t\n\r\v");
     if ($value === '') {
         return null;
+    }
+    if (str_contains($value, "\0")) {
+        return false;
     }
     $dateTime = \DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $value);
     $errors = \DateTimeImmutable::getLastErrors();
@@ -5372,7 +5379,7 @@ function foodOrderRequestedAtIsFuture(string $value): bool
         return false;
     }
 
-    return $requestedAt >= new \DateTimeImmutable('-1 minute');
+    return $requestedAt > new \DateTimeImmutable();
 }
 
 /**
@@ -5402,6 +5409,9 @@ function foodOrderSelectableItems(array $sections): array
 {
     $items = [];
     foreach ($sections as $section) {
+        if (($section['serving_date'] ?? '') !== '' && (string)$section['serving_date'] < date('Y-m-d')) {
+            continue;
+        }
         foreach (($section['items'] ?? []) as $item) {
             if (!is_array($item) || (int)($item['is_available'] ?? 1) !== 1) {
                 continue;
@@ -5419,6 +5429,9 @@ function foodOrderSelectableItems(array $sections): array
                     continue;
                 }
             }
+            $item['order_section'] = trim(implode(' · ', array_filter([
+                (string)($section['title'] ?? ''), (string)($section['serving_label'] ?? ''),
+            ], static fn (string $part): bool => $part !== '')));
             $items[] = $item;
         }
     }
@@ -5491,8 +5504,56 @@ function foodOrderSelectableChoices(array $sections): array
 function foodCardCanAcceptOrders(array $card): bool
 {
     return !empty($card['orders_enabled'])
-        && !empty($card['is_publicly_visible'])
+        && !empty($card['is_publicly_visible']) && empty($card['deleted_at'])
+        && ($card['state_key'] ?? 'current') !== 'archive'
+        && (($card['state_key'] ?? 'current') !== 'upcoming' || !empty($card['order_requested_at_enabled']))
         && foodOrderSelectableChoices(is_array($card['sections'] ?? null) ? $card['sections'] : []) !== [];
+}
+
+/**
+ * @param array<string,mixed> $card
+ * @param array<string,array<string,mixed>> $choices
+ * @param array<string,int> $quantities
+ */
+function foodOrderMatchesSchedule(array $card, string $requestedAt, array $choices, array $quantities): bool
+{
+    $day = substr($requestedAt, 0, 10);
+    $time = substr($requestedAt, 11, 5);
+    if ((!empty($card['valid_from']) && $day < $card['valid_from'])
+        || (!empty($card['valid_to']) && $day > $card['valid_to'])) {
+        return false;
+    }
+    $selected = [];
+    foreach ($quantities as $key => $quantity) {
+        if ($quantity > 0) {
+            $selected[(int)($choices[$key]['item_id'] ?? 0)] = true;
+        }
+    }
+    foreach ($card['sections'] as $section) {
+        foreach ($section['items'] as $item) {
+            if (!isset($selected[(int)$item['id']])) {
+                continue;
+            }
+            if ((!empty($section['serving_date']) && $day !== $section['serving_date'])
+                || (!empty($section['serving_time_from']) && $time < $section['serving_time_from'])
+                || (!empty($section['serving_time_to']) && $time > $section['serving_time_to'])) {
+                return false;
+            }
+            unset($selected[(int)$item['id']]);
+        }
+    }
+    return $selected === [];
+}
+
+/** @param array<string,mixed> $card */
+function foodOrderOfferVersion(array $card): string
+{
+    // Compare the offered menu, not customer data or the client's prices.
+    return hash('sha256', json_encode([
+        (int)$card['id'], $card['slug'], $card['title'], $card['valid_from'], $card['valid_to'],
+        $card['order_fulfillment_modes'], $card['order_requested_at_enabled'], $card['order_instructions'],
+        foodOrderSelectableItems($card['sections']),
+    ], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
 }
 
 /**

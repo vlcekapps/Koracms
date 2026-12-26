@@ -17297,13 +17297,19 @@ try {
     if ($foodItemId > 0) {
         $foodOrderUrl = $baseUrl . BASE_URL . '/food/order.php?slug=' . rawurlencode($foodSlug);
         $foodOrderChoiceKey = foodOrderChoiceKey($foodItemId, $foodLargeVariantId);
-        $foodRequestedAtInput = date('Y-m-d\TH:i', time() + 86400);
+        $foodRequestedAtInput = (new DateTimeImmutable('tomorrow noon'))->format('Y-m-d\TH:i');
+        $pdo->prepare("UPDATE cms_food_sections SET serving_date = ? WHERE id = ? AND card_id = ?")
+            ->execute([substr($foodRequestedAtInput, 0, 10), $foodSectionId, $foodCardId]);
         $foodRequestedAtSql = str_replace('T', ' ', $foodRequestedAtInput) . ':00';
         $invalidFoodOrderEmail = 'http-food-order-invalid-' . bin2hex(random_bytes(4)) . '@example.test';
         $invalidFoodOrderSession = koraPrimeTestSession([], 'kora-http-food-order-invalid');
         $invalidFoodOrderPage = fetchUrl($foodOrderUrl, $invalidFoodOrderSession['cookie'], 0);
         $invalidFoodOrderCsrf = extractHiddenInputValue($invalidFoodOrderPage['body'], 'csrf_token');
         if (httpIntegrationStatusCode($invalidFoodOrderPage) !== 200
+            || !httpIntegrationHeaderContains($invalidFoodOrderPage, 'Cache-Control', 'no-store')
+            || extractHiddenInputValue($invalidFoodOrderPage['body'], 'offer_version') === ''
+            || !str_contains($invalidFoodOrderPage['body'], foodServingDateLabel(substr($foodRequestedAtInput, 0, 10)))
+            || !str_contains($invalidFoodOrderPage['body'], 'id="food-order-qty-' . str_replace('-', '_', $foodOrderChoiceKey) . '-price"')
             || !str_contains($invalidFoodOrderPage['body'], 'Odeslat nezávaznou poptávku')
             || !str_contains($invalidFoodOrderPage['body'], 'Objednávky jsou nezávazné')
             || !str_contains($invalidFoodOrderPage['body'], 'Převzetí poptávky')
@@ -17340,6 +17346,7 @@ try {
             [
                 'csrf_token' => $invalidFoodOrderCsrf,
                 'slug' => $foodSlug,
+                'offer_version' => extractHiddenInputValue($invalidFoodOrderPage['body'], 'offer_version'),
                 'qty[' . $foodOrderChoiceKey . ']' => '1',
                 'customer_name' => 'HTTP Zákazník',
                 'customer_email' => $invalidFoodOrderEmail,
@@ -17373,6 +17380,7 @@ try {
             [
                 'csrf_token' => extractHiddenInputValue($incompleteFoodOrderPage['body'], 'csrf_token'),
                 'slug' => $foodSlug,
+                'offer_version' => extractHiddenInputValue($incompleteFoodOrderPage['body'], 'offer_version'),
                 'qty[' . $foodOrderChoiceKey . ']' => '1',
                 'customer_name' => 'HTTP Zákazník',
                 'customer_email' => $incompleteFoodOrderEmail,
@@ -17399,7 +17407,7 @@ try {
             $foodStructuredIssues[] = 'objednávkový formulář uložil poptávku bez povinné adresy nebo termínu';
         }
 
-        foreach (['120', '1.5', 'stale'] as $invalidQuantity) {
+        foreach (['120', '1.5', 'stale', 'price', 'time', 'phone'] as $invalidQuantity) {
             httpIntegrationClearLocalRateLimits($pdo, ['food_order']);
             $quantitySession = koraPrimeTestSession([], 'kora-http-food-quantity-' . bin2hex(random_bytes(5)));
             $quantityPage = fetchUrl($foodOrderUrl, $quantitySession['cookie'], 0);
@@ -17407,7 +17415,8 @@ try {
             $quantityFields = [
                 'csrf_token' => extractHiddenInputValue($quantityPage['body'], 'csrf_token'),
                 'slug' => $foodSlug,
-                'qty[' . $foodOrderChoiceKey . ']' => $invalidQuantity === 'stale' ? '1' : $invalidQuantity,
+                'offer_version' => extractHiddenInputValue($quantityPage['body'], 'offer_version'),
+                'qty[' . $foodOrderChoiceKey . ']' => is_numeric($invalidQuantity) ? $invalidQuantity : '1',
                 'customer_name' => 'HTTP Zákazník', 'customer_email' => $quantityEmail,
                 'customer_phone' => '+420123456789', 'fulfillment_type' => 'delivery',
                 'requested_at' => $foodRequestedAtInput, 'customer_address' => 'HTTP ulice 1',
@@ -17417,12 +17426,35 @@ try {
             if ($invalidQuantity === 'stale') {
                 $quantityFields['qty[variant-2147483647]'] = '1';
             }
-            $quantityResponse = postUrl($foodOrderUrl, $quantityFields, $quantitySession['cookie'], 0);
-            $quantityError = $invalidQuantity === 'stale'
-                ? 'Některá vybraná položka už není dostupná.' : 'Zadejte celé množství od 0 do 99.';
+            if ($invalidQuantity === 'time') {
+                $quantityFields['requested_at'] = substr($foodRequestedAtInput, 0, 11) . '18:30';
+            }
+            if ($invalidQuantity === 'phone') {
+                $quantityFields['customer_phone'] = str_repeat('1', 81);
+            }
+            if ($invalidQuantity === 'price') {
+                $changePrice = $pdo->prepare('UPDATE cms_food_item_variants SET price_amount=? WHERE id=? AND card_id=?');
+                $changePrice->execute(['160.00', $foodLargeVariantId, $foodCardId]);
+            }
+            try {
+                $quantityResponse = postUrl($foodOrderUrl, $quantityFields, $quantitySession['cookie'], 0);
+            } finally {
+                if ($invalidQuantity === 'price') {
+                    $changePrice->execute(['159.90', $foodLargeVariantId, $foodCardId]);
+                }
+            }
+            $quantityError = match ($invalidQuantity) {
+                'stale' => 'Některá vybraná položka už není dostupná.',
+                'price' => 'Nabídka se od otevření formuláře změnila.',
+                'time' => 'Zvolte termín v době platnosti lístku',
+                'phone' => 'nejvýše 80 znaků',
+                default => 'Zadejte celé množství od 0 do 99.',
+            };
             if (httpIntegrationStatusCode($quantityResponse) !== 200
                 || !str_contains($quantityResponse['body'], $quantityError)
-                || ($invalidQuantity !== 'stale' && !httpIntegrationFieldHasAriaInvalid(
+                || ($invalidQuantity === 'time' && !httpIntegrationFieldHasAriaInvalid($quantityResponse['body'], 'requested_at'))
+                || ($invalidQuantity === 'phone' && !httpIntegrationFieldHasAriaInvalid($quantityResponse['body'], 'customer_phone'))
+                || (is_numeric($invalidQuantity) && !httpIntegrationFieldHasAriaInvalid(
                     $quantityResponse['body'],
                     'food-order-qty-' . str_replace('-', '_', $foodOrderChoiceKey)
                 ))) {
@@ -17455,6 +17487,7 @@ try {
             [
                 'csrf_token' => $validFoodOrderCsrf,
                 'slug' => $foodSlug,
+                'offer_version' => extractHiddenInputValue($validFoodOrderPage['body'], 'offer_version'),
                 'qty[' . $foodOrderChoiceKey . ']' => '2',
                 'customer_name' => 'HTTP Zákazník',
                 'customer_email' => $validFoodOrderEmail,
@@ -17524,6 +17557,33 @@ try {
                 || !str_contains($foodOrdersAdminResponse['body'], 'Doručení')
                 || !str_contains($foodOrdersAdminResponse['body'], formatCzechDateTime($foodRequestedAtSql))) {
                 $foodStructuredIssues[] = 'admin přehled objednávkových poptávek nezobrazil uloženou poptávku';
+            }
+
+            $pagerMarker = 'HTTP-' . bin2hex(random_bytes(5));
+            $pagerInsert = $pdo->prepare(
+                "INSERT INTO cms_food_orders (card_id, card_title, reference_code, customer_name, customer_email, fulfillment_type)
+                 VALUES (?, ?, ?, ?, 'pager@example.test', 'pickup')"
+            );
+            try {
+                for ($pageRow = 1; $pageRow <= 26; $pageRow++) {
+                    $pagerInsert->execute([$foodCardId, $pagerMarker, $pagerMarker . '-' . $pageRow, $pagerMarker]);
+                }
+                $pagerFilter = '?q=' . $pagerMarker . '&status=new&fulfillment=pickup';
+                $pagerUrl = $baseUrl . BASE_URL . '/admin/food_orders.php' . $pagerFilter;
+                $pagerFirst = fetchUrl($pagerUrl, $adminSession['cookie'], 0);
+                $pagerLast = fetchUrl($pagerUrl . '&strana=2', $adminSession['cookie'], 0);
+                $oldestLink = 'Detail<span class="sr-only">: ' . $pagerMarker . '-1</span>';
+                if (!httpIntegrationHeaderContains($pagerFirst, 'Cache-Control', 'no-store')
+                    || !str_contains($pagerFirst['body'], 'Stránkování objednávkových poptávek')
+                    || !str_contains($pagerFirst['body'], htmlspecialchars($pagerFilter . '&strana=2', ENT_QUOTES, 'UTF-8'))
+                    || str_contains($pagerFirst['body'], $oldestLink)
+                    || !str_contains($pagerLast['body'], $oldestLink)
+                    || substr_count($pagerLast['body'], 'food_order.php?id=') !== 1) {
+                    $foodStructuredIssues[] = 'stránkování poptávek nezachovalo filtr, pořadí nebo přístupný odkaz na detail';
+                }
+            } finally {
+                $pdo->prepare('DELETE FROM cms_food_orders WHERE card_id = ? AND customer_name = ?')
+                    ->execute([$foodCardId, $pagerMarker]);
             }
 
             $foodOrderAdminUrl = $baseUrl . BASE_URL . '/admin/food_order.php?id=' . $foodOrderId;
@@ -17649,6 +17709,7 @@ try {
                     $foodOrderAdminUrl,
                     [
                         'csrf_token' => $confirmedFoodOrderStatusCsrf,
+                        'previous_status' => extractHiddenInputValue($unconfirmedFoodOrderStatusPage['body'], 'previous_status'),
                         'id' => (string)$foodOrderId,
                         'status' => 'completed',
                         $foodOrderStatusConfirmationName => '1',
@@ -17666,9 +17727,32 @@ try {
                     || $foodOrderStatusLogCountAfterConfirmation !== $foodOrderStatusLogCountBefore + 1) {
                     $foodStructuredIssues[] = 'potvrzená změna stavu objednávkové poptávky neuložila stav, PRG nebo auditní log';
                 }
+                $savedFoodOrder = fetchUrl($foodOrderAdminUrl . '&msg=saved', $adminSession['cookie'], 0);
+                $staleFoodOrder = postUrl($foodOrderAdminUrl, [
+                    'csrf_token' => extractHiddenInputValue($savedFoodOrder['body'], 'csrf_token'),
+                    'id' => (string)$foodOrderId,
+                    'previous_status' => 'new',
+                    'status' => 'cancelled',
+                    $foodOrderStatusConfirmationName => '1',
+                ], $adminSession['cookie'], 0);
+                $foodOrderStatusStmt->execute([$foodOrderId]);
+                $foodOrderStatusLogCountStmt->execute(['id=' . $foodOrderId . ' %']);
+                if (!responseHasLocationHeader($staleFoodOrder['headers'], BASE_URL . '/admin/food_order.php?id=' . $foodOrderId . '&error=changed', $baseUrl)
+                    || $foodOrderStatusStmt->fetchColumn() !== 'completed'
+                    || (int)$foodOrderStatusLogCountStmt->fetchColumn() !== $foodOrderStatusLogCountAfterConfirmation) {
+                    $foodStructuredIssues[] = 'starší formulář přepsal novější stav poptávky nebo vytvořil falešný záznam';
+                }
             }
         }
 
+        $pdo->prepare("UPDATE cms_food_cards SET valid_from=NULL, valid_to=DATE_SUB(CURDATE(), INTERVAL 1 DAY) WHERE id=?")->execute([$foodCardId]);
+        $archivedOrder = fetchUrl($foodOrderUrl, '', 0);
+        $archivedDetail = fetchUrl($baseUrl . $foodCardPath, '', 0);
+        if (!str_contains($archivedOrder['body'], 'Tento lístek teď nepřijímá objednávkové poptávky.')
+            || httpIntegrationStatusCode($archivedDetail) !== 200 || str_contains($archivedDetail['body'], '/food/order.php?slug=' . $foodSlug)) {
+            $foodStructuredIssues[] = 'archivní lístek má zůstat čitelný bez možnosti objednat';
+        }
+        $pdo->prepare("UPDATE cms_food_cards SET valid_from=CURDATE(), valid_to=NULL WHERE id=?")->execute([$foodCardId]);
         $pdo->prepare("UPDATE cms_food_cards SET orders_enabled = 0 WHERE id = ?")->execute([$foodCardId]);
         $disabledFoodOrderResponse = fetchUrl($foodOrderUrl, '', 0);
         if (httpIntegrationStatusCode($disabledFoodOrderResponse) !== 200

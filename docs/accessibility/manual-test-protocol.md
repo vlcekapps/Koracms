@@ -217,6 +217,13 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 
 Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
 
+### Jídelní lístky (RC2-328 až RC2-339)
+
+1. Jen klávesnicí a s NVDA ve Firefoxu rozlište dvě stejnojmenná jídla v různých dnech. Zkontrolujte u množství cenu, variantu a čas.
+2. Vyberte neslučitelné termíny, potom během vyplňování změňte cenu v administraci. Ověřte srozumitelnou chybu, zachování kontaktu a možnost opravy bez nechtěného uložení.
+3. Při zvětšení 200 a 400 % projděte filtrovaný seznam s více než 25 poptávkami. Rozlište detaily podle referencí. Ve dvou oknech změňte stejnou poptávku; druhá změna nesmí přepsat první ani převzít potvrzení.
+4. Na testovací kopii importujte starší lístek. Přečtěte souhrn a ověřte, že se lístek nezveřejnil bez kontroly.
+
 ### Recepty (RC2-316 až RC2-327)
 
 1. Klávesnicí zvolte kategorii a hledání, otevřete recept, přepočítejte porce a vraťte se na stejnou stránku výsledků. Zkontrolujte, že název odkazu EPUB vystihuje rozsah.

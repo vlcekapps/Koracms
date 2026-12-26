@@ -5,32 +5,6 @@ declare(strict_types=1);
 require_once __DIR__ . '/json_transfer.php';
 
 /**
- * Match both ends of a media link. IDs alone can refer to unrelated local files.
- * @param array<int,array<string,mixed>> $media
- */
-function recipeTransferImage(PDO $pdo, array $media, mixed $value): ?int
-{
-    $id = jsonTransferId($value);
-    $source = $media[$id] ?? null;
-    if (!$source || !jsonTransferRowValid($source, []) || ($source['visibility'] ?? '') !== 'public'
-        || empty($source['filename']) || !mediaCanPreviewImage($source)) {
-        return null;
-    }
-    $stmt = $pdo->prepare("SELECT filename, folder, mime_type, file_size FROM cms_media WHERE id = ? AND visibility = 'public'");
-    $stmt->execute([$id]);
-    $target = $stmt->fetch(PDO::FETCH_ASSOC);
-    if (!$target) {
-        return null;
-    }
-    foreach ($target as $field => $expected) {
-        if ((string)($source[$field] ?? '') !== (string)$expected) {
-            return null;
-        }
-    }
-    return $id;
-}
-
-/**
  * Use source IDs only within this snapshot, never to append to existing local recipes.
  * @param array<string,mixed> $data
  * @param array<int,array<string,mixed>> $media
@@ -67,7 +41,7 @@ function recipeTransferStructures(PDO $pdo, array $data, array $media): array
                     $snapshots[$parent]['review'] = true;
                     continue;
                 }
-                $row['media_id'] = recipeTransferImage($pdo, $media, $row['media_id'] ?? null);
+                $row['media_id'] = jsonTransferPublicImage($pdo, $media, $row['media_id'] ?? null);
                 $snapshots[$parent]['steps'][] = $row;
             } else {
                 $group = jsonTransferId($row['group_id'] ?? null);
@@ -197,7 +171,7 @@ function importRecipeCatalog(PDO $pdo, array $data): array
         $insert->execute([
             $category[0], $title, $slug, $row['summary'] ?? '', $notes, $row['servings'], $row['prep_minutes'], $row['cook_minutes'],
             isset(recipeDifficultyDefinitions()[$row['difficulty'] ?? '']) ? $row['difficulty'] : null,
-            $row['dietary_flags'], $row['allergens'], $row['calories_kcal'], recipeTransferImage($pdo, $media, $row['media_id'] ?? null),
+            $row['dietary_flags'], $row['allergens'], $row['calories_kcal'], jsonTransferPublicImage($pdo, $media, $row['media_id'] ?? null),
             $row['image_alt_text'] ?? '', $row['source_name'] ?? '', normalizeHttpExternalUrl((string)($row['source_url'] ?? ''), false),
             $row['meta_title'] ?? '', $row['meta_description'] ?? '', $status, $publishAt, $row['created_at'] ?? $now, $row['updated_at'] ?? $now,
         ]);

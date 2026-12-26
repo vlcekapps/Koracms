@@ -1,5 +1,12 @@
 # Food: Accessibility Conformance Report
 
+## Kontrola nabídky, stavů a přenosu (RC2-328 až RC2-339)
+
+- Veřejný formulář: popis množství zahrnuje cenu, rozlišení jídla také sekci a dostupný čas podávání. Při nevyhovujícím termínu nebo změně nabídky se poptávka neuloží, chyba je textová. Kritéria 1.3.1, 3.3.1, 3.3.2, 3.3.3 a 4.1.2.
+- Administrace: pojmenované stránkování, referenční kód v přístupném názvu odkazu, nové potvrzení změny a odmítnutí zastaralého stavu. Přenos nevymění místní nabídku za cizí a hlásí potřebu kontroly lístků. Kritéria 2.4.4 a 3.3.4.
+- Automatické důkazy: `build/http_integration.php` (změna ceny, chybný termín, archiv, konflikt stavů), `build/unit_tests.php` (hranice výběru), `build/rc_food_transfer_selftest.php` (vazby, koš, kontrola před zveřejněním) a `build/runtime_audit.php` (zapojení ochran).
+- Zbývá [ruční protokol](../manual-test-protocol.md) pro klávesnici, NVDA/Firefox, mobilní šířku a zvětšení. Automatizace nedokládá výsledné čtení ani úplnou shodu.
+
 ## Stav dokumentu
 
 - Cíl: WCAG 2.2 AA.

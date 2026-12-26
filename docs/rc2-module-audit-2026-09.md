@@ -1,5 +1,13 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Jídelní lístky a poptávky, 2026-12-26
+
+- RC2-328 až RC2-330: archiv nepřijímá poptávky, budoucí nabídka potřebuje termín a výběr respektuje konkrétní dny a časy sekcí.
+- RC2-331 až RC2-333: kontrola změny nabídky včetně ceny, opakované čtení pod zámkem před zápisem, validace vstupů a horní meze částky.
+- RC2-334 až RC2-336: stav se změní jen z očekávané hodnoty, beze změny se nehlásí úspěch. Místo stropu 200 záznamů lze procházet všechny stránky; detail je rozlišitelný podle reference.
+- RC2-337 až RC2-339: export bez koše, nové místní vazby místo původních ID, opakovatelný import bez přepsání místních lístků a kontrola při neúplných datech či neshodě médií.
+- Důkazy: `build/unit_tests.php`, `build/http_integration.php`, `build/rc_food_transfer_selftest.php`, `build/runtime_audit.php`. [Přístupnost a ruční ověření](accessibility/modules/food.md). Bez změn schématu.
+
 ## Recepty, 2026-12-26
 
 - RC2-316: počáteční množství respektuje i recepty nad 100 porcí. Slovní údaje se nemění.

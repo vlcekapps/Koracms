@@ -23,6 +23,8 @@ Audit 2026-09-05 opravil potvrzené P1 problémy: autosave mohl zaměnit perex a
 
 ## Kontakt a zpracování zpráv, 2026-12-22
 
+RC2-328 až RC2-339: [Jídelní lístky](modules/food.md). **P2, ručně ověřit:** čtení názvu, varianty, ceny a termínu u množství, změnu nabídky při vyplňování, odmítnutí zastaralého stavu a stránkování přehledu s NVDA a při zvětšení.
+
 RC2-316 až RC2-327: [Recepty](modules/recipes.md). **P2, ručně ověřit:** kontext tlačítek ve výpisu, návrat z přepočtu a jednorázové přečtení chyby seznamu v NVDA, změnu pořadí při zvětšení.
 
 RC2-306 až RC2-315: [Novinky](modules/news.md). **P2, ručně ověřit:** hlasový výstup názvů akcí a chyb časového rozsahu v NVDA, práce bez myši a přetékání filtrů při zvětšení. Automatická kontrola vazeb nenahrazuje uživatelský test.

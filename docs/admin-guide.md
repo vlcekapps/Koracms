@@ -778,6 +778,14 @@ Kora CMS poskytuje globální RSS feed i samostatné feedy jednotlivých blogů.
 
 ## Jídelní a nápojové lístky
 
+### Kontrola poptávek a přenos lístků
+
+- Archivní nabídku lze číst, nikoli objednat. Chcete-li přijímat předobjednávky z připravovaného lístku, povolte příjem poptávek i zadání termínu. Termín musí být v budoucnu, v době platnosti lístku a v době podávání všech vybraných položek. Pro různé dny odešlete samostatné poptávky. Bez volby termínu se čas převzetí nesjednává.
+- Změní-li se při vyplňování například cena nebo dostupnost, starý výběr se neuloží. Před dalším odesláním zkontrolujte aktuální nabídku a termín.
+- V přehledu poptávek můžete stránkovat po 25 se zachováním filtrů. Odkazy na detail odlišuje pro čtečku referenční kód. Při změně stavu je třeba nové potvrzení. Pokud mezitím stav změnil jiný správce, zkontrolujte nynější stav, než se rozhodnete pro další změnu.
+- JSON nepřenáší poptávky ani lístky v koši. Import přidává nové lístky, neaktualizuje existující. Shodnou adresu i s celým obsahem přeskočí, a to i při kolizi s místním košem. Pro stejný typ ponechá místní aktuální lístek. U fotografie ověřte, že se na cílovém webu našlo odpovídající veřejné médium. Soubory se JSONem nepřenášejí.
+- Po importu zkontrolujte souhrn. Starší export bez informace o koši nebo lístek s odmítnutou položkou vyžaduje ruční kontrolu: ověřte úplnost sekcí, variant, alergenů, cen, termínů a adresy pro příjem poptávek. Až poté zapněte zveřejnění a případně příjem poptávek. Opakování importu chybějící údaje do existujícího lístku nedoplní.
+
 Modul jídelních a nápojových lístků je vhodný pro restaurace, kavárny, spolkové klubovny i provozy, které potřebují rozlišovat aktuální, připravované a archivní menu.
 
 Při chybě uložení se vrátíte do stejného editoru se zadaným názvem, obsahem, daty, objednávkovými pokyny, způsoby převzetí a stavem běžných checkboxů. Jiný otevřený lístek tento koncept nepřevezme. Neúspěšné označení nového aktuálního lístku nezmění původní aktuální nabídku; změna lístku, historie revizí a případný redirect se ukládají společně.

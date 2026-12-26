@@ -9,6 +9,7 @@ if (!isModuleEnabled('food')) {
     exit;
 }
 
+sendNoStoreNoIndexHeaders();
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 $rawSlug = $_GET['slug'] ?? $_POST['slug'] ?? '';
@@ -41,9 +42,9 @@ if (!$cardRow) {
     ]);
 }
 
+$cardRow['sections'] = foodLoadCardSections($pdo, (int)$cardRow['id']);
 $card = hydrateFoodCardPresentation($cardRow);
-$card['sections'] = foodLoadCardSections($pdo, (int)$card['id']);
-$card = hydrateFoodCardPresentation($card);
+$offerVersion = foodOrderOfferVersion($card);
 $selectableItems = foodOrderSelectableItems($card['sections']);
 $selectableChoices = foodOrderSelectableChoices($card['sections']);
 $choicesByKey = [];
@@ -59,16 +60,17 @@ $success = false;
 $referenceCode = '';
 $contactDefaults = currentUserContactDefaults($pdo);
 $isPostRequest = $_SERVER['REQUEST_METHOD'] === 'POST';
+$text = static fn (string $field): string => is_string($_POST[$field] ?? null) ? trim($_POST[$field]) : '';
 $formData = [
-    'customer_name' => $isPostRequest ? trim((string)($_POST['customer_name'] ?? '')) : $contactDefaults['name'],
-    'customer_email' => $isPostRequest ? trim((string)($_POST['customer_email'] ?? '')) : $contactDefaults['email'],
-    'customer_phone' => $isPostRequest ? trim((string)($_POST['customer_phone'] ?? '')) : $contactDefaults['phone'],
+    'customer_name' => $isPostRequest ? $text('customer_name') : $contactDefaults['name'],
+    'customer_email' => $isPostRequest ? $text('customer_email') : $contactDefaults['email'],
+    'customer_phone' => $isPostRequest ? $text('customer_phone') : $contactDefaults['phone'],
     'fulfillment_type' => $isPostRequest
-        ? normalizeFoodOrderFulfillmentType((string)($_POST['fulfillment_type'] ?? ''))
+        ? normalizeFoodOrderFulfillmentType($text('fulfillment_type'))
         : $defaultFulfillmentType,
-    'requested_at' => trim((string)($_POST['requested_at'] ?? '')),
-    'customer_address' => trim((string)($_POST['customer_address'] ?? '')),
-    'customer_note' => trim((string)($_POST['customer_note'] ?? '')),
+    'requested_at' => is_string($_POST['requested_at'] ?? null) ? $_POST['requested_at'] : '',
+    'customer_address' => $text('customer_address'),
+    'customer_note' => $text('customer_note'),
     'quantities' => [],
 ];
 
@@ -84,6 +86,14 @@ if ($isPostRequest) {
             $errors[] = 'Tento lístek teď nepřijímá objednávkové poptávky.';
         }
 
+        if ($text('slug') !== $slug || $text('offer_version') !== $offerVersion) {
+            $errors[] = 'Nabídka se od otevření formuláře změnila. Zkontrolujte položky, ceny a termín a poptávku odešlete znovu.';
+        }
+        foreach (['customer_name' => 255, 'customer_email' => 255, 'customer_phone' => 80] as $field => $limit) {
+            if (mb_strlen($formData[$field]) > $limit || preg_match('/[[:cntrl:]]/', $formData[$field])) {
+                $errors[] = $fieldErrors[$field] = "Kontaktní údaj musí být na jednom řádku a mít nejvýše {$limit} znaků.";
+            }
+        }
         if ($formData['customer_name'] === '') {
             $errors[] = 'Zadejte své jméno.';
             $fieldErrors['customer_name'] = 'Zadejte své jméno.';
@@ -118,6 +128,7 @@ if ($isPostRequest) {
             $fieldErrors['customer_note'] = 'Zkraťte poznámku nejvýše na 3000 znaků.';
         }
         $requestedAt = normalizeFoodOrderRequestedAt($formData['requested_at']);
+        // Validate the term only for menus that request one.
         if ((int)($card['order_requested_at_enabled'] ?? 0) === 1) {
             if ($requestedAt === null || $requestedAt === false) {
                 $errors[] = 'Zadejte platný požadovaný termín.';
@@ -148,16 +159,37 @@ if ($isPostRequest) {
             $fieldErrors['items'] = 'Vyberte alespoň jednu dostupnou položku a zadejte množství.';
         }
 
+        if (is_string($requestedAt) && !isset($fieldErrors['requested_at']) && $quantities !== []
+            && !foodOrderMatchesSchedule($card, $requestedAt, $choicesByKey, $quantities)) {
+            $errors[] = $fieldErrors['requested_at'] = 'Zvolte termín v době platnosti lístku a podávání všech vybraných položek. Pro různé dny odešlete samostatné poptávky.';
+        }
         $snapshot = foodBuildOrderSnapshot($choicesByKey, $quantities);
+        if ($snapshot['total'] !== null && (float)$snapshot['total'] > 99999999.99) {
+            $errors[] = $fieldErrors['items'] = 'Orientační součet je příliš vysoký. Snižte množství nebo výběr rozdělte.';
+        }
         if ($snapshot['items'] === [] && $quantities !== []) {
             $errors[] = 'Vybrané položky už nejsou dostupné.';
             $fieldErrors['items'] = 'Vybrané položky už nejsou dostupné.';
         }
 
         if ($errors === []) {
-            $referenceCode = uniqueFoodOrderReferenceCode($pdo);
+            $changed = false;
             try {
                 $pdo->beginTransaction();
+                $lock = $pdo->prepare("SELECT * FROM cms_food_cards WHERE id = ? AND " . foodCardPublicVisibilitySql() . " FOR UPDATE");
+                $lock->execute([(int)$card['id']]);
+                $locked = $lock->fetch();
+                if ($locked) {
+                    $locked['sections'] = foodLoadCardSections($pdo, (int)$locked['id'], true);
+                    $locked = hydrateFoodCardPresentation($locked);
+                }
+                if (!$locked || !foodCardCanAcceptOrders($locked) || foodOrderOfferVersion($locked) !== $offerVersion
+                    || (is_string($requestedAt) && !foodOrderRequestedAtIsFuture($requestedAt))) {
+                    $changed = true;
+                    throw new RuntimeException('Food offer changed');
+                }
+                $card = $locked;
+                $referenceCode = uniqueFoodOrderReferenceCode($pdo);
                 $pdo->prepare(
                     "INSERT INTO cms_food_orders
                      (card_id, card_title, reference_code, customer_name, customer_email, customer_phone,
@@ -205,8 +237,12 @@ if ($isPostRequest) {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
                 }
-                koraLog('warning', 'food order insert failed', ['exception' => $e]);
-                $errors[] = 'Poptávku se nepodařilo uložit. Zkuste to prosím později.';
+                if ($changed) {
+                    $errors[] = 'Nabídka nebo termín se právě změnily. Poptávka se neuložila. Načtěte prosím lístek znovu.';
+                } else {
+                    koraLog('warning', 'food order insert failed', ['code' => (string)$e->getCode()]);
+                    $errors[] = 'Poptávku se nepodařilo uložit. Zkuste to prosím později.';
+                }
             }
 
             if ($errors === []) {
@@ -284,6 +320,7 @@ renderPublicPage([
     'view' => 'modules/food-order',
     'view_data' => [
         'card' => $card,
+        'offerVersion' => $offerVersion,
         'selectableItems' => $selectableItems,
         'fulfillmentModes' => $fulfillmentModes,
         'success' => $success,
