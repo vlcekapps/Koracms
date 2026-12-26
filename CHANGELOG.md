@@ -13,6 +13,11 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- Podcasty: JSON přenos zachová koš a nepřipojuje epizody, kapitoly, osoby, platformy ani používané soubory k nesouvisejícím místním záznamům. Starší exporty bez příznaku smazání vyžadují kontrolu před zveřejněním.
+- Knihovna médií rozpozná i soubory použité výhradně v přepisu podcastu a nenabízí je jako nepoužívané.
+- Obnova pořadu vrací jeho epizody do původního stavu. Přesun do koše vyžaduje aktuální potvrzení. Editor respektuje schvalování, neobnovuje souhlas s odstraněním souboru a uvolní původní soubor až po uložení.
+- Posluchač se z epizody vrátí ke zvolené sezóně i filtrovanému katalogu. Pojmenované odkazy a přímý skok na přepis usnadňují navigaci čtečkou.
+
 - **Odpojení typu akce:** volbu „Bez přiřazeného typu“ zachová editor i přenos. Opakované spuštění migrace už neobnovuje záměrně smazané výchozí typy ani vazby.
 - **Filtr událostí:** výběr typu se slugem `all` se už nezamění za všechny typy a vlastní typ nezahrne nesouvisející starší akce se shodným označením.
 - **Události a Místa:** JSON přenos zachová koš a nepropojí importované akce s cizím místem, vlastním typem či sérií podle shody identifikátorů. Veřejnou akci ze staršího exportu bez údaje o koši obnoví jako skrytý koncept ke kontrole.

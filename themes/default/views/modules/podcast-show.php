@@ -1,7 +1,7 @@
 <div class="listing-shell">
   <section class="surface surface--accent" aria-labelledby="podcast-show-title">
     <div class="button-row button-row--start">
-      <a class="button-secondary" href="<?= BASE_URL ?>/podcast/index.php"><span aria-hidden="true">&larr;</span> Všechny podcasty</a>
+      <a class="button-secondary" href="<?= h($indexUrl ?? BASE_URL . '/podcast/index.php') ?>"><span aria-hidden="true">&larr;</span> Všechny podcasty</a>
     </div>
 
     <div class="podcast-hero">
@@ -63,7 +63,7 @@
             <strong><?= h((string)$person['name']) ?></strong>
             <span><?= h(podcastPersonRoleLabel((string)$person['role_key'])) ?></span>
             <?php if (trim((string)($person['profile_url'] ?? '')) !== ''): ?>
-              <a href="<?= h((string)$person['profile_url']) ?>" target="_blank" rel="noopener noreferrer">Veřejný profil<?= newWindowLinkSrOnlySuffix() ?></a>
+              <a href="<?= h((string)$person['profile_url']) ?>" target="_blank" rel="noopener noreferrer">Veřejný profil<span class="sr-only">: <?= h((string)$person['name']) ?></span><?= newWindowLinkSrOnlySuffix() ?></a>
             <?php endif; ?>
           </li>
         <?php endforeach; ?>
@@ -82,9 +82,9 @@
         <nav aria-labelledby="podcast-season-filter-title">
           <h3 id="podcast-season-filter-title" class="sr-only">Filtrovat epizody podle sezóny</h3>
           <div class="button-row button-row--start">
-            <a class="button-secondary" href="<?= h((string)$show['public_path']) ?>"<?= $seasonFilter === null ? ' aria-current="page"' : '' ?>>Všechny epizody</a>
+            <a class="button-secondary" href="<?= h(podcastShowPublicPath($show, $indexQuery ?? [])) ?>"<?= $seasonFilter === null ? ' aria-current="page"' : '' ?>>Všechny epizody</a>
             <?php foreach ($seasons as $season): ?>
-              <a class="button-secondary" href="<?= h((string)$show['public_path'] . '?sezona=' . (int)$season) ?>"<?= $seasonFilter === (int)$season ? ' aria-current="page"' : '' ?>>Sezóna <?= (int)$season ?></a>
+              <a class="button-secondary" href="<?= h(podcastShowPublicPath($show, ($indexQuery ?? []) + ['sezona' => (int)$season])) ?>"<?= $seasonFilter === (int)$season ? ' aria-current="page"' : '' ?>>Sezóna <?= (int)$season ?></a>
             <?php endforeach; ?>
           </div>
         </nav>
@@ -102,7 +102,7 @@
           <?php $episodeTitleId = 'podcast-episode-title-' . (int)$episode['id']; ?>
           <article class="episode-card<?= (string)($episode['image_url'] ?? '') !== '' ? ' episode-card--with-image' : '' ?>" aria-labelledby="<?= h($episodeTitleId) ?>">
             <?php if ((string)($episode['image_url'] ?? '') !== ''): ?>
-              <a class="episode-card__media podcast-cover" href="<?= h((string)$episode['public_path']) ?>">
+              <a class="episode-card__media podcast-cover" href="<?= h(podcastEpisodePublicPath($episode, $episodeQuery ?? [])) ?>">
                 <img src="<?= h((string)$episode['image_url']) ?>" alt="<?= h((string)$episode['title']) ?>" loading="lazy">
               </a>
             <?php endif; ?>
@@ -113,7 +113,7 @@
                   <p class="section-kicker">Epizoda <?= (int)$episode['episode_num'] ?></p>
                 <?php endif; ?>
                 <h3 id="<?= h($episodeTitleId) ?>" class="card__title">
-                  <a href="<?= h((string)$episode['public_path']) ?>"><?= h((string)$episode['title']) ?></a>
+                  <a href="<?= h(podcastEpisodePublicPath($episode, $episodeQuery ?? [])) ?>"><?= h((string)$episode['title']) ?></a>
                 </h3>
                 <p class="meta-row meta-row--tight">
                   <?php if ((string)$episode['display_date'] !== ''): ?>
@@ -132,7 +132,7 @@
               <?php endif; ?>
 
               <footer class="episode-card__footer">
-                <a class="section-link" href="<?= h((string)$episode['public_path']) ?>">Zobrazit epizodu <span aria-hidden="true">&rarr;</span></a>
+                <a class="section-link" href="<?= h(podcastEpisodePublicPath($episode, $episodeQuery ?? [])) ?>">Zobrazit epizodu<span class="sr-only">: <?= h((string)$episode['title']) ?></span> <span aria-hidden="true">&rarr;</span></a>
               </footer>
             </div>
           </article>

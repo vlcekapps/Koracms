@@ -48,14 +48,14 @@
           <article class="card podcast-card" aria-labelledby="<?= h($podcastTitleId) ?>">
             <div class="card__body podcast-card__body">
               <?php if (!empty($show['cover_url'])): ?>
-                <a class="podcast-cover" href="<?= h((string)$show['public_path']) ?>">
+                <a class="podcast-cover" href="<?= h(podcastShowPublicPath($show, $indexQuery ?? [])) ?>">
                   <img src="<?= h((string)$show['cover_url']) ?>" alt="<?= h((string)$show['title']) ?>" loading="lazy">
                 </a>
               <?php endif; ?>
 
               <div class="podcast-card__content">
                 <h2 id="<?= h($podcastTitleId) ?>" class="card__title">
-                  <a href="<?= h((string)$show['public_path']) ?>"><?= h((string)$show['title']) ?></a>
+                  <a href="<?= h(podcastShowPublicPath($show, $indexQuery ?? [])) ?>"><?= h((string)$show['title']) ?></a>
                 </h2>
 
                 <p class="meta-row meta-row--tight">
@@ -77,8 +77,8 @@
                 <?php endif; ?>
 
                 <div class="button-row button-row--start">
-                  <a class="button-secondary" href="<?= h((string)$show['public_path']) ?>">Zobrazit pořad</a>
-                  <a class="button-secondary" href="<?= h(BASE_URL . '/podcast/feed.php?slug=' . rawurlencode((string)$show['slug'])) ?>">RSS feed</a>
+                  <a class="button-secondary" href="<?= h(podcastShowPublicPath($show, $indexQuery ?? [])) ?>">Zobrazit pořad<span class="sr-only">: <?= h((string)$show['title']) ?></span></a>
+                  <a class="button-secondary" href="<?= h(BASE_URL . '/podcast/feed.php?slug=' . rawurlencode((string)$show['slug'])) ?>">RSS feed<span class="sr-only">: <?= h((string)$show['title']) ?></span></a>
                 </div>
               </div>
             </div>

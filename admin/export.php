@@ -223,11 +223,11 @@ $tables = [
     'res_resource_locations' => "SELECT resource_id, location_id FROM cms_res_resource_locations",
     'podcast_shows' => "SELECT id, title, slug, description, author, subtitle, cover_image,
                                language, category, owner_name, owner_email, explicit_mode, show_type, feed_complete,
-                               feed_episode_limit, feed_guid, website_url, is_published, status, created_at, updated_at FROM cms_podcast_shows",
+                               feed_episode_limit, feed_guid, website_url, is_published, status, deleted_at, created_at, updated_at FROM cms_podcast_shows",
     'podcasts'      => "SELECT id, show_id, title, slug, description, transcript, audio_file, image_file, audio_url,
                                audio_mime_type, audio_file_size, feed_guid, subtitle,
                                duration, episode_num, season_num, episode_type, explicit_mode, block_from_feed,
-                               publish_at, status, created_at, updated_at FROM cms_podcasts",
+                               publish_at, status, deleted_at, created_at, updated_at FROM cms_podcasts",
     'podcast_chapters' => "SELECT id, episode_id, start_time_seconds, title, url, image_url, created_at, updated_at
                            FROM cms_podcast_chapters",
     'podcast_people' => "SELECT id, show_id, episode_id, name, role_key, group_key, profile_url, image_url,

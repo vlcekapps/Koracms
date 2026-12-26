@@ -23,6 +23,8 @@ Audit 2026-09-05 opravil potvrzené P1 problémy: autosave mohl zaměnit perex a
 
 ## Kontakt a zpracování zpráv, 2026-12-22
 
+RC2-274 až RC2-283: [Podcasty](modules/podcasts.md). **P2, ručně ověřit:** rozlišení opakovaných odkazů, skok na přepis, návrat přes sezónu a oznámení změny rozsahu přesunu do koše (NVDA/Firefox, klávesnice, 400 %).
+
 RC2-262 až RC2-273: [Události a Místa](modules/events.md). **P2, ručně ověřit:** oznámení obou časových chyb a souhrnu importu, ovládání typů z klávesnice, rozlišení akcí v tabulce, čtení dopadu včetně koše a nové potvrzení po souběžné změně. NVDA/Firefox a zvětšení 200–400 % zůstávají otevřené.
 
 RC2-253 až RC2-261: [Vývěska](modules/board.md). **P2, ručně ověřit:** čtení skupiny rozsahu, chyby po zániku kategorie, rozlišení akcí podle názvu a návrat po konfliktu ve dvou kartách.

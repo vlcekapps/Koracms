@@ -5,36 +5,6 @@ declare(strict_types=1);
 require_once __DIR__ . '/json_transfer.php';
 
 /**
- * @param array<string,mixed> $row
- * @param array<string,int> $limits
- */
-function eventTransferRowValid(array $row, array $limits): bool
-{
-    foreach ($row as $value) {
-        if ($value !== null && (!is_scalar($value) || (is_string($value) && strlen($value) > 65535))) {
-            return false;
-        }
-    }
-    foreach ($limits as $field => $limit) {
-        if (mb_strlen((string)($row[$field] ?? '')) > $limit) {
-            return false;
-        }
-    }
-    foreach (['created_at', 'updated_at', 'deleted_at'] as $field) {
-        if (isset($row[$field]) && !jsonTransferDateTimeValid($row[$field])) {
-            return false;
-        }
-    }
-    foreach (['is_published', 'is_active'] as $field) {
-        if (array_key_exists($field, $row) && !in_array($row[$field], [0, 1, '0', '1'], true)) {
-            return false;
-        }
-    }
-    return (!array_key_exists('status', $row) || in_array($row['status'], ['draft', 'pending', 'published'], true))
-        && filter_var($row['sort_order'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 2147483647]]) !== false;
-}
-
-/**
  * Import parents before events. An existing numeric ID is never proof of a shared
  * venue or custom type; only the built-in type keys have cross-site meaning.
  * @param array<string,mixed> $data
@@ -70,7 +40,7 @@ function importEventContent(PDO $pdo, array $data): array
          VALUES (?,?,?,?,?,?,?,?,?,?,?)'
     );
     foreach (jsonTransferRows($data, 'event_types') as $id => $row) {
-        if (!eventTransferRowValid($row, ['title' => 255, 'meta_title' => 160]) || trim((string)($row['title'] ?? '')) === '') {
+        if (!jsonTransferRowValid($row, ['title' => 255, 'meta_title' => 160]) || trim((string)($row['title'] ?? '')) === '') {
             continue;
         }
         $key = trim((string)($row['legacy_key'] ?? ''));
@@ -110,7 +80,7 @@ function importEventContent(PDO $pdo, array $data): array
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
     );
     foreach (jsonTransferRows($data, 'places', true) as $id => $row) {
-        if (!eventTransferRowValid($row, [
+        if (!jsonTransferRowValid($row, [
             'name' => 255, 'url' => 500, 'category' => 100, 'address' => 255, 'locality' => 255,
             'contact_phone' => 100, 'contact_email' => 255, 'meta_title' => 160,
         ]) || trim((string)($row['name'] ?? '')) === '') {
@@ -155,7 +125,7 @@ function importEventContent(PDO $pdo, array $data): array
     foreach (jsonTransferRows($data, 'events', true) as $id => $row) {
         $start = $row['event_date'] ?? null;
         $end = $row['event_end'] ?? '';
-        if (!eventTransferRowValid($row, [
+        if (!jsonTransferRowValid($row, [
             'title' => 255, 'location' => 255, 'organizer_name' => 255, 'organizer_email' => 255,
             'registration_url' => 500, 'price_note' => 255, 'recurrence_group_id' => 64,
         ]) || !jsonTransferScheduleValid($row) || !jsonTransferDateTimeValid($start)

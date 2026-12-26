@@ -4,8 +4,8 @@ requireCapability('content_manage_shared', 'Přístup odepřen. Pro správu podc
 requireModuleEnabled('podcast');
 
 $pdo = db_connect();
-$q = trim($_GET['q'] ?? '');
-$statusFilter = trim((string)($_GET['status'] ?? 'all'));
+$q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$statusFilter = is_string($_GET['status'] ?? null) ? trim($_GET['status']) : 'all';
 $allowedStatusFilters = ['all', 'published', 'hidden', 'draft', 'pending'];
 if (!in_array($statusFilter, $allowedStatusFilters, true)) {
     $statusFilter = 'all';
@@ -44,9 +44,9 @@ $stmt = $pdo->prepare(
     "SELECT s.*,
             COUNT(e.id) AS episode_count,
             SUM(CASE WHEN COALESCE(e.status,'published') = 'pending' THEN 1 ELSE 0 END) AS pending_episode_count,
-            SUM(CASE WHEN COALESCE(e.status,'published') = 'published' AND (e.publish_at IS NULL OR e.publish_at <= NOW()) THEN 1 ELSE 0 END) AS published_episode_count
+            SUM(CASE WHEN e.id IS NOT NULL AND COALESCE(e.status,'published') = 'published' AND (e.publish_at IS NULL OR e.publish_at <= NOW()) THEN 1 ELSE 0 END) AS published_episode_count
      FROM cms_podcast_shows s
-     LEFT JOIN cms_podcasts e ON e.show_id = s.id
+     LEFT JOIN cms_podcasts e ON e.show_id = s.id AND e.deleted_at IS NULL
      {$whereSql}
      GROUP BY s.id
      ORDER BY s.updated_at DESC, s.title ASC
@@ -57,6 +57,7 @@ $shows = array_map(
     static fn (array $show): array => hydratePodcastShowPresentation($show),
     $stmt->fetchAll()
 );
+$showMembers = podcastShowMemberIds($pdo, array_map('intval', array_column($shows, 'id')));
 $canApprovePodcast = currentUserHasCapability('content_approve_shared');
 $currentListUrl = BASE_URL . '/admin/podcast_shows.php';
 $currentQuery = [];
@@ -85,6 +86,9 @@ $pagerHtml = renderPager($page, $pages, $pagerBase, 'Stránkování podcastů v 
 
 adminHeader('Podcasty');
 ?>
+<?php if (isset($_GET['delete_error'])): ?>
+  <p role="alert" class="error">Přesun do koše se nezdařil. Zkontrolujte aktuální údaje a potvrďte přesun znovu.</p>
+<?php endif; ?>
 <p><a href="podcast_show_form.php?redirect=<?= rawurlencode($currentListUrl) ?>" class="btn">+ Přidat podcast</a></p>
 
 <form method="get" class="button-row button-row--baseline admin-stack-sm">
@@ -187,8 +191,16 @@ adminHeader('Podcasty');
             <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
             <input type="hidden" name="id" value="<?= (int)$show['id'] ?>">
             <input type="hidden" name="redirect" value="<?= h($currentListUrl) ?>">
-            <button type="submit" class="btn btn-danger"
-                    data-confirm="Smazat podcast včetně všech epizod?">Smazat</button>
+            <input type="hidden" name="podcast_show_review_<?= (int)$show['id'] ?>" value="<?= h(podcastRemovalReview($show, $showMembers[(int)$show['id']] ?? [])) ?>">
+            <fieldset>
+              <legend>Koš: <?= h((string)$show['title']) ?></legend>
+              <p id="show-impact-<?= (int)$show['id'] ?>">Skryjí se i epizody mimo koš (počet: <?= (int)$show['episode_count'] ?>). Obnovením pořadu se vrátí do původního stavu.</p>
+              <label for="podcast_show-remove-<?= (int)$show['id'] ?>">
+                <input type="checkbox" id="podcast_show-remove-<?= (int)$show['id'] ?>" name="confirm_podcast_show_delete_<?= (int)$show['id'] ?>" value="1" required aria-describedby="show-impact-<?= (int)$show['id'] ?>">
+                Potvrzuji přesun pořadu do koše
+              </label>
+              <button type="submit" class="btn btn-danger">Přesunout do koše<span class="sr-only">: <?= h((string)$show['title']) ?></span></button>
+            </fieldset>
           </form>
         </td>
       </tr>

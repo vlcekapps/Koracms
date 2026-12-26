@@ -124,7 +124,7 @@ function getSetting(string $name, string $default = ''): string
 }
 function currentUserHasCapability(mixed ...$args): bool
 {
-    return true;
+    return $GLOBALS['canApprove'] ?? true;
 }
 function currentUserDisplayName(): string
 {
@@ -385,6 +385,56 @@ function newPodcastFeedGuid(): string
 {
     return 'test-guid';
 }
+function uniquePodcastShowSlug(SaveDb $pdo, string $slug, ?int $id): string
+{
+    return $slug;
+}
+function normalizePodcastWebsiteUrl(string $value): string
+{
+    return $value;
+}
+function normalizePodcastOwnerEmail(string $value): string
+{
+    return $value;
+}
+function normalizePodcastFeedEpisodeLimit(string $value): int
+{
+    return (int)$value;
+}
+/** @param array<string,mixed> $row */
+function podcastShowPublicPath(array $row): string
+{
+    return '/podcast/' . $row['slug'];
+}
+/** @param array<string,mixed> $row
+ * @return array<string,mixed>
+ */
+function podcastShowRevisionSnapshot(array $row): array
+{
+    return $row;
+}
+/** @param array<string,mixed> $file
+ * @return array{filename: string, uploaded: bool, error: string}
+ */
+function uploadPodcastCoverImage(array $file, string $existing = ''): array
+{
+    same($existing, '', 'do not unlink existing cover during upload');
+    return ['filename' => $file !== [] ? 'new.jpg' : '', 'uploaded' => $file !== [], 'error' => ''];
+}
+function deletePodcastCoverFile(string $file): void
+{
+    $GLOBALS['trace'][] = 'delete:' . $file;
+}
+function deleteUnusedPodcastFile(SaveDb $pdo, string $field, string $filename): void
+{
+    if ($field === 'cover_image') {
+        deletePodcastCoverFile($filename);
+    } elseif ($field === 'audio_file') {
+        deletePodcastAudioFile($filename);
+    } else {
+        deletePodcastEpisodeImageFile($filename);
+    }
+}
 function deletePodcastAudioFile(string $file): void
 {
     $GLOBALS['trace'][] = 'delete:' . $file;
@@ -433,7 +483,8 @@ final class SaveDb
             /** @param list<mixed> $params */
             public function execute(array $params): bool
             {
-                if (str_starts_with($this->sql, 'UPDATE cms_podcasts') || str_starts_with($this->sql, 'INSERT INTO cms_podcasts')) {
+                if (str_starts_with($this->sql, 'UPDATE cms_podcast_shows')
+                    || str_starts_with($this->sql, 'UPDATE cms_podcasts') || str_starts_with($this->sql, 'INSERT INTO cms_podcasts')) {
                     $GLOBALS['trace'][] = 'update';
                     if ($this->db->fail) {
                         throw new RuntimeException('Simulated persistence failure');
@@ -446,7 +497,7 @@ final class SaveDb
             public function fetch(): array
             {
                 return str_contains($this->sql, 'cms_podcast_shows')
-                    ? ['id' => 1, 'slug' => 'test', 'title' => 'Test show']
+                    ? ['id' => 1, 'slug' => 'test', 'title' => 'Test show', 'cover_image' => 'old.jpg', 'status' => 'published']
                     : $this->db->existing;
             }
         };
@@ -503,8 +554,8 @@ function memoryDb(): PDO
         CREATE TABLE cms_faq_categories (id INT, name TEXT, sort_order INT);
         INSERT INTO cms_faq_categories VALUES (8, 'Category', 1);
         CREATE TABLE cms_podcast_shows (id INT, slug TEXT, title TEXT, description TEXT, status TEXT,
-            category TEXT, cover_image TEXT);
-        INSERT INTO cms_podcast_shows VALUES (1, 'test', 'Test', '', 'draft', '', '');
+            category TEXT, cover_image TEXT, deleted_at TEXT);
+        INSERT INTO cms_podcast_shows VALUES (1, 'test', 'Test', '', 'draft', '', '', NULL);
         INSERT INTO cms_pages VALUES (1, 'Page', 'fixture', NULL, 'Private body', 'published', 1, NULL,
             NULL, NULL, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
         INSERT INTO cms_news VALUES (1, 'News', 'fixture', 'Private body', '', '', '2026-09-01', '2026-09-01',
@@ -653,8 +704,8 @@ try {
         $_POST = ['id' => '1', 'show_id' => '1', 'title' => 'Edited', 'slug' => 'edited', 'article_status' => 'published'];
         $_FILES = [];
         if (str_starts_with($case, 'delete')) {
-            $_POST['audio_file_delete'] = '1';
-            $_POST['image_file_delete'] = '1';
+            $_POST['confirm_audio_file_delete'] = '1';
+            $_POST['confirm_image_file_delete'] = '1';
         }
         if (in_array($case, ['replace-invalid-image', 'db-failure', 'replace-success', 'invalid-date'], true)) {
             $_FILES = ['audio_file' => ['name' => 'new.mp3'], 'image_file' => ['name' => 'new.png']];
@@ -706,6 +757,40 @@ try {
             same(array_search('commit', $trace, true) < array_search('notify', $trace, true), true, 'pending notification after commit');
         }
     }
+
+    $GLOBALS['canApprove'] = false;
+    foreach (['rollback', 'replacement', 'delete', 'old-confirmation', 'episode', 'wrong-show'] as $case) {
+        $db = new SaveDb();
+        $GLOBALS['testDb'] = $db;
+        $GLOBALS['trace'] = [];
+        $db->fail = $case === 'rollback';
+        $_POST = ['id' => '1', 'show_id' => $case === 'wrong-show' ? '2' : '1', 'title' => 'Review',
+            'slug' => 'review', 'article_status' => 'published', 'is_published' => '1'];
+        $_FILES = in_array($case, ['rollback', 'replacement'], true) ? ['cover_image' => ['name' => 'new.jpg']] : [];
+        if ($case === 'delete' || $case === 'rollback') {
+            $_POST['confirm_cover_image_delete'] = '1';
+        }
+        if ($case === 'old-confirmation') {
+            $_POST['cover_image_delete'] = '1';
+        }
+        $episodeCase = in_array($case, ['episode', 'wrong-show'], true);
+        same(runFile($episodeCase ? 'admin/podcast_save.php' : 'admin/podcast_show_save.php')->kind, 'redirect', $case);
+        $trace = operationTrace();
+        $saved = !in_array($case, ['rollback', 'wrong-show'], true);
+        same(in_array('notify', $trace, true), $saved, $case . ' approval notification');
+        same(in_array('delete:new.jpg', $trace, true), $db->fail, $case . ' clean only staged cover on failure');
+        same(in_array('delete:old.jpg', $trace, true), in_array($case, ['replacement', 'delete'], true), $case . ' old cover');
+        if (!$saved) {
+            same($db->saved, [], $case . ' no update');
+        } else {
+            same($db->saved[count($db->saved) - 2], 'pending', $case . ' cannot self-approve');
+            same(array_search('commit', $trace, true) < array_search('notify', $trace, true), true, $case . ' notify after commit');
+            if ($case === 'replacement' || $case === 'delete') {
+                same(array_search('commit', $trace, true) < array_search('delete:old.jpg', $trace, true), true, 'cover cleanup after commit');
+            }
+        }
+    }
+    unset($GLOBALS['canApprove']);
 
     $GLOBALS['testDb'] = $pdo;
     foreach (['news', 'event', 'faq', 'podcast', 'podcast_show'] as $editor) {

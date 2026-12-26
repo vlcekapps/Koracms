@@ -32,6 +32,36 @@ function jsonTransferRows(array $data, string $key, bool $includeDeleted = false
     return $rows;
 }
 
+/**
+ * @param array<string,mixed> $row
+ * @param array<string,int> $limits
+ */
+function jsonTransferRowValid(array $row, array $limits): bool
+{
+    foreach ($row as $value) {
+        if ($value !== null && (!is_scalar($value) || (is_string($value) && strlen($value) > 65535))) {
+            return false;
+        }
+    }
+    foreach ($limits as $field => $limit) {
+        if (mb_strlen((string)($row[$field] ?? '')) > $limit) {
+            return false;
+        }
+    }
+    foreach (['created_at', 'updated_at', 'deleted_at'] as $field) {
+        if (isset($row[$field]) && !jsonTransferDateTimeValid($row[$field])) {
+            return false;
+        }
+    }
+    foreach (['is_published', 'is_active'] as $field) {
+        if (array_key_exists($field, $row) && !in_array($row[$field], [0, 1, '0', '1'], true)) {
+            return false;
+        }
+    }
+    return (!array_key_exists('status', $row) || in_array($row['status'], ['draft', 'pending', 'published'], true))
+        && filter_var($row['sort_order'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 2147483647]]) !== false;
+}
+
 function jsonTransferDateValid(string $value): bool
 {
     return preg_match('/^[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}$/D', $value) === 1

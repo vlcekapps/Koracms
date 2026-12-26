@@ -20641,24 +20641,59 @@ if (!str_contains($podcastEpisodeViewSource, 'id="podcast-episode-transcript"')
     || !str_contains($podcastEpisodeViewSource, "renderContent((string)\$episode['transcript'])")) {
     $podcastSourceIssues[] = 'podcast episode view is missing optional transcript section';
 }
+$podcastTransfer = (string)file_get_contents(dirname(__DIR__) . '/lib/podcast_transfer.php');
+foreach ([
+    [$podcastShowFormSource, 'name="confirm_cover_image_delete"'],
+    [$podcastEpisodeFormSource, 'name="confirm_audio_file_delete"'],
+    [$podcastEpisodeFormSource, 'name="confirm_image_file_delete"'],
+    [$podcastShowSaveSource, "deleteUnusedPodcastFile(\$pdo, 'cover_image'"],
+    [$podcastEpisodeSaveSource, "deleteUnusedPodcastFile(\$pdo, 'audio_file'"],
+    [$podcastEpisodeSaveSource, "deleteUnusedPodcastFile(\$pdo, 'image_file'"],
+    [$podcastShowsAdminListSource, 'name="confirm_podcast_show_delete_'],
+    [$podcastAdminListSource, 'name="confirm_podcast_delete_'],
+    [$podcastShowControllerSource, 'podcastListingContext($_GET)'],
+    [$podcastEpisodeControllerSource, 'podcastListingBackPath($indexQuery)'],
+    [$podcastEpisodeViewSource, 'href="#podcast-episode-transcript"'],
+    [$podcastEpisodeViewSource, 'id="podcast-episode-transcript" tabindex="-1"'],
+    [$podcastShowViewSource, 'Zobrazit epizodu<span class="sr-only">'],
+    [$podcastIndexViewSource, 'Zobrazit pořad<span class="sr-only">'],
+    [$httpIntegrationSource, "httpIntegrationPrintResult('podcast_lifecycle_http'"],
+] as [$podcastGuardSource, $podcastGuard]) {
+    if (!str_contains($podcastGuardSource, $podcastGuard)) {
+        $podcastSourceIssues[] = 'Podcast lifecycle: ' . $podcastGuard;
+    }
+}
+foreach ([$podcastEpisodeSaveSource, $podcastShowSaveSource] as $saveSource) {
+    if (!str_contains($saveSource, 'AND deleted_at IS NULL FOR UPDATE')
+        || !str_contains($saveSource, '->commit()')
+        || strpos($saveSource, '->commit()') >= strpos($saveSource, 'deleteUnusedPodcastFile(')
+        || str_contains($saveSource, "? 'published' : 'pending'")) {
+        $podcastSourceIssues[] = 'Podcast publishing or post-commit file cleanup regression';
+    }
+}
+if (!str_contains($importAdminSource, 'importPodcastContent($pdo, $data)')
+    || !str_contains($adminExportSource, 'status, deleted_at, created_at, updated_at FROM cms_podcast_shows')
+    || !str_contains($adminExportSource, 'status, deleted_at, created_at, updated_at FROM cms_podcasts')) {
+    $podcastSourceIssues[] = 'podcast transfer is missing trash state or isolated importer';
+}
 if (!str_contains($adminExportSource, 'description, transcript, audio_file')
-    || !str_contains($importAdminSource, '(id, show_id, title, slug, description, transcript, audio_file')
-    || !str_contains($importAdminSource, "\$row['transcript'] ?? ''")) {
+    || !str_contains($podcastTransfer, '(id, show_id, title, slug, description, transcript, audio_file')
+    || !str_contains($podcastTransfer, "\$row['transcript'] ?? ''")) {
     $podcastSourceIssues[] = 'podcast import/export is missing episode transcript metadata';
 }
 if (!str_contains($adminExportSource, "'podcast_chapters'")
-    || !str_contains($importAdminSource, "['podcast_chapters']")
-    || !str_contains($importAdminSource, 'INSERT IGNORE INTO cms_podcast_chapters')) {
+    || !str_contains($podcastTransfer, "jsonTransferRows(\$data, 'podcast_chapters')")
+    || !str_contains($podcastTransfer, 'INSERT IGNORE INTO cms_podcast_chapters')) {
     $podcastSourceIssues[] = 'podcast chapter import/export coverage is missing';
 }
 if (!str_contains($adminExportSource, "'podcast_people'")
-    || !str_contains($importAdminSource, "['podcast_people']")
-    || !str_contains($importAdminSource, 'INSERT IGNORE INTO cms_podcast_people')) {
+    || !str_contains($podcastTransfer, "jsonTransferRows(\$data, 'podcast_people')")
+    || !str_contains($podcastTransfer, 'INSERT IGNORE INTO cms_podcast_people')) {
     $podcastSourceIssues[] = 'podcast people import/export coverage is missing';
 }
 if (!str_contains($adminExportSource, "'podcast_platform_links'")
-    || !str_contains($importAdminSource, "['podcast_platform_links']")
-    || !str_contains($importAdminSource, 'INSERT IGNORE INTO cms_podcast_platform_links')) {
+    || !str_contains($podcastTransfer, "jsonTransferRows(\$data, 'podcast_platform_links')")
+    || !str_contains($podcastTransfer, 'INSERT IGNORE INTO cms_podcast_platform_links')) {
     $podcastSourceIssues[] = 'podcast platform link import/export coverage is missing';
 }
 if (str_contains($podcastEpisodeViewSource, '<audio controls class="audio-player" aria-label=')) {

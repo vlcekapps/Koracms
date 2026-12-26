@@ -2666,6 +2666,38 @@ function podcastEpisodeNeighbors(array $episodes, int $currentEpisodeId): array
     return ['previous' => null, 'next' => null];
 }
 
+/**
+ * @param array<string,mixed> $input
+ * @return array<string,string|int>
+ */
+function podcastListingContext(array $input): array
+{
+    $query = normalizePodcastDiscoveryQuery(is_string($input['q'] ?? null) ? $input['q'] : '');
+    $category = normalizePodcastCategoryFilter(is_string($input['kategorie'] ?? null) ? $input['kategorie'] : '');
+    $page = filter_var($input['prehled'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 2]]);
+    $context = [];
+    if ($query !== '') {
+        $context['q'] = $query;
+    }
+    if ($category !== '') {
+        $context['kategorie'] = $category;
+    }
+    if ($page !== false) {
+        $context['prehled'] = $page;
+    }
+    return $context;
+}
+
+/** @param array<string,string|int> $context */
+function podcastListingBackPath(array $context): string
+{
+    return appendUrlQuery(BASE_URL . '/podcast/index.php', [
+        'q' => $context['q'] ?? null,
+        'kategorie' => $context['kategorie'] ?? null,
+        'strana' => $context['prehled'] ?? null,
+    ]);
+}
+
 function normalizePodcastDiscoveryQuery(string $query): string
 {
     return mb_substr(trim(normalizePlainText($query)), 0, 100);
@@ -2938,9 +2970,62 @@ function podcastEpisodeStructuredData(array $show, array $episode): string
     return structuredDataScript($data, '  ') . PHP_EOL;
 }
 
+/**
+ * @param list<int> $showIds
+ * @return array<int,list<int>>
+ */
+function podcastShowMemberIds(PDO $pdo, array $showIds, bool $lock = false): array
+{
+    if (!$showIds) {
+        return [];
+    }
+    $in = implode(',', array_fill(0, count($showIds), '?'));
+    $stmt = $pdo->prepare("SELECT id, show_id FROM cms_podcasts WHERE show_id IN ($in)
+        AND deleted_at IS NULL ORDER BY show_id, id" . ($lock ? ' FOR UPDATE' : ''));
+    $stmt->execute($showIds);
+    $members = [];
+    while ($row = $stmt->fetch()) {
+        $members[(int)$row['show_id']][] = (int)$row['id'];
+    }
+    return $members;
+}
+
+/**
+ * @param array<string,mixed> $record
+ * @param list<int> $members
+ */
+function podcastRemovalReview(array $record, array $members = []): string
+{
+    return hash('sha256', serialize([
+        (int)$record['id'], (int)($record['show_id'] ?? 0), (string)$record['title'],
+        (string)($record['updated_at'] ?? ''), $members,
+    ]));
+}
+
+function deleteUnusedPodcastFile(PDO $pdo, string $field, string $filename): void
+{
+    if ($filename === '') {
+        return;
+    }
+    [$table, $delete] = match ($field) {
+        'cover_image' => ['cms_podcast_shows', 'deletePodcastCoverFile'],
+        'image_file' => ['cms_podcasts', 'deletePodcastEpisodeImageFile'],
+        'audio_file' => ['cms_podcasts', 'deletePodcastAudioFile'],
+        default => throw new InvalidArgumentException('Neznámý typ souboru podcastu.'),
+    };
+    try {
+        $used = $pdo->prepare("SELECT id FROM {$table} WHERE {$field} = ? LIMIT 1");
+        if ($used->execute([$filename]) && $used->fetchColumn() === false) {
+            $delete($filename);
+        }
+    } catch (Throwable $e) {
+        koraLog('error', 'Podcast file cleanup failed', ['exception' => $e]);
+    }
+}
+
 function deletePodcastCoverFile(string $filename): void
 {
-    $filename = basename($filename);
+    $filename = presentationStoredImageFilename($filename);
     if ($filename === '') {
         return;
     }
@@ -2955,7 +3040,7 @@ function deletePodcastCoverFile(string $filename): void
 
 function deletePodcastEpisodeImageFile(string $filename): void
 {
-    $filename = basename($filename);
+    $filename = presentationStoredImageFilename($filename);
     if ($filename === '') {
         return;
     }
@@ -2970,7 +3055,7 @@ function deletePodcastEpisodeImageFile(string $filename): void
 
 function deletePodcastAudioFile(string $filename): void
 {
-    $filename = basename($filename);
+    $filename = podcastStoredAudioFilename($filename);
     if ($filename === '') {
         return;
     }
@@ -5348,10 +5433,21 @@ function placeStoredImageFilename(string $filename): string
 
 function presentationStoredImageFilename(string $filename): string
 {
+    return presentationStoredFilename($filename, ['jpg', 'jpeg', 'png', 'gif', 'webp']);
+}
+
+function podcastStoredAudioFilename(string $filename): string
+{
+    return presentationStoredFilename($filename, ['mp3', 'ogg', 'wav', 'm4a', 'aac']);
+}
+
+/** @param list<string> $extensions */
+function presentationStoredFilename(string $filename, array $extensions): string
+{
     if ($filename === '' || strlen($filename) > 255 || $filename[0] === '.'
         || preg_match('/[\x00-\x1f\x7f<>:"\/\\\\|?*]/', $filename) === 1
         || trim($filename) !== $filename || rtrim($filename, '.') !== $filename
-        || !in_array(strtolower(pathinfo($filename, PATHINFO_EXTENSION)), ['jpg', 'jpeg', 'png', 'gif', 'webp'], true)) {
+        || !in_array(strtolower(pathinfo($filename, PATHINFO_EXTENSION)), $extensions, true)) {
         return '';
     }
     return $filename;
@@ -9072,7 +9168,7 @@ function uniqueGalleryPhotoSlug(PDO $pdo, string $candidate, ?int $excludeId = n
 
 function uniquePodcastShowSlug(PDO $pdo, string $candidate, ?int $excludeId = null): string
 {
-    $baseSlug = podcastShowSlug($candidate);
+    $baseSlug = rtrim(substr(podcastShowSlug($candidate), 0, 100), '-');
     if ($baseSlug === '') {
         $baseSlug = 'podcast';
     }
@@ -9086,14 +9182,14 @@ function uniquePodcastShowSlug(PDO $pdo, string $candidate, ?int $excludeId = nu
         if (!$stmt->fetch()) {
             return $slug;
         }
-        $slug = $baseSlug . '-' . $suffix;
+        $slug = rtrim(substr($baseSlug, 0, 99 - strlen((string)$suffix)), '-') . '-' . $suffix;
         $suffix++;
     }
 }
 
 function uniquePodcastEpisodeSlug(PDO $pdo, int $showId, string $candidate, ?int $excludeId = null): string
 {
-    $baseSlug = podcastEpisodeSlug($candidate);
+    $baseSlug = rtrim(substr(podcastEpisodeSlug($candidate), 0, 255), '-');
     if ($baseSlug === '') {
         $baseSlug = 'epizoda';
     }
@@ -9107,7 +9203,7 @@ function uniquePodcastEpisodeSlug(PDO $pdo, int $showId, string $candidate, ?int
         if (!$stmt->fetch()) {
             return $slug;
         }
-        $slug = $baseSlug . '-' . $suffix;
+        $slug = rtrim(substr($baseSlug, 0, 254 - strlen((string)$suffix)), '-') . '-' . $suffix;
         $suffix++;
     }
 }

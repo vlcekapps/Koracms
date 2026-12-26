@@ -37,8 +37,8 @@ function adminEditorFormFlashStore(string $editor, ?int $id, array $input, ?int 
         'place' => ['is_published'],
         'faq' => ['is_published'],
         'gallery_photo' => ['is_published'],
-        'podcast' => ['block_from_feed', 'audio_file_delete', 'image_file_delete'],
-        'podcast_show' => ['feed_complete', 'is_published', 'cover_image_delete'],
+        'podcast' => ['block_from_feed'],
+        'podcast_show' => ['feed_complete', 'is_published'],
         default => [],
     };
     foreach ($checkboxes as $field) {

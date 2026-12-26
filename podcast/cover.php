@@ -28,7 +28,7 @@ if ($show === null) {
 }
 
 $show = hydratePodcastShowPresentation($show);
-$filename = trim((string)($show['cover_image'] ?? ''));
+$filename = presentationStoredImageFilename((string)($show['cover_image'] ?? ''));
 if ($filename === '') {
     sendFileDownloadNotFound();
 }

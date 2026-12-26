@@ -2,6 +2,7 @@
 require_once __DIR__ . '/layout.php';
 requireCapability('content_manage_shared', 'Přístup odepřen. Pro správu podcastů nemáte potřebné oprávnění.');
 
+requireModuleEnabled('podcast');
 $pdo = db_connect();
 $showId = inputInt('get', 'show_id');
 if ($showId === null) {
@@ -9,7 +10,7 @@ if ($showId === null) {
     exit;
 }
 
-$showStmt = $pdo->prepare("SELECT * FROM cms_podcast_shows WHERE id = ?");
+$showStmt = $pdo->prepare("SELECT * FROM cms_podcast_shows WHERE id = ? AND deleted_at IS NULL");
 $showStmt->execute([$showId]);
 $show = $showStmt->fetch() ?: null;
 if (!$show) {
@@ -19,8 +20,8 @@ if (!$show) {
 $show = hydratePodcastShowPresentation($show);
 $perPage = 20;
 
-$q = trim($_GET['q'] ?? '');
-$statusFilter = trim($_GET['status'] ?? 'all');
+$q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$statusFilter = is_string($_GET['status'] ?? null) ? trim($_GET['status']) : 'all';
 $allowedStatusFilters = ['all', 'published', 'draft', 'pending', 'scheduled'];
 if (!in_array($statusFilter, $allowedStatusFilters, true)) {
     $statusFilter = 'all';
@@ -72,7 +73,7 @@ $pagination = paginate(
 ['totalPages' => $pages, 'page' => $page, 'offset' => $offset, 'total' => $totalEpisodes] = $pagination;
 
 $episodesStmt = $pdo->prepare(
-    "SELECT p.*, s.slug AS show_slug, s.title AS show_title
+    "SELECT p.*, s.slug AS show_slug, s.title AS show_title, s.status AS show_status, s.deleted_at AS show_deleted_at, s.is_published AS show_is_published
      FROM cms_podcasts p
      INNER JOIN cms_podcast_shows s ON s.id = p.show_id
      {$whereSql}
@@ -115,6 +116,9 @@ $pagerHtml = renderPager($page, $pages, BASE_URL . '/admin/podcast.php?' . http_
 
 adminHeader('Epizody podcastu: ' . (string)$show['title']);
 ?>
+<?php if (isset($_GET['delete_error'])): ?>
+  <p role="alert" class="error">Přesun do koše se nezdařil. Zkontrolujte aktuální údaje a potvrďte přesun znovu.</p>
+<?php endif; ?>
 <p>
   <a href="podcast_shows.php"><span aria-hidden="true">&larr;</span> Zpět na přehled podcastů</a>
   &nbsp;|&nbsp;
@@ -238,8 +242,15 @@ adminHeader('Epizody podcastu: ' . (string)$show['title']);
             <input type="hidden" name="id" value="<?= (int)$episode['id'] ?>">
             <input type="hidden" name="show_id" value="<?= (int)$showId ?>">
             <input type="hidden" name="redirect" value="<?= h($currentListUrl) ?>">
-            <button type="submit" class="btn btn-danger"
-                    data-confirm="Smazat epizodu?">Smazat</button>
+            <input type="hidden" name="podcast_review_<?= (int)$episode['id'] ?>" value="<?= h(podcastRemovalReview($episode)) ?>">
+            <fieldset>
+              <legend>Koš: <?= h((string)$episode['title']) ?></legend>
+              <label for="podcast-remove-<?= (int)$episode['id'] ?>">
+                <input type="checkbox" id="podcast-remove-<?= (int)$episode['id'] ?>" name="confirm_podcast_delete_<?= (int)$episode['id'] ?>" value="1" required>
+                Potvrzuji přesun epizody do koše
+              </label>
+              <button type="submit" class="btn btn-danger">Přesunout do koše<span class="sr-only">: <?= h((string)$episode['title']) ?></span></button>
+            </fieldset>
           </form>
         </td>
       </tr>

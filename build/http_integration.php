@@ -2448,6 +2448,84 @@ try {
     }
     httpIntegrationPrintResult('podcast_admin_validation_http', $podcastAdminValidationIssues, $failures);
 
+    $podcastLifecycleIssues = [];
+    $podcastCatalogQuery = '?q=HTTP+podcast&kategorie=HTTP+technologie';
+    $podcastPath = BASE_URL . '/podcast/' . $podcastEpisodeValidationShowSlug;
+    $podcastDetail = $podcastPath . '/http-externi-epizoda';
+    $podcastContextQuery = $podcastCatalogQuery . '&sezona=1';
+    $podcastFilteredShow = fetchUrl($baseUrl . $podcastPath . $podcastContextQuery, '', 0);
+    $podcastFilteredDetail = fetchUrl($baseUrl . $podcastDetail . $podcastContextQuery . '&strana=2&prehled=3&token=discard-me', '', 0);
+    if (!str_contains($podcastDiscoveryResponse['body'], 'href="' . h($podcastPath . $podcastCatalogQuery) . '"')
+        || !str_contains($podcastFilteredShow['body'], 'href="' . h($podcastDetail . $podcastContextQuery) . '"')
+        || !str_contains($podcastFilteredDetail['body'], 'href="' . h($podcastPath . $podcastCatalogQuery . '&prehled=3&sezona=1&strana=2') . '"')
+        || !str_contains($podcastFilteredDetail['body'], 'href="' . h(BASE_URL . '/podcast/index.php' . $podcastCatalogQuery . '&strana=3') . '"')
+        || !str_contains($podcastFilteredDetail['body'], 'href="#podcast-episode-transcript"')
+        || !str_contains($podcastFilteredDetail['body'], 'id="podcast-episode-transcript" tabindex="-1"')
+        || str_contains($podcastFilteredDetail['body'], 'HTTP epizoda druhé sezóny')
+        || str_contains($podcastFilteredDetail['body'], 'discard-me')) {
+        $podcastLifecycleIssues[] = 'návrat do katalogu, sezóna, přepis nebo výběr povolených parametrů';
+    }
+    $podcastAdminBase = $baseUrl . BASE_URL . '/admin/';
+    $podcastAdminShows = $podcastAdminBase . 'podcast_shows.php?q=HTTP+podcast+pro+validaci';
+    foreach (['podcast_shows.php?', 'podcast.php?show_id=' . $podcastEpisodeValidationShowId . '&'] as $listing) {
+        $response = fetchUrl($podcastAdminBase . $listing . 'q[]=text&status[]=draft', $adminSession['cookie'], 0);
+        if (httpIntegrationStatusCode($response) !== 200 || !str_contains($response['body'], 'name="status"')) {
+            $podcastLifecycleIssues[] = 'neplatný tvar parametrů nesmí přerušit načtení přehledu: ' . $listing;
+        }
+    }
+    $podcastShowList = fetchUrl($podcastAdminShows, $adminSession['cookie'], 0);
+    $podcastPost = static function (string $endpoint, array $fields) use ($podcastAdminBase, $adminSession, $podcastShowList): array {
+        return postUrl($podcastAdminBase . $endpoint, [
+            'csrf_token' => extractHiddenInputValue($podcastShowList['body'], 'csrf_token'),
+        ] + $fields, $adminSession['cookie'], 0);
+    };
+    $podcastReviewName = 'podcast_review_' . $podcastSecondSeasonEpisodeId;
+    $podcastDeleteFields = [
+        'id' => (string)$podcastSecondSeasonEpisodeId,
+        'show_id' => (string)$podcastEpisodeValidationShowId,
+        $podcastReviewName => extractHiddenInputValue($podcastAdminSeasonResponse['body'], $podcastReviewName),
+    ];
+    $podcastShowReviewName = 'podcast_show_review_' . $podcastEpisodeValidationShowId;
+    $podcastShowDeleteFields = [
+        'id' => (string)$podcastEpisodeValidationShowId,
+        'confirm_podcast_show_delete_' . $podcastEpisodeValidationShowId => '1',
+        $podcastShowReviewName => extractHiddenInputValue($podcastShowList['body'], $podcastShowReviewName),
+    ];
+    $podcastEpisodeGone = $pdo->prepare("SELECT deleted_at IS NOT NULL FROM cms_podcasts WHERE id = ?");
+    $podcastPost('podcast_delete.php', $podcastDeleteFields);
+    $podcastDeleteFields['confirm_podcast_delete_' . $podcastSecondSeasonEpisodeId] = '1';
+    $podcastPost('podcast_delete.php', ['show_id' => '0'] + $podcastDeleteFields);
+    $podcastEpisodeGone->execute([$podcastSecondSeasonEpisodeId]);
+    if ((int)$podcastEpisodeGone->fetchColumn() !== 0 || $podcastDeleteFields[$podcastReviewName] === ''
+        || $podcastShowDeleteFields[$podcastShowReviewName] === '') {
+        $podcastLifecycleIssues[] = 'epizodu lze smazat bez potvrzení, s jiným pořadem nebo chybí podklad kontroly';
+    }
+    $podcastPost('podcast_delete.php', $podcastDeleteFields);
+    $podcastPost('podcast_show_delete.php', $podcastShowDeleteFields);
+    $podcastFreshList = fetchUrl($podcastAdminShows, $adminSession['cookie'], 0);
+    $podcastFreshReview = extractHiddenInputValue($podcastFreshList['body'], $podcastShowReviewName);
+    if ($podcastFreshReview === '' || $podcastFreshReview === $podcastShowDeleteFields[$podcastShowReviewName]
+        || !str_contains($podcastFreshList['body'], 'počet: 1)')) {
+        $podcastLifecycleIssues[] = 'po přesunu epizody musí pořad vyžadovat nové potvrzení s aktuálním počtem';
+    }
+    $podcastShowDeleteFields[$podcastShowReviewName] = $podcastFreshReview;
+    $podcastPost('podcast_show_delete.php', $podcastShowDeleteFields);
+    $podcastRestoreFields = ['action' => 'restore', 'module' => 'podcasts', 'id' => (string)$podcastSecondSeasonEpisodeId];
+    $podcastPost('trash.php', $podcastRestoreFields);
+    $podcastEpisodeGone->execute([$podcastFeedEpisodeId]);
+    if ((int)$podcastEpisodeGone->fetchColumn() !== 0
+        || httpIntegrationStatusCode(fetchUrl($baseUrl . $podcastDetail, '', 0)) !== 404
+        || httpIntegrationStatusCode(fetchUrl($baseUrl . BASE_URL . '/podcast/feed.php?slug=' . $podcastEpisodeValidationShowSlug, '', 0)) !== 404) {
+        $podcastLifecycleIssues[] = 'pořad v koši nezachoval stav epizod nebo zůstal veřejný';
+    }
+    $podcastPost('trash.php', ['action' => 'restore', 'module' => 'podcast_shows', 'id' => (string)$podcastEpisodeValidationShowId]);
+    $podcastEpisodeGone->execute([$podcastSecondSeasonEpisodeId]);
+    if ((int)$podcastEpisodeGone->fetchColumn() !== 1
+        || httpIntegrationStatusCode(fetchUrl($baseUrl . $podcastDetail, '', 0)) !== 200) {
+        $podcastLifecycleIssues[] = 'obnova pořadu neoddělila samostatně smazanou epizodu';
+    }
+    httpIntegrationPrintResult('podcast_lifecycle_http', $podcastLifecycleIssues, $failures);
+
     $stateChangingGetEndpointIssues = [];
     $stateChangingGetEndpointUrls = [
         '/public_logout.php' => 'public_logout.php',

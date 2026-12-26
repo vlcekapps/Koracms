@@ -1043,7 +1043,7 @@ function mediaUsageSearchDefinitions(): array
             'table' => 'cms_podcasts',
             'id_column' => 'id',
             'title_sql' => "COALESCE(NULLIF(title,''), CONCAT('Epizoda podcastu #', id))",
-            'columns' => ['description', 'subtitle'],
+            'columns' => ['description', 'subtitle', 'transcript'],
             'label' => 'Epizoda podcastu',
             'admin_path' => static fn (array $row): string => BASE_URL . '/admin/podcast_form.php?id=' . (int)$row['id'],
         ],

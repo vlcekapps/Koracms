@@ -331,6 +331,8 @@ Po aktualizaci kódu spusťte `migrate.php` nad zálohovanou databází. Původn
 
 Klient V3 posílá `package_id`, aktuální `version_code`, `sdk_int`, kanál `stable` nebo `beta`, primární ABI zařízení a volitelný `rollout_bucket` 0–99. Aplikace si bucket náhodně vytvoří jednou a uchová jej lokálně; server z něj nedokáže odvodit identitu zařízení. Beta klient může obdržet beta i stabilní vydání, stable klient pouze stabilní. Vydání bez důvěryhodných ABI metadat se přes V3 nenabídne odhadem.
 
+**Podcasty:** Při procházení pořadů se zachová hledání, kategorie, sezóna i stránka výpisu. Z detailu lze přejít přímo k dostupnému přepisu. Obnova pořadu zachová samostatně odstraněné epizody v koši. Při přenosu starších záloh bez stavu koše je nutné zkontrolovat koncepty; viz [příručka](docs/admin-guide.md) a [příloha ACR](docs/accessibility/modules/podcasts.md).
+
 Modul **Události** podporuje spravované typy akcí s veřejnou adresou `/events/typ/{slug}`, popisem a SEO poli. Událost lze volitelně navázat na veřejné místo z modulu **Zajímavá místa** a detail pak zobrazí kartu místa, odkaz na detail i mapu, pokud jsou dostupné. Při vytváření nové události lze jednorázově vygenerovat opakované denní, týdenní nebo měsíční termíny; CMS z nich vytvoří samostatné události se společnou skupinou opakování, takže pozdější úprava jednoho termínu se automaticky nepropíše do ostatních.
 
 Měsíční akce připadne v kratším měsíci na jeho poslední den, v dalším se vrátí k původnímu dni. Před smazáním typu zkontrolujete i akce v koši. Po přenosu starších dat bez informace o smazání zkontrolujte skryté koncepty. Podrobnosti najdete v [příručce Událostí](docs/admin-guide.md#události--typy-místa-a-opakované-termíny) a [příloze přístupnosti](docs/accessibility/modules/events.md).

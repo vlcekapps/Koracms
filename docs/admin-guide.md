@@ -434,6 +434,14 @@ Tyto rozměry odpovídají požadavkům Apple Podcasts a dalších katalogů.
 
 ## Podcasty – viditelnost, historie a veřejný výstup
 
+Při otevření epizody ze sezóny zůstanou předchozí a další díl v této sezóně. Návrat na pořad zachová sezónu i stránku epizod. Odkaz na katalog vrátí také hledaný výraz, kategorii a stránku katalogu. Vyplníte-li přepis, bude k němu u přehrávače přímý odkaz. Zkontrolujte, že přepis skutečně zachycuje obsah audia. Knihovna médií počítá i soubory použité pouze v přepisu epizody.
+
+Při úpravě publikované položky bez práva schvalovat zvolte čekání na schválení nebo koncept. Uložením přestane být položka veřejná, u pořadu to platí i pro všechny jeho epizody. Po chybě znovu vyberte případný soubor a znovu potvrďte jeho případné odstranění. Při výměně či trvalém odstranění se smaže jen soubor nepoužívaný jiným záznamem, včetně koše.
+
+Přesun pořadu do koše skryje celý pořad včetně RSS. Před potvrzením zkontrolujte počet epizod mimo koš. Změní-li se jejich seznam, zkontrolujte ho a potvrďte znovu. Obnovte nejprve pořad; epizody přesunuté do koše samostatně se obnovují jednotlivě. U pořadů smazaných starší verzí mohly být označeny jako smazané všechny epizody. Trvalé smazání pořadu odstraní také epizody v koši.
+
+**JSON přenos:** Importujte pořad spolu s epizodami a vazbami. Existující místní ID nejsou cílem doplnění z jiné instalace. Zkontrolujte souhrn přidaných a přeskočených řádků a vynechaných souborů. JSON neobsahuje binární soubory. Starší export nerozlišující koš obnoví publikované záznamy jako koncepty; po kontrole u pořadu zapněte i viditelnost a ověřte RSS.
+
 U uloženého podcastového pořadu lze přes odkaz `Spravovat platformy` přidat jeho bezpečné veřejné adresy na Spotify, Apple Podcasts, YouTube Music a dalších službách. Volba `Jiná platforma` vyžaduje vlastní viditelný název; každá adresa musí používat `http://` nebo `https://`. Odkazy se na veřejném detailu zobrazí jako pojmenovaná navigace a při exportu/importu zůstávají svázané s pořadem.
 
 Číslo sezóny u epizody je volitelné. Jakmile pořad obsahuje veřejné epizody s číslem sezóny, jeho veřejná stránka nabídne filtr `Všechny epizody` a jednotlivé sezóny. Detail epizody současně nabídne předchozí a další veřejnou epizodu podle sezóny, čísla epizody a data publikování; koncepty ani budoucí epizody se v této navigaci neobjeví.

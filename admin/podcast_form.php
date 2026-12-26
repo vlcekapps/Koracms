@@ -37,7 +37,7 @@ if ($id !== null) {
         "SELECT p.*, s.slug AS show_slug, s.title AS show_title, s.cover_image AS show_cover_image
          FROM cms_podcasts p
          INNER JOIN cms_podcast_shows s ON s.id = p.show_id
-         WHERE p.id = ?"
+         WHERE p.id = ? AND p.deleted_at IS NULL AND s.deleted_at IS NULL"
     );
     $stmt->execute([$id]);
     $existing = $stmt->fetch();
@@ -46,9 +46,7 @@ if ($id !== null) {
         exit;
     }
     $episode = array_merge($episode, $existing);
-    if ($showId === null) {
-        $showId = (int)$episode['show_id'];
-    }
+    $showId = (int)$episode['show_id'];
 }
 
 if ($showId === null) {
@@ -56,7 +54,7 @@ if ($showId === null) {
     exit;
 }
 
-$showStmt = $pdo->prepare("SELECT * FROM cms_podcast_shows WHERE id = ?");
+$showStmt = $pdo->prepare("SELECT * FROM cms_podcast_shows WHERE id = ? AND deleted_at IS NULL");
 $showStmt->execute([$showId]);
 $show = $showStmt->fetch() ?: null;
 if (!$show) {
@@ -232,8 +230,8 @@ adminHeader($id !== null ? 'Upravit epizodu podcastu' : 'Nová epizoda podcastu'
     <?php endif; ?>
     <?php if ((string)$episode['audio_file'] !== ''): ?>
       <div class="admin-field-row">
-        <label for="audio_file_delete" class="admin-checkbox-label">
-          <input type="checkbox" id="audio_file_delete" name="audio_file_delete" value="1"<?= !empty($episode['audio_file_delete']) ? ' checked' : '' ?>>
+        <label for="confirm_audio_file_delete" class="admin-checkbox-label">
+          <input type="checkbox" id="confirm_audio_file_delete" name="confirm_audio_file_delete" value="1">
           Odebrat stávající audio soubor
         </label>
       </div>
@@ -279,8 +277,8 @@ adminHeader($id !== null ? 'Upravit epizodu podcastu' : 'Nová epizoda podcastu'
     <?php adminRenderFieldError('image_file', $err, $fieldErrorMap, $fieldErrorMessages['image_file']); ?>
     <?php if ((string)$episode['image_file'] !== ''): ?>
       <div class="admin-field-row">
-        <label for="image_file_delete" class="admin-checkbox-label">
-          <input type="checkbox" id="image_file_delete" name="image_file_delete" value="1"<?= !empty($episode['image_file_delete']) ? ' checked' : '' ?>>
+        <label for="confirm_image_file_delete" class="admin-checkbox-label">
+          <input type="checkbox" id="confirm_image_file_delete" name="confirm_image_file_delete" value="1">
           Odebrat stávající obrázek epizody
         </label>
       </div>
@@ -305,13 +303,17 @@ adminHeader($id !== null ? 'Upravit epizodu podcastu' : 'Nová epizoda podcastu'
 
   <fieldset class="admin-fieldset-card admin-action-row">
     <legend>Stav publikace</legend>
+    <?php $needsReview = !currentUserHasCapability('content_approve_shared') && ($episode['status'] ?? '') === 'published'; ?>
+    <?php if ($needsReview && $id !== null): ?>
+      <p id="podcast-review-help">Po uložení nebude epizoda na webu ani v RSS až do nového schválení.</p>
+    <?php endif; ?>
     <label for="article_status">Stav</label>
-    <select id="article_status" name="article_status">
+    <select id="article_status" name="article_status"<?= $needsReview && $id !== null ? ' aria-describedby="podcast-review-help"' : '' ?>>
       <option value="draft"<?= ($episode['status'] ?? '') === 'draft' ? ' selected' : '' ?>>Koncept</option>
       <?php if (currentUserHasCapability('content_approve_shared')): ?>
         <option value="published"<?= ($episode['status'] ?? 'published') === 'published' ? ' selected' : '' ?>>Publikováno</option>
       <?php endif; ?>
-      <option value="pending"<?= ($episode['status'] ?? '') === 'pending' ? ' selected' : '' ?>>Čeká na schválení</option>
+      <option value="pending"<?= $needsReview || ($episode['status'] ?? '') === 'pending' ? ' selected' : '' ?>>Čeká na schválení</option>
     </select>
   </fieldset>
 

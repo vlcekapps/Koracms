@@ -1,5 +1,22 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Podcasty, 2026-12-26
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-274 | P1 | Export ztrácel příznak koše. | Přenos deleted_at, kontrola dat a koncepty u starších zveřejněných záznamů bez příznaku. |
+| RC2-275 | P1 | Při kolizi ID mohly cizí epizody a metadata doplnit místní pořad. | Vazby jen v rámci skutečně vložených rodičů, kontrola duplicit, osiřelých vazeb a názvů souborů. Knihovna nově počítá i použití média pouze v přepisu. |
+| RC2-276 | P1 | Editor mohl měnit epizodu v jiném pořadu nebo zachovat publikaci bez práva schválení. | Kontrola vlastníka, koše a schvalování v obou editorech. |
+| RC2-277 | P1 | Předčasné smazání obalu a nechtěná obnova souhlasu s odstraněním. | Transakce, návrat změn při chybě a mazání až po kontrole ostatních použití. |
+| RC2-278 | P1 | Obnova pořadu nevrátila dříve aktivní epizody. | Stav epizod je nezávislý na koši pořadu, kontrola rodiče při obnově. |
+| RC2-279 | P2 | Nepřesný počet epizod a jen klientské potvrzení. | Aktuální počet, potvrzení na serveru a porovnání množiny epizod. |
+| RC2-280 | P2 | Trvalé odstranění ponechávalo soubory a přesměrování. | Odstranění cílů a úklid nesdílených souborů po dokončení transakce. |
+| RC2-281 | P2 | Ztráta filtrů, přeskakování mezi sezónami a chyba při neplatném tvaru admin filtrů. | Přenos povolených parametrů mezi katalogem, pořadem a dílem. Admin přehledy ignorují netextové filtry. |
+| RC2-282 | P2 | Obtížně rozlišitelné odkazy a dlouhá cesta k přepisu. | Kontextové názvy a odkaz na nadpis existujícího přepisu. |
+| RC2-283 | P2 | Sousední díly načítaly celé přepisy a opakovaně dohledávaly pořad. | Výběr jen navigačních polí a společný dotaz na viditelnost. |
+
+Důkazy a ruční scénáře: [Podcasty v ACR](accessibility/modules/podcasts.md). Beze změny schématu.
+
 ## Události a Místa, 2026-12-26
 
 | ID | Priorita | Nález | Oprava |

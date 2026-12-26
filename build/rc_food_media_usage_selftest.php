@@ -168,7 +168,11 @@ function removeFixtureTree(string $root): void
 }
 
 $GLOBALS['foodMediaChecks'] = 0;
-$GLOBALS['foodMediaRoot'] = str_replace('\\', '/', sys_get_temp_dir()) . '/kora_rc_food_media_' . bin2hex(random_bytes(12));
+$tempDirectory = realpath(sys_get_temp_dir());
+if ($tempDirectory === false) {
+    throw new RuntimeException('Cannot resolve the temporary directory');
+}
+$GLOBALS['foodMediaRoot'] = str_replace('\\', '/', $tempDirectory) . '/kora_rc_food_media_' . bin2hex(random_bytes(12));
 $GLOBALS['foodMediaFiles'] = [];
 $GLOBALS['foodMediaModuleEnabled'] = false;
 $exitCode = 0;
@@ -255,6 +259,16 @@ try {
         same(isset($_SESSION['media_library_flash']['error']), false, 'Detached deletion has no false usage error');
         same($GLOBALS['foodMediaLogs'], [], 'Detached deletion succeeds without filesystem failures');
     }
+
+    $pdo->exec('CREATE TABLE cms_podcasts (id INTEGER PRIMARY KEY, title TEXT, description TEXT, subtitle TEXT, transcript TEXT)');
+    $pdo->prepare("INSERT INTO cms_podcasts VALUES (24, 'Transcript only', '', '', ?)")
+        ->execute(['<img src="/uploads/media/diagram.png" alt="Diagram">']);
+    $namespace = requestNamespace();
+    $find = $namespace . '\\mediaFindUsages';
+    $transcriptMedia = ['id' => 998, 'filename' => 'diagram.png'];
+    same($find($transcriptMedia)[0]['admin_url'] ?? '', '/fixture/admin/podcast_form.php?id=24', 'Podcast transcript protects media');
+    $has = $namespace . '\\mediaHasUsage';
+    same($has($transcriptMedia), true, 'Transcript-only media is not unused');
 
     $pdo->exec("INSERT INTO cms_appmarket_apps VALUES (1, 'Existing structural usage', 999)");
     $namespace = requestNamespace();

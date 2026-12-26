@@ -310,7 +310,7 @@ function newSeries(): void
 }
 
 try {
-    foreach (['slugify', 'eventSlug', 'eventTypeSlug', 'uniqueEventSlug', 'eventRevisionSnapshot', 'publicPathReserved', 'presentationStoredImageFilename',
+    foreach (['slugify', 'eventSlug', 'eventTypeSlug', 'uniqueEventSlug', 'eventRevisionSnapshot', 'publicPathReserved', 'presentationStoredFilename', 'presentationStoredImageFilename',
         'eventPublicRequestPath', 'eventPublicPath', 'eventPublicUrl', 'eventPreviewPath', 'appendUrlQuery',
         'eventTypeRequestPath', 'eventTypePath', 'eventTypeUrl', 'loadEventTypes', 'eventIcsFilename',
         'normalizePlainText', 'eventExcerpt', 'eventImageUrl', 'hydrateEventPresentation', 'isValidArticlePreviewToken',

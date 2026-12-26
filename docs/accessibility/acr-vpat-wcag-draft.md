@@ -188,6 +188,8 @@ Process evidence, 2026-07-10: a retrospective found that earlier podcast expansi
 
 ## Doplnění důkazů 2026-12-22: Kontakt
 
+RC2-274 až RC2-283: [Podcasty](modules/podcasts.md). Popisky odkazů, cíl přepisu, potvrzení dopadu a návrat k výběru pokrývá kontrola HTML a chování serveru. Poslech NVDA, reflow a kvalitu přepisů je třeba ověřit ručně. Beze změny celkového hodnocení.
+
 RC2-262 až RC2-273: [Události a Místa](modules/events.md). Oprava chyb u obou časových polí, srozumitelnější schvalování, kontrola změn typu a dopadu smazání včetně koše. Automatické důkazy nezahrnují poslech čtečky ani vizuální test při zvětšení; hodnocení produktu se nemění.
 
 RC2-253 až RC2-261: [Vývěska](modules/board.md). Výslovný rozsah, srozumitelné chyby a kontrola aktuálního dopadu smazání. Ruční průchod s odečítačem zůstává otevřený, bez zvýšení hodnocení shody.

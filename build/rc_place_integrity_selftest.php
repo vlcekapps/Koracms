@@ -62,7 +62,7 @@ try {
     if (!mkdir($root, 0700)) {
         throw new RuntimeException('Cannot create owned Places directory');
     }
-    foreach (['presentationStoredImageFilename', 'placeStoredImageFilename', 'placeStoredImagePath', 'deletePlaceImageFile', 'deleteUnusedPlaceImageFile'] as $name) {
+    foreach (['presentationStoredFilename', 'presentationStoredImageFilename', 'placeStoredImageFilename', 'placeStoredImagePath', 'deletePlaceImageFile', 'deleteUnusedPlaceImageFile'] as $name) {
         loadFunction('lib/presentation.php', $name);
     }
     foreach (['adminEditorFormFields', 'adminEditorFormFlashStore', 'adminEditorFormFlashTake'] as $name) {

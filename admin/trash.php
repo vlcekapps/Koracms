@@ -16,6 +16,7 @@ $purgeErrorModule = trim((string)($_GET['purge_module'] ?? ''));
 $purgeErrorItemId = inputInt('get', 'purge_id');
 $error = match ((string)($_GET['err'] ?? '')) {
     'confirm_purge' => 'Před trvalým smazáním potvrďte, že položku už nebude možné obnovit.',
+    'podcast_parent' => 'Nejdřív obnovte podcastový pořad. Epizoda zůstala v Koši.',
     'gallery_parent' => 'Nejdřív obnovte nadřazené album. Položka zůstala v Koši.',
     'gallery_contents' => 'Album stále obsahuje fotografie nebo podalba. Nejdřív je vyřešte v Koši. Album nebylo smazáno.',
     'invalid_action' => 'Akci se nepodařilo provést. Vyberte položku z koše znovu.',
@@ -90,8 +91,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     koraLog('warning', 'board restore notification failed', ['board_id' => $itemId, 'exception' => $exception]);
                 }
             }
-        } elseif ($action === 'restore' && in_array($module, ['gallery_albums', 'gallery_photos'], true)) {
-            $parentColumn = $module === 'gallery_albums' ? 'parent_id' : 'album_id';
+        } elseif ($action === 'restore' && in_array($module, ['gallery_albums', 'gallery_photos', 'podcasts'], true)) {
+            $parentColumn = match ($module) {
+                'podcasts' => 'show_id',
+                'gallery_albums' => 'parent_id',
+                default => 'album_id',
+            };
+            $parentTable = $module === 'podcasts' ? 'cms_podcast_shows' : 'cms_gallery_albums';
             try {
                 $pdo->beginTransaction();
                 $entry = $pdo->prepare("SELECT {$parentColumn} AS parent_id FROM {$cfg['table']} WHERE id = ? AND deleted_at IS NOT NULL FOR UPDATE");
@@ -100,11 +106,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if (!$row) {
                     $pdo->rollBack();
                 } else {
-                    $parent = $pdo->prepare('SELECT id FROM cms_gallery_albums WHERE id = ? AND deleted_at IS NULL FOR UPDATE');
+                    $parent = $pdo->prepare("SELECT id FROM {$parentTable} WHERE id = ? AND deleted_at IS NULL FOR UPDATE");
                     $parent->execute([$row['parent_id']]);
-                    if ($row['parent_id'] !== null && $parent->fetchColumn() === false) {
+                    if (($module === 'podcasts' || $row['parent_id'] !== null) && $parent->fetchColumn() === false) {
                         $pdo->rollBack();
-                        $redirectQuery = 'err=gallery_parent';
+                        $redirectQuery = $module === 'podcasts' ? 'err=podcast_parent' : 'err=gallery_parent';
                     } else {
                         $pdo->prepare("UPDATE {$cfg['table']} SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL")->execute([$itemId]);
                         $pdo->commit();
@@ -116,7 +122,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
                 }
-                koraLog('warning', 'gallery restore failed', ['exception' => $exception, 'id' => $itemId]);
+                koraLog('warning', 'Child item restore failed', ['exception' => $exception, 'id' => $itemId]);
             }
         } elseif ($action === 'restore') {
             $restoreStmt = $pdo->prepare("UPDATE {$cfg['table']} SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL");
@@ -143,6 +149,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $purgedBoardFiles = [];
                 $purgedDownload = [];
                 $purgedGalleryFile = '';
+                $podcastFiles = [];
                 try {
                     if ($genericPurge) {
                         $pdo->beginTransaction();
@@ -305,13 +312,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $pdo->prepare("DELETE FROM cms_food_sections WHERE card_id = ?")->execute([$itemId]);
                         $pdo->prepare("DELETE FROM cms_revisions WHERE entity_type = 'food' AND entity_id = ?")->execute([$itemId]);
                     } elseif ($module === 'podcasts') {
+                        $episode = $pdo->prepare("SELECT p.id, p.slug, p.audio_file, p.image_file, s.slug AS show_slug
+                            FROM cms_podcasts p LEFT JOIN cms_podcast_shows s ON s.id = p.show_id WHERE p.id = ?");
+                        $episode->execute([$itemId]);
+                        if ($removed = $episode->fetch()) {
+                            $podcastFiles[] = ['audio_file' => $removed['audio_file'], 'image_file' => $removed['image_file']];
+                            if (!empty($removed['show_slug'])) {
+                                deleteRedirectsTargetingPath($pdo, podcastEpisodePublicPath($removed), true);
+                            }
+                        }
                         $pdo->prepare("DELETE FROM cms_podcast_chapters WHERE episode_id = ?")->execute([$itemId]);
                         $pdo->prepare("DELETE FROM cms_podcast_people WHERE episode_id = ?")->execute([$itemId]);
                         $pdo->prepare("DELETE FROM cms_revisions WHERE entity_type = 'podcast_episode' AND entity_id = ?")->execute([$itemId]);
                     } elseif ($module === 'podcast_shows') {
-                        $episodeIdsStmt = $pdo->prepare("SELECT id FROM cms_podcasts WHERE show_id = ?");
+                        $showStmt = $pdo->prepare("SELECT id, slug, cover_image FROM cms_podcast_shows WHERE id = ?");
+                        $showStmt->execute([$itemId]);
+                        $removedShow = $showStmt->fetch();
+                        $podcastFiles[] = ['cover_image' => $removedShow['cover_image']];
+                        deleteRedirectsTargetingPath($pdo, podcastShowPublicPath($removedShow), true);
+                        $episodeIdsStmt = $pdo->prepare("SELECT id, slug, audio_file, image_file FROM cms_podcasts WHERE show_id = ? FOR UPDATE");
                         $episodeIdsStmt->execute([$itemId]);
-                        $podcastEpisodeIds = array_map('intval', array_column($episodeIdsStmt->fetchAll(), 'id'));
+                        $podcastEpisodeIds = [];
+                        foreach ($episodeIdsStmt->fetchAll() as $removed) {
+                            $podcastEpisodeIds[] = (int)$removed['id'];
+                            $podcastFiles[] = ['audio_file' => $removed['audio_file'], 'image_file' => $removed['image_file']];
+                            $removed['show_slug'] = $removedShow['slug'];
+                            deleteRedirectsTargetingPath($pdo, podcastEpisodePublicPath($removed), true);
+                        }
                         if ($podcastEpisodeIds !== []) {
                             $chapterPlaceholders = implode(',', array_fill(0, count($podcastEpisodeIds), '?'));
                             $pdo->prepare("DELETE FROM cms_podcast_chapters WHERE episode_id IN ({$chapterPlaceholders})")->execute($podcastEpisodeIds);
@@ -370,6 +397,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
                         logAction('trash_purge', "module={$module} id={$itemId}");
                         $pdo->commit();
+                        foreach ($podcastFiles as $files) {
+                            foreach ($files as $field => $filename) {
+                                deleteUnusedPodcastFile($pdo, $field, (string)$filename);
+                            }
+                        }
                         if ($module === 'events') {
                             deleteUnusedEventImageFile($pdo, $purgedEventImageFile);
                         } elseif ($module === 'board') {
@@ -479,6 +511,8 @@ adminHeader('Koš');
             'downloads' => 'Odstraní se také nesdílený místní soubor a obrázek položky.',
             'board' => 'Odstraní se také evidence zveřejnění a nesdílené soubory dokumentu.',
             'gallery_albums' => 'Obnova vrátí jen album, ne jeho obsah. Trvale smazat lze pouze prázdné album.',
+            'podcast_shows' => 'Trvalým smazáním pořadu odstraníte i všechny epizody včetně těch v koši, kapitoly, osoby, odkazy, revize a nesdílené soubory.',
+            'podcasts' => 'Nejdřív obnovte pořad. Trvalé smazání epizody odstraní kapitoly, osoby, revize a nesdílené soubory.',
             'gallery_photos' => 'Před obnovou fotografie obnovte její album. Trvalé smazání odstraní i nesdílený originál a náhled.',
             default => '',
         };

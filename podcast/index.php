@@ -22,8 +22,8 @@ $categories = array_values(array_filter(array_map(
     static fn (mixed $category): string => normalizePodcastCategoryFilter((string)$category),
     $categoryStmt->fetchAll(PDO::FETCH_COLUMN)
 )));
-$query = normalizePodcastDiscoveryQuery((string)($_GET['q'] ?? ''));
-$requestedCategory = normalizePodcastCategoryFilter((string)($_GET['kategorie'] ?? ''));
+$query = normalizePodcastDiscoveryQuery(is_string($_GET['q'] ?? null) ? $_GET['q'] : '');
+$requestedCategory = normalizePodcastCategoryFilter(is_string($_GET['kategorie'] ?? null) ? $_GET['kategorie'] : '');
 $categoryFilter = in_array($requestedCategory, $categories, true) ? $requestedCategory : '';
 $whereParts = [podcastShowPublicVisibilitySql('s')];
 $params = [];
@@ -83,6 +83,7 @@ renderPublicPage([
     'view' => 'modules/podcast-index',
     'view_data' => [
         'shows' => $shows,
+        'indexQuery' => $pagerQuery + ($page > 1 ? ['prehled' => $page] : []),
         'pagerHtml' => $pagerHtml,
         'resultCount' => $totalShows,
         'query' => $query,

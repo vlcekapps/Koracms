@@ -3,6 +3,7 @@
 require_once __DIR__ . '/layout.php';
 requireCapability('content_manage_shared', 'Přístup odepřen. Pro správu podcastů nemáte potřebné oprávnění.');
 requireModuleEnabled('podcast');
+requireHttpMethods(['POST']);
 verifyCsrf();
 
 $pdo = db_connect();
@@ -22,8 +23,8 @@ $seasonNum = !empty($_POST['season_num']) ? max(1, (int)$_POST['season_num']) : 
 $episodeType = normalizePodcastEpisodeType((string)($_POST['episode_type'] ?? 'full'));
 $explicitMode = normalizePodcastEpisodeExplicitMode((string)($_POST['explicit_mode'] ?? 'inherit'));
 $blockFromFeed = isset($_POST['block_from_feed']) ? 1 : 0;
-$deleteAudioFile = isset($_POST['audio_file_delete']);
-$deleteImageFile = isset($_POST['image_file_delete']);
+$deleteAudioFile = ($_POST['confirm_audio_file_delete'] ?? null) === '1';
+$deleteImageFile = ($_POST['confirm_image_file_delete'] ?? null) === '1';
 $backUrl = internalRedirectTarget(
     (string)($_POST['redirect'] ?? ''),
     BASE_URL . '/admin/podcast.php?show_id=' . (int)($showId ?? 0)
@@ -42,7 +43,7 @@ if ($showId === null || $showId < 1) {
 
 $redirectBase = BASE_URL . '/admin/podcast_form.php';
 $redirectWithError = static function (string $errorCode) use ($redirectBase, $id, $showId, $backUrl): void {
-    adminEditorFormFlashStore('podcast', $id, $_POST, $showId);
+    adminEditorFormFlashStore('podcast', $id, array_diff_key($_POST, ['confirm_audio_file_delete' => true, 'confirm_image_file_delete' => true]), $showId);
     $query = '?show_id=' . $showId . '&err=' . rawurlencode($errorCode);
     if ($id !== null) {
         $query .= '&id=' . $id;
@@ -56,7 +57,7 @@ if ($title === '') {
     $redirectWithError('required');
 }
 
-$showStmt = $pdo->prepare("SELECT * FROM cms_podcast_shows WHERE id = ?");
+$showStmt = $pdo->prepare("SELECT * FROM cms_podcast_shows WHERE id = ? AND deleted_at IS NULL");
 $showStmt->execute([$showId]);
 $show = $showStmt->fetch() ?: null;
 if (!$show) {
@@ -75,7 +76,7 @@ if ($id !== null) {
     $existingStmt = $pdo->prepare("SELECT * FROM cms_podcasts WHERE id = ? AND deleted_at IS NULL");
     $existingStmt->execute([$id]);
     $existingRow = $existingStmt->fetch();
-    if (!$existingRow) {
+    if (!$existingRow || (int)$existingRow['show_id'] !== $showId) {
         header('Location: ' . $backUrl);
         exit;
     }
@@ -154,13 +155,26 @@ if ($audioFilename !== '') {
 $notifyPending = false;
 try {
     $pdo->beginTransaction();
+    $lock = $pdo->prepare("SELECT * FROM cms_podcast_shows WHERE id = ? AND deleted_at IS NULL FOR UPDATE");
+    $lock->execute([$showId]);
+    $lockedShow = $lock->fetch();
+    if (!$lockedShow || $lockedShow['slug'] !== $show['slug']) {
+        throw new RuntimeException('Pořad byl mezitím změněn.');
+    }
+    if ($id !== null) {
+        $lock = $pdo->prepare("SELECT * FROM cms_podcasts WHERE id = ? AND show_id = ? AND deleted_at IS NULL FOR UPDATE");
+        $lock->execute([$id, $showId]);
+        if ($lock->fetch() !== $oldData) {
+            throw new RuntimeException('Epizoda byla mezitím změněna.');
+        }
+    }
     if ($id !== null) {
         $requestedStatus = trim($_POST['article_status'] ?? '');
         if (!in_array($requestedStatus, ['draft', 'pending', 'published'], true)) {
             $requestedStatus = $oldData['status'] ?? 'published';
         }
         if ($requestedStatus === 'published' && !currentUserHasCapability('content_approve_shared')) {
-            $requestedStatus = (($oldData['status'] ?? '') === 'published') ? 'published' : 'pending';
+            $requestedStatus = 'pending';
         }
 
         saveRevision(
@@ -185,7 +199,8 @@ try {
                 'block_from_feed' => $blockFromFeed,
                 'publish_at' => $publishAt,
                 'status' => $requestedStatus,
-            ])
+            ]),
+            true
         );
 
         // Při první publikaci aktualizovat created_at
@@ -228,7 +243,8 @@ try {
         upsertPathRedirect($pdo, $oldPath, podcastEpisodePublicPath([
             'show_slug' => (string)$show['slug'],
             'slug' => $uniqueSlug,
-        ]));
+        ]), 301, true);
+        $notifyPending = $requestedStatus === 'pending' && ($oldData['status'] ?? '') !== 'pending';
         logAction('podcast_edit', "id={$id} show_id={$showId} slug={$uniqueSlug}");
     } else {
         $requestedStatus = trim($_POST['article_status'] ?? '');
@@ -287,14 +303,14 @@ try {
 }
 
 if ((string)$existing['audio_file'] !== '' && $existing['audio_file'] !== $audioFilename) {
-    deletePodcastAudioFile((string)$existing['audio_file']);
+    deleteUnusedPodcastFile($pdo, 'audio_file', (string)$existing['audio_file']);
 }
 if ((string)$existing['image_file'] !== '' && $existing['image_file'] !== $imageFilename) {
-    deletePodcastEpisodeImageFile((string)$existing['image_file']);
+    deleteUnusedPodcastFile($pdo, 'image_file', (string)$existing['image_file']);
 }
 
 if ($notifyPending) {
-    notifyPendingContent('Podcast', $title, '/admin/podcast.php');
+    notifyPendingContent('Podcast', $title, '/admin/podcast.php?show_id=' . $showId);
 }
 
 header('Location: ' . $backUrl);

@@ -8,7 +8,7 @@ if (!isModuleEnabled('podcast')) {
     exit;
 }
 
-$slug = podcastShowSlug(trim((string)($_GET['slug'] ?? '')));
+$slug = podcastShowSlug(is_string($_GET['slug'] ?? null) ? trim($_GET['slug']) : '');
 if ($slug === '') {
     header('Location: ' . BASE_URL . '/podcast/index.php');
     exit;
@@ -43,12 +43,7 @@ if (!$show) {
     ]);
 }
 
-$show = hydratePodcastShowPresentation($show);
-$requestPath = (string)(parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?? '');
-if (str_contains($requestPath, '/podcast/show.php')) {
-    header('Location: ' . $show['public_path']);
-    exit;
-}
+$indexQuery = podcastListingContext($_GET);
 
 $seasonsStmt = $pdo->prepare(
     "SELECT DISTINCT p.season_num
@@ -80,8 +75,17 @@ $pagination = paginate(
 );
 ['totalPages' => $pages, 'page' => $page, 'offset' => $offset, 'total' => $totalEpisodes] = $pagination;
 
+$pagerQuery = $indexQuery + ($seasonFilter !== null ? ['sezona' => $seasonFilter] : []);
+$episodeQuery = $pagerQuery + ($page > 1 ? ['strana' => $page] : []);
+$requestPath = (string)(parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?? '');
+if (str_contains($requestPath, '/podcast/show.php')) {
+    header('Location: ' . podcastShowPublicPath($show, $episodeQuery));
+    exit;
+}
+
 $episodesStmt = $pdo->prepare(
-    "SELECT p.*, s.slug AS show_slug, s.title AS show_title, s.cover_image AS show_cover_image
+    "SELECT p.*, s.slug AS show_slug, s.title AS show_title, s.cover_image AS show_cover_image,
+            s.status AS show_status, s.is_published AS show_is_published, s.deleted_at AS show_deleted_at
      FROM cms_podcasts p
      INNER JOIN cms_podcast_shows s ON s.id = p.show_id
      WHERE {$episodeWhere}
@@ -117,7 +121,7 @@ $feedUrl = siteUrl('/podcast/feed.php?slug=' . rawurlencode((string)$show['slug'
 $metaDescription = $show['description_plain'] !== ''
     ? mb_strimwidth((string)$show['description_plain'], 0, 180, '…', 'UTF-8')
     : 'Přehled epizod podcastu ' . (string)$show['title'];
-$pagerBase = $seasonFilter !== null ? '?sezona=' . $seasonFilter . '&' : '?';
+$pagerBase = $pagerQuery === [] ? '?' : '?' . http_build_query($pagerQuery) . '&';
 $pagerHtml = renderPager($page, $pages, $pagerBase, 'Stránkování epizod podcastu');
 
 renderPublicPage([
@@ -134,6 +138,9 @@ renderPublicPage([
     'view' => 'modules/podcast-show',
     'view_data' => [
         'show' => $show,
+        'indexUrl' => podcastListingBackPath($indexQuery),
+        'indexQuery' => $indexQuery,
+        'episodeQuery' => $episodeQuery,
         'episodes' => $episodes,
         'feedUrl' => $feedUrl,
         'pagerHtml' => $pagerHtml,

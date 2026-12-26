@@ -9,8 +9,8 @@ if (!isModuleEnabled('podcast')) {
 }
 
 $id = inputInt('get', 'id');
-$showSlug = podcastShowSlug(trim((string)($_GET['show'] ?? '')));
-$episodeSlug = podcastEpisodeSlug(trim((string)($_GET['slug'] ?? '')));
+$showSlug = podcastShowSlug(is_string($_GET['show'] ?? null) ? trim($_GET['show']) : '');
+$episodeSlug = podcastEpisodeSlug(is_string($_GET['slug'] ?? null) ? trim($_GET['slug']) : '');
 
 if ($id === null && ($showSlug === '' || $episodeSlug === '')) {
     header('Location: ' . BASE_URL . '/podcast/index.php');
@@ -29,7 +29,7 @@ if ($showSlug !== '' && $episodeSlug !== '') {
                 s.owner_name AS show_owner_name, s.owner_email AS show_owner_email,
                 s.explicit_mode AS show_explicit_mode, s.show_type AS show_show_type,
                 s.feed_complete AS show_feed_complete, s.feed_episode_limit AS show_feed_episode_limit,
-                s.status AS show_status, s.is_published AS show_is_published
+                s.status AS show_status, s.is_published AS show_is_published, s.deleted_at AS show_deleted_at
          FROM cms_podcasts p
          INNER JOIN cms_podcast_shows s ON s.id = p.show_id
          WHERE s.slug = ?
@@ -47,7 +47,7 @@ if ($showSlug !== '' && $episodeSlug !== '') {
                 s.owner_name AS show_owner_name, s.owner_email AS show_owner_email,
                 s.explicit_mode AS show_explicit_mode, s.show_type AS show_show_type,
                 s.feed_complete AS show_feed_complete, s.feed_episode_limit AS show_feed_episode_limit,
-                s.status AS show_status, s.is_published AS show_is_published
+                s.status AS show_status, s.is_published AS show_is_published, s.deleted_at AS show_deleted_at
          FROM cms_podcasts p
          INNER JOIN cms_podcast_shows s ON s.id = p.show_id
          WHERE p.id = ?
@@ -85,23 +85,38 @@ $peopleStmt = $pdo->prepare(
 );
 $peopleStmt->execute([(int)$episode['show_id'], (int)$episode['id']]);
 $people = $peopleStmt->fetchAll();
+$indexQuery = podcastListingContext($_GET);
+$episodeQuery = $indexQuery;
+$neighborParams = [(int)$episode['show_id']];
+$seasonSql = '';
+$season = inputInt('get', 'sezona');
+if ($season !== null && $season > 0 && $season === (int)$episode['season_num']) {
+    $episodeQuery['sezona'] = $season;
+    $seasonSql = ' AND p.season_num = ?';
+    $neighborParams[] = $season;
+}
+$originPage = inputInt('get', 'strana');
+if ($originPage !== null && $originPage > 1) {
+    $episodeQuery['strana'] = $originPage;
+}
 $neighborsStmt = $pdo->prepare(
-    "SELECT p.*, s.slug AS show_slug, s.title AS show_title, s.cover_image AS show_cover_image
+    "SELECT p.id, p.slug, p.title, s.slug AS show_slug
      FROM cms_podcasts p
      INNER JOIN cms_podcast_shows s ON s.id = p.show_id
-     WHERE p.show_id = ?
+     WHERE p.show_id = ?{$seasonSql}
        AND " . podcastEpisodePublicVisibilitySql('p', 's') . "
      ORDER BY COALESCE(p.season_num, 0) ASC,
               COALESCE(p.episode_num, 0) ASC,
               COALESCE(p.publish_at, p.created_at) ASC,
               p.id ASC"
 );
-$neighborsStmt->execute([(int)$episode['show_id']]);
-$orderedEpisodes = array_map(
-    static fn (array $item): array => hydratePodcastEpisodePresentation($item),
-    $neighborsStmt->fetchAll()
-);
-$episodeNeighbors = podcastEpisodeNeighbors($orderedEpisodes, (int)$episode['id']);
+$neighborsStmt->execute($neighborParams);
+$episodeNeighbors = podcastEpisodeNeighbors($neighborsStmt->fetchAll(), (int)$episode['id']);
+foreach ($episodeNeighbors as $direction => $neighbor) {
+    if ($neighbor !== null) {
+        $episodeNeighbors[$direction]['public_path'] = podcastEpisodePublicPath($neighbor, $episodeQuery);
+    }
+}
 $show = hydratePodcastShowPresentation([
     'id' => $episode['show_id'],
     'title' => $episode['show_title'],
@@ -125,7 +140,7 @@ $show = hydratePodcastShowPresentation([
 
 $requestPath = (string)(parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?? '');
 if (str_contains($requestPath, '/podcast/episode.php')) {
-    header('Location: ' . $episode['public_path']);
+    header('Location: ' . podcastEpisodePublicPath($episode, $episodeQuery));
     exit;
 }
 
@@ -152,6 +167,8 @@ renderPublicPage([
     'view' => 'modules/podcast-episode',
     'view_data' => [
         'show' => $show,
+        'indexUrl' => podcastListingBackPath($indexQuery),
+        'showBackUrl' => podcastShowPublicPath($show, $episodeQuery),
         'episode' => $episode,
         'feedUrl' => $feedUrl,
         'chapters' => $chapters,

@@ -217,6 +217,13 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 
 Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
 
+### Podcasty (RC2-274 až RC2-283)
+
+1. V katalogu vyhledejte pořad, zvolte kategorii, sezónu a epizodu. NVDA ve Firefoxu: v seznamu odkazů rozlište pořady, RSS, epizody, kapitoly a profily. Ověřte skok na nadpis přepisu a další Tab; bez přepisu odkaz nesmí být.
+2. Vraťte se na pořad a do katalogu. Zkontrolujte zachovanou stránku i výběr, také při zvětšení 200 a 400 % a šířce 320 CSS px.
+3. Na testovací kopii vyvolejte chybu editoru po potvrzení odebrání souboru. Text zůstane, potvrzení ne. Změňte v jiné kartě seznam epizod, zkontrolujte odmítnutí starého potvrzení a oznámení chyby.
+4. Přesuňte epizodu a poté pořad do koše. Obnovte pořad a ověřte, že původně smazaná epizoda čeká na vlastní obnovu. Viz [příloha](modules/podcasts.md).
+
 ### Události (RC2-262 až RC2-273)
 
 1. Bez myši ve Firefoxu s NVDA změňte typ akce, přečtěte nápovědu a přejděte na správu typů. Odkaz musí zůstat dosažitelný. Na veřejném detailu ověřte, že vypnutý typ není odkaz.

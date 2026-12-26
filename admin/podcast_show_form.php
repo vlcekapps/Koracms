@@ -27,7 +27,7 @@ $show = [
 ];
 
 if ($id !== null) {
-    $stmt = $pdo->prepare("SELECT * FROM cms_podcast_shows WHERE id = ?");
+    $stmt = $pdo->prepare("SELECT * FROM cms_podcast_shows WHERE id = ? AND deleted_at IS NULL");
     $stmt->execute([$id]);
     $existing = $stmt->fetch();
     if (!$existing) {
@@ -56,6 +56,7 @@ $formError = match ($err) {
     'owner_email' => $podcastShowOwnerEmailErrorMessage,
     'feed_limit' => 'Počet epizod v RSS feedu není použitelný. U pole Počet epizod v RSS feedu je konkrétní nápověda.',
     'cover' => 'Cover obrázek podcastu není použitelný. U pole Cover obrázek je konkrétní nápověda.',
+    'save' => 'Pořad se nepodařilo uložit. Zkontrolujte aktuální údaje a případný nový obrázek vyberte znovu.',
     default => '',
 };
 $fieldErrorMap = [
@@ -244,8 +245,8 @@ adminHeader($id !== null ? 'Upravit podcast' : 'Nový podcast');
     <?php adminRenderFieldError('cover_image', $err, $fieldErrorMap, $fieldErrorMessages['cover_image']); ?>
     <?php if ((string)$show['cover_image'] !== ''): ?>
       <div class="admin-field-row">
-        <label for="cover_image_delete" class="admin-checkbox-label">
-          <input type="checkbox" id="cover_image_delete" name="cover_image_delete" value="1"<?= !empty($show['cover_image_delete']) ? ' checked' : '' ?>>
+        <label for="confirm_cover_image_delete" class="admin-checkbox-label">
+          <input type="checkbox" id="confirm_cover_image_delete" name="confirm_cover_image_delete" value="1">
           Odebrat stávající cover obrázek
         </label>
       </div>
@@ -254,13 +255,17 @@ adminHeader($id !== null ? 'Upravit podcast' : 'Nový podcast');
 
   <fieldset class="admin-fieldset-card admin-action-row">
     <legend>Stav publikace</legend>
+    <?php $needsReview = !currentUserHasCapability('content_approve_shared') && ($show['status'] ?? '') === 'published'; ?>
+    <?php if ($needsReview && $id !== null): ?>
+      <p id="podcast-review-help">Po uložení nebude pořad ani jeho epizody na webu ani v RSS až do nového schválení.</p>
+    <?php endif; ?>
     <label for="article_status">Stav</label>
-    <select id="article_status" name="article_status">
+    <select id="article_status" name="article_status"<?= $needsReview && $id !== null ? ' aria-describedby="podcast-review-help"' : '' ?>>
       <option value="draft"<?= ($show['status'] ?? '') === 'draft' ? ' selected' : '' ?>>Koncept</option>
       <?php if (currentUserHasCapability('content_approve_shared')): ?>
         <option value="published"<?= ($show['status'] ?? 'published') === 'published' ? ' selected' : '' ?>>Publikováno</option>
       <?php endif; ?>
-      <option value="pending"<?= ($show['status'] ?? '') === 'pending' ? ' selected' : '' ?>>Čeká na schválení</option>
+      <option value="pending"<?= $needsReview || ($show['status'] ?? '') === 'pending' ? ' selected' : '' ?>>Čeká na schválení</option>
     </select>
   </fieldset>
 
