@@ -217,6 +217,13 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 
 Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
 
+### Novinky a plánování (RC2-306 až RC2-315)
+
+1. V NVDA s Firefoxem vyhledejte novinku podle autora, přejděte na druhou stránku a otevřete detail. Ověřte návrat se stejnými filtry a zrušení samotného autora.
+2. V administraci projděte tabulku po tlačítkách. Ověřte název novinky u každé akce, nikoli jen slovo Duplikovat. Naplánovaná zpráva nesmí nabízet neplatný odkaz na web.
+3. Pouze klávesnicí zadejte konec shodný se začátkem. Zkontrolujte hlášení obou polí, zachování obsahu a opravu bez ztráty textu. Zopakujte při 200 a 400 % a šířce 320 CSS px.
+4. V testovací instalaci porovnejte koncept, schválený časový plán a vypnuté zveřejnění stránky po dvou bězích cronu. V přehledu importu ověřte srozumitelnost informace o neúplných datech.
+
 ### Znalostní báze (RC2-294 až RC2-303)
 
 1. Pouze klávesnicí a s NVDA ve Firefoxu vyberte jednu ze dvou stejně nazvaných kategorií. Na druhé stránce výsledků přepněte režim, zavřete a znovu otevřete odpověď. V seznamu odkazů rozlište otázky. Vraťte se přes související detail.

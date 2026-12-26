@@ -9553,7 +9553,7 @@ function uniquePollSlug(PDO $pdo, string $candidate, ?int $excludeId = null): st
 
 function uniqueNewsSlug(PDO $pdo, string $candidate, ?int $excludeId = null): string
 {
-    $baseSlug = newsSlug($candidate);
+    $baseSlug = rtrim(substr(newsSlug($candidate), 0, 255), '-');
     if ($baseSlug === '') {
         $baseSlug = 'novinka';
     }
@@ -9567,7 +9567,7 @@ function uniqueNewsSlug(PDO $pdo, string $candidate, ?int $excludeId = null): st
         if (!$stmt->fetch()) {
             return $slug;
         }
-        $slug = $baseSlug . '-' . $suffix;
+        $slug = rtrim(substr($baseSlug, 0, 254 - strlen((string)$suffix)), '-') . '-' . $suffix;
         $suffix++;
     }
 }

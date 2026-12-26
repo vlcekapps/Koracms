@@ -23,6 +23,8 @@ Audit 2026-09-05 opravil potvrzené P1 problémy: autosave mohl zaměnit perex a
 
 ## Kontakt a zpracování zpráv, 2026-12-22
 
+RC2-306 až RC2-315: [Novinky](modules/news.md). **P2, ručně ověřit:** hlasový výstup názvů akcí a chyb časového rozsahu v NVDA, práce bez myši a přetékání filtrů při zvětšení. Automatická kontrola vazeb nenahrazuje uživatelský test.
+
 RC2-294 až RC2-303: [Znalostní báze](modules/faq.md). **P2, ručně ověřit:** NVDA a Firefox, rozlišení větví, přepínání zobrazení, návrat z detailu, chybová vazba na hlas a poznámku, nové potvrzení změněné kategorie a upozornění na schválení.
 
 RC2-284 až RC2-293: [Ke stažení](modules/downloads.md). **P2, ručně ověřit:** seznam odkazů ve čtečce u dvou verzí se stejným názvem, čtení chyby zařazení a nové potvrzení po změně vazeb. Ověřit i při 400% zvětšení.

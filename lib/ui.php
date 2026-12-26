@@ -845,7 +845,7 @@ function refreshContentLock(string $entityType, int $entityId): bool
 function validateDateTimeLocal(string $input): ?string
 {
     $input = trim($input);
-    if ($input === '') {
+    if ($input === '' || str_contains($input, "\0")) {
         return null;
     }
     $dt = \DateTimeImmutable::createFromFormat('Y-m-d\TH:i', $input);

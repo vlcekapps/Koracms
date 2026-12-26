@@ -1665,6 +1665,11 @@ Pokud `meta title` nebo `meta description` nevyplníte, veřejný detail použij
 ### Co je nové v admin workflow
 
 - Přehled `Novinky` nově umí fulltext, stavový filtr a stránkování.
+- **Před aktualizací:** zkontrolujte naplánované články, novinky a podcasty. Aby vyšly, musí mít stav Publikováno. U stránek a událostí musí být zároveň zapnutá volba Zveřejnit na webu. Datum samo neschválí ani koncept, ani obsah ve frontě. Vývěska má vlastní plánování s upozorněním.
+- Filtr Veřejné ukáže právě dostupné novinky, Naplánované budoucí. Po skončení publikace je přechodný filtr do zpracování cronem. Cron pak vymaže oba termíny a článek nebo novinku vrátí do konceptů. U stránek, událostí a vývěsky vypne zveřejnění.
+- Kopie je samostatný koncept bez časového plánu s vlastním náhledem. Autor s přístupem jen k vlastním novinkám nemůže kopírovat cizí. Při nové úpravě dosud skryté novinky bez práva schvalovat zvolte koncept nebo požádejte o nové schválení.
+- Odkaz na web vede na uloženou veřejnou verzi, i když se po chybě vrátí změněný slug do editoru. Čtenář se z detailu vrátí na původní stránku výsledků a může zrušit filtr autora nezávisle na hledání.
+- JSON přenáší termíny i stav koše, ne oprávnění k náhledu. Import nepřiřazuje místní účty podle čísla autora. U starších exportů s neúplnou informací o publikaci zkontrolujte koncepty, termíny a autorství. Přehled importu uvádí počet přeskočených záznamů, například při kolizi ID, existující historii nebo chybě data.
 - Koncepty mají vlastní filtr a v tabulce se neoznačují jako publikované. Autor bez schvalovacího oprávnění může zachovat publikovaný stav své již zveřejněné novinky; nový nebo dosud neveřejný obsah dál vyžaduje schválení.
 - Filtrovaný seznam si drží stabilní návrat i po bulk akci nebo schválení položky.
 - Revize nově zachycují nejen text, ale i `unpublish_at`, interní poznámku a SEO pole.

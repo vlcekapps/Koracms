@@ -106,6 +106,25 @@ function rcNewsIntegrityHttpChecks(PDO $pdo, string $baseUrl, array $adminSessio
             $check(str_contains($page['body'], 'role="alert"') && str_contains($page['body'], 'Zachovaný český obsah novinky')
                 && $xpath->query('//input[@name="publish_at" and @value="2026-02-01T10:00"]')->length === 1, 'News save failure lost accessible draft');
         }
+        foreach ([
+            'schedule' => ['unpublish_at' => $fields['publish_at']],
+            'title' => ['title' => str_repeat('ř', 256)],
+            'meta_title' => ['meta_title' => str_repeat('á', 161)],
+            'publish_at' => ['publish_at' => ['bad']],
+        ] as $error => $invalid) {
+            $expectError($send('news_save.php', array_replace($fields, $invalid)), $error, $id);
+            $page = $get('/admin/news_form.php?id=' . $id . '&err=' . $error);
+            $xpath = $aria($page['body']);
+            $field = $error === 'schedule' ? 'unpublish_at' : $error;
+            if ($error === 'schedule') {
+                $check($xpath->query('//*[@id="publish_at-error" and contains(.,"dřívější začátek")]')->length === 1
+                    && $xpath->query('//*[@id="unpublish_at-error" and contains(.,"pozdější konec")]')->length === 1,
+                    'News schedule lacks specific start and end corrections');
+            }
+            $check($xpath->query('//input[@id="' . $field . '" and @aria-invalid="true"]')->length === 1
+                && str_contains($page['body'], 'Zachovaný český obsah novinky') && $snapshot() === $before,
+                'News editor error lost input, field target or changed storage: ' . $error);
+        }
         $expectError($send('news_save.php', array_replace($fields, ['slug' => $prefix . '-other'])), 'slug', $id);
         $check($snapshot() === $before, 'Duplicate news slug changed storage');
         $page = $get('/admin/news_form.php?id=' . $id . '&err=slug');
@@ -138,6 +157,37 @@ function rcNewsIntegrityHttpChecks(PDO $pdo, string $baseUrl, array $adminSessio
         $check(httpIntegrationStatusCode($response) === 302 && $newId > 0
             && $read($newId)['status'] === 'draft', 'News successful draft creation failed');
 
+        $invalidId = array_replace($newFields, ['id' => 'bad', 'slug' => $prefix . '-bad-id']);
+        $expectError($send('news_save.php', $invalidId), 'missing', null);
+        $created->execute([$invalidId['slug']]);
+        $check(!$created->fetchColumn(), 'Invalid news id silently created a record');
+        $page = $aria($get('/admin/news_form.php?err=missing')['body']);
+        $check($page->query('//button[@type="submit" and @disabled and @aria-describedby="form-error"]')->length === 1,
+            'Invalid news id allowed rescue text to be resubmitted as new');
+
+        $future = "UPDATE cms_news SET status = 'published', publish_at = '2089-01-01 10:00:00' WHERE id = ?";
+        $pdo->prepare($future)->execute([$newId]);
+        $pdo->prepare("UPDATE cms_news SET status = 'published', publish_at = NULL, unpublish_at = NOW() WHERE id = ?")->execute([$id]);
+        foreach (['scheduled' => $newId, 'expired' => $id] as $filter => $expectedId) {
+            $adminList = $aria($get('/admin/news.php?q=' . $prefix . '&status=' . $filter)['body']);
+            $check($adminList->query('//tbody/tr//form[@action="news_clone.php"]//input[@name="id" and @value="' . $expectedId . '"]')->length === 1
+                && $adminList->query('//tbody/tr//form[@action="news_clone.php"]')->length === 1
+                && !$adminList->query('//tbody/tr//a[contains(.,"Zobrazit na webu")]')->length, 'Hidden news list link/filter: ' . $filter);
+            $editor = $aria($get('/admin/news_form.php?id=' . $expectedId)['body']);
+            $check(!$editor->query('//form[@action="news_save.php"]//a[contains(.,"Zobrazit na webu")]')->length,
+                'Nonpublic news had a public editor link');
+        }
+        $pdo->prepare("UPDATE cms_news SET status = 'draft', unpublish_at = NULL WHERE id = ?")->execute([$id]);
+        $pdo->prepare("UPDATE cms_news SET title = ?, publish_at = NULL WHERE id = ?")->execute([$prefix . '-100%_!', $newId]);
+        $publicPath = newsPublicPath($read($newId));
+        $query = http_build_query(['q' => $prefix . '-100%_!']);
+        $publicList = $aria($get('/news/index.php?' . $query)['body']);
+        $check($publicList->query('//h2/a[@href="' . $publicPath . '?' . $query . '"]')->length === 1, 'News search context missing from detail link');
+        $check(!str_contains($get('/news/index.php?q=' . $prefix . '-%25')['body'], $newFields['slug']), 'News search treated percent as wildcard');
+        $detail = $aria($get('/news/article.php?slug=' . $newFields['slug'] . '&' . $query . '&strana=2&extra=ignore')['body']);
+        $check($detail->query('//a[@href="' . BASE_URL . '/news/index.php?' . $query . '&strana=2"]')->length === 1,
+            'News detail lost query/page or echoed unrelated arguments');
+
         $pdo->prepare("INSERT INTO cms_users (email,password,role,is_superadmin) VALUES (?,?,'author',0)")
             ->execute([$prefix . '@example.invalid', password_hash(bin2hex(random_bytes(24)), PASSWORD_DEFAULT)]);
         $authorId = (int)$pdo->lastInsertId();
@@ -156,12 +206,27 @@ function rcNewsIntegrityHttpChecks(PDO $pdo, string $baseUrl, array $adminSessio
         $before = $snapshot();
         $expectError($send('news_save.php', $fields), 'missing', $id);
         $check($snapshot() === $before, 'Author changed another author news');
+        $deniedClone = $send('news_clone.php', ['id' => (string)$id]);
+        $created->execute([$fields['slug'] . '-kopie']);
+        $check(responseHasLocationHeader($deniedClone['headers'], BASE_URL . '/admin/news.php?clone_error=1', $baseUrl)
+            && !$created->fetchColumn(), 'Author copied another author news');
         $denied = $send('news_delete.php', ['id' => (string)$id, 'confirm_news_delete_' . $id => '1']);
         $check(httpIntegrationStatusCode($denied) === 302 && $snapshot() === $before, 'Author deleted another author news');
         $ownFields = array_replace($fields, ['id' => (string)$ownId, 'slug' => $prefix . '-other', 'article_status' => 'published']);
         $response = $send('news_save.php', $ownFields);
         $check(httpIntegrationStatusCode($response) === 302 && $read($ownId)['status'] === 'published'
             && $read($ownId)['content'] === $ownFields['content'], 'Author cannot preserve an already published own news');
+        $cloneResponse = $send('news_clone.php', ['id' => (string)$ownId]);
+        $created->execute([$ownFields['slug'] . '-kopie']);
+        $copyId = (int)$created->fetchColumn();
+        $copy = $read($copyId);
+        $check($copyId > 0 && responseHasLocationHeader($cloneResponse['headers'], BASE_URL . '/admin/news_form.php?id=' . $copyId, $baseUrl)
+            && $copy['status'] === 'draft' && (int)$copy['author_id'] === $authorId && $copy['publish_at'] === null
+            && $copy['unpublish_at'] === null && $copy['preview_token'] !== $read($ownId)['preview_token'], 'Own draft copy retained schedule or token');
+        $ids[] = $copyId;
+        $pdo->prepare($future)->execute([$ownId]);
+        $send('news_save.php', $ownFields);
+        $check($read($ownId)['status'] === 'pending', 'Author made scheduled news public without approval');
         $pdo->prepare("UPDATE cms_news SET status = 'draft' WHERE id = ?")->execute([$ownId]);
         $response = $send('news_save.php', $ownFields);
         $check(httpIntegrationStatusCode($response) === 302 && $read($ownId)['status'] === 'pending', 'Author bypassed news approval');
@@ -193,7 +258,7 @@ function rcNewsIntegrityHttpChecks(PDO $pdo, string $baseUrl, array $adminSessio
         $xpath = $aria($list['body']);
         $check($xpath->query('//input[@name="confirm_news_delete_' . $id . '" and @aria-invalid="true" and not(@checked)]')->length === 1
             && $xpath->query('//form[@action="news_delete.php"]/fieldset[legend]')->length > 0, 'News delete error is inaccessible or restored consent');
-        foreach (['news_save.php', 'news_delete.php'] as $endpoint) {
+        foreach (['news_save.php', 'news_delete.php', 'news_clone.php'] as $endpoint) {
             $bad = requestRawUrl('POST', $baseUrl . BASE_URL . '/admin/' . $endpoint, http_build_query(['id' => $id, 'csrf_token' => 'invalid']), 'application/x-www-form-urlencoded', $adminSession['cookie'], 0);
             $check(httpIntegrationStatusCode($bad) === 403 && $snapshot() === $before, 'News accepted invalid CSRF');
             $check(httpIntegrationStatusCode($get('/admin/' . $endpoint)) === 405, 'News write endpoint accepted GET');
@@ -212,7 +277,7 @@ function rcNewsIntegrityHttpChecks(PDO $pdo, string $baseUrl, array $adminSessio
         $check(str_contains($page['body'], 'Zachovaný český obsah novinky')
             && $xpath->query('//button[@type="submit" and @disabled and @aria-describedby="form-error"]')->length === 1, 'News missing item lost rescue text or allowed save');
         saveSetting('module_news', '0');
-        foreach (['news_save.php', 'news_delete.php'] as $endpoint) {
+        foreach (['news_save.php', 'news_delete.php', 'news_clone.php'] as $endpoint) {
             $response = postUrl($baseUrl . BASE_URL . '/admin/' . $endpoint, ['csrf_token' => $adminSession['csrf'], 'id' => (string)$id], $adminSession['cookie'], 0);
             $check(httpIntegrationStatusCode($response) === 403 && $snapshot() === $before, 'Disabled news allowed write');
         }
@@ -223,8 +288,8 @@ function rcNewsIntegrityHttpChecks(PDO $pdo, string $baseUrl, array $adminSessio
             $pdo->exec('DROP TRIGGER ' . $trigger);
         }
         // Also remove our uniquely named insert if a regressed handler inserted it before returning an error.
-        $created = $pdo->prepare('SELECT id FROM cms_news WHERE slug = ?');
-        $created->execute([$prefix . '-new']);
+        $created = $pdo->prepare('SELECT id FROM cms_news WHERE slug LIKE ?');
+        $created->execute([$prefix . '%']);
         $ids = array_unique([...$ids, ...array_map('intval', $created->fetchAll(PDO::FETCH_COLUMN))]);
         foreach ($ids as $id) {
             $pdo->prepare("DELETE FROM cms_revisions WHERE entity_type = 'news' AND entity_id = ?")->execute([$id]);

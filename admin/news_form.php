@@ -8,14 +8,14 @@ $pdo = db_connect();
 $id = inputInt('get', 'id');
 $item = null;
 $formValues = adminEditorFormFlashTake('news', $id);
-$formUnavailable = false;
+$formUnavailable = $id === null && (isset($_GET['id']) || ($_GET['err'] ?? '') === 'missing');
 
 if ($id !== null) {
     if (canManageOwnNewsOnly()) {
-        $stmt = $pdo->prepare("SELECT * FROM cms_news WHERE id = ? AND author_id = ? AND deleted_at IS NULL");
+        $stmt = $pdo->prepare("SELECT *, (" . newsPublicVisibilitySql() . ") AS publicly_visible FROM cms_news WHERE id = ? AND author_id = ? AND deleted_at IS NULL");
         $stmt->execute([$id, currentUserId()]);
     } else {
-        $stmt = $pdo->prepare("SELECT * FROM cms_news WHERE id = ? AND deleted_at IS NULL");
+        $stmt = $pdo->prepare("SELECT *, (" . newsPublicVisibilitySql() . ") AS publicly_visible FROM cms_news WHERE id = ? AND deleted_at IS NULL");
         $stmt->execute([$id]);
     }
     $item = $stmt->fetch() ?: null;
@@ -35,10 +35,16 @@ if ($item) {
 }
 
 $storedStatus = $item['status'] ?? 'draft';
-$err = $formUnavailable ? 'missing' : trim((string)($_GET['err'] ?? ''));
+$publicPath = !empty($item['publicly_visible']) ? newsPublicPath($item) : '';
+$previewPath = !empty($item['preview_token']) ? newsPreviewPath($item) : '';
+$canPublish = currentUserHasCapability('news_approve') || ($storedStatus === 'published' && $publicPath !== '');
+$err = $formUnavailable ? 'missing' : (is_string($_GET['err'] ?? null) ? trim($_GET['err']) : '');
 $newsPublishAtErrorMessage = 'Plánované publikování musí být platné datum a čas. Vyberte hodnotu v poli datum a čas nebo pole nechte prázdné pro okamžité zveřejnění.';
 $newsUnpublishAtErrorMessage = 'Plánované zrušení publikace musí být platné datum a čas. Vyberte hodnotu v poli datum a čas nebo pole nechte prázdné.';
 $formError = match ($err) {
+    'schedule' => 'Zrušení publikace musí následovat po jejím začátku. Opravte čas publikování nebo zrušení.',
+    'title' => 'Zkraťte titulek novinky na nejvýše 255 znaků.',
+    'meta_title' => 'Zkraťte meta titulek na nejvýše 160 znaků.',
     'required' => 'Novinku nejde uložit bez titulku a textu. U obou polí je konkrétní nápověda.',
     'slug' => 'Slug novinky není použitelný nebo už existuje. U pole Slug (URL novinky) je konkrétní nápověda.',
     'unpublish_at' => $newsUnpublishAtErrorMessage,
@@ -48,17 +54,21 @@ $formError = match ($err) {
     default => '',
 };
 $fieldErrorMap = [
+    'schedule' => ['publish_at', 'unpublish_at'],
+    'title' => ['title'],
+    'meta_title' => ['meta_title'],
     'required' => ['title', 'content'],
     'slug' => ['slug'],
     'unpublish_at' => ['unpublish_at'],
     'publish_at' => ['publish_at'],
 ];
 $fieldErrorMessages = [
-    'title' => 'Doplňte krátký titulek novinky, například Uzavírka knihovny.',
+    'title' => $err === 'title' ? $formError : 'Doplňte krátký titulek novinky, například Uzavírka knihovny.',
+    'meta_title' => $formError,
     'content' => 'Doplňte text novinky. Pokud ještě není hotová, uložte ji jako koncept.',
     'slug' => 'Použijte jedinečný slug z malých písmen, číslic a pomlček, nebo upravte titulek pro automatické vytvoření.',
-    'unpublish_at' => $newsUnpublishAtErrorMessage,
-    'publish_at' => $newsPublishAtErrorMessage,
+    'unpublish_at' => $err === 'schedule' ? 'Zvolte pozdější konec, nebo ho nechte prázdný.' : $newsUnpublishAtErrorMessage,
+    'publish_at' => $err === 'schedule' ? 'Zvolte dřívější začátek, nebo ho nechte prázdný.' : $newsPublishAtErrorMessage,
 ];
 
 $authorName = '';
@@ -86,6 +96,9 @@ if ($item && !empty($item['author_id'])) {
 }
 
 $item = array_replace($item ?? ['id' => $id], $formValues);
+if (!$canPublish && ($item['status'] ?? '') === 'published') {
+    $item['status'] = 'pending';
+}
 adminHeader($id !== null ? 'Upravit novinku' : 'Přidat novinku');
 ?>
 
@@ -134,13 +147,11 @@ adminHeader($id !== null ? 'Upravit novinku' : 'Přidat novinku');
     >
     <?php adminRenderFieldError('title', $err, $fieldErrorMap, $fieldErrorMessages['title']); ?>
 
-    <label for="slug">Slug (URL novinky) <span aria-hidden="true">*</span></label>
+    <label for="slug">Slug (URL novinky)</label>
     <input
       type="text"
       id="slug"
       name="slug"
-      required
-      aria-required="true"
       maxlength="255"
       pattern="[a-z0-9\-]+"
       <?= adminFieldAttributes('slug', $err, $fieldErrorMap, ['news-slug-help']) ?>
@@ -176,12 +187,12 @@ adminHeader($id !== null ? 'Upravit novinku' : 'Přidat novinku');
     <label for="article_status">Stav</label>
     <select id="article_status" name="article_status" aria-describedby="news-status-help">
       <option value="draft"<?= ($item['status'] ?? '') === 'draft' ? ' selected' : '' ?>>Koncept</option>
-      <?php if (currentUserHasCapability('news_approve') || $storedStatus === 'published'): ?>
+      <?php if ($canPublish): ?>
         <option value="published"<?= ($item['status'] ?? 'published') === 'published' ? ' selected' : '' ?>>Publikováno</option>
       <?php endif; ?>
       <option value="pending"<?= ($item['status'] ?? '') === 'pending' ? ' selected' : '' ?>>Čeká na schválení</option>
     </select>
-    <small id="news-status-help" class="field-help">Koncept je viditelný jen v administraci.</small>
+    <small id="news-status-help" class="field-help">Koncept ani novinku čekající na schválení samotné datum nezveřejní.<?php if (!$canPublish && $storedStatus === 'published'): ?> Uložením této skryté novinky ji předáte k novému schválení, nebo zvolte Koncept.<?php endif; ?></small>
 
     <label for="publish_at">Plánované publikování</label>
     <input
@@ -228,9 +239,10 @@ adminHeader($id !== null ? 'Upravit novinku' : 'Přidat novinku');
       name="meta_title"
       maxlength="160"
       value="<?= h((string)($item['meta_title'] ?? '')) ?>"
-      aria-describedby="meta-title-help"
+      <?= adminFieldAttributes('meta_title', $err, $fieldErrorMap, ['meta-title-help']) ?>
     >
     <small id="meta-title-help" class="field-help">Volitelné. Pokud pole nevyplníte, použije se titulek novinky.</small>
+    <?php adminRenderFieldError('meta_title', $err, $fieldErrorMap, $fieldErrorMessages['meta_title']); ?>
 
     <label for="meta_description">Meta popis</label>
     <textarea
@@ -246,11 +258,11 @@ adminHeader($id !== null ? 'Upravit novinku' : 'Přidat novinku');
   <div class="button-row admin-fieldset-spaced">
     <button type="submit"<?= $formUnavailable ? ' disabled aria-describedby="form-error"' : '' ?>><?= $id !== null ? 'Uložit změny' : 'Přidat novinku' ?></button>
     <a href="news.php">Zrušit</a>
-    <?php if ($id !== null && !$formUnavailable && ($item['status'] ?? 'published') === 'published'): ?>
-      <a href="<?= h(newsPublicPath($item)) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
+    <?php if ($publicPath !== ''): ?>
+      <a href="<?= h($publicPath) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
     <?php endif; ?>
-    <?php if ($id !== null && !$formUnavailable && !empty($item['preview_token'])): ?>
-      <a href="<?= h(newsPreviewPath($item)) ?>" target="_blank" rel="noopener noreferrer">Náhled<?= newWindowLinkSrOnlySuffix() ?></a>
+    <?php if ($previewPath !== ''): ?>
+      <a href="<?= h($previewPath) ?>" target="_blank" rel="noopener noreferrer">Náhled<?= newWindowLinkSrOnlySuffix() ?></a>
     <?php elseif ($id !== null && !$formUnavailable): ?>
       <small class="field-help field-help--flush">(Uložte pro aktivaci odkazu „Náhled")</small>
     <?php endif; ?>

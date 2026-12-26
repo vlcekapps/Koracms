@@ -279,7 +279,7 @@ function rcModuleSeedRecipe(PDO $pdo, int $id, string $status): void
 }
 
 try {
-    rcModuleLoadFunctions('cron.php', ['cronMissingColumns', 'cronProcessReservationReminders', 'cronProcessScheduledBoardPublications']);
+    rcModuleLoadFunctions('cron.php', ['cronMissingColumns', 'cronAppendLog', 'cronProcessPublicationSchedules', 'cronProcessReservationReminders', 'cronProcessScheduledBoardPublications']);
     rcModuleLoadFunctions('polls/index.php', ['pollDetailInteractionState']);
     rcModuleLoadFunctions('lib/poll_voting.php', ['pollBallotReview', 'pollPublicSummary']);
     rcModuleLoadFunctions('subscribe.php', ['newsletterRequestSubscription']);
@@ -532,6 +532,46 @@ try {
     );
     rcModuleSame(cronProcessScheduledBoardPublications($pdo), 0, 'Deduplicated and newly published schedules are all consumed');
     rcModuleSame(count($rcBoardMail), $mailBeforeDeduplication + count($newMail), 'Later cron runs do not resend either class of publication');
+
+    foreach (['cms_articles', 'cms_news', 'cms_podcasts', 'cms_pages', 'cms_events'] as $table) {
+        $checkbox = in_array($table, ['cms_pages', 'cms_events'], true);
+        $extra = $table === 'cms_podcasts' ? '' : ', unpublish_at TEXT';
+        $extra .= $checkbox ? ', is_published INTEGER DEFAULT 1' : '';
+        $pdo->exec("CREATE TABLE {$table} (id INTEGER PRIMARY KEY, created_at TEXT, publish_at TEXT,
+            status TEXT, deleted_at TEXT {$extra})");
+        $schedule = $pdo->prepare("INSERT INTO {$table} (id, created_at, publish_at, status) VALUES (?, ?, ?, ?)");
+        foreach (['draft', 'pending', 'published', 'published', 'published', 'published'] as $index => $state) {
+            $schedule->execute([$index + 1, $dueTime, $rcClock, $state]);
+        }
+        $pdo->exec("UPDATE {$table} SET deleted_at = created_at WHERE id = 4");
+        $pdo->exec("UPDATE {$table} SET publish_at = '2999-01-01 00:00:00' WHERE id = 5");
+        if ($table !== 'cms_podcasts') {
+            $pdo->exec("UPDATE {$table} SET unpublish_at = publish_at, publish_at = created_at WHERE id = 6");
+        }
+        if ($checkbox) {
+            $schedule->execute([7, $dueTime, $rcClock, 'published']);
+            $pdo->exec("UPDATE {$table} SET is_published = 0 WHERE id = 7");
+        }
+    }
+    $scheduleLog = [];
+    cronProcessPublicationSchedules($pdo, $scheduleLog);
+    rcModuleSame($scheduleLog, ['Zrušena publikace 5 položek', 'Publikováno 6 naplánovaných položek'], 'Only eligible windows, including expired board item');
+    $scheduleLog = [];
+    cronProcessPublicationSchedules($pdo, $scheduleLog);
+    rcModuleSame($scheduleLog, [], 'Repeating cron does not reactivate expired content');
+    foreach (['cms_articles', 'cms_news', 'cms_podcasts', 'cms_pages', 'cms_events'] as $table) {
+        $rows = $pdo->query("SELECT * FROM {$table} ORDER BY id")->fetchAll();
+        rcModuleSame(array_column(array_slice($rows, 0, 2), 'status'), ['draft', 'pending'], $table . ' approval preserved');
+        rcModuleSame([$rows[2]['created_at'], $rows[2]['publish_at']], [$rcClock, null], $table . ' exact start');
+        rcModuleSame($rows[3]['publish_at'], $rcClock, $table . ' trash untouched');
+        rcModuleSame($rows[4]['publish_at'], '2999-01-01 00:00:00', $table . ' future start');
+        if (isset($rows[6])) {
+            rcModuleSame((int)$rows[6]['is_published'], 0, $table . ' manual hiding preserved');
+            rcModuleSame((int)$rows[5]['is_published'], 0, $table . ' exact expiry');
+        } elseif ($table !== 'cms_podcasts') {
+            rcModuleSame($rows[5]['status'], 'draft', $table . ' expiry does not request approval');
+        }
+    }
 
     $pdo->exec('CREATE TABLE cms_recipes (id INTEGER PRIMARY KEY, title TEXT, status TEXT, deleted_at TEXT)');
     $pdo->exec('CREATE TABLE cms_recipe_ingredient_groups (id INTEGER PRIMARY KEY, recipe_id INT, title TEXT DEFAULT "", sort_order INT DEFAULT 0)');

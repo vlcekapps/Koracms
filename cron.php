@@ -330,25 +330,20 @@ function cronProcessScheduledBoardPublications(PDO $pdo): int
 }
 
 /**
- * @return list<string>
+ * @param list<string> $log
  */
-function runKoraCron(PDO $pdo): array
+function cronProcessPublicationSchedules(PDO $pdo, array &$log): void
 {
-    $log = [];
-
-    // 1. Plánované zrušení publikace
-    $unpublishTables = [
-        'cms_articles' => ['has_published' => false],
-        'cms_news' => ['has_published' => false],
-        'cms_board' => ['has_published' => true],
-        'cms_pages' => ['has_published' => true],
-        'cms_events' => ['has_published' => true],
-    ];
+    // Časové okno nikdy nenahrazuje schválení ani ruční volbu zveřejnění.
+    $withVisibility = ['cms_pages', 'cms_events', 'cms_board'];
     $totalUnpublished = 0;
-    foreach ($unpublishTables as $tableName => $config) {
-        $requiredColumns = $config['has_published']
-            ? ['unpublish_at', 'is_published']
-            : ['unpublish_at', 'status'];
+    foreach (['cms_articles', 'cms_news', ...$withVisibility] as $tableName) {
+        $requiredColumns = ['publish_at', 'unpublish_at', 'status', 'deleted_at'];
+        $hide = "status = 'draft'";
+        if (in_array($tableName, $withVisibility, true)) {
+            $requiredColumns[] = 'is_published';
+            $hide = 'is_published = 0';
+        }
         $missingColumns = cronMissingColumns($pdo, $tableName, $requiredColumns);
         if ($missingColumns !== []) {
             cronAppendLog(
@@ -358,23 +353,12 @@ function runKoraCron(PDO $pdo): array
             continue;
         }
         try {
-            if ($config['has_published']) {
-                $statement = $pdo->prepare(
-                    "UPDATE {$tableName}
-                     SET is_published = 0, unpublish_at = NULL
-                     WHERE unpublish_at IS NOT NULL
-                       AND unpublish_at <= NOW()
-                       AND is_published = 1"
-                );
-            } else {
-                $statement = $pdo->prepare(
-                    "UPDATE {$tableName}
-                     SET status = 'pending', unpublish_at = NULL
-                     WHERE unpublish_at IS NOT NULL
-                       AND unpublish_at <= NOW()
-                       AND status = 'published'"
-                );
-            }
+            $statement = $pdo->prepare(
+                "UPDATE {$tableName}
+                 SET {$hide}, publish_at = NULL, unpublish_at = NULL
+                 WHERE deleted_at IS NULL AND status = 'published'
+                   AND unpublish_at IS NOT NULL AND unpublish_at <= NOW()"
+            );
             $statement->execute();
             $totalUnpublished += $statement->rowCount();
         } catch (\PDOException $e) {
@@ -385,11 +369,19 @@ function runKoraCron(PDO $pdo): array
         cronAppendLog($log, "Zrušena publikace {$totalUnpublished} položek");
     }
 
-    // 1b. Plánované publikování (publish_at)
-    $publishTables = ['cms_articles', 'cms_news', 'cms_podcasts'];
     $totalPublished = 0;
-    foreach ($publishTables as $tableName) {
-        $missingColumns = cronMissingColumns($pdo, $tableName, ['publish_at', 'status', 'created_at']);
+    foreach (['cms_articles', 'cms_news', 'cms_podcasts', 'cms_pages', 'cms_events'] as $tableName) {
+        $requiredColumns = ['publish_at', 'status', 'created_at', 'deleted_at'];
+        $eligible = "deleted_at IS NULL AND status = 'published'";
+        if ($tableName !== 'cms_podcasts') {
+            $requiredColumns[] = 'unpublish_at';
+            $eligible .= ' AND (unpublish_at IS NULL OR unpublish_at > NOW())';
+        }
+        if (in_array($tableName, $withVisibility, true)) {
+            $requiredColumns[] = 'is_published';
+            $eligible .= ' AND is_published = 1';
+        }
+        $missingColumns = cronMissingColumns($pdo, $tableName, $requiredColumns);
         if ($missingColumns !== []) {
             cronAppendLog(
                 $log,
@@ -400,10 +392,9 @@ function runKoraCron(PDO $pdo): array
         try {
             $statement = $pdo->prepare(
                 "UPDATE {$tableName}
-                 SET status = 'published', created_at = publish_at, publish_at = NULL
-                 WHERE publish_at IS NOT NULL
-                   AND publish_at <= NOW()
-                   AND status IN ('draft', 'pending')"
+                 SET created_at = CASE WHEN publish_at > created_at THEN publish_at ELSE created_at END,
+                     publish_at = NULL
+                 WHERE publish_at IS NOT NULL AND publish_at <= NOW() AND {$eligible}"
             );
             $statement->execute();
             $totalPublished += $statement->rowCount();
@@ -417,36 +408,18 @@ function runKoraCron(PDO $pdo): array
     } catch (\PDOException $e) {
         cronAppendLog($log, 'Chyba plánovaného publikování nástěnky: ' . $e->getMessage());
     }
-
-    // Stránky a události (is_published místo status)
-    $publishIsPublishedTables = ['cms_pages', 'cms_events'];
-    foreach ($publishIsPublishedTables as $tableName) {
-        $missingColumns = cronMissingColumns($pdo, $tableName, ['publish_at', 'is_published', 'created_at']);
-        if ($missingColumns !== []) {
-            cronAppendLog(
-                $log,
-                "Přeskočeno plánované publikování pro {$tableName}: chybí sloupce " . implode(', ', $missingColumns)
-            );
-            continue;
-        }
-        try {
-            $statement = $pdo->prepare(
-                "UPDATE {$tableName}
-                 SET is_published = 1, created_at = publish_at, publish_at = NULL
-                 WHERE publish_at IS NOT NULL
-                   AND publish_at <= NOW()
-                   AND is_published = 0"
-            );
-            $statement->execute();
-            $totalPublished += $statement->rowCount();
-        } catch (\PDOException $e) {
-            cronAppendLog($log, "Chyba plánovaného publikování ({$tableName}): " . $e->getMessage());
-        }
-    }
     if ($totalPublished > 0) {
         cronAppendLog($log, "Publikováno {$totalPublished} naplánovaných položek");
     }
+}
 
+/**
+ * @return list<string>
+ */
+function runKoraCron(PDO $pdo): array
+{
+    $log = [];
+    cronProcessPublicationSchedules($pdo, $log);
     // 2. Čištění expirovaných rate-limit záznamů; neznámá expirace se zachová.
     try {
         $statement = $pdo->prepare(

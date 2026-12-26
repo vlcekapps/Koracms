@@ -1,5 +1,20 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Novinky a plánování, 2026-12-26
+
+- RC2-306: termín už nemění koncept ani čekající obsah na schválený. Stránky a události vyžadují i zapnuté zveřejnění. Koš zůstává beze změny.
+- RC2-307: konec publikace má přednost před začátkem i při výpadku cronu. Po vypršení se odstraní oba časy, článek a novinka přejdou do konceptů. Vývěska zachovává samostatný postup oznámení.
+- RC2-308: kopie novinky vyžaduje POST, CSRF, zapnutý modul a přístup ke zdroji pod zámkem. Nový koncept nepřebírá termíny ani náhledový token.
+- RC2-309: oprávnění zachovat publikaci vlastní novinky vychází ze skutečné viditelnosti, ne ze samotného stavu v databázi.
+- RC2-310: editor odmítá obrácený nebo nulový interval, chybná data a nadlimitní titulky. Neplatné ID změny nesmí založit novinku.
+- RC2-311: přehled rozlišuje naplánované, veřejné a právě expirované novinky. Odkazy editoru vedou na uloženou verzi i po opravitelné chybě.
+- RC2-312: opakované akce rozlišuje název novinky. Filtr autora lze zrušit i při prázdném výpisu.
+- RC2-313: doslovné hledání, návrat z detailu s dotazem, autorem a stránkou; čistá adresa pro sdílení a žádné započítání HEAD jako přečtení.
+- RC2-314: export zachovává začátek i konec publikace. Starší neúplné záznamy vyžadují kontrolu před zveřejněním.
+- RC2-315: přenos nepřipojuje místní uživatele, historické revize nebo zámky; kontroluje kolize, rozsah slugu a opakovaný import.
+
+Důkazy: `rc_module_state_selftest.php`, `rc_news_transfer_selftest.php`, `rc_news_integrity_http.php` v adresáři `build/`, [ACR Novinky](accessibility/modules/news.md).
+
 ## Galerie a kompatibilita testů, 2026-12-26
 
 - RC2-304: testy registrují SQLite funkce přes ovladač dostupný v daném PHP. Editor simuluje i CONCAT_WS na starších verzích SQLite.

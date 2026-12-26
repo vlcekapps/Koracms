@@ -113,7 +113,7 @@ $tables = [
     'nav_links'   => "SELECT id, blog_id, title, url, alt_text, target_blank, is_active, nav_order, created_at, updated_at
                       FROM cms_nav_links",
     'news'          => "SELECT id, title, slug, content, author_id, status, created_at, updated_at,
-                               unpublish_at, admin_note, meta_title, meta_description, deleted_at
+                               publish_at, unpublish_at, admin_note, meta_title, meta_description, deleted_at
                         FROM cms_news",
     'chat_topics'   => "SELECT id, name, slug, description, is_active, sort_order, created_at, updated_at
                         FROM cms_chat_topics",

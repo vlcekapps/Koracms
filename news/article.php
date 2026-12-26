@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../db.php';
 checkMaintenanceMode();
+requireHttpMethods(['GET', 'HEAD']);
 
 if (!isModuleEnabled('news')) {
     header('Location: ' . BASE_URL . '/index.php');
@@ -9,7 +10,7 @@ if (!isModuleEnabled('news')) {
 }
 
 $id = inputInt('get', 'id');
-$slug = newsSlug(trim((string)($_GET['slug'] ?? '')));
+$slug = newsSlug(is_string($_GET['slug'] ?? null) ? trim($_GET['slug']) : '');
 if ($id === null && $slug === '') {
     header('Location: ' . BASE_URL . '/news/index.php');
     exit;
@@ -87,13 +88,24 @@ if (!$news) {
 }
 
 $news = hydrateNewsPresentation($news);
+$listingQuery = [];
+if ($previewToken === '') {
+    $author = is_string($_GET['autor'] ?? null) ? authorSlug($_GET['autor']) : '';
+    $query = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+    $page = inputInt('get', 'strana') ?? 1;
+    $listingQuery = array_filter([
+        'autor' => $author,
+        'q' => $query,
+        'strana' => $page > 1 ? $page : '',
+    ], static fn ($value): bool => $value !== '');
+}
 
 if ($previewToken === '' && $slug === '' && !empty($news['slug'])) {
-    header('Location: ' . newsPublicPath($news), true, 302);
+    header('Location: ' . newsPublicPath($news, $listingQuery), true, 302);
     exit;
 }
 
-if ($previewToken === '' && !isset($_SESSION['cms_user_id'])) {
+if ($previewToken === '' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && !isset($_SESSION['cms_user_id'])) {
     trackPageView('news', (int)$news['id']);
 }
 
@@ -112,6 +124,7 @@ renderPublicPage([
     'view' => 'modules/news-article',
     'view_data' => [
         'news' => $news,
+        'listingQuery' => $listingQuery,
     ],
     'current_nav' => 'news',
     'body_class' => 'page-news-article',

@@ -6,49 +6,57 @@
  */
 require_once __DIR__ . '/../db.php';
 requireLogin(BASE_URL . '/admin/login.php');
+requireModuleEnabled('news');
+requireHttpMethods(['POST']);
 verifyCsrf();
 
 $id = inputInt('post', 'id');
 if ($id === null) {
-    header('Location: ' . BASE_URL . '/admin/news.php');
+    header('Location: ' . BASE_URL . '/admin/news.php?clone_error=1');
     exit;
 }
-
 $pdo = db_connect();
+try {
+    $pdo->beginTransaction();
+    $ownOnly = canManageOwnNewsOnly();
+    $stmt = $pdo->prepare(
+        'SELECT title, slug, content, admin_note, meta_title, meta_description
+         FROM cms_news WHERE id = ? AND deleted_at IS NULL'
+         . ($ownOnly ? ' AND author_id = ?' : '') . ' FOR UPDATE'
+    );
+    $stmt->execute($ownOnly ? [$id, currentUserId()] : [$id]);
+    $source = $stmt->fetch();
+    if (!$source) {
+        $pdo->rollBack();
+        header('Location: ' . BASE_URL . '/admin/news.php?clone_error=1');
+        exit;
+    }
 
-$stmt = $pdo->prepare(
-    "SELECT id, title, slug, content, admin_note, meta_title, meta_description
-     FROM cms_news
-     WHERE id = ? AND deleted_at IS NULL"
-);
-$stmt->execute([$id]);
-$source = $stmt->fetch();
-
-if (!$source) {
-    header('Location: ' . BASE_URL . '/admin/news.php');
+    $newSlug = uniqueNewsSlug($pdo, rtrim(substr((string)$source['slug'], 0, 249), '-') . '-kopie');
+    $pdo->prepare(
+        "INSERT INTO cms_news
+            (title, slug, content, admin_note, meta_title, meta_description, status, preview_token, author_id)
+         VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?)"
+    )->execute([
+        mb_substr((string)$source['title'], 0, 247) . ' (kopie)',
+        $newSlug,
+        $source['content'],
+        $source['admin_note'],
+        $source['meta_title'],
+        $source['meta_description'],
+        bin2hex(random_bytes(16)),
+        currentUserId(),
+    ]);
+    $newId = (int)$pdo->lastInsertId();
+    $pdo->commit();
+} catch (Throwable $exception) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    koraLog('warning', 'news clone failed', ['id' => $id, 'exception' => $exception]);
+    header('Location: ' . BASE_URL . '/admin/news.php?clone_error=1');
     exit;
 }
-
-$newSlug = uniqueNewsSlug($pdo, newsSlug((string)$source['slug'] . '-kopie'), null);
-$previewToken = bin2hex(random_bytes(16));
-$authorId = currentUserId();
-
-$pdo->prepare(
-    "INSERT INTO cms_news
-        (title, slug, content, admin_note, meta_title, meta_description, status, preview_token, author_id,
-         created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, NOW(), NOW())"
-)->execute([
-    (string)$source['title'] . ' (kopie)',
-    $newSlug,
-    (string)($source['content'] ?? ''),
-    (string)($source['admin_note'] ?? ''),
-    (string)($source['meta_title'] ?? ''),
-    (string)($source['meta_description'] ?? ''),
-    $previewToken,
-    $authorId,
-]);
-$newId = (int)$pdo->lastInsertId();
 
 logAction('news_clone', "source_id={$id} new_id={$newId} title=" . (string)$source['title']);
 

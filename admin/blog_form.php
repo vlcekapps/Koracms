@@ -784,7 +784,7 @@ adminHeader($pageTitle);
     <input type="datetime-local" id="publish_at" name="publish_at"
            <?= adminFieldAttributes('publish_at', $err, $fieldErrorMap, ['blog-publish-at-help'], 'blog-publish-at-error') ?>
            class="admin-input-auto" value="<?= h($publishAtInput) ?>">
-    <small id="blog-publish-at-help" class="field-help">Nechte prázdné, pokud se má článek zveřejnit hned.</small>
+    <small id="blog-publish-at-help" class="field-help">Nechte prázdné, pokud se má článek zveřejnit hned. Datum platí jen pro stav Publikováno.</small>
     <?php if (adminFieldHasError('publish_at', $err, $fieldErrorMap)): ?>
       <small id="blog-publish-at-error" class="field-help field-error">
         <?= h($err === 'publish_range' ? $fieldErrorMessages['publish_range'] : $fieldErrorMessages['publish_at']) ?>

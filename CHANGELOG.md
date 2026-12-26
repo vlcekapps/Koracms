@@ -13,6 +13,9 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- Plánování: cron nezveřejní koncepty, obsah čekající na schválení ani ručně skryté stránky a události. Po skončení publikace se článek nebo novinka vrátí do konceptů. Před aktualizací zkontrolujte schválení naplánovaného obsahu.
+- Novinky: kopie respektují vlastnictví, editor kontroluje časový rozsah, přehled odlišuje skutečně veřejné zprávy od plánovaných. Návrat z detailu zachová hledání, autora i stránku.
+- JSON přenos novinek zachová časové okno a koš. Starší publikované záznamy bez úplných údajů o zveřejnění vyžadují ruční kontrolu konceptů.
 - Galerie: vytváření náhledů a WebP nezapisuje do logu upozornění na zastaralou funkci `imagedestroy()` v PHP 8.5.
 - Znalostní báze: hledání zahrnuje i názvy kategorií a podřazené větve, přepnutí zobrazení zachová stránku. Hodnocení hlásí chyby u voleb a poznámky. Opraveno schvalování změn, kontrola vazeb při smazání kategorie i přenos otázek v Koši. Publikované otázky ze starého exportu bez údaje o smazání vyžadují nové schválení.
 - Ke stažení: návrat z detailu i série zachová filtry a stránku, odkazy pro čtečky rozlišují vydání. Editor ověří kategorii, sérii i schválení. Smazání vyžaduje aktuální kontrolu včetně koše. Migrace neobnovuje zrušené série a JSON import chrání koš, místní vazby a používané soubory.

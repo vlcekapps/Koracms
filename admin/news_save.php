@@ -13,7 +13,7 @@ $title = $textField('title');
 $submittedSlug = $textField('slug');
 $content = $textField('content');
 $adminNote = $textField('admin_note');
-$metaTitle = mb_substr($textField('meta_title'), 0, 160);
+$metaTitle = $textField('meta_title');
 $metaDescription = $textField('meta_description');
 
 $redirectBase = BASE_URL . '/admin/news_form.php';
@@ -26,22 +26,33 @@ $redirectToForm = static function (string $errorCode) use ($redirectBase, $id) {
     exit;
 };
 
-$publishAtInput = $textField('publish_at');
-$publishAtSql = null;
-if ($publishAtInput !== '') {
-    $publishAtSql = validateDateTimeLocal($publishAtInput);
-    if ($publishAtSql === null) {
-        $redirectToForm('publish_at');
-    }
+if (array_key_exists('id', $_POST) && $id === null) {
+    $redirectToForm('missing');
 }
-
-$unpublishAtInput = $textField('unpublish_at');
-$unpublishAtSql = null;
-if ($unpublishAtInput !== '') {
-    $unpublishAtSql = validateDateTimeLocal($unpublishAtInput);
-    if ($unpublishAtSql === null) {
-        $redirectToForm('unpublish_at');
+$readSchedule = static function (string $key) use ($textField, $redirectToForm): ?string {
+    if (!is_string($_POST[$key] ?? '')) {
+        $redirectToForm($key);
     }
+    $value = $textField($key);
+    if ($value === '') {
+        return null;
+    }
+    $date = validateDateTimeLocal($value);
+    if ($date === null || (int)substr($date, 0, 4) < 1000) {
+        $redirectToForm($key);
+    }
+    return $date;
+};
+$publishAtSql = $readSchedule('publish_at');
+$unpublishAtSql = $readSchedule('unpublish_at');
+if ($publishAtSql !== null && $unpublishAtSql !== null && $unpublishAtSql <= $publishAtSql) {
+    $redirectToForm('schedule');
+}
+if (mb_strlen($title) > 255) {
+    $redirectToForm('title');
+}
+if (mb_strlen($metaTitle) > 160) {
+    $redirectToForm('meta_title');
 }
 
 if ($title === '' || $content === '') {
@@ -66,7 +77,7 @@ try {
     $ownerSql = canManageOwnNewsOnly() ? ' AND author_id = ?' : '';
     $ownerParams = canManageOwnNewsOnly() ? [currentUserId()] : [];
     if ($id !== null) {
-        $existingStmt = $pdo->prepare('SELECT * FROM cms_news WHERE id = ? AND deleted_at IS NULL' . $ownerSql . ' FOR UPDATE');
+        $existingStmt = $pdo->prepare('SELECT *, (' . newsPublicVisibilitySql() . ') AS publicly_visible FROM cms_news WHERE id = ? AND deleted_at IS NULL' . $ownerSql . ' FOR UPDATE');
         $existingStmt->execute([$id, ...$ownerParams]);
         $oldData = $existingStmt->fetch() ?: null;
         if ($oldData === null) {
@@ -79,7 +90,7 @@ try {
         $status = $oldData['status'] ?? 'draft';
     }
     if ($status === 'published' && !currentUserHasCapability('news_approve')) {
-        $status = ($oldData['status'] ?? '') === 'published' ? 'published' : 'pending';
+        $status = !empty($oldData['publicly_visible']) ? 'published' : 'pending';
     }
     $previewToken = (string)($oldData['preview_token'] ?? '');
     if ($previewToken === '') {

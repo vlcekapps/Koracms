@@ -1,5 +1,5 @@
 <?php
-$newsLink = static fn(array $item): string => newsPublicPath($item);
+$newsLink = static fn(array $item): string => newsPublicPath($item, $detailQuery ?? []);
 $activeAuthor = is_array($activeAuthor ?? null) ? $activeAuthor : null;
 $authorSlug = authorSlug((string)($authorSlug ?? ''));
 $pageHeading = trim((string)($pageHeading ?? 'Novinky'));
@@ -36,6 +36,8 @@ $renderAuthorName = static function (array $item): string {
 
     <h2 id="news-search-heading" class="sr-only">Hledání v novinkách</h2>
     <form method="get" class="stack stack--tight" role="search" aria-labelledby="news-search-heading">
+      <fieldset class="stack stack--tight">
+      <legend class="sr-only">Filtr novinek</legend>
       <?php if ($authorSlug !== ''): ?>
         <input type="hidden" name="autor" value="<?= h($authorSlug) ?>">
       <?php endif; ?>
@@ -52,12 +54,18 @@ $renderAuthorName = static function (array $item): string {
         <?php if ($q !== ''): ?>
           <a class="button-secondary" href="<?= BASE_URL ?>/news/index.php<?= $authorSlug !== '' ? '?autor=' . rawurlencode($authorSlug) : '' ?>">Zrušit hledání</a>
         <?php endif; ?>
+        <?php if ($authorSlug !== ''): ?>
+          <a class="button-secondary" href="<?= h(appendUrlQuery(BASE_URL . '/news/index.php', $q !== '' ? ['q' => $q] : [])) ?>">Zrušit filtr autora</a>
+        <?php endif; ?>
       </div>
+      </fieldset>
     </form>
 
     <?php if (empty($items)): ?>
       <p class="empty-state">
-        <?php if ($q !== ''): ?>
+        <?php if ($authorSlug !== '' && !$activeAuthor): ?>
+          Zvolený autor není veřejně dostupný.
+        <?php elseif ($q !== ''): ?>
           Pro zadaný dotaz jsme nenašli žádné novinky.
         <?php elseif ($activeAuthor): ?>
           Autor zatím nemá žádné veřejně publikované novinky.

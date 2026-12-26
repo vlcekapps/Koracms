@@ -7981,8 +7981,11 @@ $cronGuardChecks = [
     'cronMissingColumns helper' => str_contains($cronSource, 'function cronMissingColumns(PDO $pdo, string $tableName, array $requiredColumns): array'),
     'unpublish skip message' => str_contains($cronSource, 'Přeskočeno zrušení publikace pro {$tableName}: chybí sloupce'),
     'publish skip message' => str_contains($cronSource, 'Přeskočeno plánované publikování pro {$tableName}: chybí sloupce'),
-    'publish required columns guard' => str_contains($cronSource, "cronMissingColumns(\$pdo, \$tableName, ['publish_at', 'status', 'created_at'])"),
-    'unpublish required columns guard' => str_contains($cronSource, "\$requiredColumns = \$config['has_published']"),
+    'publish required columns guard' => str_contains($cronSource, "['publish_at', 'status', 'created_at', 'deleted_at']")
+        && str_contains($cronSource, 'cronProcessPublicationSchedules($pdo, $log);')
+        && !str_contains($cronSource, "SET status = 'published', created_at = publish_at"),
+    'unpublish required columns guard' => str_contains($cronSource, "['publish_at', 'unpublish_at', 'status', 'deleted_at']")
+        && str_contains($cronSource, 'publish_at = NULL, unpublish_at = NULL'),
     'cron backup table allowlist' => str_contains($cronSource, 'koraBackupTableNames($pdo)') && str_contains($cronSource, 'koraSqlWriteTableDump($pdo, $tableName'),
     'manual backup table allowlist' => str_contains($adminBackupSource, 'koraBackupTableNames($pdo)') && str_contains($adminBackupSource, 'koraSqlWriteTableDump($pdo, $table'),
     'backup helper validates identifiers' => str_contains($backupHelperSource, 'function koraSqlIdentifierAllowed') && str_contains($backupHelperSource, '/\A[A-Za-z0-9_]+\z/'),
@@ -18378,7 +18381,9 @@ foreach ([
         'required' => [
             '\'required\' => \'Novinku nejde uložit bez titulku a textu. U obou polí je konkrétní nápověda.\',',
             '\'slug\' => \'Slug novinky není použitelný nebo už existuje. U pole Slug (URL novinky) je konkrétní nápověda.\',',
-            '\'title\' => \'Doplňte krátký titulek novinky, například Uzavírka knihovny.\',',
+            '\'title\' => $err === \'title\' ? $formError : \'Doplňte krátký titulek novinky, například Uzavírka knihovny.\',',
+            'Zvolte dřívější začátek, nebo ho nechte prázdný.',
+            'Zvolte pozdější konec, nebo ho nechte prázdný.',
             '\'content\' => \'Doplňte text novinky. Pokud ještě není hotová, uložte ji jako koncept.\',',
             '\'slug\' => \'Použijte jedinečný slug z malých písmen, číslic a pomlček, nebo upravte titulek pro automatické vytvoření.\',',
             '<p role="alert" class="error" id="form-error" aria-atomic="true"><?= h($formError) ?></p>',
@@ -24975,8 +24980,12 @@ foreach ([
         'newsPublicPath($savedData), 301, true)', '$pdo->commit()', '$pdo->rollBack()', "\$redirectToForm(\$isSlugConflict ? 'slug' : 'save')"],
     'admin/news_form.php' => ["requireModuleEnabled('news')", "'save' =>", "'missing' =>", '$formUnavailable',
         'disabled aria-describedby="form-error"', "\$storedStatus === 'published'"],
+    'admin/news_clone.php' => ["requireModuleEnabled('news')", "requireHttpMethods(['POST'])", 'verifyCsrf()', 'canManageOwnNewsOnly()', 'AND author_id = ?', 'FOR UPDATE'],
+    'admin/export.php' => ['publish_at, unpublish_at, admin_note, meta_title, meta_description, deleted_at'],
+    'admin/import.php' => ['importNewsCatalog($pdo, $data)'],
+    'lib/news_transfer.php' => ['jsonTransferScheduleValid($row)', 'uniqueNewsSlug(', 'cms_revisions'],
     'admin/news_delete.php' => ["requireHttpMethods(['POST'])", 'verifyCsrf()', "\$_POST['confirm_news_delete_' . \$id]", "!== '1'", '$stmt->rowCount()'],
-    'admin/news.php' => ['confirm_news_delete_', "['all', 'draft', 'pending', 'published']", "\$item['status'] === 'draft'", 'adminRenderFieldError($confirmField'],
+    'admin/news.php' => ['confirm_news_delete_', "['all', 'draft', 'pending', 'published', 'scheduled', 'expired']", "\$item['status'] === 'draft'", 'adminRenderFieldError($confirmField'],
     'build/rc_news_integrity_http.php' => ['Owned news revision failure', 'Owned news redirect failure',
         'News save failure lost accessible draft', 'Missing/duplicate news ARIA target', 'Author bypassed news approval',
         'News accepted absent/invalid deletion confirmation', 'News stale save modified trash'],

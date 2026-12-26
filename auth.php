@@ -778,7 +778,7 @@ function adminRouteCapability(?string $scriptPath = null): ?string
         return 'blog_taxonomies_manage';
     }
 
-    if (in_array($file, ['news.php', 'news_form.php', 'news_save.php', 'news_delete.php'], true)) {
+    if (in_array($file, ['news.php', 'news_form.php', 'news_save.php', 'news_delete.php', 'news_clone.php'], true)) {
         return 'news_manage_own';
     }
 

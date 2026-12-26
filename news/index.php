@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../db.php';
 checkMaintenanceMode();
+requireHttpMethods(['GET', 'HEAD']);
 
 if (!isModuleEnabled('news')) {
     header('Location: ' . BASE_URL . '/index.php');
@@ -12,7 +13,7 @@ $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 $perPage = max(1, (int)getSetting('news_per_page', '10'));
 $q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
-$like = '%' . $q . '%';
+$like = siteSearchLikePattern($q);
 $authorSlug = authorSlug(is_string($_GET['autor'] ?? null) ? trim($_GET['autor']) : '');
 $activeAuthor = $authorSlug !== '' ? fetchPublicAuthorBySlug($pdo, $authorSlug) : null;
 
@@ -29,7 +30,7 @@ if ($authorSlug !== '') {
 }
 
 if ($q !== '') {
-    $whereParts[] = '(n.title LIKE ? OR n.content LIKE ?)';
+    $whereParts[] = "(n.title LIKE ? ESCAPE '!' OR n.content LIKE ? ESCAPE '!')";
     $countParams[] = $like;
     $countParams[] = $like;
 }
@@ -77,7 +78,11 @@ if ($authorSlug !== '') {
 if ($q !== '') {
     $queryBase['q'] = $q;
 }
-$metaUrl = siteUrl(appendUrlQuery('/news/', $queryBase));
+$detailQuery = $queryBase;
+if ($page > 1) {
+    $detailQuery['strana'] = $page;
+}
+$metaUrl = siteUrl(appendUrlQuery('/news/', $detailQuery));
 $pagerBaseUrl = '?' . ($queryBase !== [] ? http_build_query($queryBase) . '&' : '');
 
 renderPublicPage([
@@ -90,6 +95,7 @@ renderPublicPage([
     'view' => 'modules/news-index',
     'view_data' => [
         'items' => $items,
+        'detailQuery' => $detailQuery,
         'pages' => $pages,
         'page' => $page,
         'q' => $q,

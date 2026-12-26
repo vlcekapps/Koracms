@@ -33,7 +33,7 @@ $renderAuthorName = static function (array $item): string {
     </div>
 
     <div class="article-actions">
-      <a class="button-secondary" href="<?= BASE_URL ?>/news/index.php"><span aria-hidden="true">&larr;</span> Zpět na novinky</a>
+      <a class="button-secondary" href="<?= h(appendUrlQuery(BASE_URL . '/news/index.php', $listingQuery ?? [])) ?>"><span aria-hidden="true">&larr;</span> Zpět na novinky</a>
       <button
         type="button"
         class="button-secondary js-copy-link"
