@@ -14723,11 +14723,32 @@ try {
         $eventDeleteItemId = (int)$pdo->lastInsertId();
         $createdEventIds[] = $eventDeleteItemId;
 
+        $typeUrl = $baseUrl . BASE_URL . '/admin/event_types.php';
+        $typeEditor = fetchUrl($typeUrl . '?edit=' . $eventDeleteTypeId, $adminSession['cookie'], 0);
+        $editFields = [
+            'csrf_token' => extractHiddenInputValue($typeEditor['body'], 'csrf_token'),
+            'edit_review' => extractHiddenInputValue($typeEditor['body'], 'edit_review'),
+            'update_id' => (string)$eventDeleteTypeId, 'title' => 'HTTP vypnutý typ', 'slug' => $eventDeleteTypeSlug,
+        ];
+        $savedType = postUrl($typeUrl, $editFields, $adminSession['cookie'], 0);
+        $editFields['title'] = 'Zastaralý název';
+        $staleType = postUrl($typeUrl, $editFields, $adminSession['cookie'], 0);
+        $disabledTypePath = eventTypePath(['slug' => $eventDeleteTypeSlug]);
+        $eventNoType = fetchUrl($baseUrl . eventPublicPath(['slug' => $eventDeleteSlug]), '', 0);
+        if (httpIntegrationStatusCode($savedType) !== 302 || $editFields['edit_review'] === ''
+            || !str_contains($staleType['body'], 'Typ akce se mezitím změnil')
+            || !str_contains($staleType['body'], 'value="Zastaralý název"')
+            || httpIntegrationStatusCode(fetchUrl($baseUrl . $disabledTypePath, '', 0)) !== 404
+            || httpIntegrationStatusCode($eventNoType) !== 200 || str_contains($eventNoType['body'], $disabledTypePath)
+            || str_contains($eventNoType['body'], 'HTTP vypnutý typ')) {
+            $eventIssues[] = 'Vypnutý typ nesmí mít veřejný odkaz ani být přepsán zastaralým editorem.';
+        }
+
         $eventTypeDeletePage = fetchUrl($baseUrl . BASE_URL . '/admin/event_types.php', $adminSession['cookie'], 0);
         if (httpIntegrationStatusCode($eventTypeDeletePage) !== 200
             || !str_contains($eventTypeDeletePage['body'], 'confirm_event_type_delete_' . $eventDeleteTypeId)
             || !str_contains($eventTypeDeletePage['body'], 'event-type-delete-review-' . $eventDeleteTypeId)
-            || !str_contains($eventTypeDeletePage['body'], 'Smazání odebere typ z 1 událostí.')) {
+            || !str_contains($eventTypeDeletePage['body'], 'Dotčené události mimo koš: 1. V koši: 0.')) {
             $eventIssues[] = 'správa typů akcí nevykreslila review checkbox pro smazání typu';
         }
 
@@ -14782,6 +14803,20 @@ try {
             $eventIssues[] = 'smazání typu akce bez potvrzení nezobrazilo text-backed alert a field-level chybu';
         }
 
+        $typeReviewName = 'type_review_' . $eventDeleteTypeId;
+        $pdo->prepare('UPDATE cms_events SET deleted_at = NOW() WHERE id = ?')->execute([$eventDeleteItemId]);
+        $staleTypeDelete = postUrl($typeUrl, [
+            'csrf_token' => extractHiddenInputValue($eventTypeDeleteErrorPage['body'], 'csrf_token'),
+            'action' => 'delete', 'id' => (string)$eventDeleteTypeId,
+            'confirm_event_type_delete_' . $eventDeleteTypeId => '1',
+            $typeReviewName => extractHiddenInputValue($eventTypeDeleteErrorPage['body'], $typeReviewName),
+        ], $adminSession['cookie'], 0);
+        $eventTypeDeleteErrorPage = fetchUrl($typeUrl . '?delete_error=changed', $adminSession['cookie'], 0);
+        if (!responseHasLocationHeader($staleTypeDelete['headers'], BASE_URL . '/admin/event_types.php?delete_error=changed', $baseUrl)
+            || !str_contains($eventTypeDeleteErrorPage['body'], 'Dotčené události mimo koš: 0. V koši: 1.')
+            || !str_contains($eventTypeDeleteErrorPage['body'], 'Typ nebo jeho vazby se mezitím změnily.')) {
+            $eventIssues[] = 'Po přesunu akce do koše je potřeba nová kontrola dopadu.';
+        }
         $eventTypeConfirmedDeleteResponse = postUrl(
             $baseUrl . BASE_URL . '/admin/event_types.php',
             [
@@ -14789,6 +14824,7 @@ try {
                 'action' => 'delete',
                 'id' => (string)$eventDeleteTypeId,
                 'confirm_event_type_delete_' . $eventDeleteTypeId => '1',
+                $typeReviewName => extractHiddenInputValue($eventTypeDeleteErrorPage['body'], $typeReviewName),
             ],
             $adminSession['cookie'],
             0
@@ -14803,6 +14839,7 @@ try {
             || !responseHasLocationHeader($eventTypeConfirmedDeleteResponse['headers'], BASE_URL . '/admin/event_types.php?ok=delete', $baseUrl)
             || (int)$eventTypeExistsStmt->fetchColumn() !== 0
             || $eventTypeAfterConfirm !== null
+            || $pdo->query('SELECT event_kind FROM cms_events WHERE id = ' . (int)$eventDeleteItemId)->fetchColumn() !== ''
             || $eventTypeDeleteLogCountAfterConfirm !== $eventTypeDeleteLogCountBefore + 1) {
             $eventIssues[] = 'potvrzené smazání typu akce neproběhlo s očekávaným PRG stavem, odpojením vazby nebo audit logem';
         }

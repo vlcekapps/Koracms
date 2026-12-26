@@ -28,7 +28,8 @@ foreach ($eventTypes as $eventType) {
     }
 }
 $placeOptions = [];
-if (isModuleEnabled('places')) {
+$placesAvailable = isModuleEnabled('places');
+if ($placesAvailable) {
     try {
         $placeWhereSql = 'deleted_at IS NULL';
         $placeOptionParams = [];
@@ -45,7 +46,7 @@ if (isModuleEnabled('places')) {
         $placeOptionsStmt->execute($placeOptionParams);
         $placeOptions = $placeOptionsStmt->fetchAll();
     } catch (PDOException) {
-        $placeOptions = [];
+        $placesAvailable = false;
     }
 }
 
@@ -83,11 +84,15 @@ $event = array_merge([
 $event = hydrateEventPresentation($event);
 $formValues = adminEditorFormFlashTake('event', $id);
 $event = array_replace($event, array_diff_key($formValues, array_flip(['event_date', 'event_time', 'event_end_date', 'event_end_time'])));
+$canApproveEvent = currentUserHasCapability('content_approve_shared');
+if (!$canApproveEvent && $event['status'] === 'published') {
+    $event['status'] = 'pending';
+}
 
 $useWysiwyg = getSetting('content_editor', 'html') === 'wysiwyg';
 $currentEventKind = normalizeEventKind((string)($event['event_kind'] ?? 'general'));
 $currentEventTypeId = (int)($event['event_type_id'] ?? 0);
-if ($currentEventTypeId === 0 && isset($eventTypeByLegacy[$currentEventKind])) {
+if ($id === null && !array_key_exists('event_type_id', $formValues) && isset($eventTypeByLegacy[$currentEventKind])) {
     $currentEventTypeId = (int)$eventTypeByLegacy[$currentEventKind]['id'];
 }
 $eventTypeHelpMap = [];
@@ -100,7 +105,12 @@ $eventPublishAtErrorMessage = 'Plánované publikování musí být platné datu
 $eventUnpublishAtErrorMessage = 'Plánované zrušení publikace musí být platné datum a čas. Vyberte hodnotu v poli datum a čas nebo pole nechte prázdné.';
 $eventOrganizerEmailErrorMessage = 'E-mail pořadatele musí být úplná adresa ve tvaru jmeno@example.cz, nebo pole nechte prázdné.';
 $eventImageUploadErrorMessage = 'Obrázek události se nepodařilo nahrát. Nahrajte JPEG, PNG, GIF nebo WebP; SVG a jiné formáty CMS nepřijímá. Pokud obrázek nechcete měnit, nechte pole prázdné.';
+if ($err === 'publish_range') {
+    $eventPublishAtErrorMessage = 'Zvolte začátek zveřejnění před jeho koncem, nebo začátek nechte prázdný.';
+    $eventUnpublishAtErrorMessage = 'Zvolte konec zveřejnění po začátku, nebo konec nechte prázdný.';
+}
 $formError = match ($err) {
+    'publish_range' => 'Plánované zrušení publikace musí následovat až po jejím začátku.',
     'required' => 'Událost nejde uložit bez názvu a data začátku. U obou polí je konkrétní nápověda.',
     'slug' => 'Slug události není použitelný nebo už existuje. U pole Slug (URL události) je konkrétní nápověda.',
     'dates' => 'Konec akce nesmí být dříve než její začátek. U polí termínu je konkrétní nápověda.',
@@ -117,6 +127,7 @@ $formError = match ($err) {
     default => '',
 };
 $fieldErrorMap = [
+    'publish_range' => ['publish_at', 'unpublish_at'],
     'required' => ['title', 'event_date'],
     'slug' => ['slug'],
     'dates' => ['event_date', 'event_time', 'event_end_date', 'event_end_time'],
@@ -196,6 +207,7 @@ adminHeader($id ? 'Upravit událost' : 'Nová událost');
 
     <label for="event_type_id">Typ akce</label>
     <select id="event_type_id" name="event_type_id"<?= adminFieldAttributes('event_type_id', $err, $fieldErrorMap, ['event-kind-help']) ?>>
+      <option value=""<?= $currentEventTypeId === 0 ? ' selected' : '' ?>>Bez přiřazeného typu</option>
       <?php foreach ($eventTypes as $eventType): ?>
         <option value="<?= (int)$eventType['id'] ?>"<?= $currentEventTypeId === (int)$eventType['id'] ? ' selected' : '' ?>>
           <?= h((string)$eventType['title']) ?><?= (int)$eventType['is_active'] === 0 ? ' (vypnuto)' : '' ?>
@@ -203,7 +215,7 @@ adminHeader($id ? 'Upravit událost' : 'Nová událost');
       <?php endforeach; ?>
     </select>
     <small id="event-kind-help" class="field-help">
-      <?= h($eventTypeHelpMap[(string)$currentEventTypeId] ?? 'Typy akcí spravujete v samostatné obrazovce. Každý aktivní typ má vlastní veřejnou stránku.') ?>
+      <span id="event-kind-description"><?= h($eventTypeHelpMap[(string)$currentEventTypeId] ?? '') ?></span>
       <a href="event_types.php">Spravovat typy akcí</a>.
     </small>
     <?php adminRenderFieldError('event_type_id', $err, $fieldErrorMap, $fieldErrorMessages['event_type']); ?>
@@ -213,8 +225,8 @@ adminHeader($id ? 'Upravit událost' : 'Nová událost');
     <small id="event-excerpt-help" class="field-help">Volitelné. Hodí se pro přehled akcí, sdílení a vyhledávání. Když ho nevyplníte, použije se začátek popisu.</small>
 
     <label for="place_id">Spravované místo konání</label>
-    <select id="place_id" name="place_id"<?= adminFieldAttributes('place_id', $err, $fieldErrorMap, ['event-place-help']) ?>>
-      <option value="">Bez vazby na spravované místo</option>
+    <select id="place_id" name="place_id"<?= !$placesAvailable ? ' disabled' : '' ?><?= adminFieldAttributes('place_id', $err, $fieldErrorMap, ['event-place-help']) ?>>
+      <option value=""><?= !$placesAvailable && $eventPlaceId > 0 ? 'Stávající vazba zůstane zachovaná' : 'Bez vazby na spravované místo' ?></option>
       <?php foreach ($placeOptions as $placeOption): ?>
         <?php
         $placeLabel = trim(implode(', ', array_filter([
@@ -229,6 +241,7 @@ adminHeader($id ? 'Upravit událost' : 'Nová událost');
     </select>
     <small id="event-place-help" class="field-help">
       Volitelné. Pokud modul Místa není aktivní nebo místo není veřejné, událost dál použije ručně vyplněné místo.
+      <?php if (!$placesAvailable): ?>Výběr míst není dostupný. Uložením stávající vazbu nezměníte.<?php endif; ?>
       <?php if (isModuleEnabled('places')): ?><a href="place_form.php?redirect=<?= h(rawurlencode(BASE_URL . '/admin/event_form.php' . ($id !== null ? '?id=' . (int)$id : ''))) ?>">Přidat místo</a>.<?php endif; ?>
     </small>
     <?php adminRenderFieldError('place_id', $err, $fieldErrorMap, $fieldErrorMessages['place']); ?>
@@ -281,7 +294,7 @@ adminHeader($id ? 'Upravit událost' : 'Nová událost');
   <?php if ($id === null): ?>
     <fieldset class="admin-fieldset-card admin-action-row">
       <legend>Opakované termíny</legend>
-      <p id="event-recurrence-help" class="field-help field-help--flush">Opakování vytvoří skutečné samostatné události. Pozdější úprava jednoho termínu se automaticky nepropíše do celé série.</p>
+      <p id="event-recurrence-help" class="field-help field-help--flush">Opakování vytvoří skutečné samostatné události. Počet zahrnuje první termín. Pokud v měsíci zvolený den chybí, použije se jeho poslední den. Pozdější úprava jednoho termínu se automaticky nepropíše do celé série.</p>
       <div class="form-grid">
         <div class="form-group">
           <label for="recurrence_frequency">Opakování</label>
@@ -387,14 +400,17 @@ adminHeader($id ? 'Upravit událost' : 'Nová událost');
     <div class="admin-action-row">
       <label class="admin-checkbox-label">
         <input type="checkbox" name="is_published" value="1" aria-describedby="event-published-help"
-               <?= (int)($event['is_published'] ?? 1) === 1 ? 'checked' : '' ?>>
+               <?= !$canApproveEvent ? 'disabled' : ((int)($event['is_published'] ?? 1) === 1 ? 'checked' : '') ?>>
         Zveřejnit na webu
       </label>
     </div>
-    <small id="event-published-help" class="field-help">Když volbu vypnete, událost zůstane uložená jen v administraci.</small>
+    <small id="event-published-help" class="field-help"><?= $canApproveEvent
+        ? 'Když volbu vypnete, událost zůstane uložená jen v administraci.'
+        : 'Zveřejnění a jeho časový plán může změnit jen uživatel s oprávněním schvalovat obsah.' ?></small>
 
     <label for="publish_at">Plánované publikování</label>
     <input type="datetime-local" id="publish_at" name="publish_at" class="admin-input-auto"
+           <?= !$canApproveEvent ? 'disabled' : '' ?>
            <?= adminFieldAttributes('publish_at', $err, $fieldErrorMap, ['event-publish-help']) ?>
            value="<?= h(adminEditorDateTimeValue($event['publish_at'] ?? '')) ?>">
     <small id="event-publish-help" class="field-help">Nechte prázdné pro okamžité zveřejnění.</small>
@@ -402,6 +418,7 @@ adminHeader($id ? 'Upravit událost' : 'Nová událost');
 
     <label for="unpublish_at">Plánované zrušení publikace</label>
     <input type="datetime-local" id="unpublish_at" name="unpublish_at" class="admin-input-auto"
+           <?= !$canApproveEvent ? 'disabled' : '' ?>
            <?= adminFieldAttributes('unpublish_at', $err, $fieldErrorMap, ['event-unpublish-help']) ?>
            value="<?= h(adminEditorDateTimeValue($event['unpublish_at'] ?? '')) ?>">
     <small id="event-unpublish-help" class="field-help">Volitelné. V zadaný čas se událost skryje z veřejného webu, ale zůstane v administraci.</small>
@@ -418,10 +435,13 @@ adminHeader($id ? 'Upravit událost' : 'Nová událost');
 
   <fieldset class="admin-fieldset-card admin-action-row">
     <legend>Stav publikace</legend>
+    <?php if (!$canApproveEvent): ?>
+      <p id="event-approval-help" class="field-help">Změny se nezveřejní bez schválení. Uložením konceptu nebo odesláním ke schválení se i dříve zveřejněná událost skryje.</p>
+    <?php endif; ?>
     <label for="article_status">Stav</label>
-    <select id="article_status" name="article_status">
+    <select id="article_status" name="article_status"<?= $canApproveEvent ? '' : ' aria-describedby="event-approval-help"' ?>>
       <option value="draft"<?= ($event['status'] ?? '') === 'draft' ? ' selected' : '' ?>>Koncept</option>
-      <?php if (currentUserHasCapability('content_approve_shared')): ?>
+      <?php if ($canApproveEvent): ?>
         <option value="published"<?= ($event['status'] ?? 'published') === 'published' ? ' selected' : '' ?>>Publikováno</option>
       <?php endif; ?>
       <option value="pending"<?= ($event['status'] ?? '') === 'pending' ? ' selected' : '' ?>>Čeká na schválení</option>
@@ -447,8 +467,8 @@ adminHeader($id ? 'Upravit událost' : 'Nová událost');
     const titleInput = document.getElementById('title');
     const slugInput = document.getElementById('slug');
     const eventKindInput = document.getElementById('event_type_id');
-    const eventKindHelp = document.getElementById('event-kind-help');
-    const eventKindHelpMap = <?= json_encode($eventTypeHelpMap, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+    const eventKindHelp = document.getElementById('event-kind-description');
+    const eventKindHelpMap = <?= json_encode($eventTypeHelpMap, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
     let slugManual = <?= !empty($event['slug']) ? 'true' : 'false' ?>;
 
     const slugify = (value) => value

@@ -7,6 +7,31 @@ verifyCsrf();
 
 $pdo = db_connect();
 $id = inputInt('post', 'id');
+$redirectBase = BASE_URL . '/admin/event_form.php';
+$redirectToForm = static function (string $errorCode) use ($redirectBase, $id) {
+    $formInput = $_POST;
+    unset($formInput['event_image_delete'], $formInput['confirm_event_image_delete']);
+    adminEditorFormFlashStore('event', $id, $formInput);
+    $query = $id !== null
+        ? '?id=' . $id . '&err=' . rawurlencode($errorCode)
+        : '?err=' . rawurlencode($errorCode);
+    header('Location: ' . internalRedirectTarget($redirectBase . $query, BASE_URL . '/admin/events.php'));
+    exit;
+};
+
+$existingEvent = null;
+if (array_key_exists('event_image_delete', $_POST)
+    || (array_key_exists('confirm_event_image_delete', $_POST) && $_POST['confirm_event_image_delete'] !== '1')) {
+    $redirectToForm('image_confirm');
+}
+if (isset($_POST['id']) && $_POST['id'] !== '' && $id === null) {
+    $redirectToForm('save');
+}
+foreach ($_POST as $value) {
+    if (!is_scalar($value)) {
+        $redirectToForm('save');
+    }
+}
 $title = trim((string)($_POST['title'] ?? ''));
 $submittedSlug = trim((string)($_POST['slug'] ?? ''));
 $eventTypeId = inputInt('post', 'event_type_id');
@@ -25,19 +50,6 @@ $isPublished = isset($_POST['is_published']) ? 1 : 0;
 $adminNote = trim((string)($_POST['admin_note'] ?? ''));
 $deleteImage = ($_POST['confirm_event_image_delete'] ?? '') === '1';
 
-$redirectBase = BASE_URL . '/admin/event_form.php';
-$redirectToForm = static function (string $errorCode) use ($redirectBase, $id) {
-    $formInput = $_POST;
-    unset($formInput['event_image_delete'], $formInput['confirm_event_image_delete']);
-    adminEditorFormFlashStore('event', $id, $formInput);
-    $query = $id !== null
-        ? '?id=' . $id . '&err=' . rawurlencode($errorCode)
-        : '?err=' . rawurlencode($errorCode);
-    header('Location: ' . internalRedirectTarget($redirectBase . $query, BASE_URL . '/admin/events.php'));
-    exit;
-};
-
-$existingEvent = null;
 if ($id !== null) {
     $existingStmt = $pdo->prepare("SELECT * FROM cms_events WHERE id = ? AND deleted_at IS NULL");
     $existingStmt->execute([$id]);
@@ -48,55 +60,31 @@ if ($id !== null) {
     }
 }
 
-if (array_key_exists('event_image_delete', $_POST)) {
-    $redirectToForm('image_confirm');
+if (($_POST['event_type_id'] ?? '') !== '' && $eventTypeId === null) {
+    $redirectToForm('event_type');
 }
-
-$eventType = null;
-if ($eventTypeId !== null) {
-    $eventTypeStmt = $pdo->prepare("SELECT * FROM cms_event_types WHERE id = ?");
-    $eventTypeStmt->execute([$eventTypeId]);
-    $eventType = $eventTypeStmt->fetch() ?: null;
-    if (!$eventType) {
-        $redirectToForm('event_type');
-    }
-    $legacyKey = trim((string)($eventType['legacy_key'] ?? ''));
-    $eventKind = $legacyKey !== ''
-        ? normalizeEventKind($legacyKey)
-        : substr(eventTypeSlug((string)($eventType['slug'] ?? $eventType['title'] ?? 'general')), 0, 50);
-    if ($eventKind === '') {
-        $eventKind = 'general';
-    }
-} else {
-    $eventKind = normalizeEventKind((string)($_POST['event_kind'] ?? 'general'));
+if (($_POST['place_id'] ?? '') !== '' && $placeId === null) {
+    $redirectToForm('place');
 }
-
-if ($placeId !== null) {
-    $placeStmt = $pdo->prepare("SELECT id, deleted_at FROM cms_places WHERE id = ?");
-    $placeStmt->execute([$placeId]);
-    $selectedPlace = $placeStmt->fetch() ?: null;
-    $keepsCurrentTrashedPlace = $selectedPlace !== null
-        && ($selectedPlace['deleted_at'] ?? null) !== null
-        && $existingEvent !== null
-        && (int)($existingEvent['place_id'] ?? 0) === $placeId;
-    if ($selectedPlace === null || (($selectedPlace['deleted_at'] ?? null) !== null && !$keepsCurrentTrashedPlace)) {
-        $redirectToForm('place');
-    }
+$placesEnabled = isModuleEnabled('places');
+if (!$placesEnabled && $placeId !== null && $placeId !== (int)($existingEvent['place_id'] ?? 0)) {
+    $redirectToForm('place');
 }
-
 $recurrenceFrequency = 'none';
 $recurrenceInterval = 1;
 $recurrenceCount = 1;
 if ($id === null) {
     $recurrenceFrequency = normalizeEventRecurrenceFrequency((string)($_POST['recurrence_frequency'] ?? 'none'));
-    $recurrenceInterval = (int)($_POST['recurrence_interval'] ?? 1);
-    $recurrenceCount = (int)($_POST['recurrence_count'] ?? 1);
-    if ($recurrenceFrequency !== 'none' && ($recurrenceInterval < 1 || $recurrenceInterval > 12 || $recurrenceCount < 2 || $recurrenceCount > 52)) {
+    $recurrenceInterval = (int)filter_var($_POST['recurrence_interval'] ?? 1, FILTER_VALIDATE_INT);
+    $recurrenceCount = (int)filter_var($_POST['recurrence_count'] ?? 1, FILTER_VALIDATE_INT);
+    if ($recurrenceFrequency !== ($_POST['recurrence_frequency'] ?? 'none')
+        || ($recurrenceFrequency !== 'none' && ($recurrenceInterval < 1 || $recurrenceInterval > 12 || $recurrenceCount < 2 || $recurrenceCount > 52))) {
         $redirectToForm('recurrence');
     }
 }
 
-$publishAtInput = trim((string)($_POST['publish_at'] ?? ''));
+$canApproveEvent = currentUserHasCapability('content_approve_shared');
+$publishAtInput = $canApproveEvent ? trim((string)($_POST['publish_at'] ?? '')) : '';
 $publishAtSql = null;
 if ($publishAtInput !== '') {
     $publishAtSql = validateDateTimeLocal($publishAtInput);
@@ -105,13 +93,17 @@ if ($publishAtInput !== '') {
     }
 }
 
-$unpublishAtInput = trim((string)($_POST['unpublish_at'] ?? ''));
+$unpublishAtInput = $canApproveEvent ? trim((string)($_POST['unpublish_at'] ?? '')) : '';
 $unpublishAtSql = null;
 if ($unpublishAtInput !== '') {
     $unpublishAtSql = validateDateTimeLocal($unpublishAtInput);
     if ($unpublishAtSql === null) {
         $redirectToForm('unpublish_at');
     }
+}
+
+if ($publishAtSql !== null && $unpublishAtSql !== null && $publishAtSql >= $unpublishAtSql) {
+    $redirectToForm('publish_range');
 }
 
 $eventDateInput = trim((string)($_POST['event_date'] ?? ''));
@@ -133,6 +125,9 @@ if ($eventEndInput !== '') {
 
 if ($title === '' || !$eventDateTime || $eventDateTime->format('Y-m-d H:i') !== ($eventDateInput . ' ' . $eventTimeInput)) {
     $redirectToForm('required');
+}
+if ((int)$eventDateTime->format('Y') < 1000 || ($eventEndTime && (int)$eventEndTime->format('Y') < 1000)) {
+    $redirectToForm('dates');
 }
 
 $eventDate = $eventDateTime->format('Y-m-d H:i:s');
@@ -163,12 +158,6 @@ if ($slug === '') {
     $redirectToForm('slug');
 }
 
-$uniqueSlug = uniqueEventSlug($pdo, $slug, $id);
-if ($submittedSlug !== '' && $uniqueSlug !== $slug) {
-    $redirectToForm('slug');
-}
-$slug = $uniqueSlug;
-
 $oldImageFilename = (string)($existingEvent['image_file'] ?? '');
 // Kopie a opakované termíny mohou sdílet soubor; upload nesmí smazat původní obrázek.
 $imageUpload = uploadEventImage($_FILES['event_image'] ?? [], '');
@@ -182,7 +171,52 @@ if ($deleteImage) {
 
 try {
     $pdo->beginTransaction();
+    $lock = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+    $eventType = null;
+    if ($eventTypeId !== null) {
+        $eventTypeStmt = $pdo->prepare("SELECT * FROM cms_event_types WHERE id = ?" . $lock);
+        $eventTypeStmt->execute([$eventTypeId]);
+        $eventType = $eventTypeStmt->fetch() ?: null;
+        if (!$eventType) {
+            throw new \DomainException('event_type');
+        }
+        $legacyKey = trim((string)($eventType['legacy_key'] ?? ''));
+        $eventKind = $legacyKey !== ''
+            ? normalizeEventKind($legacyKey)
+            : substr(eventTypeSlug((string)($eventType['slug'] ?? $eventType['title'] ?? 'general')), 0, 50);
+        if ($eventKind === '') {
+            $eventKind = 'general';
+        }
+    } else {
+        $eventKind = array_key_exists('event_type_id', $_POST) ? '' : normalizeEventKind((string)($_POST['event_kind'] ?? 'general'));
+    }
+
+    if ($placesEnabled && $placeId !== null) {
+        $placeStmt = $pdo->prepare("SELECT id, deleted_at FROM cms_places WHERE id = ?" . $lock);
+        $placeStmt->execute([$placeId]);
+        $selectedPlace = $placeStmt->fetch() ?: null;
+        $keepsCurrentTrashedPlace = $selectedPlace !== null
+            && ($selectedPlace['deleted_at'] ?? null) !== null
+            && $existingEvent !== null
+            && (int)($existingEvent['place_id'] ?? 0) === $placeId;
+        if ($selectedPlace === null || (($selectedPlace['deleted_at'] ?? null) !== null && !$keepsCurrentTrashedPlace)) {
+            throw new \DomainException('place');
+        }
+    }
+    $uniqueSlug = uniqueEventSlug($pdo, $slug, $id);
+    if ($submittedSlug !== '' && $uniqueSlug !== $slug) {
+        throw new \DomainException('slug');
+    }
+    $slug = $uniqueSlug;
     if ($id !== null) {
+        $currentStmt = $pdo->prepare('SELECT * FROM cms_events WHERE id = ? AND deleted_at IS NULL' . $lock);
+        $currentStmt->execute([$id]);
+        if ($currentStmt->fetch() !== $existingEvent) {
+            throw new \DomainException('save');
+        }
+        if (!$placesEnabled || !array_key_exists('place_id', $_POST)) {
+            $placeId = $existingEvent['place_id'];
+        }
         if (($existingEvent['preview_token'] ?? '') === '') {
             $previewToken = bin2hex(random_bytes(16));
             $pdo->prepare("UPDATE cms_events SET preview_token = ? WHERE id = ?")->execute([$previewToken, $id]);
@@ -196,8 +230,13 @@ try {
         if (!in_array($requestedStatus, ['draft', 'pending', 'published'], true)) {
             $requestedStatus = $existingEvent['status'] ?? 'published';
         }
-        if ($requestedStatus === 'published' && !currentUserHasCapability('content_approve_shared')) {
-            $requestedStatus = (($existingEvent['status'] ?? '') === 'published') ? 'published' : 'pending';
+        if (!$canApproveEvent) {
+            $publishAtSql = $existingEvent['publish_at'];
+            $unpublishAtSql = $existingEvent['unpublish_at'];
+            if ($requestedStatus === 'published') {
+                $requestedStatus = 'pending';
+            }
+            $isPublished = 0;
         }
 
         // Při první publikaci (status draft/pending → published) aktualizovat created_at
@@ -267,11 +306,11 @@ try {
         if (!in_array($requestedStatus, ['draft', 'pending', 'published'], true)) {
             $requestedStatus = 'draft';
         }
-        if ($requestedStatus === 'published' && !currentUserHasCapability('content_approve_shared')) {
+        if ($requestedStatus === 'published' && !$canApproveEvent) {
             $requestedStatus = 'pending';
         }
         $status = $requestedStatus;
-        $visible = currentUserHasCapability('content_approve_shared') ? $isPublished : 0;
+        $visible = $canApproveEvent ? $isPublished : 0;
 
         $previewToken = bin2hex(random_bytes(16));
         $recurrenceGroupId = $recurrenceFrequency !== 'none' ? eventRecurrenceGroupId() : '';
@@ -329,7 +368,10 @@ try {
                 $shiftedEnd = $eventDuration !== null
                     ? $shiftedStart->add($eventDuration)
                     : null;
-                $copySlug = uniqueEventSlug($pdo, $slug . '-' . $shiftedStart->format('Y-m-d'), null);
+                if ((int)$shiftedStart->format('Y') > 9999 || ($shiftedEnd && (int)$shiftedEnd->format('Y') > 9999)) {
+                    throw new \DomainException('recurrence');
+                }
+                $copySlug = uniqueEventSlug($pdo, rtrim(substr($slug, 0, 244), '-') . '-' . $shiftedStart->format('Y-m-d'), null);
 
                 $copyStmt->execute([
                     $title,
@@ -369,6 +411,15 @@ try {
     if ($imageUpload['uploaded']) {
         deleteEventImageFile((string)$imageUpload['filename']);
     }
+    if ($exception instanceof \DomainException) {
+        $reason = $exception->getMessage();
+        if ($reason === 'article_redirect_conflict') {
+            $redirectToForm('slug');
+        }
+        if (in_array($reason, ['slug', 'event_type', 'place', 'recurrence', 'save'], true)) {
+            $redirectToForm($reason);
+        }
+    }
     koraLog('error', 'event save failed', ['event_id' => $id, 'exception' => $exception]);
     $redirectToForm('save');
 }
@@ -392,7 +443,7 @@ foreach (array_unique($obsoleteImageFiles) as $obsoleteImageFile) {
         koraLog('warning', 'event image cleanup failed', ['event_id' => $id, 'exception' => $exception]);
     }
 }
-if ($existingEvent === null && $requestedStatus === 'pending') {
+if (($existingEvent['status'] ?? '') !== 'pending' && $requestedStatus === 'pending') {
     notifyPendingContent('Událost', $title, '/admin/events.php');
 }
 

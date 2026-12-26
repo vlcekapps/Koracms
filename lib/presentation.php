@@ -1348,6 +1348,27 @@ function eventTypeSlug(string $value): string
     return slugify(trim($value));
 }
 
+// "all" is the unfiltered query value; a colon cannot occur in a slug.
+function eventTypeFilterValue(string $slug): string
+{
+    return $slug === 'all' ? 'type:all' : $slug;
+}
+
+/**
+ * Only a built-in type can claim older rows that predate event_type_id.
+ * @param array<string,mixed> $type
+ * @return array{string,list<int|string>}
+ */
+function eventTypeFilterSql(array $type): array
+{
+    $legacy = (string)($type['legacy_key'] ?? '');
+    if ($legacy !== '' && isset(eventKindDefinitions()[$legacy])) {
+        return ['(e.event_type_id = ? OR (e.event_type_id IS NULL AND e.event_kind = ?))', [(int)$type['id'], $legacy]];
+    }
+
+    return ['e.event_type_id = ?', [(int)$type['id']]];
+}
+
 function placeSlug(string $value): string
 {
     return slugify(trim($value));
@@ -5416,7 +5437,7 @@ function uploadPlaceImage(array $file, string $existingFilename = ''): array
  */
 function eventImageUrl(array $event): string
 {
-    $filename = trim((string)($event['image_file'] ?? ''));
+    $filename = presentationStoredImageFilename((string)($event['image_file'] ?? ''));
     if ($filename === '') {
         return '';
     }
@@ -5443,7 +5464,7 @@ function deleteUnusedEventImageFile(PDO $pdo, string $filename): void
 
 function deleteEventImageFile(string $filename): void
 {
-    $filename = basename($filename);
+    $filename = presentationStoredImageFilename($filename);
     if ($filename === '') {
         return;
     }
@@ -7972,7 +7993,7 @@ function hydrateEventPresentation(array $event): array
     $eventTypeId = (int)($event['event_type_id'] ?? 0);
     $event['event_type'] = null;
     $event['event_type_path'] = '';
-    if ($eventTypeId > 0 && $eventTypeTitle !== '') {
+    if ($eventTypeId > 0 && $eventTypeTitle !== '' && (int)($event['event_type_is_active'] ?? 0) === 1) {
         $eventType = [
             'id' => $eventTypeId,
             'legacy_key' => trim((string)($event['event_type_legacy_key'] ?? '')),
@@ -8119,10 +8140,14 @@ function normalizeEventRecurrenceFrequency(string $frequency): string
 
 function eventRecurrenceShift(DateTimeImmutable $date, string $frequency, int $offset): DateTimeImmutable
 {
+    if ($frequency === 'monthly') {
+        // Anchor each occurrence to the first term, clamping only the short months.
+        $month = $date->modify('first day of this month')->modify('+' . $offset . ' months');
+        return $month->setDate((int)$month->format('Y'), (int)$month->format('m'), min((int)$date->format('d'), (int)$month->format('t')));
+    }
     return match (normalizeEventRecurrenceFrequency($frequency)) {
         'daily' => $date->modify('+' . $offset . ' day'),
         'weekly' => $date->modify('+' . $offset . ' week'),
-        'monthly' => $date->modify('+' . $offset . ' month'),
         default => $date,
     };
 }
@@ -8719,7 +8744,7 @@ function normalizeNavigationLinkOrder(PDO $pdo, ?int $blogId = null): void
 
 function uniqueEventSlug(PDO $pdo, string $candidate, ?int $excludeId = null): string
 {
-    $baseSlug = eventSlug($candidate);
+    $baseSlug = rtrim(substr(eventSlug($candidate), 0, 255), '-');
     if ($baseSlug === '') {
         $baseSlug = 'udalost';
     }
@@ -8730,17 +8755,17 @@ function uniqueEventSlug(PDO $pdo, string $candidate, ?int $excludeId = null): s
 
     while (true) {
         $stmt->execute([$slug, $excludeId ?? 0]);
-        if (!$stmt->fetch()) {
+        if (!$stmt->fetch() && ($excludeId !== null || !publicPathReserved($pdo, eventPublicPath(['slug' => $slug])))) {
             return $slug;
         }
-        $slug = $baseSlug . '-' . $suffix;
+        $slug = rtrim(substr($baseSlug, 0, 254 - strlen((string)$suffix)), '-') . '-' . $suffix;
         $suffix++;
     }
 }
 
 function uniqueEventTypeSlug(PDO $pdo, string $candidate, ?int $excludeId = null): string
 {
-    $baseSlug = eventTypeSlug($candidate);
+    $baseSlug = rtrim(substr(eventTypeSlug($candidate), 0, 255), '-');
     if ($baseSlug === '') {
         $baseSlug = 'typ-akce';
     }
@@ -8751,10 +8776,10 @@ function uniqueEventTypeSlug(PDO $pdo, string $candidate, ?int $excludeId = null
 
     while (true) {
         $stmt->execute([$slug, $excludeId ?? 0]);
-        if (!$stmt->fetch()) {
+        if (!$stmt->fetch() && ($excludeId !== null || !publicPathReserved($pdo, eventTypePath(['slug' => $slug])))) {
             return $slug;
         }
-        $slug = $baseSlug . '-' . $suffix;
+        $slug = rtrim(substr($baseSlug, 0, 254 - strlen((string)$suffix)), '-') . '-' . $suffix;
         $suffix++;
     }
 }
@@ -8778,9 +8803,26 @@ function seedDefaultEventTypes(PDO $pdo): void
     }
 }
 
+function migrateLegacyEventTypes(PDO $pdo, bool $typesWereMissing, bool $typeIdWasMissing): bool
+{
+    if (!$typesWereMissing && !$typeIdWasMissing) {
+        return false;
+    }
+
+    seedDefaultEventTypes($pdo);
+    if ($typeIdWasMissing) {
+        $pdo->exec(
+            "UPDATE cms_events SET event_type_id = (
+                SELECT t.id FROM cms_event_types t WHERE t.legacy_key = cms_events.event_kind
+            ) WHERE event_type_id IS NULL"
+        );
+    }
+    return true;
+}
+
 function uniquePlaceSlug(PDO $pdo, string $candidate, ?int $excludeId = null): string
 {
-    $baseSlug = placeSlug($candidate);
+    $baseSlug = rtrim(substr(placeSlug($candidate), 0, 255), '-');
     if ($baseSlug === '') {
         $baseSlug = 'misto';
     }
@@ -8791,10 +8833,10 @@ function uniquePlaceSlug(PDO $pdo, string $candidate, ?int $excludeId = null): s
 
     while (true) {
         $stmt->execute([$slug, $excludeId ?? 0]);
-        if (!$stmt->fetch()) {
+        if (!$stmt->fetch() && ($excludeId !== null || !publicPathReserved($pdo, placePublicPath(['slug' => $slug])))) {
             return $slug;
         }
-        $slug = $baseSlug . '-' . $suffix;
+        $slug = rtrim(substr($baseSlug, 0, 254 - strlen((string)$suffix)), '-') . '-' . $suffix;
         $suffix++;
     }
 }
@@ -8936,7 +8978,7 @@ function reservationBookingStatusColors(): array
 
 // New records must not inherit a URL already handled by the redirect router.
 // Edits validate the reverse 301 in upsertPathRedirect; migration keeps existing slugs.
-function boardPathReserved(PDO $pdo, string $path): bool
+function publicPathReserved(PDO $pdo, string $path): bool
 {
     $lock = $pdo->inTransaction() && $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
     $stmt = $pdo->prepare('SELECT old_path FROM cms_redirects WHERE old_path = ?' . $lock);
@@ -8957,7 +8999,7 @@ function uniqueBoardSlug(PDO $pdo, string $candidate, ?int $excludeId = null): s
 
     while (true) {
         $stmt->execute([$slug, $excludeId ?? 0]);
-        if (!$stmt->fetch() && ($excludeId !== null || !boardPathReserved($pdo, boardPublicPath(['slug' => $slug])))) {
+        if (!$stmt->fetch() && ($excludeId !== null || !publicPathReserved($pdo, boardPublicPath(['slug' => $slug])))) {
             return $slug;
         }
         $slug = rtrim(substr($baseSlug, 0, 254 - strlen((string)$suffix)), '-') . '-' . $suffix;
@@ -8978,7 +9020,7 @@ function uniqueBoardCategorySlug(PDO $pdo, string $candidate, ?int $excludeId = 
 
     while (true) {
         $stmt->execute([$slug, $excludeId ?? 0]);
-        if (!$stmt->fetch() && ($excludeId !== null || !boardPathReserved($pdo, boardCategoryPath(['slug' => $slug])))) {
+        if (!$stmt->fetch() && ($excludeId !== null || !publicPathReserved($pdo, boardCategoryPath(['slug' => $slug])))) {
             return $slug;
         }
         $slug = rtrim(substr($baseSlug, 0, 149 - strlen((string)$suffix)), '-') . '-' . $suffix;

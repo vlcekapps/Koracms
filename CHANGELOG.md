@@ -13,6 +13,11 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- **Odpojení typu akce:** volbu „Bez přiřazeného typu“ zachová editor i přenos. Opakované spuštění migrace už neobnovuje záměrně smazané výchozí typy ani vazby.
+- **Filtr událostí:** výběr typu se slugem `all` se už nezamění za všechny typy a vlastní typ nezahrne nesouvisející starší akce se shodným označením.
+- **Události a Místa:** JSON přenos zachová koš a nepropojí importované akce s cizím místem, vlastním typem či sérií podle shody identifikátorů. Veřejnou akci ze staršího exportu bez údaje o koši obnoví jako skrytý koncept ke kontrole.
+- **Kalendář a editor:** měsíční termíny od konce ledna už nepřeskočí únor. Editor vysvětlí neplatné období u obou polí, zachová místo i při vypnutém modulu a vynutí schválení změn redaktora bez publikačního oprávnění.
+- **Typy akcí:** neaktivní typ nevede z detailu na nefunkční odkaz. Úprava nepřepíše novější změny a před smazáním správce zkontroluje i vazby v koši. Nově přidávané typy a události respektují dřívější přesměrování.
 - **Vývěska:** prázdný ani zastaralý výběr kategorií už nezaloží odběr všech oznámení. Formulář vyžaduje výslovnou volbu. Vlastní šablony odběru je třeba aktualizovat podle příručky.
 - Nové kategorie a dokumenty vývěsky už nedostanou adresu, ze které přesměrování odvádí návštěvníka jinam. Automaticky vytvořené adresy i import obsazené cesty přeskočí.
 - **Správa kategorií vývěsky:** změny z jiné karty nelze tiše přepsat. Smazání zahrnuje kontrolu aktuálních vazeb včetně koše a odběrů. Přehled upozorní na odběry bez zbývající kategorie.

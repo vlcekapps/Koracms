@@ -131,6 +131,9 @@ if (!is_file($releaseSmokePath)) {
 } else {
     $releaseSmokeSource = (string) file_get_contents($releaseSmokePath);
     $requiredReleaseSmokeSnippets = [
+        "'lib/json_transfer.php',",
+        "'lib/blog_transfer.php',",
+        "'lib/event_transfer.php',",
         "'.htaccess',",
         "'LICENSE',",
         "'NOTICE.md',",

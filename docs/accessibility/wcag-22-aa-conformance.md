@@ -221,6 +221,10 @@ RC2-167 (2.4.1, 2.4.3, 2.4.7): ve výchozí šabloně, administraci, přihláše
 
 ## Kontakt a zpracování zpráv (2026-12-22)
 
+RC2-273: [Odpojení typu události](modules/events.md), 3.3.2, 3.3.4 a 4.1.2. Uložení a opětovné vykreslení prázdné volby pokrývají automatické testy; poslech při změně výběru je v ručním protokolu.
+
+RC2-262 až RC2-273: [Události a Místa](modules/events.md), 1.3.1, 2.4.4, 2.4.6, 3.3.1 až 3.3.4, 3.3.7, 4.1.2 a 4.1.3. Testy pokrývají vazby chyb, uchování časů, oprávnění, veřejný odkaz a kontrolu dopadu. Čtení názvů, fokusu a upozornění po přenosu ověřit ručně.
+
 RC2-253 až RC2-261: [Vývěska](modules/board.md), 1.3.1, 2.4.4, 2.4.6, 3.3.1 až 3.3.4, 3.3.7, 4.1.2 a 4.1.3. Ověřena ochrana rozsahu, zachování platných voleb a kontrola dopadu změn. Čtení skupiny a chyby ověřit ručně.
 
 RC2-245 až RC2-252: [Přenos blogů](modules/blog.md), 1.3.1, 3.3.1 až 3.3.4, 4.1.2 a 4.1.3. Automatické kontroly odlišují povinné potvrzení, chybu přípravy exportu a textový výsledek včetně vynechaných položek. Ručně ověřit odezvu po navigaci.

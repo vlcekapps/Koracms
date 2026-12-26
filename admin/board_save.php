@@ -308,7 +308,7 @@ try {
             if ($oldPath !== $newPath) {
                 recordBoardPublicationEvent($pdo, $updatedDocument, 'url_changed', currentUserId(), true);
             }
-        } elseif ($oldPath !== boardPublicPath($updatedDocument) && boardPathReserved($pdo, boardPublicPath($updatedDocument))) {
+        } elseif ($oldPath !== boardPublicPath($updatedDocument) && publicPathReserved($pdo, boardPublicPath($updatedDocument))) {
             throw new DomainException('article_redirect_conflict');
         }
         if (!$oldPublic && $newPublic) {

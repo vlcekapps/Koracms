@@ -74,7 +74,7 @@ try {
     foreach (['catalogStoredFilename', 'catalogStoredFilePath', 'boardAttachmentMimeMap', 'boardStoredFilename', 'boardStoredFilePath', 'boardImageUrl',
         'boardAttachmentChecksum', 'deleteBoardStoredFile', 'deleteBoardImageFile', 'deleteUnusedBoardFiles',
         'slugify', 'boardSlug', 'uniqueBoardSlug', 'boardCategorySlug', 'uniqueBoardCategorySlug',
-        'boardPathReserved', 'boardPublicPath', 'boardPublicRequestPath', 'boardCategoryPath', 'boardCategoryRequestPath', 'appendUrlQuery',
+        'publicPathReserved', 'boardPublicPath', 'boardPublicRequestPath', 'boardCategoryPath', 'boardCategoryRequestPath', 'appendUrlQuery',
         'boardPublicationEventLabels', 'boardEvidencePath', 'boardPublicationEvents'] as $name) {
         loadFunction('lib/presentation.php', $name);
     }

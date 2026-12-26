@@ -84,7 +84,8 @@ $listingQuery = is_array($listingQuery ?? null) ? $listingQuery : [];
             <select id="events-filter-type" class="form-control" name="typ">
               <option value="all">Všechny typy</option>
               <?php foreach ($eventTypes as $typeMeta): ?>
-                <option value="<?= h((string)$typeMeta['slug']) ?>" <?= $selectedType === (string)$typeMeta['slug'] ? 'selected' : '' ?>>
+                <?php $typeValue = eventTypeFilterValue((string)$typeMeta['slug']); ?>
+                <option value="<?= h($typeValue) ?>" <?= $selectedType === $typeValue ? 'selected' : '' ?>>
                   <?= h((string)($typeMeta['title'] ?? $typeMeta['slug'])) ?>
                 </option>
               <?php endforeach; ?>

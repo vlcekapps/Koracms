@@ -317,7 +317,7 @@ function aria(string $html): \DOMXPath
 }
 
 try {
-    foreach (['slugify', 'boardSlug', 'uniqueBoardSlug', 'boardPathReserved', 'boardTypeLabel', 'boardPublicRequestPath', 'boardPublicPath',
+    foreach (['slugify', 'boardSlug', 'uniqueBoardSlug', 'publicPathReserved', 'boardTypeLabel', 'boardPublicRequestPath', 'boardPublicPath',
         'boardPreviewPath', 'appendUrlQuery', 'boardIsPubliclyReachable', 'boardAttachmentChecksum',
         'boardPublicationEventLabels', 'recordBoardPublicationEvent', 'deleteUnusedBoardFiles',
         'catalogStoredFilename', 'catalogStoredFilePath', 'boardAttachmentMimeMap', 'boardStoredFilename', 'boardStoredFilePath', 'uploadBoardStoredFile', 'uploadBoardImage', 'deleteBoardStoredFile',

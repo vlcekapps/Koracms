@@ -217,6 +217,15 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 
 Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
 
+### Události (RC2-262 až RC2-273)
+
+1. Bez myši ve Firefoxu s NVDA změňte typ akce, přečtěte nápovědu a přejděte na správu typů. Odkaz musí zůstat dosažitelný. Na veřejném detailu ověřte, že vypnutý typ není odkaz.
+2. Jako schvalující zadejte stejné časy publikace a stažení. Zkontrolujte zachované hodnoty, čtení chyb u obou polí a úspěšné uložení po opravě. Bez práva schvalovat musí být před uložením jasné, že se akce skryje.
+3. Na testovacích datech otevřete typ ve dvou kartách. Po změně v první nesmí druhá přepsat aktuální typ. Před smazáním přesuňte jednu akci do koše z jiné karty. Přečtěte nové počty a ověřte, že je nutné čerstvé potvrzení.
+4. Na testovací instalaci importujte starší export bez údaje o koši. Vyhledejte souhrn, ověřte čitelnost počtu konceptů a chybějících vazeb. V Chrome při 200 % a 400 % zkontrolujte čitelnost a viditelný fokus v editoru i tabulce typů.
+5. Ve výpisu akcí vyberte vlastní typ se slugem `all`, otevřete akci a vraťte se odkazem z detailu. Ověřte zachování výběru a rozdíl proti volbě Všechny typy.
+6. RC2-273: při úpravě akce vyberte Bez přiřazeného typu, uložte ji a znovu otevřete. Ověřte klávesnicí a čtečkou, že se volba zachovala, nápověda předchozího typu zmizela a odkaz na správu je dostupný.
+
 ### Vývěska (RC2-253 až RC2-261)
 
 1. V NVDA / Firefox a bez myši na testovacím webu otevřete odběr. Ověřte název skupiny, jednotlivé volby a možnost všech oznámení i na webu bez kategorií. Odešlete prázdný i rozporný výběr. Najděte chybu, zachovaný e-mail a volby.

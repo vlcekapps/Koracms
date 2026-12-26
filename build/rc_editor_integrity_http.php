@@ -109,6 +109,9 @@ function rcEditorIntegrityHttpChecks(PDO $pdo, string $baseUrl, array $adminSess
         $saved = $post('event_save.php', '/admin/event_form.php', $eventFields);
         $terms = $rows('cms_events');
         $check(httpIntegrationStatusCode($saved) === 302 && count($terms) === 3, 'Recurrence did not create all three terms');
+        $starts = array_column($terms, 'event_date');
+        sort($starts);
+        $check($starts === ['2027-01-31 09:00:00', '2027-02-28 09:00:00', '2027-03-31 09:00:00'], 'Monthly recurrence skipped February');
         foreach ($terms as $term) {
             $check(
                 strtotime((string)$term['event_end']) - strtotime((string)$term['event_date']) === 86400,

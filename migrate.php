@@ -1634,6 +1634,11 @@ $tables = [
 
 ];
 
+// Capture the original schema before CREATE/ALTER. An empty catalogue may be intentional.
+$eventTypesWereMissing = (int)$pdo->query(
+    "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cms_event_types'"
+)->fetchColumn() === 0;
 foreach ($tables as $name => $sql) {
     try {
         $pdo->exec($sql);
@@ -1663,6 +1668,7 @@ $columnExists = static function (string $tableName, string $columnName) use ($pd
 };
 
 $contactStatusWasMissing = !$columnExists('cms_contact', 'status');
+$eventTypeIdWasMissing = !$columnExists('cms_events', 'event_type_id');
 $chatStatusWasMissing = !$columnExists('cms_chat', 'status');
 $chatPublicVisibilityWasMissing = !$columnExists('cms_chat', 'public_visibility');
 
@@ -2812,34 +2818,12 @@ try {
 }
 
 try {
-    $eventTypesTableCheck = $pdo->prepare(
-        "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES
-         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cms_event_types'"
-    );
-    $eventTypesTableCheck->execute();
-
-    if ((int)$eventTypesTableCheck->fetchColumn() > 0) {
-        seedDefaultEventTypes($pdo);
-
-        $eventTypeColumnCheck = $pdo->prepare(
-            "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
-             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cms_events' AND COLUMN_NAME = 'event_type_id'"
-        );
-        $eventTypeColumnCheck->execute();
-
-        if ((int)$eventTypeColumnCheck->fetchColumn() > 0) {
-            $pdo->exec(
-                "UPDATE cms_events e
-                 JOIN cms_event_types t ON t.legacy_key = e.event_kind
-                 SET e.event_type_id = t.id
-                 WHERE e.event_type_id IS NULL"
-            );
-            $log[] = "✓ Výchozí typy akcí a vazby <code>cms_events.event_type_id</code> – OK";
-        } else {
-            $log[] = "· Vazby typů akcí – sloupec <code>cms_events.event_type_id</code> neexistuje, přeskočeno";
-        }
+    if (!$columnExists('cms_event_types', 'legacy_key') || !$columnExists('cms_events', 'event_type_id')) {
+        $log[] = '✗ Spravované typy akcí – chybí tabulka nebo sloupec, převod vazeb nelze provést.';
+    } elseif (migrateLegacyEventTypes($pdo, $eventTypesWereMissing, $eventTypeIdWasMissing)) {
+        $log[] = '✓ Výchozí typy akcí a vazby <code>cms_events.event_type_id</code> – OK';
     } else {
-        $log[] = "· Výchozí typy akcí – tabulka <code>cms_event_types</code> neexistuje, přeskočeno";
+        $log[] = '· Spravované typy akcí už existují, vlastní výběr a odpojené vazby ponechány.';
     }
 } catch (\PDOException $e) {
     $log[] = "✗ Výchozí typy akcí – CHYBA: " . h($e->getMessage());

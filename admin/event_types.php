@@ -4,11 +4,48 @@ require_once __DIR__ . '/content_reference_picker.php';
 requireCapability('content_manage_shared', 'Přístup odepřen. Pro správu typů akcí nemáte potřebné oprávnění.');
 requireModuleEnabled('events');
 
+requireHttpMethods(['GET', 'HEAD', 'POST']);
+
+/** @param array<string,mixed> $type */
+function eventTypeReview(array $type, string $links = ''): string
+{
+    return hash('sha256', serialize([
+        (int)$type['id'], (string)$type['title'], (string)$type['slug'], (string)$type['description'],
+        (string)$type['meta_title'], (string)$type['meta_description'], (string)$type['legacy_key'],
+        (int)$type['is_active'], (int)$type['sort_order'], (string)$type['updated_at'], $links,
+    ]));
+}
+
+/** @return array<int,array{active:int,trash:int,review:string}> */
+function eventTypeImpacts(PDO $pdo, ?int $lockedId = null): array
+{
+    $filter = $lockedId === null ? 'IS NOT NULL' : '= ?';
+    $stmt = $pdo->prepare("SELECT event_type_id, id, deleted_at IS NOT NULL AS trashed FROM cms_events
+        WHERE event_type_id {$filter} ORDER BY event_type_id, id" . ($lockedId === null ? '' : ' FOR UPDATE'));
+    $stmt->execute($lockedId === null ? [] : [$lockedId]);
+    $impacts = $hashes = [];
+    while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+        $id = (int)$row['event_type_id'];
+        $key = (int)$row['trashed'] === 1 ? 'trash' : 'active';
+        $impacts[$id] ??= ['active' => 0, 'trash' => 0, 'review' => ''];
+        $hashes[$id] ??= hash_init('sha256');
+        ++$impacts[$id][$key];
+        hash_update($hashes[$id], $key . ':' . (int)$row['id'] . ';');
+    }
+    foreach ($hashes as $id => $hash) {
+        $impacts[$id]['review'] = hash_final($hash);
+    }
+    return $impacts;
+}
+
 $pdo = db_connect();
+$editReview = is_string($_POST['edit_review'] ?? null) ? $_POST['edit_review'] : '';
+$staleEdit = false;
 $error = '';
 $fieldErrors = [];
 $fieldErrorMessages = [];
-$deleteConfirmError = trim((string)($_GET['delete_error'] ?? '')) === 'confirm_required';
+$deleteError = is_string($_GET['delete_error'] ?? null) ? $_GET['delete_error'] : '';
+$deleteConfirmError = $deleteError === 'confirm_required';
 $deleteErrorId = inputInt('get', 'delete_error_id');
 $editId = inputInt('get', 'edit');
 $formState = [
@@ -23,9 +60,11 @@ $formState = [
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verifyCsrf();
-    $action = trim((string)($_POST['action'] ?? 'save'));
+    $action = $_POST['action'] ?? 'save';
 
-    if ($action === 'delete') {
+    if (!in_array($action, ['delete', 'save'], true) || count(array_filter($_POST, 'is_string')) !== count($_POST)) {
+        $error = 'Formulář není platný. Otevřete správu typů znovu.';
+    } elseif ($action === 'delete') {
         $deleteId = inputInt('post', 'id');
         if ($deleteId !== null) {
             $confirmFieldName = 'confirm_event_type_delete_' . $deleteId;
@@ -36,22 +75,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 exit;
             }
 
-            $typeStmt = $pdo->prepare('SELECT id FROM cms_event_types WHERE id = ? LIMIT 1');
-            $typeStmt->execute([$deleteId]);
-            if (!$typeStmt->fetch()) {
-                header('Location: ' . BASE_URL . '/admin/event_types.php');
+            try {
+                $pdo->beginTransaction();
+                $typeStmt = $pdo->prepare('SELECT * FROM cms_event_types WHERE id = ? FOR UPDATE');
+                $typeStmt->execute([$deleteId]);
+                $type = $typeStmt->fetch(PDO::FETCH_ASSOC);
+                $impact = eventTypeImpacts($pdo, $deleteId)[$deleteId] ?? null;
+                if (!$type || !hash_equals(eventTypeReview($type, $impact['review'] ?? ''), $_POST['type_review_' . $deleteId] ?? '')) {
+                    $pdo->rollBack();
+                    header('Location: ' . BASE_URL . '/admin/event_types.php?delete_error=changed');
+                    exit;
+                }
+                $pdo->prepare("UPDATE cms_events SET event_type_id = NULL, event_kind = '' WHERE event_type_id = ?")->execute([$deleteId]);
+                deleteRedirectsTargetingPath($pdo, eventTypePath($type), true);
+                $pdo->prepare('DELETE FROM cms_event_types WHERE id = ?')->execute([$deleteId]);
+                logAction('event_type_delete', "id={$deleteId};event_count=" . ($impact['active'] ?? 0) . ';trash_count=' . ($impact['trash'] ?? 0));
+                $pdo->commit();
+                header('Location: ' . BASE_URL . '/admin/event_types.php?ok=delete');
+                exit;
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                koraLog('warning', 'event type delete failed', ['exception' => $e]);
+                header('Location: ' . BASE_URL . '/admin/event_types.php?delete_error=failed');
                 exit;
             }
-
-            $eventCountStmt = $pdo->prepare('SELECT COUNT(*) FROM cms_events WHERE event_type_id = ? AND deleted_at IS NULL');
-            $eventCountStmt->execute([$deleteId]);
-            $eventCount = (int)$eventCountStmt->fetchColumn();
-
-            $pdo->prepare('UPDATE cms_events SET event_type_id = NULL WHERE event_type_id = ?')->execute([$deleteId]);
-            $pdo->prepare('DELETE FROM cms_event_types WHERE id = ?')->execute([$deleteId]);
-            logAction('event_type_delete', "id={$deleteId};event_count={$eventCount}");
-            header('Location: ' . BASE_URL . '/admin/event_types.php?ok=delete');
-            exit;
         }
         $error = 'Typ akce se nepodařilo najít.';
     } else {
@@ -63,11 +112,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'meta_title' => trim((string)($_POST['meta_title'] ?? '')),
             'meta_description' => trim((string)($_POST['meta_description'] ?? '')),
             'is_active' => isset($_POST['is_active']) ? '1' : '0',
-            'sort_order' => (string)max(0, (int)($_POST['sort_order'] ?? 0)),
+            'sort_order' => trim($_POST['sort_order'] ?? '0'),
         ];
         $editId = $updateId;
 
-        if ($formState['title'] === '') {
+        if (array_key_exists('update_id', $_POST) && $updateId === null) {
+            $error = 'Upravovaný typ akce neexistuje.';
+        } elseif (filter_var($formState['sort_order'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 2147483647]]) === false) {
+            $error = 'Pořadí typu není platné.';
+            $fieldErrors[] = 'sort_order';
+            $fieldErrorMessages['sort_order'] = 'Zadejte celé číslo od 0 do 2147483647.';
+        } elseif (mb_strlen($formState['title']) > 255) {
+            $error = 'Název typu je příliš dlouhý.';
+            $fieldErrors[] = 'title';
+            $fieldErrorMessages['title'] = 'Zkraťte název na nejvýše 255 znaků.';
+        } elseif (strlen($formState['description']) > 65535 || strlen($formState['meta_description']) > 65535) {
+            $field = strlen($formState['description']) > 65535 ? 'description' : 'meta_description';
+            $error = 'Popis typu je příliš dlouhý.';
+            $fieldErrors[] = $field;
+            $fieldErrorMessages[$field] = 'Zkraťte text tak, aby v UTF-8 nepřesáhl 65 535 bajtů.';
+        } elseif ($formState['title'] === '') {
             $error = 'Typ akce nejde uložit bez názvu. U pole Název je konkrétní nápověda.';
             $fieldErrors[] = 'title';
             $fieldErrorMessages['title'] = 'Doplňte krátký název typu akce, například Workshop.';
@@ -82,59 +146,59 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $fieldErrors[] = 'slug';
                 $fieldErrorMessages['slug'] = 'Použijte alespoň jedno písmeno nebo číslo. Vhodný slug může vypadat třeba workshop.';
             } else {
-                $uniqueSlug = uniqueEventTypeSlug($pdo, $submittedSlug, $updateId);
-                if ($uniqueSlug !== $submittedSlug) {
-                    $error = 'Slug veřejného typu akce už používá jiný typ. U pole Slug je konkrétní nápověda.';
-                    $fieldErrors[] = 'slug';
-                    $fieldErrorMessages['slug'] = 'Zadejte jiný unikátní slug z malých písmen, číslic a pomlček, nebo upravte název typu.';
-                } elseif ($updateId !== null) {
-                    $existingStmt = $pdo->prepare("SELECT * FROM cms_event_types WHERE id = ?");
-                    $existingStmt->execute([$updateId]);
-                    $existingType = $existingStmt->fetch() ?: null;
-                    if (!$existingType) {
-                        $error = 'Upravovaný typ akce neexistuje.';
-                    } else {
-                        $pdo->prepare(
-                            "UPDATE cms_event_types
-                             SET title = ?, slug = ?, description = ?, meta_title = ?, meta_description = ?,
-                                 is_active = ?, sort_order = ?, updated_at = NOW()
-                             WHERE id = ?"
-                        )->execute([
-                            $formState['title'],
-                            $uniqueSlug,
-                            $formState['description'],
-                            $formState['meta_title'],
-                            $formState['meta_description'],
-                            (int)$formState['is_active'],
-                            (int)$formState['sort_order'],
-                            $updateId,
-                        ]);
-
-                        $updatedType = ['id' => $updateId, 'slug' => $uniqueSlug];
-                        if (eventTypePath($existingType) !== eventTypePath($updatedType)) {
-                            upsertPathRedirect($pdo, eventTypePath($existingType), eventTypePath($updatedType));
+                try {
+                    $pdo->beginTransaction();
+                    if ($updateId !== null) {
+                        $existingStmt = $pdo->prepare('SELECT * FROM cms_event_types WHERE id = ? FOR UPDATE');
+                        $existingStmt->execute([$updateId]);
+                        $existingType = $existingStmt->fetch(PDO::FETCH_ASSOC);
+                        if (!$existingType || !hash_equals(eventTypeReview($existingType), $editReview)) {
+                            throw new DomainException('stale_type');
                         }
-                        logAction('event_type_edit', "id={$updateId} title={$formState['title']} slug={$uniqueSlug}");
-                        header('Location: ' . BASE_URL . '/admin/event_types.php?ok=save');
-                        exit;
                     }
-                } else {
-                    $pdo->prepare(
-                        "INSERT INTO cms_event_types
-                         (legacy_key, title, slug, description, meta_title, meta_description, is_active, sort_order, created_at, updated_at)
-                         VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())"
-                    )->execute([
-                        $formState['title'],
-                        $uniqueSlug,
-                        $formState['description'],
-                        $formState['meta_title'],
-                        $formState['meta_description'],
-                        (int)$formState['is_active'],
-                        (int)$formState['sort_order'],
-                    ]);
-                    logAction('event_type_add', "title={$formState['title']} slug={$uniqueSlug}");
+                    $uniqueSlug = uniqueEventTypeSlug($pdo, $submittedSlug, $updateId);
+                    if ($formState['slug'] !== '' && $uniqueSlug !== $submittedSlug) {
+                        if ($updateId === null && publicPathReserved($pdo, eventTypePath(['slug' => $submittedSlug]))) {
+                            throw new DomainException('article_redirect_conflict');
+                        }
+                        throw new DomainException('duplicate_slug');
+                    }
+                    $params = [$formState['title'], $uniqueSlug, $formState['description'], $formState['meta_title'],
+                        $formState['meta_description'], (int)$formState['is_active'], (int)$formState['sort_order']];
+                    if ($updateId !== null) {
+                        $pdo->prepare('UPDATE cms_event_types SET title = ?, slug = ?, description = ?, meta_title = ?,
+                            meta_description = ?, is_active = ?, sort_order = ?, updated_at = NOW() WHERE id = ?')
+                            ->execute([...$params, $updateId]);
+                        upsertPathRedirect($pdo, eventTypePath($existingType), eventTypePath(['slug' => $uniqueSlug]), 301, true);
+                        logAction('event_type_edit', "id={$updateId} title={$formState['title']} slug={$uniqueSlug}");
+                    } else {
+                        $pdo->prepare('INSERT INTO cms_event_types
+                            (title, slug, description, meta_title, meta_description, is_active, sort_order) VALUES (?,?,?,?,?,?,?)')
+                            ->execute($params);
+                        logAction('event_type_add', "title={$formState['title']} slug={$uniqueSlug}");
+                    }
+                    $pdo->commit();
                     header('Location: ' . BASE_URL . '/admin/event_types.php?ok=save');
                     exit;
+                } catch (Throwable $e) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    if ($e->getMessage() === 'stale_type') {
+                        $staleEdit = true;
+                        $error = 'Typ akce se mezitím změnil nebo byl smazán. Nic se neuložilo. Porovnejte rozepsané hodnoty s aktuálními.';
+                    } elseif ($e->getMessage() === 'article_redirect_conflict' || strlen($submittedSlug) > 255) {
+                        $error = 'Adresu nelze použít.';
+                        $fieldErrors[] = 'slug';
+                        $fieldErrorMessages['slug'] = 'Použijte slug do 255 znaků, který není obsazen přesměrováním.';
+                    } elseif ($e->getMessage() === 'duplicate_slug' || ($e instanceof PDOException && (int)($e->errorInfo[1] ?? 0) === 1062)) {
+                        $error = 'Slug veřejného typu akce už používá jiný typ. U pole Slug je konkrétní nápověda.';
+                        $fieldErrors[] = 'slug';
+                        $fieldErrorMessages['slug'] = 'Zadejte jiný unikátní slug z malých písmen, číslic a pomlček, nebo upravte název typu.';
+                    } else {
+                        koraLog('warning', 'event type save failed', ['exception' => $e]);
+                        $error = 'Typ se nepodařilo uložit. Zkontrolujte údaje a zkuste to znovu.';
+                    }
                 }
             }
         }
@@ -146,6 +210,7 @@ if ($editId !== null && $_SERVER['REQUEST_METHOD'] !== 'POST') {
     $editStmt->execute([$editId]);
     $editType = $editStmt->fetch() ?: null;
     if ($editType) {
+        $editReview = eventTypeReview($editType);
         $formState = [
             'title' => (string)($editType['title'] ?? ''),
             'slug' => (string)($editType['slug'] ?? ''),
@@ -160,7 +225,7 @@ if ($editId !== null && $_SERVER['REQUEST_METHOD'] !== 'POST') {
     }
 }
 
-$success = match ((string)($_GET['ok'] ?? '')) {
+$success = match ($_GET['ok'] ?? '') {
     'save' => 'Typ akce byl uložen.',
     'delete' => 'Typ akce byl smazán.',
     default => '',
@@ -168,15 +233,17 @@ $success = match ((string)($_GET['ok'] ?? '')) {
 if ($deleteConfirmError) {
     $error = 'Typ akce nejde smazat bez potvrzení kontroly dopadu. U pole Potvrzení smazání je konkrétní nápověda.';
 }
-$saveFormHasError = $error !== '' && !$deleteConfirmError;
-$types = $pdo->query(
-    "SELECT t.*, COUNT(e.id) AS event_count
-     FROM cms_event_types t
-     LEFT JOIN cms_events e ON e.event_type_id = t.id AND e.deleted_at IS NULL
-     GROUP BY t.id, t.legacy_key, t.title, t.slug, t.description, t.meta_title, t.meta_description,
-              t.is_active, t.sort_order, t.created_at, t.updated_at
-     ORDER BY t.sort_order, t.title, t.id"
-)->fetchAll();
+if ($deleteError === 'changed') {
+    $error = 'Typ nebo jeho vazby se mezitím změnily. Zkontrolujte aktuální počty a případně smazání znovu potvrďte.';
+} elseif ($deleteError === 'failed') {
+    $error = 'Smazání se nezdařilo. Typ i jeho vazby zůstaly zachované.';
+}
+if ($error !== '') {
+    $success = '';
+}
+$saveFormHasError = $error !== '' && $deleteError === '';
+$types = $pdo->query('SELECT * FROM cms_event_types ORDER BY sort_order, title, id')->fetchAll(PDO::FETCH_ASSOC);
+$impacts = eventTypeImpacts($pdo);
 
 adminHeader('Události – typy akcí');
 ?>
@@ -192,6 +259,7 @@ adminHeader('Události – typy akcí');
   <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
   <?php if ($editId !== null): ?>
     <input type="hidden" name="update_id" value="<?= (int)$editId ?>">
+    <input type="hidden" name="edit_review" value="<?= h($editReview) ?>">
   <?php endif; ?>
   <fieldset>
     <legend><?= $editId !== null ? 'Upravit typ akce' : 'Nový typ akce' ?></legend>
@@ -207,7 +275,7 @@ adminHeader('Události – typy akcí');
       </div>
       <div class="form-group">
         <label for="slug">Slug</label>
-        <input type="text" id="slug" name="slug" maxlength="150" pattern="[a-z0-9\-]+"
+        <input type="text" id="slug" name="slug" maxlength="255" pattern="[a-z0-9\-]+"
                value="<?= h($formState['slug']) ?>"
                <?= adminFieldAttributes('slug', $fieldErrors, [], ['event-type-slug-help']) ?>>
         <small id="event-type-slug-help" class="field-help">Volitelné. Pokud zůstane prázdný, vytvoří se automaticky z názvu.</small>
@@ -215,13 +283,15 @@ adminHeader('Události – typy akcí');
       </div>
       <div class="form-group">
         <label for="sort_order">Pořadí</label>
-        <input type="number" id="sort_order" name="sort_order" min="0" value="<?= h($formState['sort_order']) ?>">
+        <input type="number" id="sort_order" name="sort_order" min="0" max="2147483647" value="<?= h($formState['sort_order']) ?>"<?= adminFieldAttributes('sort_order', $fieldErrors) ?>>
+        <?php adminRenderFieldError('sort_order', $fieldErrors, [], $fieldErrorMessages['sort_order'] ?? ''); ?>
       </div>
     </div>
 
     <div class="form-group">
       <label for="description">Popis</label>
-      <textarea id="description" name="description" rows="4" aria-describedby="event-type-description-help"><?= h($formState['description']) ?></textarea>
+      <textarea id="description" name="description" rows="4" <?= adminFieldAttributes('description', $fieldErrors, [], ['event-type-description-help']) ?>><?= h($formState['description']) ?></textarea>
+      <?php adminRenderFieldError('description', $fieldErrors, [], $fieldErrorMessages['description'] ?? ''); ?>
       <small id="event-type-description-help" class="field-help">Zobrazí se na veřejné stránce typu nad výpisem akcí. <?= adminHtmlSnippetSupportMarkup() ?></small>
       <?php renderAdminContentReferencePicker('description'); ?>
     </div>
@@ -235,7 +305,8 @@ adminHeader('Události – typy akcí');
       </div>
       <div class="form-group">
         <label for="meta_description">Meta description</label>
-        <textarea id="meta_description" name="meta_description" rows="3"><?= h($formState['meta_description']) ?></textarea>
+        <textarea id="meta_description" name="meta_description" rows="3"<?= adminFieldAttributes('meta_description', $fieldErrors) ?>><?= h($formState['meta_description']) ?></textarea>
+        <?php adminRenderFieldError('meta_description', $fieldErrors, [], $fieldErrorMessages['meta_description'] ?? ''); ?>
       </div>
     </div>
 
@@ -245,7 +316,11 @@ adminHeader('Události – typy akcí');
     </label>
 
     <div class="button-row button-row--start">
-      <button type="submit" class="btn"><?= $editId !== null ? 'Uložit typ' : 'Přidat typ' ?></button>
+      <?php if ($staleEdit): ?>
+        <a href="event_types.php?edit=<?= (int)$editId ?>" target="_blank" rel="noopener noreferrer">Otevřít aktuální údaje<?= newWindowLinkSrOnlySuffix() ?></a>
+      <?php else: ?>
+        <button type="submit" class="btn"><?= $editId !== null ? 'Uložit typ' : 'Přidat typ' ?></button>
+      <?php endif; ?>
       <?php if ($editId !== null): ?><a href="event_types.php" class="btn">Zrušit úpravu</a><?php endif; ?>
     </div>
   </fieldset>
@@ -271,6 +346,7 @@ adminHeader('Události – typy akcí');
       <?php foreach ($types as $type): ?>
         <?php
           $typeId = (int)$type['id'];
+          $impact = $impacts[$typeId] ?? null;
           $deleteConfirmField = 'confirm_event_type_delete_' . $typeId;
           $deleteConfirmId = 'confirm-event-type-delete-' . $typeId;
           $deleteReviewId = 'event-type-delete-review-' . $typeId;
@@ -279,24 +355,24 @@ adminHeader('Události – typy akcí');
           $deleteErrorFields = $deleteHasError ? [$deleteConfirmField] : [];
           ?>
         <tr>
-          <td>
-            <strong><?= h((string)$type['title']) ?></strong>
+          <th scope="row">
+            <?= h((string)$type['title']) ?>
             <?php if (trim((string)($type['description'] ?? '')) !== ''): ?>
               <br><small class="table-meta"><?= h(mb_strimwidth(normalizePlainText((string)$type['description']), 0, 120, '…', 'UTF-8')) ?></small>
             <?php endif; ?>
-          </td>
+          </th>
           <td><code><?= h((string)$type['slug']) ?></code></td>
           <td><?= (int)$type['is_active'] === 1 ? 'Aktivní' : 'Vypnutý' ?></td>
-          <td><?= (int)$type['event_count'] ?></td>
+          <td><?= (int)($impact['active'] ?? 0) ?></td>
           <td>
             <?php if ((int)$type['is_active'] === 1): ?>
-              <a href="<?= h(eventTypePath($type)) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
+              <a href="<?= h(eventTypePath($type)) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<span class="sr-only">: <?= h((string)$type['title']) ?></span><?= newWindowLinkSrOnlySuffix() ?></a>
             <?php else: ?>
               <span class="table-meta">Typ je vypnutý.</span>
             <?php endif; ?>
           </td>
           <td class="actions">
-            <a href="event_types.php?edit=<?= $typeId ?>" class="btn">Upravit</a>
+            <a href="event_types.php?edit=<?= $typeId ?>" class="btn">Upravit<span class="sr-only">: <?= h((string)$type['title']) ?></span></a>
             <form method="post" action="<?= BASE_URL ?>/admin/event_types.php"
                   class="admin-inline-form"
                   novalidate<?= $deleteHasError ? ' aria-describedby="form-error"' : '' ?>
@@ -304,10 +380,11 @@ adminHeader('Události – typy akcí');
               <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
               <input type="hidden" name="action" value="delete">
               <input type="hidden" name="id" value="<?= $typeId ?>">
+              <input type="hidden" name="type_review_<?= $typeId ?>" value="<?= eventTypeReview($type, $impact['review'] ?? '') ?>">
               <fieldset class="admin-inline-fieldset">
                 <legend class="sr-only">Smazání typu akce <?= h((string)$type['title']) ?></legend>
                 <p id="<?= h($deleteReviewId) ?>" class="field-help field-help--flush">
-                  Smazání odebere typ z <?= (int)$type['event_count'] ?> událostí. Události zůstanou zachované bez tohoto typu.
+                  Dotčené události mimo koš: <?= (int)($impact['active'] ?? 0) ?>. V koši: <?= (int)($impact['trash'] ?? 0) ?>. Události zůstanou zachované bez tohoto typu.
                 </p>
                 <label for="<?= h($deleteConfirmId) ?>" class="admin-checkbox-label">
                   <input
@@ -320,7 +397,7 @@ adminHeader('Události – typy akcí');
                   Potvrzuji smazání tohoto typu akce.
                 </label>
                 <?php adminRenderFieldError($deleteConfirmField, $deleteErrorFields, [], 'Před smazáním typu akce potvrďte, že jste zkontrolovali dopad na navázané události.', $deleteFieldErrorId); ?>
-                <button type="submit" class="btn btn-danger">Smazat</button>
+                <button type="submit" class="btn btn-danger">Smazat<span class="sr-only">: <?= h((string)$type['title']) ?></span></button>
               </fieldset>
             </form>
           </td>

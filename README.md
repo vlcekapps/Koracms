@@ -333,6 +333,8 @@ Klient V3 posílá `package_id`, aktuální `version_code`, `sdk_int`, kanál `s
 
 Modul **Události** podporuje spravované typy akcí s veřejnou adresou `/events/typ/{slug}`, popisem a SEO poli. Událost lze volitelně navázat na veřejné místo z modulu **Zajímavá místa** a detail pak zobrazí kartu místa, odkaz na detail i mapu, pokud jsou dostupné. Při vytváření nové události lze jednorázově vygenerovat opakované denní, týdenní nebo měsíční termíny; CMS z nich vytvoří samostatné události se společnou skupinou opakování, takže pozdější úprava jednoho termínu se automaticky nepropíše do ostatních.
 
+Měsíční akce připadne v kratším měsíci na jeho poslední den, v dalším se vrátí k původnímu dni. Před smazáním typu zkontrolujete i akce v koši. Po přenosu starších dat bez informace o smazání zkontrolujte skryté koncepty. Podrobnosti najdete v [příručce Událostí](docs/admin-guide.md#události--typy-místa-a-opakované-termíny) a [příloze přístupnosti](docs/accessibility/modules/events.md).
+
 Modul **Znalostní báze** umí veřejné hledání, filtrování podle kategorie, stránkování, přepínání `karty / rozbalené odpovědi`, per-FAQ SEO metadata, redirecty při změně slugu a `FAQPage` strukturovaná data pro vyhledávače. Kategorie FAQ mají vlastní landing stránky `/faq/kategorie/{slug}` s volitelným popisem a SEO poli; staré filtry `?kat=` zůstávají funkční. Detail otázky může od návštěvníků sbírat jednoduchou zpětnou vazbu `Pomohla vám tato odpověď?`, kterou správce vidí jen v administraci jako redakční signál.
 
 Modul **Novinky** nově drží stejný publikační model jako ostatní obsahové moduly: respektuje `unpublish_at`, podporuje veřejné fulltextové hledání, admin stránkování, redirecty po změně slugu, širší revize a volitelná SEO pole `meta title` a `meta description`.

@@ -257,7 +257,8 @@ function fixture(bool $stringify): PDO
         PDO::ATTR_STRINGIFY_FETCHES => $stringify,
     ]);
     $pdo->sqliteCreateFunction('NOW', static fn (): string => '2026-10-05 12:00:00');
-    $pdo->exec("CREATE TABLE cms_events (
+    $pdo->exec("CREATE TABLE cms_redirects (old_path TEXT PRIMARY KEY);
+        CREATE TABLE cms_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, slug TEXT UNIQUE, event_kind TEXT,
         event_type_id INTEGER, place_id INTEGER, recurrence_group_id TEXT DEFAULT '',
         excerpt TEXT, description TEXT, program_note TEXT, location TEXT, organizer_name TEXT,
@@ -309,7 +310,7 @@ function newSeries(): void
 }
 
 try {
-    foreach (['slugify', 'eventSlug', 'eventTypeSlug', 'uniqueEventSlug', 'eventRevisionSnapshot',
+    foreach (['slugify', 'eventSlug', 'eventTypeSlug', 'uniqueEventSlug', 'eventRevisionSnapshot', 'publicPathReserved', 'presentationStoredImageFilename',
         'eventPublicRequestPath', 'eventPublicPath', 'eventPublicUrl', 'eventPreviewPath', 'appendUrlQuery',
         'eventTypeRequestPath', 'eventTypePath', 'eventTypeUrl', 'loadEventTypes', 'eventIcsFilename',
         'normalizePlainText', 'eventExcerpt', 'eventImageUrl', 'hydrateEventPresentation', 'isValidArticlePreviewToken',
@@ -414,6 +415,12 @@ try {
                 same(runHandler('admin/event_save.php'), '/admin/events.php', 'Recurring creation succeeds');
                 $series = $pdo->query("SELECT * FROM cms_events WHERE slug LIKE 'serie%' ORDER BY id")->fetchAll();
                 same(count($series), 3, 'All occurrences created');
+                if ($frequency === 'monthly') {
+                    same(array_column($series, 'event_date'), [
+                        '2027-01-31 20:00:00', '2027-02-28 20:00:00', '2027-03-31 20:00:00',
+                    ], 'Short month clamps only that term and restores the original day');
+                    same(eventRecurrenceShift(new \DateTimeImmutable('2028-01-31'), 'monthly', 1)->format('Y-m-d'), '2028-02-29', 'Leap year');
+                }
                 same(count(array_unique(array_column($series, 'recurrence_group_id'))), 1, 'One shared series group');
                 same(count(array_unique(array_column($series, 'preview_token'))), 3, 'Distinct preview tokens');
                 foreach ($series as $event) {
@@ -473,6 +480,61 @@ try {
             same(runHandler('admin/event_save.php'), '/admin/event_form.php?id=1&err=save', 'Failed edit returns to existing editor');
             same(rows($pdo), $before, 'Failed edit changes no row');
             same($GLOBALS['images'], ['shared.png' => 'original image'], 'Failed edit retains old image and discards new upload');
+        },
+        'publication-and-disabled-places' => static function (bool $stringify): void {
+            $pdo = fixture($stringify);
+            $_POST['event_type_id'] = '';
+            same(runHandler('admin/event_save.php'), '/admin/events.php', 'Unassign the event type');
+            same(rows($pdo)[0]['event_type_id'], null, 'No managed type');
+            same(rows($pdo)[0]['event_kind'], '', 'Do not silently re-assign a built-in type');
+            $_GET = ['id' => '1'];
+            $unassigned = runHandler('admin/event_form.php');
+            same(str_contains($unassigned, '<option value="" selected>Bez přiřazeného typu</option>'), true, 'Keep explicit empty selection');
+            $pdo = fixture($stringify);
+            $GLOBALS['modules']['places'] = false;
+            unset($_POST['place_id']);
+            same(runHandler('admin/event_save.php'), '/admin/events.php', 'Save without Places module');
+            same((int)rows($pdo)[0]['place_id'], 7, 'Keep venue for later reactivation');
+
+            $GLOBALS['approver'] = false;
+            $pdo->exec("UPDATE cms_events SET is_published=0, publish_at='2027-01-05 12:00:00'");
+            $_GET = ['id' => '1'];
+            $dom = new \DOMDocument();
+            $dom->loadHTML(runHandler('admin/event_form.php'), LIBXML_NOERROR | LIBXML_NOWARNING);
+            $xpath = new \DOMXPath($dom);
+            same($xpath->query('//select[@name="article_status"]/option[@selected and @value="pending"]')->length, 1, 'Default to review');
+            same($xpath->query('//input[@disabled and (@name="publish_at" or @name="unpublish_at" or @name="is_published")]')->length, 3, 'No publishing controls without approval');
+            $_POST['publish_at'] = '2027-01-02T10:00';
+            foreach ([1, 2] as $attempt) {
+                same(runHandler('admin/event_save.php'), '/admin/events.php', 'Save for review');
+                $row = rows($pdo)[0];
+                same($row['status'], 'pending', 'Editor cannot publish');
+                same((int)$row['is_published'], 0, 'Hidden event stays hidden');
+                same($row['publish_at'], '2027-01-05 12:00:00', 'Editor cannot override schedule');
+                same(count($GLOBALS['notifications']), 1, 'Only notify when entering pending');
+            }
+
+            $pdo = fixture($stringify);
+            $before = rows($pdo);
+            $_POST['publish_at'] = $_POST['unpublish_at'] = '2027-01-10T12:15';
+            same(runHandler('admin/event_save.php'), '/admin/event_form.php?id=1&err=publish_range', 'Reject empty publication window');
+            same(rows($pdo), $before, 'Invalid schedule changes nothing');
+            $_GET = ['err' => 'publish_range', 'id' => '1'];
+            $dom->loadHTML(runHandler('admin/event_form.php'), LIBXML_NOERROR | LIBXML_NOWARNING);
+            $xpath = new \DOMXPath($dom);
+            foreach (['publish_at', 'unpublish_at'] as $name) {
+                $field = $xpath->query("//input[@name='$name' and @aria-invalid='true']")->item(0);
+                same($field?->getAttribute('value'), '2027-01-10T12:15', 'Keep date for correction');
+                $ids = explode(' ', $field->getAttribute('aria-describedby'));
+                same(in_array($name . '-error', $ids, true), true, 'Field links its error');
+                foreach ($ids as $id) {
+                    same($xpath->query("//*[@id='$id']")->length, 1, 'Description has a unique target');
+                }
+            }
+            newSeries();
+            $_POST['recurrence_count'] = '2.5';
+            same(runHandler('admin/event_save.php'), '/admin/event_form.php?err=recurrence', 'Do not truncate fractional term count');
+            same(rows($pdo), $before, 'No partial series');
         },
         'relations-visibility' => static function (bool $stringify): void {
             $pdo = fixture($stringify);

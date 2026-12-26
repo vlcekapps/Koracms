@@ -23,6 +23,8 @@ Audit 2026-09-05 opravil potvrzené P1 problémy: autosave mohl zaměnit perex a
 
 ## Kontakt a zpracování zpráv, 2026-12-22
 
+RC2-262 až RC2-273: [Události a Místa](modules/events.md). **P2, ručně ověřit:** oznámení obou časových chyb a souhrnu importu, ovládání typů z klávesnice, rozlišení akcí v tabulce, čtení dopadu včetně koše a nové potvrzení po souběžné změně. NVDA/Firefox a zvětšení 200–400 % zůstávají otevřené.
+
 RC2-253 až RC2-261: [Vývěska](modules/board.md). **P2, ručně ověřit:** čtení skupiny rozsahu, chyby po zániku kategorie, rozlišení akcí podle názvu a návrat po konfliktu ve dvou kartách.
 
 RC2-245 až RC2-252: [Přenos blogů](modules/blog.md). **P2, ručně ověřit:** dostupnost varování před přepsáním nastavení, chyby bez stažení souboru a počtů přeskočených položek po načtení nové stránky v NVDA / Firefox.

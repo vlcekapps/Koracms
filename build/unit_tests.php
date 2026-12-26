@@ -1719,6 +1719,9 @@ test_section('podcast episode accessibility metadata');
 $podcastEpisodeWithTranscriptOnly = [
     'id' => 42,
     'show_id' => 7,
+    'show_status' => 'published',
+    'show_is_published' => 1,
+    'show_deleted_at' => null,
     'show_slug' => 'testovaci-porad',
     'title' => 'Epizoda s přepisem',
     'slug' => 'epizoda-s-prepisem',
@@ -1731,6 +1734,8 @@ $podcastEpisodeWithTranscriptOnly = [
     'created_at' => '2026-07-04 12:00:00',
     'status' => 'published',
 ];
+assert_true(podcastEpisodeIsPublic($podcastEpisodeWithTranscriptOnly), 'transcript-only episode of a public show is public');
+assert_false(podcastEpisodeIsPublic(array_replace($podcastEpisodeWithTranscriptOnly, ['show_deleted_at' => '2026-07-05 12:00:00'])), 'transcript-only episode of a trashed show is hidden');
 assert_equals(
     'Plný přepis epizody slouží jako textová alternativa audia.',
     podcastEpisodeExcerpt($podcastEpisodeWithTranscriptOnly, 120),

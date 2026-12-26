@@ -38,6 +38,13 @@ function jsonTransferDateValid(string $value): bool
         && checkdate((int)substr($value, 5, 2), (int)substr($value, 8, 2), (int)substr($value, 0, 4));
 }
 
+function jsonTransferDateTimeValid(mixed $value): bool
+{
+    return is_string($value) && preg_match('/^[1-9][0-9]{3}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$/D', $value) === 1
+        && jsonTransferDateValid(substr($value, 0, 10))
+        && substr($value, 11, 2) <= 23 && substr($value, 14, 2) <= 59 && substr($value, 17, 2) <= 59;
+}
+
 /** @param array<string,mixed> $row */
 function jsonTransferScheduleValid(array $row): bool
 {
@@ -46,9 +53,7 @@ function jsonTransferScheduleValid(array $row): bool
         if ($value === '') {
             continue;
         }
-        if (!is_string($value) || !preg_match('/^[1-9][0-9]{3}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$/D', $value)
-            || !jsonTransferDateValid(substr($value, 0, 10))
-            || substr($value, 11, 2) > 23 || substr($value, 14, 2) > 59 || substr($value, 17, 2) > 59) {
+        if (!jsonTransferDateTimeValid($value)) {
             return false;
         }
     }

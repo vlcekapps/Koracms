@@ -24,20 +24,22 @@ $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 $perPage = max(1, (int)getSetting('events_per_page', '10'));
 
-$q = trim((string)($_GET['q'] ?? ''));
-$locationFilter = trim((string)($_GET['misto'] ?? ''));
-$typeFilter = trim((string)($_GET['typ'] ?? 'all'));
-$typeSlugFilter = eventTypeSlug(trim((string)($_GET['type_slug'] ?? '')));
-$periodFilter = trim((string)($_GET['period'] ?? 'all'));
-$scope = trim((string)($_GET['scope'] ?? 'upcoming'));
+$queryString = static fn (mixed $value): string => is_string($value) ? trim($value) : '';
+$q = $queryString($_GET['q'] ?? '');
+$locationFilter = $queryString($_GET['misto'] ?? '');
+$typeFilter = $queryString($_GET['typ'] ?? 'all');
+$typeSlugFilter = eventTypeSlug($queryString($_GET['type_slug'] ?? ''));
+$periodFilter = $queryString($_GET['period'] ?? 'all');
+$scope = $queryString($_GET['scope'] ?? 'upcoming');
 $eventTypes = loadEventTypes($pdo, true);
-$eventTypeBySlug = [];
+$eventTypeByFilter = [];
 foreach ($eventTypes as $eventType) {
-    $eventTypeBySlug[(string)$eventType['slug']] = $eventType;
+    $eventTypeByFilter[eventTypeFilterValue((string)$eventType['slug'])] = $eventType;
 }
 $activeEventType = null;
-if ($typeSlugFilter !== '') {
-    $activeEventType = $eventTypeBySlug[$typeSlugFilter] ?? null;
+if (isset($_GET['type_slug'])) {
+    $typeFilter = eventTypeFilterValue($typeSlugFilter);
+    $activeEventType = $eventTypeByFilter[$typeFilter] ?? null;
     if ($activeEventType === null) {
         renderPublicNotFoundPage([
             'title' => 'Typ akce nenalezen',
@@ -47,7 +49,6 @@ if ($typeSlugFilter !== '') {
             'body_class' => 'page-event-type-not-found',
         ]);
     }
-    $typeFilter = (string)$activeEventType['slug'];
 }
 
 $allowedScopes = ['upcoming', 'ongoing', 'past', 'all'];
@@ -66,7 +67,7 @@ $periodOptions = [
 if (!isset($periodOptions[$periodFilter])) {
     $periodFilter = 'all';
 }
-if ($typeFilter !== 'all' && !isset($eventTypeBySlug[$typeFilter]) && !isset(eventKindDefinitions()[$typeFilter])) {
+if ($typeFilter !== 'all' && !isset($eventTypeByFilter[$typeFilter]) && !isset(eventKindDefinitions()[$typeFilter])) {
     $typeFilter = 'all';
 }
 
@@ -98,11 +99,10 @@ if ($locationFilter !== '') {
 }
 
 if ($typeFilter !== 'all') {
-    if (isset($eventTypeBySlug[$typeFilter])) {
-        $selectedType = $eventTypeBySlug[$typeFilter];
-        $whereParts[] = '(e.event_type_id = ? OR (e.event_type_id IS NULL AND e.event_kind = ?))';
-        $params[] = (int)$selectedType['id'];
-        $params[] = (string)($selectedType['legacy_key'] ?: $selectedType['slug']);
+    if (isset($eventTypeByFilter[$typeFilter])) {
+        [$typeSql, $typeParams] = eventTypeFilterSql($eventTypeByFilter[$typeFilter]);
+        $whereParts[] = $typeSql;
+        array_push($params, ...$typeParams);
     } else {
         $whereParts[] = 'e.event_kind = ?';
         $params[] = $typeFilter;
@@ -254,7 +254,7 @@ if ($locationFilter !== '') {
     $filterSummary[] = 'místo: ' . $locationFilter;
 }
 if ($typeFilter !== 'all' && $activeEventType === null) {
-    $filterSummary[] = 'typ: ' . (string)($eventTypeBySlug[$typeFilter]['title'] ?? eventKindDefinitions()[$typeFilter]['label'] ?? $typeFilter);
+    $filterSummary[] = 'typ: ' . (string)($eventTypeByFilter[$typeFilter]['title'] ?? eventKindDefinitions()[$typeFilter]['label'] ?? $typeFilter);
 }
 if ($periodFilter !== 'all') {
     $filterSummary[] = 'období: ' . (string)$periodOptions[$periodFilter];

@@ -13385,6 +13385,11 @@ if (!str_contains($presentationSource, 'function eventTypePath(')
     || !str_contains($presentationSource, 'function eventRecurrenceGroupId(')) {
     $eventsSourceIssues[] = 'event helpers are missing type URLs or recurrence helpers';
 }
+if (!str_contains($migrateSource, 'migrateLegacyEventTypes($pdo, $eventTypesWereMissing, $eventTypeIdWasMissing)')
+    || !str_contains($presentationSource, 'if (!$typesWereMissing && !$typeIdWasMissing)')
+    || !str_contains($installSource, 'seedDefaultEventTypes($pdo)')) {
+    $eventsSourceIssues[] = 'Only first-time migration can backfill the legacy event types';
+}
 if (!str_contains($eventTypesAdminSource, 'uniqueEventTypeSlug(')
     || !str_contains($eventTypesAdminSource, 'eventTypePath(')
     || !str_contains($eventTypesAdminSource, 'upsertPathRedirect(')
@@ -13409,6 +13414,9 @@ if (!str_contains($eventSaveSource, 'SELECT * FROM cms_event_types WHERE id = ?'
     $eventsSourceIssues[] = 'event save is missing type/place validation or recurrence row generation';
 }
 if (!str_contains($eventsIndexSourceForGuard, "\$_GET['type_slug']")
+    || !str_contains($eventsIndexSourceForGuard, 'eventTypeFilterSql(')
+    || !str_contains($eventsIndexSourceForGuard, 'eventTypeFilterValue(')
+    || !str_contains($eventIndexViewSourceForGuard, 'eventTypeFilterValue(')
     || !str_contains($eventsIndexSourceForGuard, 'eventTypePath($activeEventType)')
     || !str_contains($eventsIndexSourceForGuard, 'renderPublicNotFoundPage')) {
     $eventsSourceIssues[] = 'public events index is missing clean event type landing support';
@@ -13432,9 +13440,14 @@ if (!str_contains($adminExportSource, "'event_types'")
     || !str_contains($adminExportSource, 'event_type_id, place_id, recurrence_group_id')) {
     $eventsSourceIssues[] = 'export is missing event types or event venue/recurrence metadata';
 }
-if (!str_contains($adminImportSource, '$data[\'event_types\']')
-    || !str_contains($adminImportSource, 'uniqueEventTypeSlug(')
-    || !str_contains($adminImportSource, 'recurrence_group_id')) {
+$eventTransferSource = (string)file_get_contents(dirname(__DIR__) . '/lib/event_transfer.php');
+if (!str_contains($adminImportSource, 'importEventContent($pdo, $data)')
+    || !str_contains($eventTransferSource, "jsonTransferRows(\$data, 'event_types')")
+    || !str_contains($eventTransferSource, 'uniqueEventTypeSlug(')
+    || !str_contains($eventTransferSource, 'eventRecurrenceGroupId()')
+    || !str_contains($eventTransferSource, 'jsonTransferScheduleValid($row)')
+    || !str_contains($eventTransferSource, "jsonTransferRows(\$data, 'events', true)")
+    || !str_contains($adminExportSource, 'unpublish_at, admin_note, deleted_at,')) {
     $eventsSourceIssues[] = 'import is missing event type import or recurrence metadata';
 }
 if (!str_contains($sitemapSource, 'eventTypeUrl(')
@@ -19014,7 +19027,9 @@ foreach ([
             '$error = \'Slug veřejného typu akce už používá jiný typ. U pole Slug je konkrétní nápověda.\';',
             '$fieldErrorMessages[\'slug\'] = \'Zadejte jiný unikátní slug z malých písmen, číslic a pomlček, nebo upravte název typu.\';',
             '$error = \'Meta title typu akce je příliš dlouhý. U pole Meta titulek je konkrétní nápověda.\';',
-            '$deleteConfirmError = trim((string)($_GET[\'delete_error\'] ?? \'\')) === \'confirm_required\';',
+            '$deleteConfirmError = $deleteError === \'confirm_required\';',
+            'hash_equals(eventTypeReview(',
+            'eventTypeImpacts($pdo, $deleteId)',
             '$confirmFieldName = \'confirm_event_type_delete_\' . $deleteId;',
             '$deleteConfirmField = \'confirm_event_type_delete_\' . $typeId;',
             'adminFieldAttributes($deleteConfirmField, $deleteErrorFields, [], [$deleteReviewId], $deleteFieldErrorId)',
@@ -19150,7 +19165,7 @@ if (!str_contains($boardCategoryDeleteSource, "\$confirmFieldName = 'confirm_boa
 }
 if (!str_contains($eventTypesAdminSource, "\$confirmFieldName = 'confirm_event_type_delete_' . \$deleteId;")
     || !str_contains($eventTypesAdminSource, 'delete_error=confirm_required&delete_error_id=')
-    || !str_contains($eventTypesAdminSource, 'UPDATE cms_events SET event_type_id = NULL WHERE event_type_id = ?')
+    || !str_contains($eventTypesAdminSource, "UPDATE cms_events SET event_type_id = NULL, event_kind = '' WHERE event_type_id = ?")
     || !str_contains($eventTypesAdminSource, "logAction('event_type_delete'")) {
     $adminFieldErrorIssues[] = 'event type delete action is missing server-side review-and-confirm guardrails';
 }
@@ -22586,7 +22601,7 @@ foreach ([
     [$eventFormPlaceGuardSource, '(v Koši; vazba se zachová pro obnovení)', 'event editor trash relation text'],
     [$eventSavePlaceGuardSource, '$keepsCurrentTrashedPlace', 'event save preserved trash relation'],
     [$adminExportSource, 'status, deleted_at, created_at, updated_at', 'Places export trash state'],
-    [$adminImportSource, 'status, deleted_at, created_at, updated_at)', 'Places import trash state'],
+    [$eventTransferSource, 'status, deleted_at, created_at, updated_at)', 'Places import trash state'],
 ] as $placeLifecycleSourceCheck) {
     if (!str_contains((string)$placeLifecycleSourceCheck[0], (string)$placeLifecycleSourceCheck[1])) {
         $placeTrashGuardrailIssues[] = $placeLifecycleSourceCheck[2] . ' is missing fragment: ' . $placeLifecycleSourceCheck[1];

@@ -5,6 +5,7 @@ parameters:
     scanFiles:
         - lib/blog_teams.php
         - lib/blog_transfer.php
+        - lib/event_transfer.php
         - lib/board_categories.php
         - lib/json_transfer.php
         - lib/navigation_admin.php
@@ -45,6 +46,7 @@ parameters:
     paths:
         - lib/blog_teams.php
         - lib/blog_transfer.php
+        - lib/event_transfer.php
         - lib/board_categories.php
         - lib/json_transfer.php
         - lib/navigation_admin.php

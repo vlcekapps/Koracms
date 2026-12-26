@@ -1489,7 +1489,17 @@ Modul **Události** slouží pro veřejný kalendář akcí. Vedle původního v
 
 Typy akcí se spravují v administraci událostí přes odkaz **Typy akcí**. U každého typu lze nastavit název, slug, popis, `meta title`, `meta description`, aktivní stav a pořadí. Veřejná adresa typu má tvar `/events/typ/slug-typu` a zobrazuje jen publikované události daného typu. Starší interní hodnota `event_kind` zůstává kompatibilní fallback pro importy a starší data.
 
-Výchozí typy se při instalaci nebo migraci doplní ze starších definic, takže stávající události po aktualizaci nepřijdou o své zařazení.
+Výchozí typy se doplní při instalaci nebo při prvním přechodu na spravované typy. Opakovaná migrace je znovu nezakládá. V editoru můžete zvolit **Bez přiřazeného typu**. Prázdný výběr se zachová při dalším otevření i při přenosu. Automatické přiřazení podle staršího klíče se při importu použije jen tehdy, když export ještě neobsahuje pole `event_type_id`.
+
+Pokud jiný správce mezitím typ změnil, otevřete aktuální údaje v nové kartě a změny porovnejte. Před smazáním zkontrolujte zvlášť počet přiřazených akcí mimo koš a v koši. Smazáním typu se neruší samotné akce. Když se od zobrazení přehledu změnil typ nebo dotčené akce, je potřeba nová kontrola a nové potvrzení.
+
+### Schvalování a přenos dat
+
+Čas stažení z webu musí následovat po čase zveřejnění. Po chybě opravte označená pole přímo ve formuláři. Bez práva schvalovat lze uložit koncept nebo požádat o schválení. Uložení tím skryje i dosud veřejnou akci, časový plán se nezmění. Schvalující zkontroluje stav **Publikováno**, volbu **Zveřejnit na webu** i oba časy. Oznámení o čekající akci se neopakuje při každém dalším uložení.
+
+Nový JSON export rozlišuje i události v koši. Starší soubory bez údaje `deleted_at` nerozlišovaly smazané a veřejné akce. Import proto u takových řádků s publikovaným stavem a zapnutou viditelností uloží skrytý koncept. Po importu přečtěte souhrn, ověřte obsah, místa, typy a časový plán a teprve poté požadované akce zveřejněte.
+
+Shodné místní číslo není důkazem stejného místa či vlastního typu. Pro obnovení vazeb přenášejte akce s místy i typy; existující řádky se nepřepisují. Výchozí typy se párují podle stálého klíče, opakované termíny dostanou novou společnou skupinu. Souhrn uvádí také nepřenesené vazby, vynechané odkazy na obrázky a neúplné či chybné souřadnice.
 
 ### Místo konání
 
@@ -1497,17 +1507,20 @@ Událost může mít pořád ručně vyplněné textové pole `Místo konání`.
 
 Textové místo zůstává vhodné pro doplnění sálu, patra nebo jiné praktické poznámky i v případě, že je vybrané spravované místo.
 
+Dočasné vypnutí modulu Místa při editaci události dříve vybrané místo neodpojí.
+
 ### Opakované termíny
 
 Při vytváření nové události lze zvolit opakování: žádné, denně, týdně nebo měsíčně. Nastavuje se interval a počet termínů v rozsahu 2 až 52. CMS při uložení vytvoří skutečné samostatné události s posunutým začátkem i koncem, unikátním slugem a společným `recurrence_group_id`.
 
 Důležité: opakování je jednorázový generátor, ne živé kalendářové pravidlo. Pozdější úprava jednoho termínu se automaticky nepropíše do celé série. Detail opakované události zobrazí sekci **Další termíny této akce** a aktuální termín označí pro čtečky obrazovky přes `aria-current`.
 
-Celá opakovaná série se uloží atomicky. Pokud zápis některého termínu selže, žádný její nový termín nezůstane uložený a editor zachová zadané hodnoty s textovým upozorněním. Opakování posouvá začátek a zachovává původní délku akce; u měsíčního posunu CMS dál používá kalendářní posun PHP, takže například konec ledna může přesáhnout krátký únor. Náhledový obrázek mohou sdílet kopie nebo jednotlivé termíny: přesun do koše jej nesmaže, odpojení či výměna odstraní soubor jen bez další reference včetně koše. Po trvalém smazání poslední reference se soubor uklidí. Přesun do koše i odpojení obrázku vyžadují čerstvé potvrzení, které se neobnovuje z konceptu.
+Celá opakovaná série se uloží atomicky. Pokud zápis některého termínu selže, žádný její nový termín nezůstane uložený a editor zachová zadané hodnoty s textovým upozorněním. Opakování posouvá začátek a zachovává původní délku akce; každý měsíční termín vychází z prvního dne série. Pokud stejný den v cílovém měsíci není, použije se jeho poslední den. Po 31. lednu tedy přijde 28. nebo 29. únor a pak 31. březen. Dříve uložené termíny se nepřepočítávají. Náhledový obrázek mohou sdílet kopie nebo jednotlivé termíny: přesun do koše jej nesmaže, odpojení či výměna odstraní soubor jen bez další reference včetně koše. Po trvalém smazání poslední reference se soubor uklidí. Přesun do koše i odpojení obrázku vyžadují čerstvé potvrzení, které se neobnovuje z konceptu.
 
 ### Veřejný výstup a SEO
 
-- Detail události zobrazuje typ akce jako odkaz na landing stránku typu.
+- Detail události nabízí odkaz na stránku typu jen u aktivního typu.
+- Výběr **Všechny typy** (`?typ=all`) se liší od stránky konkrétního typu `/events/typ/all`. Formulář tuto výjimku rozliší automaticky. Vlastní typ zahrnuje jen přímo přiřazené akce.
 - Landing stránka typu používá vlastní nadpis, popis a SEO metadata, pokud jsou vyplněná.
 - Sitemap obsahuje jen aktivní typy akcí, které mají alespoň jednu veřejně publikovanou událost.
 - ICS export zůstává kompatibilní se stávajícími URL a u místa používá nejlepší dostupný veřejný popis.

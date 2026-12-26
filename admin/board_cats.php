@@ -86,7 +86,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 $slug = uniqueBoardCategorySlug($pdo, $submittedSlug, $updateId);
                 if ($formState['slug'] !== '' && $slug !== $submittedSlug) {
-                    if ($updateId === null && boardPathReserved($pdo, boardCategoryPath(['slug' => $submittedSlug]))) {
+                    if ($updateId === null && publicPathReserved($pdo, boardCategoryPath(['slug' => $submittedSlug]))) {
                         throw new DomainException('article_redirect_conflict');
                     }
                     throw new DomainException('duplicate_slug');

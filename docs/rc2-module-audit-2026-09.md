@@ -1,5 +1,26 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Události a Místa, 2026-12-26
+
+| ID | Priorita | Nález | Oprava |
+|---|---|---|---|
+| RC2-262 | P1 | Export událostí obsahoval koš bez příznaku smazání. | Přenos `deleted_at`; potenciálně veřejné starší záznamy bez tohoto pole se vrátí jako skryté koncepty s upozorněním. |
+| RC2-263 | P1 | Shoda ID nebo skupiny mohla připojit místní typ, místo či jiné termíny. | Vazby z map skutečně vložených rodičů, výchozí typy podle klíče, nová skupina série, souhrn přenosu. |
+| RC2-264 | P2 | Přenos připouštěl neplatné termíny, cesty k obrázkům a neúplné souřadnice. | Kontrola formátu a pořadí časů, společná kontrola názvu obrázku, souřadnice jen v platném páru. |
+| RC2-265 | P2 | Měsíční akce z konce ledna mohla přeskočit únor. | Každý posun vychází z výchozího dne, nejvýše do posledního dne příslušného měsíce. |
+| RC2-266 | P2 | Neplatný publikační interval nebo desetinný počet opakování se mohl uložit. | Přísná kontrola před zápisem, vysvětlení u obou polí intervalu, zachování hodnot. |
+| RC2-267 | P2 | Detail odkazoval na vypnutý typ, změna výběru v editoru mazala i odkaz na správu. | Odkaz jen u aktivního typu; skript mění pouze text nápovědy. |
+| RC2-268 | P2 | Uložení při vypnutých Místech zahodilo vazbu, při souběhu bylo možné uložit zastaralou vazbu. | Zachování dřívějšího místa, kontrola rodičů při zápisu v transakci. |
+| RC2-269 | P1 | Redaktor mohl ponechat publikovaný stav při změně viditelnosti či plánu. | Vynucení oprávnění při zápisu i v editoru, upozornění na skrytí, jediná notifikace při přechodu ke schválení. |
+| RC2-270 | P2 | Starší formulář mohl přepsat změny typu, nové adresy mohly kolidovat s přesměrováním. | Kontrola verze typu při zápisu, transakční přesměrování a kontrola rezervovaných cest při vytváření. |
+| RC2-271 | P2 | Smazání typu měnilo i vazby v koši bez přesného přehledu. | Oddělené počty, kontrola totožnosti a umístění dotčených akcí po potvrzení, konkrétní názvy ovládacích prvků. |
+| RC2-272 | P2 | Typ `all` rušil filtr, vlastní typ mohl zobrazovat nepřiřazené akce se shodným starším klíčem. | Rozlišení hodnot výběru, starší vazby pouze pro vestavěný typ, test SQL i HTML výběru. |
+| RC2-273 | P2 | Další uložení, import či opakovaná migrace mohly znovu přiřadit odebraný typ. | Prázdná volba v editoru, zrušení starého klíče, odlišení chybějícího pole od prázdné hodnoty a jednorázový převod staršího schématu. |
+
+Kontroly distribuce ověřují také přítomnost nového souboru pro přenos Událostí v ZIPu. V jednotkovém testu přepisu podcastu chyběl stav nadřazeného pořadu, což vyvolávalo varování při pokusu o přístup k databázi. Test nyní obsahuje úplné údaje pro veřejný pořad i pořad v koši. Provozní chování podcastů se nemění.
+
+Důkazy: `build/rc_event_transfer_selftest.php`, `build/rc_event_integrity_selftest.php`, `build/rc_editor_integrity_http.php`, `build/http_integration.php` a `build/runtime_audit.php`. [Příloha ACR](accessibility/modules/events.md). Datový model se nemění, zvláštní migrace není nutná. Test přenosu ověřuje i první převod a opakovaný běh po ručním odebrání výchozího typu. Staré soubory nelze zpětně rozlišit podle skutečného obsahu koše.
+
 ## Vývěska, odběry a evidence, 2026-12-26
 
 | ID | Priorita | Nález | Oprava |

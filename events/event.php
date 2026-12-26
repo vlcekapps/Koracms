@@ -17,7 +17,7 @@ if ($id === null && $slug === '') {
 
 $listingQuery = [];
 foreach (['q', 'misto', 'typ', 'period', 'scope', 'strana'] as $queryKey) {
-    $queryValue = trim((string)($_GET[$queryKey] ?? ''));
+    $queryValue = is_string($_GET[$queryKey] ?? null) ? trim($_GET[$queryKey]) : '';
     if ($queryValue !== '') {
         $listingQuery[$queryKey] = $queryValue;
     }
