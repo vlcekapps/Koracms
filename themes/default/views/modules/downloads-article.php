@@ -23,7 +23,7 @@ $currentVersion = $currentVersion ?? null;
             </span>
           <?php endif; ?>
           <?php if ($download['series_title'] !== '' && $download['series_slug'] !== ''): ?>
-            <span><a href="<?= h(downloadSeriesPath(['id' => $download['download_series_id'] ?? 0, 'slug' => $download['series_slug']])) ?>"><?= h((string)$download['series_title']) ?></a></span>
+            <span><a href="<?= h(downloadSeriesPath(['id' => $download['download_series_id'] ?? 0, 'slug' => $download['series_slug']], $catalogQuery ?? [])) ?>"><?= h((string)$download['series_title']) ?></a></span>
           <?php endif; ?>
           <?php if ($download['version_label'] !== ''): ?>
             <span>Verze <?= h((string)$download['version_label']) ?></span>
@@ -52,7 +52,7 @@ $currentVersion = $currentVersion ?? null;
         <?php if (is_array($currentVersion)): ?>
           <p class="status-message status-message--info" role="status">
             Tato položka není označená jako aktuální verze.
-            <a href="<?= h(downloadPublicPath($currentVersion)) ?>">Přejít na aktuální verzi <?= h((string)$currentVersion['title']) ?></a>.
+            <a href="<?= h(downloadPublicPath($currentVersion, $catalogQuery ?? [])) ?>">Přejít na aktuální verzi <?= h(downloadLinkLabel($currentVersion)) ?></a>.
           </p>
         <?php endif; ?>
       </div>
@@ -92,7 +92,7 @@ $currentVersion = $currentVersion ?? null;
             <ul class="link-list">
               <?php foreach ($otherVersions as $version): ?>
                 <li class="link-list__item">
-                  <a class="link-list__title" href="<?= h(downloadPublicPath($version)) ?>"><?= h((string)$version['title']) ?></a>
+                  <a class="link-list__title" href="<?= h(downloadPublicPath($version, $catalogQuery ?? [])) ?>"><?= h((string)$version['title']) ?><?php if ($version['version_label'] !== ''): ?><span class="sr-only">, verze <?= h((string)$version['version_label']) ?></span><?php endif; ?></a>
                   <p class="meta-row meta-row--tight">
                     <?php if ((int)$version['is_current_version'] === 1): ?>
                       <span>Aktuální verze</span>
@@ -131,7 +131,7 @@ $currentVersion = $currentVersion ?? null;
               <div><dt>Licence</dt><dd><?= h((string)$download['license_label']) ?></dd></div>
             <?php endif; ?>
             <?php if ($download['series_title'] !== '' && $download['series_slug'] !== ''): ?>
-              <div><dt>Série</dt><dd><a href="<?= h(downloadSeriesPath(['id' => $download['download_series_id'] ?? 0, 'slug' => $download['series_slug']])) ?>"><?= h((string)$download['series_title']) ?></a></dd></div>
+              <div><dt>Série</dt><dd><a href="<?= h(downloadSeriesPath(['id' => $download['download_series_id'] ?? 0, 'slug' => $download['series_slug']], $catalogQuery ?? [])) ?>"><?= h((string)$download['series_title']) ?></a></dd></div>
             <?php endif; ?>
             <?php if ((int)$download['file_size'] > 0): ?>
               <div><dt>Velikost</dt><dd><?= h(formatFileSize((int)$download['file_size'])) ?></dd></div>
@@ -168,7 +168,7 @@ $currentVersion = $currentVersion ?? null;
   <section class="surface" aria-labelledby="download-actions-title">
     <div class="article-shell">
       <h2 id="download-actions-title" class="sr-only">Další akce ke stažení</h2>
-      <p><a href="<?= h(BASE_URL . '/downloads/index.php') ?>"><span aria-hidden="true">←</span> Zpět na přehled ke stažení</a></p>
+      <p><a href="<?= h($catalogBackUrl ?? BASE_URL . '/downloads/index.php') ?>"><span aria-hidden="true">←</span> Zpět na přehled ke stažení</a></p>
     </div>
   </section>
 </div>

@@ -13,6 +13,7 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- Ke stažení: návrat z detailu i série zachová filtry a stránku, odkazy pro čtečky rozlišují vydání. Editor ověří kategorii, sérii i schválení. Smazání vyžaduje aktuální kontrolu včetně koše. Migrace neobnovuje zrušené série a JSON import chrání koš, místní vazby a používané soubory.
 - Podcasty: JSON přenos zachová koš a nepřipojuje epizody, kapitoly, osoby, platformy ani používané soubory k nesouvisejícím místním záznamům. Starší exporty bez příznaku smazání vyžadují kontrolu před zveřejněním.
 - Knihovna médií rozpozná i soubory použité výhradně v přepisu podcastu a nenabízí je jako nepoužívané.
 - Obnova pořadu vrací jeho epizody do původního stavu. Přesun do koše vyžaduje aktuální potvrzení. Editor respektuje schvalování, neobnovuje souhlas s odstraněním souboru a uvolní původní soubor až po uložení.

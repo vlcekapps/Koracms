@@ -1404,6 +1404,192 @@ function normalizeDownloadSeriesKey(string $value): string
     return downloadSlug(trim($value));
 }
 
+function migrateLegacyDownloadCategories(PDO $pdo, bool $firstUpgrade): int
+{
+    if (!$firstUpgrade) {
+        return 0;
+    }
+    $rows = $pdo->query("SELECT DISTINCT category FROM cms_downloads
+        WHERE TRIM(category) <> '' AND dl_category_id IS NULL ORDER BY category")->fetchAll(PDO::FETCH_COLUMN);
+    $find = $pdo->prepare("SELECT id FROM cms_dl_categories WHERE name = ? ORDER BY id LIMIT 1");
+    $insert = $pdo->prepare("INSERT INTO cms_dl_categories (name, slug) VALUES (?, ?)");
+    $attach = $pdo->prepare("UPDATE cms_downloads SET dl_category_id = ? WHERE category = ? AND dl_category_id IS NULL");
+    $converted = 0;
+    foreach ($rows as $category) {
+        $name = trim((string)$category);
+        $find->execute([$name]);
+        $id = $find->fetchColumn();
+        if ($id === false) {
+            $insert->execute([$name, uniqueDownloadCategorySlug($pdo, $name)]);
+            $id = $pdo->lastInsertId();
+        }
+        $attach->execute([(int)$id, $category]);
+        $converted += $attach->rowCount();
+    }
+    return $converted;
+}
+
+function migrateLegacyDownloadSeries(PDO $pdo, bool $firstUpgrade): void
+{
+    // A later migration must not undo an intentional unassignment or re-elect a version.
+    if ($firstUpgrade) {
+        $seriesKeys = $pdo->query(
+            "SELECT DISTINCT TRIM(series_key) AS series_key
+             FROM cms_downloads
+             WHERE download_series_id IS NULL AND TRIM(COALESCE(series_key, '')) <> ''
+             ORDER BY series_key"
+        )->fetchAll(PDO::FETCH_COLUMN);
+        $findSeriesStmt = $pdo->prepare("SELECT id FROM cms_download_series WHERE slug = ? LIMIT 1");
+        $insertSeriesStmt = $pdo->prepare(
+            "INSERT INTO cms_download_series (title, slug, is_active, sort_order)
+             VALUES (?, ?, 1, ?)"
+        );
+        $attachSeriesStmt = $pdo->prepare(
+            "UPDATE cms_downloads
+             SET download_series_id = ?, series_key = ?
+             WHERE TRIM(COALESCE(series_key, '')) = ?
+               AND download_series_id IS NULL"
+        );
+        $nextOrder = (int)$pdo->query("SELECT COALESCE(MAX(sort_order), 0) + 1 FROM cms_download_series")->fetchColumn();
+
+        foreach ($seriesKeys as $seriesKeyValue) {
+            $seriesKey = normalizeDownloadSeriesKey((string)$seriesKeyValue);
+            if ($seriesKey === '') {
+                continue;
+            }
+            $findSeriesStmt->execute([$seriesKey]);
+            $seriesId = $findSeriesStmt->fetchColumn();
+            if ($seriesId === false) {
+                $title = ucwords(str_replace('-', ' ', $seriesKey));
+                $insertSeriesStmt->execute([$title, $seriesKey, $nextOrder]);
+                $seriesId = $pdo->lastInsertId();
+                $nextOrder++;
+            }
+            $attachSeriesStmt->execute([(int)$seriesId, $seriesKey, (string)$seriesKeyValue]);
+        }
+    }
+
+    if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql') {
+        $pdo->exec("UPDATE cms_downloads d INNER JOIN cms_download_series s ON s.id = d.download_series_id
+            SET d.series_key = s.slug WHERE BINARY d.series_key <> BINARY s.slug");
+    } else {
+        $pdo->exec("UPDATE cms_downloads SET series_key = (
+            SELECT s.slug FROM cms_download_series s WHERE s.id = cms_downloads.download_series_id
+        ) WHERE EXISTS (SELECT 1 FROM cms_download_series s WHERE s.id = cms_downloads.download_series_id
+            AND s.slug <> COALESCE(cms_downloads.series_key, ''))");
+    }
+    $pdo->exec("UPDATE cms_downloads SET is_current_version = 0 WHERE is_current_version = 1
+        AND (download_series_id IS NULL OR deleted_at IS NOT NULL OR status <> 'published' OR is_published <> 1)");
+    $condition = $firstUpgrade ? '' : ' AND is_current_version = 1';
+    $rows = $pdo->query("SELECT id, download_series_id, is_current_version FROM cms_downloads
+        WHERE download_series_id IS NOT NULL AND " . downloadPublicVisibilitySql() . $condition . "
+        ORDER BY download_series_id, is_current_version DESC, COALESCE(release_date, DATE(created_at)) DESC, created_at DESC, id DESC");
+    $mark = $pdo->prepare("UPDATE cms_downloads SET is_current_version = ? WHERE id = ?");
+    $last = 0;
+    foreach ($rows as $row) {
+        $seriesId = (int)$row['download_series_id'];
+        $expected = (int)($seriesId !== $last);
+        if ((int)$row['is_current_version'] !== $expected) {
+            $mark->execute([$expected, (int)$row['id']]);
+        }
+        $last = $seriesId;
+    }
+}
+
+/**
+ * The confirmation covers the exact membership, including items in the trash.
+ * @return array<int,array{download_count:int,current_count:int,trash_count:int,public_count:int,signature:string}>
+ */
+function downloadGroupImpacts(PDO $pdo, bool $series, ?int $lockGroup = null): array
+{
+    $column = $series ? 'download_series_id' : 'dl_category_id';
+    $where = $lockGroup === null ? "{$column} IS NOT NULL" : "{$column} = ?";
+    $lock = $lockGroup !== null && $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+    $stmt = $pdo->prepare("SELECT id, {$column} AS group_id, is_current_version, deleted_at,
+        CASE WHEN " . downloadPublicVisibilitySql() . " THEN 1 ELSE 0 END AS visible
+        FROM cms_downloads WHERE {$where} ORDER BY {$column}, id" . $lock);
+    $stmt->execute($lockGroup === null ? [] : [$lockGroup]);
+    $impacts = [];
+    foreach ($stmt as $row) {
+        $group = (int)$row['group_id'];
+        $impact = $impacts[$group] ?? downloadEmptyImpact();
+        $trashed = (int)($row['deleted_at'] !== null);
+        $current = $series ? (int)$row['is_current_version'] : 0;
+        ++$impact['download_count'];
+        $impact['trash_count'] += $trashed;
+        $impact['current_count'] += $current;
+        $impact['public_count'] += (int)$row['visible'];
+        $impact['signature'] = hash('sha256', $impact['signature'] . ':' . $row['id'] . ':' . $trashed . ':' . $current);
+        $impacts[$group] = $impact;
+    }
+    return $impacts;
+}
+
+/** @return array{download_count:int,current_count:int,trash_count:int,public_count:int,signature:string} */
+function downloadEmptyImpact(): array
+{
+    return ['download_count' => 0, 'current_count' => 0, 'trash_count' => 0, 'public_count' => 0, 'signature' => ''];
+}
+
+/** @param array<string,mixed> $group */
+function downloadGroupReview(array $group, string $signature): string
+{
+    return hash('sha256', serialize([(int)$group['id'], $group['name'] ?? $group['title'], $group['slug'], $signature]));
+}
+
+/**
+ * @param array<string,mixed> $input
+ * @return array<string,int|string>
+ */
+function downloadListingContext(array $input): array
+{
+    $query = [];
+    foreach (['q', 'platform'] as $name) {
+        $value = is_string($input[$name] ?? null) ? trim($input[$name]) : '';
+        if ($value !== '') {
+            $query[$name] = $value;
+        }
+    }
+    foreach (['kat', 'strana'] as $name) {
+        $id = filter_var($input[$name] ?? '', FILTER_VALIDATE_INT);
+        if ($id !== false && $id > ($name === 'kat' ? 0 : 1)) {
+            $query[$name] = $id;
+        }
+    }
+    if (is_string($input['typ'] ?? null) && isset(downloadTypeDefinitions()[$input['typ']])) {
+        $query['typ'] = $input['typ'];
+    }
+    if (in_array($input['source'] ?? null, ['local', 'external', 'hybrid'], true)) {
+        $query['source'] = $input['source'];
+    }
+    if (($input['featured'] ?? '') === '1') {
+        $query['featured'] = '1';
+    }
+    return $query;
+}
+
+/** @param array<string,int|string> $query */
+function downloadListingBackPath(PDO $pdo, array $query): string
+{
+    if (isset($query['kat'])) {
+        $stmt = $pdo->prepare("SELECT id, slug FROM cms_dl_categories WHERE id = ?");
+        $stmt->execute([$query['kat']]);
+        $category = $stmt->fetch();
+        unset($query['kat']);
+        if ($category) {
+            return downloadCategoryPath($category, $query);
+        }
+    }
+    return appendUrlQuery(BASE_URL . '/downloads/index.php', $query);
+}
+
+/** @param array<string,mixed> $download */
+function downloadLinkLabel(array $download): string
+{
+    $version = trim((string)($download['version_label'] ?? ''));
+    return (string)$download['title'] . ($version !== '' ? ', verze ' . $version : '');
+}
+
 function normalizeDownloadChecksum(string $value): string
 {
     $value = strtolower(trim($value));
@@ -8939,7 +9125,7 @@ function uniquePlaceSlug(PDO $pdo, string $candidate, ?int $excludeId = null): s
 
 function uniqueDownloadSlug(PDO $pdo, string $candidate, ?int $excludeId = null): string
 {
-    $baseSlug = downloadSlug($candidate);
+    $baseSlug = rtrim(substr(downloadSlug($candidate), 0, 255), '-');
     if ($baseSlug === '') {
         $baseSlug = 'soubor';
     }
@@ -8953,14 +9139,14 @@ function uniqueDownloadSlug(PDO $pdo, string $candidate, ?int $excludeId = null)
         if (!$stmt->fetch()) {
             return $slug;
         }
-        $slug = $baseSlug . '-' . $suffix;
+        $slug = rtrim(substr($baseSlug, 0, 254 - strlen((string)$suffix)), '-') . '-' . $suffix;
         $suffix++;
     }
 }
 
 function uniqueDownloadCategorySlug(PDO $pdo, string $candidate, ?int $excludeId = null): string
 {
-    $baseSlug = downloadCategorySlug($candidate);
+    $baseSlug = rtrim(substr(downloadCategorySlug($candidate), 0, 150), '-');
     if ($baseSlug === '') {
         $baseSlug = 'kategorie';
     }
@@ -8974,7 +9160,7 @@ function uniqueDownloadCategorySlug(PDO $pdo, string $candidate, ?int $excludeId
         if (!$stmt->fetch()) {
             return $slug;
         }
-        $slug = $baseSlug . '-' . $suffix;
+        $slug = rtrim(substr($baseSlug, 0, 149 - strlen((string)$suffix)), '-') . '-' . $suffix;
         $suffix++;
     }
 }
@@ -9002,7 +9188,7 @@ function uniqueFaqCategorySlug(PDO $pdo, string $candidate, ?int $excludeId = nu
 
 function uniqueDownloadSeriesSlug(PDO $pdo, string $candidate, ?int $excludeId = null): string
 {
-    $baseSlug = downloadSeriesSlug($candidate);
+    $baseSlug = rtrim(substr(downloadSeriesSlug($candidate), 0, 150), '-');
     if ($baseSlug === '') {
         $baseSlug = 'serie';
     }
@@ -9016,7 +9202,7 @@ function uniqueDownloadSeriesSlug(PDO $pdo, string $candidate, ?int $excludeId =
         if (!$stmt->fetch()) {
             return $slug;
         }
-        $slug = $baseSlug . '-' . $suffix;
+        $slug = rtrim(substr($baseSlug, 0, 149 - strlen((string)$suffix)), '-') . '-' . $suffix;
         $suffix++;
     }
 }

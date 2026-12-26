@@ -24,7 +24,7 @@ if (($_POST[$confirmFieldName] ?? '') !== '1') {
 }
 
 $pdo = db_connect();
-$deleteStmt = $pdo->prepare("UPDATE cms_downloads SET deleted_at = NOW() WHERE id = ? AND deleted_at IS NULL");
+$deleteStmt = $pdo->prepare("UPDATE cms_downloads SET deleted_at = NOW(), is_current_version = 0 WHERE id = ? AND deleted_at IS NULL");
 $deleteStmt->execute([$id]);
 if ($deleteStmt->rowCount() !== 1) {
     $redirectDeleteError('invalid');

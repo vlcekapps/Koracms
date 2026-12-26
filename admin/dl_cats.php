@@ -13,6 +13,8 @@ $deleteStatus = trim((string)($_GET['deleted'] ?? ''));
 $deleteError = trim((string)($_GET['delete_error'] ?? ''));
 $deleteErrorCategoryId = inputInt('get', 'delete_error_id');
 $deleteErrorMessage = match ($deleteError) {
+    'changed' => 'Zařazení nebo údaje se změnily. Zkontrolujte nový přehled před dalším potvrzením.',
+    'failed' => 'Smazání se nepodařilo. Zkontrolujte stav v přehledu a zkuste to znovu.',
     'confirm_required' => 'Kategorii ke stažení nejde smazat bez potvrzení kontroly dopadu. U pole Potvrzení smazání je konkrétní nápověda.',
     'invalid' => 'Kategorii ke stažení nejde smazat, protože už není dostupná.',
     default => '',
@@ -61,36 +63,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $fieldErrors[] = 'slug';
                 $fieldErrorMessages['slug'] = 'Zadejte jiný unikátní slug, nebo pole nechte prázdné a CMS ho vytvoří z názvu.';
             } elseif ($updateId !== null) {
-                $existingStmt = $pdo->prepare("SELECT * FROM cms_dl_categories WHERE id = ?");
-                $existingStmt->execute([$updateId]);
-                $existingCategory = $existingStmt->fetch() ?: null;
-                if (!$existingCategory) {
-                    $error = 'Upravovaná kategorie neexistuje.';
-                } else {
-                    $pdo->prepare(
-                        "UPDATE cms_dl_categories
-                         SET name = ?, slug = ?, description = ?, meta_title = ?, meta_description = ?, updated_at = NOW()
-                         WHERE id = ?"
-                    )->execute([
-                        $formState['name'],
-                        $uniqueSlug,
-                        $formState['description'],
-                        $formState['meta_title'],
-                        $formState['meta_description'],
-                        $updateId,
-                    ]);
+                try {
+                    $pdo->beginTransaction();
+                    $existingStmt = $pdo->prepare("SELECT * FROM cms_dl_categories WHERE id = ? FOR UPDATE");
+                    $existingStmt->execute([$updateId]);
+                    $existingCategory = $existingStmt->fetch() ?: null;
+                    if (!$existingCategory) {
+                        $pdo->rollBack();
+                        $error = 'Upravovaná kategorie neexistuje.';
+                    } else {
+                        $pdo->prepare(
+                            "UPDATE cms_dl_categories
+                             SET name = ?, slug = ?, description = ?, meta_title = ?, meta_description = ?, updated_at = NOW()
+                             WHERE id = ?"
+                        )->execute([
+                            $formState['name'],
+                            $uniqueSlug,
+                            $formState['description'],
+                            $formState['meta_title'],
+                            $formState['meta_description'],
+                            $updateId,
+                        ]);
 
-                    $updatedCategoryForRedirect = ['id' => $updateId, 'slug' => $uniqueSlug];
-                    if (downloadCategoryPath($existingCategory) !== downloadCategoryPath($updatedCategoryForRedirect)) {
-                        upsertPathRedirect(
-                            $pdo,
-                            downloadCategoryPath($existingCategory),
-                            downloadCategoryPath($updatedCategoryForRedirect)
-                        );
+                        $updatedCategoryForRedirect = ['id' => $updateId, 'slug' => $uniqueSlug];
+                        if (downloadCategoryPath($existingCategory) !== downloadCategoryPath($updatedCategoryForRedirect)) {
+                            upsertPathRedirect(
+                                $pdo,
+                                downloadCategoryPath($existingCategory),
+                                downloadCategoryPath($updatedCategoryForRedirect),
+                                301,
+                                true
+                            );
+                        }
+                        logAction('download_cat_edit', "id={$updateId} name={$formState['name']} slug={$uniqueSlug}");
+                        $pdo->commit();
+                        $success = true;
+                        $editId = null;
                     }
-                    logAction('download_cat_edit', "id={$updateId} name={$formState['name']} slug={$uniqueSlug}");
-                    $success = true;
-                    $editId = null;
+                } catch (Throwable $e) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    koraLog('error', 'download category save failed', ['exception' => $e]);
+                    $error = 'Změny se nepodařilo uložit. Zkontrolujte údaje a zkuste to znovu.';
                 }
             } else {
                 $pdo->prepare(
@@ -117,14 +132,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$categories = $pdo->query(
-    "SELECT c.id, c.name, c.slug, c.description, c.meta_title, c.meta_description, c.updated_at,
-            COUNT(d.id) AS download_count
-     FROM cms_dl_categories c
-     LEFT JOIN cms_downloads d ON d.dl_category_id = c.id AND d.deleted_at IS NULL
-     GROUP BY c.id, c.name, c.slug, c.description, c.meta_title, c.meta_description, c.updated_at
-     ORDER BY c.name"
-)->fetchAll();
+$groupImpacts = downloadGroupImpacts($pdo, false);
+$categories = $pdo->query("SELECT * FROM cms_dl_categories ORDER BY name")->fetchAll();
 
 adminHeader('Ke stažení – kategorie');
 ?>
@@ -200,6 +209,7 @@ adminHeader('Ke stažení – kategorie');
     <?php foreach ($categories as $category): ?>
       <?php
         $categoryId = (int)$category['id'];
+        $category += $groupImpacts[$categoryId] ?? downloadEmptyImpact();
         $categoryDeleteConfirmField = 'confirm_download_category_delete_' . $categoryId;
         $categoryDeleteConfirmId = 'confirm-download-category-delete-' . $categoryId;
         $categoryDeleteReviewId = 'download-category-delete-review-' . $categoryId;
@@ -276,10 +286,11 @@ adminHeader('Ke stažení – kategorie');
           <form action="dl_cat_delete.php" method="post" class="admin-inline-form" novalidate<?= $categoryDeleteHasError ? ' aria-describedby="download-category-delete-error"' : '' ?>>
             <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
             <input type="hidden" name="id" value="<?= $categoryId ?>">
+            <input type="hidden" name="download_category_review_<?= $categoryId ?>" value="<?= h(downloadGroupReview($category, $category['signature'])) ?>">
             <fieldset class="admin-inline-fieldset">
               <legend class="sr-only">Smazání kategorie <?= h((string)$category['name']) ?></legend>
               <p id="<?= h($categoryDeleteReviewId) ?>" class="field-help field-help--flush">
-                Smazání odebere kategorii z <?= (int)$category['download_count'] ?> položek ke stažení. Položky zůstanou zachované a zobrazí se bez kategorie.
+                Smazání odebere kategorii z <?= (int)$category['download_count'] ?> položek ke stažení. Z celkového počtu je v koši: <?= (int)$category['trash_count'] ?>. Položky zůstanou zachované a zobrazí se bez kategorie.
               </p>
               <label for="<?= h($categoryDeleteConfirmId) ?>" class="admin-checkbox-label">
                 <input

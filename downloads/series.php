@@ -8,7 +8,7 @@ if (!isModuleEnabled('downloads')) {
     exit;
 }
 
-$seriesSlug = downloadSeriesSlug(trim((string)($_GET['slug'] ?? '')));
+$seriesSlug = downloadSeriesSlug(is_string($_GET['slug'] ?? null) ? trim($_GET['slug']) : '');
 if ($seriesSlug === '') {
     header('Location: ' . BASE_URL . '/downloads/index.php');
     exit;
@@ -57,6 +57,7 @@ $itemsStmt = $pdo->prepare(
      ORDER BY d.is_current_version DESC, COALESCE(d.release_date, DATE(d.created_at)) DESC, d.created_at DESC, d.id DESC"
 );
 $itemsStmt->execute([(int)$series['id']]);
+$catalogQuery = downloadListingContext($_GET);
 $items = array_map(
     static fn (array $download): array => hydrateDownloadPresentation($download),
     $itemsStmt->fetchAll()
@@ -77,6 +78,8 @@ renderPublicPage([
     ],
     'view' => 'modules/downloads-series',
     'view_data' => [
+        'catalogQuery' => $catalogQuery,
+        'catalogBackUrl' => downloadListingBackPath($pdo, $catalogQuery),
         'series' => $series,
         'items' => $items,
     ],

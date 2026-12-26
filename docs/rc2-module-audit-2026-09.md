@@ -1,5 +1,22 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Ke stažení, 2026-12-26
+
+- RC2-284: JSON přenáší koš, staré publikované záznamy bez příznaku vyžadují kontrolu.
+- RC2-285: závislé položky patří pouze nově importovaným rodičům; nejednoznačná ID se přeskočí.
+- RC2-286: import odmítá převzetí používaného souboru i obrázku, včetně koše.
+- RC2-287: převod starých skupin a textových kategorií s jedinečnými slugy jen při prvním rozšíření schématu, následně oprava klíčů a aktuálních verzí.
+- RC2-288: kontrola kategorie a série před uploadem i pod zámkem, chybová vazba na konkrétní pole.
+- RC2-289: kontrola schválení také při editaci, notifikace až po uložení; aktuální může být jen veřejná položka.
+- RC2-290: změny slugu a přesměrování společně, odstranění vazby série včetně starého klíče.
+- RC2-291: smazání porovnává skutečné vazby včetně koše s přehledem před potvrzením.
+- RC2-292: návrat s filtry, stránkou a správnou kategorií, bez převzetí libovolného cíle.
+- RC2-293: pojmenování odkazů s verzí; seskupování podle ID místo shodných názvů.
+
+Přenos a aktualizaci dat kontrolují `build/rc_download_transfer_selftest.php` (SQLite, čísla i řetězce) a `build/rc_download_mysql_selftest.php` (8 kontrol nad dočasnými tabulkami podle instalace). Editor, soubory a chybové stavy pokrývá `build/rc_download_integrity_selftest.php`, průchod katalogem a aktuálnost potvrzení `downloads_catalog_versions_http`.
+
+Důkazy a zbývající ruční kontroly: [ACR Ke stažení](accessibility/modules/downloads.md). Schéma beze změny.
+
 ## Podcasty, 2026-12-26
 
 | ID | Priorita | Nález | Oprava |

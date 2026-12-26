@@ -13606,11 +13606,27 @@ if (!str_contains($adminExportSource, "'download_series'")
     || !str_contains($adminExportSource, 'download_count, external_click_count')) {
     $downloadsSourceIssues[] = 'export is missing download series, current-version metadata or source counters';
 }
-if (!str_contains($adminImportSource, '$data[\'download_series\']')
-    || !str_contains($adminImportSource, 'uniqueDownloadSeriesSlug(')
-    || !str_contains($adminImportSource, 'is_current_version')
-    || !str_contains($adminImportSource, "max(0, min(2147483647, (int)(\$row['download_count'] ?? 0)))")
-    || !str_contains($adminImportSource, "max(0, min(2147483647, (int)(\$row['external_click_count'] ?? 0)))")) {
+$downloadTransferSource = (string)file_get_contents(dirname(__DIR__) . '/lib/download_transfer.php');
+if (!str_contains($downloadSaveSource, '$checkGroups($lock)')
+    || !str_contains($downloadFormSourceForGuard, "adminFieldAttributes('dl_category_id'")
+    || !str_contains($downloadCategoryDeleteSourceForGuard, 'downloadGroupReview(')
+    || !str_contains($downloadSeriesAdminSourceForGuard, 'downloadGroupReview(')
+    || !str_contains($downloadSeriesAdminSourceForGuard, "is_current_version = 0, series_key = ''")
+    || !str_contains($downloadsItemSource, 'downloadListingBackPath(')
+    || !str_contains($downloadsSeriesSource, 'downloadListingBackPath(')
+    || !str_contains($downloadsIndexViewSource, 'downloadLinkLabel(')
+    || !str_contains((string)file_get_contents(dirname(__DIR__) . '/migrate.php'), 'migrateLegacyDownloadCategories($pdo, $downloadCategoryIdWasMissing)')
+    || !str_contains((string)file_get_contents(dirname(__DIR__) . '/migrate.php'), 'migrateLegacyDownloadSeries($pdo, $downloadSeriesIdWasMissing)')) {
+    $downloadsSourceIssues[] = 'download membership, confirmation, migration or accessible return guard missing';
+}
+if (!str_contains($adminImportSource, 'importDownloadCatalog($pdo, $data)')
+    || !preg_match('/deleted_at, created_at, updated_at\s+FROM cms_downloads/', $adminExportSource)
+    || !str_contains($downloadTransferSource, "array_key_exists('deleted_at', \$row)")
+    || !str_contains($downloadTransferSource, "jsonTransferRows(\$data, 'download_series')")
+    || !str_contains($downloadTransferSource, 'uniqueDownloadSeriesSlug(')
+    || !str_contains($downloadTransferSource, 'is_current_version')
+    || !str_contains($downloadTransferSource, "max(0, min(2147483647, (int)(\$row['download_count'] ?? 0)))")
+    || !str_contains($downloadTransferSource, "max(0, min(2147483647, (int)(\$row['external_click_count'] ?? 0)))")) {
     $downloadsSourceIssues[] = 'import is missing download series migration, current-version metadata or external source counter';
 }
 if (!str_contains($sitemapSource, 'downloadCategoryUrl(')
@@ -25047,7 +25063,7 @@ foreach ([
     'admin/trash.php' => ['deleteUnusedDownloadFiles($pdo, $purgedDownload)', 'všechny objednávky tohoto lístku', 'všechny hlasy této ankety'],
     'downloads/file.php' => ['downloadStoredFilename(', 'downloadStoredFilePath('],
     'admin/download_save.php' => ['downloadUnusedPaths(', 'AND deleted_at IS NULL', 'FOR UPDATE'],
-    'admin/import.php' => ['downloadStoredFilename($reference, $image)', '$invalidDownloadReferences'],
+    'lib/download_transfer.php' => ['downloadStoredFilename($reference, $image)', '$invalidDownloadReferences'],
     'build/rc_bulk_trash_http.php' => ['Invalid bulk or trash ARIA target', 'Bulk trash lost food order', 'Board trash failed to roll back', 'Restored public file unavailable'],
     'build/http_integration.php' => ['rcBulkTrashHttpChecks(', 'Obnovení ankety nezachovalo hlasování'],
     'docs/accessibility/a11y-impact-decisions.md' => ['rc_bulk_trash_http.php'],

@@ -217,6 +217,12 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 
 Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
 
+### Ke stažení (RC2-284 až RC2-293)
+
+1. Při 200 a 400 % a šířce 320 CSS px vyfiltrujte klávesnicí katalog, otevřete druhou stránku, detail a sérii. Zkontrolujte viditelný fokus i návrat na stejnou stránku výsledků.
+2. V NVDA a Firefoxu projděte seznam odkazů dvou stejně nazvaných vydání. Poslechněte název, verzi a informaci o novém okně externího cíle.
+3. Odeberte ve druhém okně kategorii rozpracované položky, uložte editor a ověřte hlášení i zachování obsahu. Změňte složení série před potvrzením smazání. Ověřte, že nové potvrzení není předem zaškrtnuté a čtečka oznámí i počet v koši.
+
 ### Podcasty (RC2-274 až RC2-283)
 
 1. V katalogu vyhledejte pořad, zvolte kategorii, sezónu a epizodu. NVDA ve Firefoxu: v seznamu odkazů rozlište pořady, RSS, epizody, kapitoly a profily. Ověřte skok na nadpis přepisu a další Tab; bez přepisu odkaz nesmí být.

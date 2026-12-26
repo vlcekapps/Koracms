@@ -9,6 +9,8 @@ $message = trim((string)($_GET['msg'] ?? ''));
 $deleteError = trim((string)($_GET['delete_error'] ?? ''));
 $deleteErrorSeriesId = inputInt('get', 'delete_error_id');
 $deleteErrorMessage = match ($deleteError) {
+    'changed' => 'Zařazení nebo údaje se změnily. Zkontrolujte nový přehled před dalším potvrzením.',
+    'failed' => 'Smazání se nepodařilo. Zkontrolujte stav v přehledu a zkuste to znovu.',
     'confirm_required' => 'Sérii ke stažení nejde smazat bez potvrzení kontroly dopadu. U pole Potvrzení smazání je konkrétní nápověda.',
     'invalid' => 'Sérii ke stažení nejde smazat, protože už není dostupná.',
     default => '',
@@ -38,34 +40,38 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         $confirmFieldName = 'confirm_download_series_delete_' . $deleteId;
-        $confirmedSeriesDelete = isset($_POST[$confirmFieldName])
-            && (string)$_POST[$confirmFieldName] === '1';
+        $confirmedSeriesDelete = ($_POST[$confirmFieldName] ?? '') === '1';
         if (!$confirmedSeriesDelete) {
             header('Location: ' . BASE_URL . '/admin/download_series.php?delete_error=confirm_required&delete_error_id=' . $deleteId);
             exit;
         }
 
-        $seriesStmt = $pdo->prepare('SELECT id FROM cms_download_series WHERE id = ? LIMIT 1');
-        $seriesStmt->execute([$deleteId]);
-        if (!$seriesStmt->fetch()) {
-            header('Location: ' . BASE_URL . '/admin/download_series.php?delete_error=invalid&delete_error_id=' . $deleteId);
+        try {
+            $pdo->beginTransaction();
+            $groupStmt = $pdo->prepare("SELECT id, title, slug FROM cms_download_series WHERE id = ? FOR UPDATE");
+            $groupStmt->execute([$deleteId]);
+            $group = $groupStmt->fetch();
+            $impact = downloadGroupImpacts($pdo, true, $deleteId)[$deleteId] ?? downloadEmptyImpact();
+            if (!$group || ($_POST['download_series_review_' . $deleteId] ?? '') !== downloadGroupReview($group, $impact['signature'])) {
+                $pdo->rollBack();
+                header('Location: ' . BASE_URL . '/admin/download_series.php?delete_error=changed');
+                exit;
+            }
+            $seriesDownloadCount = $impact['download_count'];
+            $seriesCurrentCount = $impact['current_count'];
+            $pdo->prepare("UPDATE cms_downloads SET download_series_id = NULL, is_current_version = 0, series_key = '' WHERE download_series_id = ?")->execute([$deleteId]);
+            deleteRedirectsTargetingPath($pdo, downloadSeriesPath($group), true);
+            $pdo->prepare("DELETE FROM cms_download_series WHERE id = ?")->execute([$deleteId]);
+            logAction('download_series_delete', "id={$deleteId};download_count={$seriesDownloadCount};current_count={$seriesCurrentCount}");
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            koraLog('error', 'download series delete failed', ['exception' => $e]);
+            header('Location: ' . BASE_URL . '/admin/download_series.php?delete_error=failed');
             exit;
         }
-
-        $seriesImpactStmt = $pdo->prepare(
-            'SELECT COUNT(*) AS download_count,
-                    SUM(CASE WHEN is_current_version = 1 THEN 1 ELSE 0 END) AS current_count
-             FROM cms_downloads
-             WHERE download_series_id = ? AND deleted_at IS NULL'
-        );
-        $seriesImpactStmt->execute([$deleteId]);
-        $seriesImpact = $seriesImpactStmt->fetch() ?: [];
-        $seriesDownloadCount = (int)($seriesImpact['download_count'] ?? 0);
-        $seriesCurrentCount = (int)($seriesImpact['current_count'] ?? 0);
-
-        $pdo->prepare("UPDATE cms_downloads SET download_series_id = NULL, is_current_version = 0 WHERE download_series_id = ?")->execute([$deleteId]);
-        $pdo->prepare("DELETE FROM cms_download_series WHERE id = ?")->execute([$deleteId]);
-        logAction('download_series_delete', "id={$deleteId};download_count={$seriesDownloadCount};current_count={$seriesCurrentCount}");
         header('Location: ' . BASE_URL . '/admin/download_series.php?msg=deleted');
         exit;
     }
@@ -98,34 +104,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $fieldErrors[] = 'slug';
                 $fieldErrorMessages['slug'] = 'Zadejte jiný unikátní slug, nebo pole nechte prázdné a CMS ho vytvoří z názvu.';
             } elseif ($seriesId !== null) {
-                $existingStmt = $pdo->prepare("SELECT * FROM cms_download_series WHERE id = ?");
-                $existingStmt->execute([$seriesId]);
-                $existingSeries = $existingStmt->fetch() ?: null;
-                if (!$existingSeries) {
-                    $error = 'Upravovaná série neexistuje.';
-                } else {
-                    $pdo->prepare(
-                        "UPDATE cms_download_series
-                         SET title = ?, slug = ?, description = ?, is_active = ?, sort_order = ?, updated_at = NOW()
-                         WHERE id = ?"
-                    )->execute([
-                        $formState['title'],
-                        $uniqueSlug,
-                        $formState['description'],
-                        (int)$formState['is_active'],
-                        (int)$formState['sort_order'],
-                        $seriesId,
-                    ]);
-                    if ((int)$formState['is_active'] === 1 && downloadSeriesPath($existingSeries) !== downloadSeriesPath(['id' => $seriesId, 'slug' => $uniqueSlug])) {
-                        upsertPathRedirect(
-                            $pdo,
-                            downloadSeriesPath($existingSeries),
-                            downloadSeriesPath(['id' => $seriesId, 'slug' => $uniqueSlug])
-                        );
+                try {
+                    $pdo->beginTransaction();
+                    $existingStmt = $pdo->prepare("SELECT * FROM cms_download_series WHERE id = ? FOR UPDATE");
+                    $existingStmt->execute([$seriesId]);
+                    $existingSeries = $existingStmt->fetch() ?: null;
+                    if (!$existingSeries) {
+                        $pdo->rollBack();
+                        $error = 'Upravovaná série neexistuje.';
+                    } else {
+                        $pdo->prepare(
+                            "UPDATE cms_download_series
+                             SET title = ?, slug = ?, description = ?, is_active = ?, sort_order = ?, updated_at = NOW()
+                             WHERE id = ?"
+                        )->execute([
+                            $formState['title'],
+                            $uniqueSlug,
+                            $formState['description'],
+                            (int)$formState['is_active'],
+                            (int)$formState['sort_order'],
+                            $seriesId,
+                        ]);
+                        if ((int)$formState['is_active'] === 1 && downloadSeriesPath($existingSeries) !== downloadSeriesPath(['id' => $seriesId, 'slug' => $uniqueSlug])) {
+                            upsertPathRedirect(
+                                $pdo,
+                                downloadSeriesPath($existingSeries),
+                                downloadSeriesPath(['id' => $seriesId, 'slug' => $uniqueSlug]),
+                                301,
+                                true
+                            );
+                        }
+                        $pdo->prepare("UPDATE cms_downloads SET series_key = ? WHERE download_series_id = ?")
+                            ->execute([$uniqueSlug, $seriesId]);
+                        logAction('download_series_edit', "id={$seriesId} title={$formState['title']} slug={$uniqueSlug}");
+                        $pdo->commit();
+                        header('Location: ' . BASE_URL . '/admin/download_series.php?msg=saved');
+                        exit;
                     }
-                    logAction('download_series_edit', "id={$seriesId} title={$formState['title']} slug={$uniqueSlug}");
-                    header('Location: ' . BASE_URL . '/admin/download_series.php?msg=saved');
-                    exit;
+                } catch (Throwable $e) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    koraLog('error', 'download series save failed', ['exception' => $e]);
+                    $error = 'Změny se nepodařilo uložit. Zkontrolujte údaje a zkuste to znovu.';
                 }
             } else {
                 $sortOrder = (int)$formState['sort_order'];
@@ -168,15 +189,8 @@ if ($editId !== null && $error === '') {
     }
 }
 
-$seriesRows = $pdo->query(
-    "SELECT s.id, s.title, s.slug, s.description, s.is_active, s.sort_order,
-            COUNT(d.id) AS download_count,
-            SUM(CASE WHEN d.is_current_version = 1 THEN 1 ELSE 0 END) AS current_count
-     FROM cms_download_series s
-     LEFT JOIN cms_downloads d ON d.download_series_id = s.id AND d.deleted_at IS NULL
-     GROUP BY s.id, s.title, s.slug, s.description, s.is_active, s.sort_order
-     ORDER BY s.sort_order, s.title"
-)->fetchAll();
+$groupImpacts = downloadGroupImpacts($pdo, true);
+$seriesRows = $pdo->query("SELECT * FROM cms_download_series ORDER BY sort_order, title")->fetchAll();
 
 adminHeader('Ke stažení – série a verze');
 ?>
@@ -249,6 +263,7 @@ adminHeader('Ke stažení – série a verze');
       <?php foreach ($seriesRows as $seriesRow): ?>
         <?php
           $seriesId = (int)$seriesRow['id'];
+          $seriesRow += $groupImpacts[$seriesId] ?? downloadEmptyImpact();
           $seriesDeleteConfirmField = 'confirm_download_series_delete_' . $seriesId;
           $seriesDeleteConfirmId = 'confirm-download-series-delete-' . $seriesId;
           $seriesDeleteReviewId = 'download-series-delete-review-' . $seriesId;
@@ -272,7 +287,7 @@ adminHeader('Ke stažení – série a verze');
           </td>
           <td><?= (int)$seriesRow['is_active'] === 1 ? 'Aktivní' : 'Skrytá' ?></td>
           <td class="actions">
-            <?php if ((int)$seriesRow['is_active'] === 1 && (int)$seriesRow['download_count'] > 0): ?>
+            <?php if ((int)$seriesRow['is_active'] === 1 && (int)$seriesRow['public_count'] > 0): ?>
               <a class="btn" href="<?= h(downloadSeriesPath($seriesRow)) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
             <?php endif; ?>
             <a class="btn" href="download_series.php?edit=<?= $seriesId ?>">Upravit</a>
@@ -280,10 +295,11 @@ adminHeader('Ke stažení – série a verze');
               <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
               <input type="hidden" name="action" value="delete">
               <input type="hidden" name="series_id" value="<?= $seriesId ?>">
+              <input type="hidden" name="download_series_review_<?= $seriesId ?>" value="<?= h(downloadGroupReview($seriesRow, $seriesRow['signature'])) ?>">
               <fieldset class="admin-inline-fieldset">
                 <legend class="sr-only">Smazání série <?= h((string)$seriesRow['title']) ?></legend>
                 <p id="<?= h($seriesDeleteReviewId) ?>" class="field-help field-help--flush">
-                  Smazání odebere sérii z <?= (int)$seriesRow['download_count'] ?> položek ke stažení a zruší označení aktuální verze u <?= (int)$seriesRow['current_count'] ?> položek. Položky zůstanou zachované.
+                  Smazání odebere sérii z <?= (int)$seriesRow['download_count'] ?> položek ke stažení a zruší označení aktuální verze u <?= (int)$seriesRow['current_count'] ?> položek. Z celkového počtu je v koši: <?= (int)$seriesRow['trash_count'] ?>. Položky zůstanou zachované.
                 </p>
                 <label for="<?= h($seriesDeleteConfirmId) ?>" class="admin-checkbox-label">
                   <input

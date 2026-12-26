@@ -15468,6 +15468,29 @@ try {
         $downloadIssues[] = 'kompatibilní filtr ?kat= pro ke stažení nezobrazuje očekávanou položku';
     }
 
+    $catalogBase = '/downloads/kategorie/' . $downloadCategorySlug;
+    $catalogQuery = '?q=HTTP&platform=Windows&typ=software';
+    $itemQuery = '?q=HTTP&platform=Windows&kat=' . $downloadCategoryId . '&typ=software';
+    $filteredCatalog = fetchUrl($baseUrl . BASE_URL . $catalogBase . $catalogQuery, '', 0);
+    $filteredItem = fetchUrl($baseUrl . BASE_URL . '/downloads/' . $downloadCurrentSlug . $itemQuery . '&return_to=ignored', '', 0);
+    $filteredSeries = fetchUrl($baseUrl . BASE_URL . '/downloads/serie/' . $downloadSeriesSlug . $itemQuery, '', 0);
+    foreach ([
+        [$filteredCatalog, '/downloads/' . $downloadCurrentSlug . $itemQuery],
+        [$filteredItem, $catalogBase . $catalogQuery],
+        [$filteredItem, '/downloads/serie/' . $downloadSeriesSlug . $itemQuery],
+        [$filteredSeries, $catalogBase . $catalogQuery],
+        [$filteredSeries, '/downloads/' . $downloadOldSlug . $itemQuery],
+    ] as [$catalogResponse, $catalogTarget]) {
+        if (httpIntegrationStatusCode($catalogResponse) !== 200
+            || !str_contains($catalogResponse['body'], 'href="' . h(BASE_URL . $catalogTarget) . '"')) {
+            $downloadIssues[] = 'návrat do filtrovaného katalogu neobsahuje odkaz ' . $catalogTarget;
+        }
+    }
+    if (!str_contains($filteredCatalog['body'], 'Zobrazit položku<span class="sr-only">: HTTP Aktuální download, verze 2.0.0')
+        || !str_contains($filteredCatalog['body'], 'Stáhnout soubor<span class="sr-only">: HTTP Aktuální download, verze 2.0.0')) {
+        $downloadIssues[] = 'odkazy katalogu nerozlišují název a verzi pro čtečku';
+    }
+
     $downloadSeriesResponse = fetchUrl($baseUrl . BASE_URL . '/downloads/serie/' . $downloadSeriesSlug, '', 0);
     if (httpIntegrationStatusCode($downloadSeriesResponse) !== 200
         || !str_contains($downloadSeriesResponse['body'], 'HTTP Série ke stažení')
@@ -15563,6 +15586,7 @@ try {
             'csrf_token' => $adminSession['csrf'],
             'id' => (string)$downloadCategoryId,
             'confirm_download_category_delete_' . $downloadCategoryId => '1',
+            'download_category_review_' . $downloadCategoryId => extractHiddenInputValue($downloadCategoryDeleteErrorPage['body'], 'download_category_review_' . $downloadCategoryId),
         ],
         $adminSession['cookie'],
         0
@@ -15635,6 +15659,27 @@ try {
         $downloadIssues[] = 'smazání download série bez potvrzení nezobrazilo text-backed alert a existující aria-describedby vazby';
     }
 
+    $seriesReview = extractHiddenInputValue($downloadSeriesDeleteErrorPage['body'], 'download_series_review_' . $downloadSeriesId);
+    $pdo->prepare("UPDATE cms_downloads SET deleted_at = NOW() WHERE id = ?")->execute([$downloadOldId]);
+    $staleSeriesDelete = postUrl(
+        $baseUrl . BASE_URL . '/admin/download_series.php',
+        [
+            'csrf_token' => $adminSession['csrf'],
+            'action' => 'delete',
+            'series_id' => (string)$downloadSeriesId,
+            'confirm_download_series_delete_' . $downloadSeriesId => '1',
+            'download_series_review_' . $downloadSeriesId => $seriesReview,
+        ],
+        $adminSession['cookie'],
+        0
+    );
+    $updatedSeriesList = fetchUrl($baseUrl . BASE_URL . '/admin/download_series.php?delete_error=changed', $adminSession['cookie'], 0);
+    if (!responseHasLocationHeader($staleSeriesDelete['headers'], BASE_URL . '/admin/download_series.php?delete_error=changed', $baseUrl)
+        || !str_contains($updatedSeriesList['body'], 'Zařazení nebo údaje se změnily.')
+        || !str_contains($updatedSeriesList['body'], 'Z celkového počtu je v koši: 1.')) {
+        $downloadIssues[] = 'zastaralé potvrzení série nevyžádalo novou kontrolu včetně koše';
+    }
+
     $downloadSeriesConfirmedResponse = postUrl(
         $baseUrl . BASE_URL . '/admin/download_series.php',
         [
@@ -15642,17 +15687,18 @@ try {
             'action' => 'delete',
             'series_id' => (string)$downloadSeriesId,
             'confirm_download_series_delete_' . $downloadSeriesId => '1',
+            'download_series_review_' . $downloadSeriesId => extractHiddenInputValue($updatedSeriesList['body'], 'download_series_review_' . $downloadSeriesId),
         ],
         $adminSession['cookie'],
         0
     );
     $downloadSeriesRemovedStmt = $pdo->prepare('SELECT COUNT(*) FROM cms_download_series WHERE id = ?');
     $downloadSeriesRemovedStmt->execute([$downloadSeriesId]);
-    $downloadSeriesUnassignedStmt = $pdo->prepare('SELECT COUNT(*) FROM cms_downloads WHERE download_series_id = ? AND deleted_at IS NULL');
+    $downloadSeriesUnassignedStmt = $pdo->prepare('SELECT COUNT(*) FROM cms_downloads WHERE download_series_id = ?');
     $downloadSeriesUnassignedStmt->execute([$downloadSeriesId]);
     $downloadSeriesCurrentRemovedStmt = $pdo->prepare(
         "SELECT COUNT(*) FROM cms_downloads
-         WHERE id IN (?, ?) AND is_current_version = 1 AND deleted_at IS NULL"
+         WHERE id IN (?, ?) AND (is_current_version = 1 OR series_key <> '')"
     );
     $downloadSeriesCurrentRemovedStmt->execute([$downloadCurrentId, $downloadOldId]);
     $downloadSeriesDeleteLogCountAfterConfirm = (int)$pdo

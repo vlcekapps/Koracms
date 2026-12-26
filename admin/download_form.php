@@ -35,7 +35,7 @@ $download = [
 ];
 
 if ($id !== null) {
-    $stmt = $pdo->prepare("SELECT * FROM cms_downloads WHERE id = ?");
+    $stmt = $pdo->prepare("SELECT * FROM cms_downloads WHERE id = ? AND deleted_at IS NULL");
     $stmt->execute([$id]);
     $existing = $stmt->fetch();
     if (!$existing) {
@@ -85,6 +85,8 @@ $errorMessage = match ($err) {
     'url' => $downloadExternalUrlErrorMessage,
     'project_url' => $downloadProjectUrlErrorMessage,
     'release_date' => $downloadReleaseDateErrorMessage,
+    'save' => 'Změny se nepodařilo uložit. Zkontrolujte aktuální podobu položky a zkuste to znovu.',
+    'category' => 'Vybraná kategorie není dostupná. Zkontrolujte pole Kategorie.',
     'series' => 'Vybraná série ke stažení není dostupná. U pole Série / řada verzí je konkrétní nápověda.',
     'checksum' => $downloadChecksumErrorMessage,
     'image' => $downloadImageUploadErrorMessage,
@@ -101,6 +103,7 @@ $fieldErrorMap = [
     'url' => ['external_url'],
     'project_url' => ['project_url'],
     'release_date' => ['release_date'],
+    'category' => ['dl_category_id'],
     'series' => ['download_series_id'],
     'checksum' => ['checksum_sha256'],
     'image' => ['download_image'],
@@ -115,6 +118,7 @@ $fieldErrorMessages = [
     'external_url' => $downloadExternalUrlErrorMessage,
     'project_url' => $downloadProjectUrlErrorMessage,
     'release_date' => $downloadReleaseDateErrorMessage,
+    'category' => 'Vyberte existující kategorii nebo ponechte položku bez kategorie.',
     'series' => 'Vyberte existující sérii ke stažení, nebo položku ponechte bez série.',
     'checksum_sha256' => $downloadChecksumErrorMessage,
     'download_image' => $downloadImageUploadErrorMessage,
@@ -181,7 +185,7 @@ adminHeader($id ? 'Upravit položku ke stažení' : 'Nová položka ke stažení
     </select>
 
     <label for="dl_category_id">Kategorie</label>
-    <select id="dl_category_id" name="dl_category_id">
+    <select id="dl_category_id" name="dl_category_id"<?= adminFieldAttributes('dl_category_id', $err, $fieldErrorMap) ?>>
       <option value="">– bez kategorie –</option>
       <?php foreach ($categories as $category): ?>
         <option value="<?= (int)$category['id'] ?>"
@@ -190,6 +194,7 @@ adminHeader($id ? 'Upravit položku ke stažení' : 'Nová položka ke stažení
         </option>
       <?php endforeach; ?>
     </select>
+    <?php adminRenderFieldError('dl_category_id', $err, $fieldErrorMap, $fieldErrorMessages['category']); ?>
 
     <label for="excerpt">Krátký perex</label>
     <textarea id="excerpt" name="excerpt" rows="3"><?= h((string)$download['excerpt']) ?></textarea>
@@ -294,11 +299,11 @@ adminHeader($id ? 'Upravit položku ke stažení' : 'Nová položka ke stažení
 
     <div class="admin-field-row">
       <label class="admin-checkbox-label">
-        <input type="checkbox" name="is_current_version" value="1"<?= (int)($download['is_current_version'] ?? 0) === 1 ? ' checked' : '' ?>>
+        <input type="checkbox" name="is_current_version" aria-describedby="download-current-help" value="1"<?= (int)($download['is_current_version'] ?? 0) === 1 ? ' checked' : '' ?>>
         Označit jako aktuální verzi vybrané série
       </label>
     </div>
-    <small class="field-help">V jedné sérii může být aktuální nejvýše jedna položka. Při uložení se ostatní položky stejné série automaticky odznačí.</small>
+    <small id="download-current-help" class="field-help">Aktuální může být jen publikovaná a viditelná položka série. Jejím označením nahradíte dosavadní aktuální verzi.</small>
 
     <label for="requirements">Požadavky a kompatibilita</label>
     <textarea id="requirements" name="requirements" rows="4" aria-describedby="download-requirements-help"><?= h((string)$download['requirements']) ?></textarea>
@@ -347,13 +352,17 @@ adminHeader($id ? 'Upravit položku ke stažení' : 'Nová položka ke stažení
 
   <fieldset class="admin-fieldset-card admin-action-row">
     <legend>Stav publikace</legend>
+    <?php $needsReview = !currentUserHasCapability('content_approve_shared') && ($download['status'] ?? '') === 'published'; ?>
     <label for="article_status">Stav</label>
-    <select id="article_status" name="article_status">
+    <?php if ($needsReview): ?>
+      <p id="download-review-help">Nemáte oprávnění publikovat. Uložením se položka skryje z webu až do nového schválení.</p>
+    <?php endif; ?>
+    <select id="article_status" name="article_status"<?= $needsReview ? ' aria-describedby="download-review-help"' : '' ?>>
       <option value="draft"<?= ($download['status'] ?? '') === 'draft' ? ' selected' : '' ?>>Koncept</option>
       <?php if (currentUserHasCapability('content_approve_shared')): ?>
         <option value="published"<?= ($download['status'] ?? 'published') === 'published' ? ' selected' : '' ?>>Publikováno</option>
       <?php endif; ?>
-      <option value="pending"<?= ($download['status'] ?? '') === 'pending' ? ' selected' : '' ?>>Čeká na schválení</option>
+      <option value="pending"<?= $needsReview || ($download['status'] ?? '') === 'pending' ? ' selected' : '' ?>>Čeká na schválení</option>
     </select>
   </fieldset>
 

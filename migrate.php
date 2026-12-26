@@ -1669,6 +1669,8 @@ $columnExists = static function (string $tableName, string $columnName) use ($pd
 
 $contactStatusWasMissing = !$columnExists('cms_contact', 'status');
 $eventTypeIdWasMissing = !$columnExists('cms_events', 'event_type_id');
+$downloadSeriesIdWasMissing = !$columnExists('cms_downloads', 'download_series_id');
+$downloadCategoryIdWasMissing = !$columnExists('cms_downloads', 'dl_category_id');
 $chatStatusWasMissing = !$columnExists('cms_chat', 'status');
 $chatPublicVisibilityWasMissing = !$columnExists('cms_chat', 'public_visibility');
 
@@ -2295,51 +2297,18 @@ try {
     $log[] = '· cms_tags slugs – přeskočeno: ' . h($e->getMessage());
 }
 
-// ── 3. Migrace textových kategorií ke stažení → cms_dl_categories ─────────────
-// Převede existující hodnoty sloupce `category` na záznamy v cms_dl_categories
-// a nastaví dl_category_id. Bezpečné – spouští se jen pokud dl_category_id je NULL
-// a category není prázdný řetězec.
-
+// Starý text není po přechodu na spravované kategorie zdrojem pravdy.
 try {
-    // Zkontroluje, zda sloupec `category` ještě existuje (starší instalace)
-    $colCheck = $pdo->prepare(
-        "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
-         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cms_downloads' AND COLUMN_NAME = 'category'"
-    );
-    $colCheck->execute();
-    $hasCatCol = (int)$colCheck->fetchColumn();
-
-    if ($hasCatCol) {
-        // Načte unikátní neprázdné textové kategorie bez přiřazeného dl_category_id
-        $rows = $pdo->query(
-            "SELECT DISTINCT category FROM cms_downloads
-             WHERE category != '' AND dl_category_id IS NULL
-             ORDER BY category"
-        )->fetchAll(\PDO::FETCH_COLUMN);
-
-        $insertCat = $pdo->prepare("INSERT IGNORE INTO cms_dl_categories (name) VALUES (?)");
-        $getCatId  = $pdo->prepare("SELECT id FROM cms_dl_categories WHERE name = ? LIMIT 1");
-        $updDl     = $pdo->prepare(
-            "UPDATE cms_downloads SET dl_category_id = ? WHERE category = ? AND dl_category_id IS NULL"
-        );
-
-        foreach ($rows as $catName) {
-            $insertCat->execute([$catName]);
-            $getCatId->execute([$catName]);
-            $catId = $getCatId->fetchColumn();
-            if ($catId) {
-                $updDl->execute([$catId, $catName]);
-                $log[] = '✓ Kategorie ke stažení <code>' . h($catName) . '</code> migrována (id=' . $catId . ') – OK';
-            }
-        }
-
-        if (empty($rows)) {
-            $log[] = "· Migrace kategorií ke stažení – žádné textové kategorie k převodu";
-        }
-    } else {
-        $log[] = "· Migrace kategorií ke stažení – sloupec <code>category</code> neexistuje, přeskočeno";
+    if ($downloadCategoryIdWasMissing && $columnExists('cms_downloads', 'category')) {
+        $pdo->beginTransaction();
+        $converted = migrateLegacyDownloadCategories($pdo, $downloadCategoryIdWasMissing);
+        $pdo->commit();
+        $log[] = '✓ Položky ke stažení převedené z textových kategorií: ' . $converted;
     }
 } catch (\PDOException $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
     $log[] = "✗ Migrace kategorií ke stažení – CHYBA: " . h($e->getMessage());
 }
 
@@ -3252,77 +3221,9 @@ try {
     $downloadSeriesColumnCheck->execute();
 
     if ((int)$downloadSeriesColumnCheck->fetchColumn() > 0) {
-        $seriesKeys = $pdo->query(
-            "SELECT DISTINCT series_key
-             FROM cms_downloads
-             WHERE TRIM(COALESCE(series_key, '')) <> ''
-             ORDER BY series_key"
-        )->fetchAll(PDO::FETCH_COLUMN);
-        $findSeriesStmt = $pdo->prepare("SELECT id FROM cms_download_series WHERE slug = ? LIMIT 1");
-        $insertSeriesStmt = $pdo->prepare(
-            "INSERT INTO cms_download_series (title, slug, is_active, sort_order)
-             VALUES (?, ?, 1, ?)"
-        );
-        $attachSeriesStmt = $pdo->prepare(
-            "UPDATE cms_downloads
-             SET download_series_id = ?
-             WHERE TRIM(COALESCE(series_key, '')) = ?
-               AND download_series_id IS NULL"
-        );
-        $nextOrder = (int)$pdo->query("SELECT COALESCE(MAX(sort_order), 0) + 1 FROM cms_download_series")->fetchColumn();
-
-        foreach ($seriesKeys as $seriesKeyValue) {
-            $seriesKey = normalizeDownloadSeriesKey((string)$seriesKeyValue);
-            if ($seriesKey === '') {
-                continue;
-            }
-            $findSeriesStmt->execute([$seriesKey]);
-            $seriesId = $findSeriesStmt->fetchColumn();
-            if ($seriesId === false) {
-                $title = ucwords(str_replace('-', ' ', $seriesKey));
-                $insertSeriesStmt->execute([$title, $seriesKey, $nextOrder]);
-                $seriesId = $pdo->lastInsertId();
-                $nextOrder++;
-            }
-            $attachSeriesStmt->execute([(int)$seriesId, (string)$seriesKeyValue]);
-        }
-
-        $currentSeriesRows = $pdo->query(
-            "SELECT id FROM cms_download_series
-             WHERE id IN (
-                 SELECT DISTINCT download_series_id
-                 FROM cms_downloads
-                 WHERE download_series_id IS NOT NULL
-             )
-             ORDER BY id"
-        )->fetchAll(PDO::FETCH_COLUMN);
-        $hasCurrentStmt = $pdo->prepare(
-            "SELECT COUNT(*)
-             FROM cms_downloads
-             WHERE download_series_id = ?
-               AND is_current_version = 1
-               AND deleted_at IS NULL"
-        );
-        $latestDownloadStmt = $pdo->prepare(
-            "SELECT id
-             FROM cms_downloads
-             WHERE download_series_id = ?
-               AND deleted_at IS NULL
-             ORDER BY is_published DESC, COALESCE(release_date, DATE(created_at)) DESC, created_at DESC, id DESC
-             LIMIT 1"
-        );
-        $markCurrentStmt = $pdo->prepare("UPDATE cms_downloads SET is_current_version = 1 WHERE id = ?");
-        foreach ($currentSeriesRows as $downloadSeriesId) {
-            $hasCurrentStmt->execute([(int)$downloadSeriesId]);
-            if ((int)$hasCurrentStmt->fetchColumn() > 0) {
-                continue;
-            }
-            $latestDownloadStmt->execute([(int)$downloadSeriesId]);
-            $latestDownloadId = $latestDownloadStmt->fetchColumn();
-            if ($latestDownloadId !== false) {
-                $markCurrentStmt->execute([(int)$latestDownloadId]);
-            }
-        }
+        $pdo->beginTransaction();
+        migrateLegacyDownloadSeries($pdo, $downloadSeriesIdWasMissing);
+        $pdo->commit();
 
         $downloadSeriesIndexCheck = $pdo->prepare(
             "SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
@@ -3341,6 +3242,9 @@ try {
         $log[] = "· Série položek ke stažení – sloupec <code>download_series_id</code> neexistuje, přeskočeno";
     }
 } catch (\PDOException $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
     $log[] = "✗ Série položek ke stažení – CHYBA: " . h($e->getMessage());
 }
 

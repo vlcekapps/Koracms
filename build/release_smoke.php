@@ -525,6 +525,7 @@ try {
         'lib/blog_transfer.php',
         'lib/event_transfer.php',
         'lib/podcast_transfer.php',
+        'lib/download_transfer.php',
         'admin/assets/navigation.js',
         'admin/redirects.php',
         'admin/login.php',

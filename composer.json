@@ -99,6 +99,7 @@
       "php build/rc_event_integrity_selftest.php",
       "php build/rc_event_transfer_selftest.php",
       "php build/rc_podcast_transfer_selftest.php",
+      "php build/rc_download_transfer_selftest.php",
       "php build/rc_board_newsletter_integrity_selftest.php",
       "php build/rc_board_file_boundary_selftest.php",
       "php build/rc_place_integrity_selftest.php",
@@ -119,6 +120,7 @@
     "test:rc-runtime": [
       "@test:shop-mysql",
       "php build/rc_rate_limit_db_selftest.php",
+      "php build/rc_download_mysql_selftest.php",
       "php build/rc_board_subscription_selftest.php",
       "php build/rc_reservation_mysql_selftest.php",
       "php build/rc_reservation_reminder_mysql_selftest.php",

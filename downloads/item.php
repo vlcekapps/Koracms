@@ -9,7 +9,7 @@ if (!isModuleEnabled('downloads')) {
 }
 
 $id = inputInt('get', 'id');
-$slug = downloadSlug(trim((string)($_GET['slug'] ?? '')));
+$slug = downloadSlug(is_string($_GET['slug'] ?? null) ? trim($_GET['slug']) : '');
 if ($id === null && $slug === '') {
     header('Location: ' . BASE_URL . '/downloads/index.php');
     exit;
@@ -57,9 +57,10 @@ if (!$download) {
 }
 
 $download = hydrateDownloadPresentation($download);
+$catalogQuery = downloadListingContext($_GET);
 
 if ($slug === '' && (string)$download['slug'] !== '') {
-    header('Location: ' . downloadPublicPath($download));
+    header('Location: ' . downloadPublicPath($download, $catalogQuery));
     exit;
 }
 
@@ -109,7 +110,7 @@ if ((int)($download['download_series_id'] ?? 0) > 0) {
         "SELECT d.*, COALESCE(c.name, '') AS category_name, COALESCE(c.slug, '') AS category_slug
          FROM cms_downloads d
          LEFT JOIN cms_dl_categories c ON c.id = d.dl_category_id
-         WHERE d.series_key = ?
+         WHERE d.series_key = ? AND d.download_series_id IS NULL
            AND d.id <> ?
            AND d.status = 'published'
            AND d.is_published = 1
@@ -144,6 +145,8 @@ renderPublicPage([
     ],
     'view' => 'modules/downloads-article',
     'view_data' => [
+        'catalogQuery' => $catalogQuery,
+        'catalogBackUrl' => downloadListingBackPath($pdo, $catalogQuery),
         'download' => $download,
         'otherVersions' => $otherVersions,
         'currentVersion' => $currentVersion,

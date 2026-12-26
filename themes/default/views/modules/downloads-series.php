@@ -26,8 +26,8 @@ $items = $items ?? [];
             <?php $downloadTitleId = 'download-series-card-title-' . (int)$download['id']; ?>
             <article class="card card--rich" aria-labelledby="<?= h($downloadTitleId) ?>">
               <?php if ($download['image_url'] !== ''): ?>
-                <a class="card__media" href="<?= h(downloadPublicPath($download)) ?>">
-                  <img src="<?= h((string)$download['image_url']) ?>" alt="<?= h((string)$download['title']) ?>">
+                <a class="card__media" href="<?= h(downloadPublicPath($download, $catalogQuery ?? [])) ?>">
+                  <img src="<?= h((string)$download['image_url']) ?>" alt="<?= h(downloadLinkLabel($download)) ?>">
                 </a>
               <?php endif; ?>
               <div class="card__body">
@@ -38,7 +38,7 @@ $items = $items ?? [];
                   <?php endif; ?>
                 </p>
                 <h3 id="<?= h($downloadTitleId) ?>" class="card__title">
-                  <a href="<?= h(downloadPublicPath($download)) ?>"><?= h((string)$download['title']) ?></a>
+                  <a href="<?= h(downloadPublicPath($download, $catalogQuery ?? [])) ?>"><?= h((string)$download['title']) ?><?php if ($download['version_label'] !== ''): ?><span class="sr-only">, verze <?= h((string)$download['version_label']) ?></span><?php endif; ?></a>
                 </h3>
                 <p class="meta-row meta-row--tight">
                   <?php if ($download['version_label'] !== ''): ?>
@@ -57,7 +57,7 @@ $items = $items ?? [];
                 <?php if ($download['excerpt_plain'] !== ''): ?>
                   <p class="card__description"><?= h((string)$download['excerpt_plain']) ?></p>
                 <?php endif; ?>
-                <p><a class="section-link" href="<?= h(downloadPublicPath($download)) ?>">Zobrazit položku <span aria-hidden="true">→</span></a></p>
+                <p><a class="section-link" href="<?= h(downloadPublicPath($download, $catalogQuery ?? [])) ?>">Zobrazit položku<span class="sr-only">: <?= h(downloadLinkLabel($download)) ?></span> <span aria-hidden="true">→</span></a></p>
               </div>
             </article>
           <?php endforeach; ?>
@@ -65,6 +65,6 @@ $items = $items ?? [];
       </section>
     <?php endif; ?>
 
-    <p class="admin-fieldset-spaced"><a href="<?= h(BASE_URL . '/downloads/index.php') ?>"><span aria-hidden="true">←</span> Zpět na přehled ke stažení</a></p>
+    <p class="admin-fieldset-spaced"><a href="<?= h($catalogBackUrl ?? BASE_URL . '/downloads/index.php') ?>"><span aria-hidden="true">←</span> Zpět na přehled ke stažení</a></p>
   </section>
 </div>

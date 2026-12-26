@@ -3,6 +3,7 @@ require_once __DIR__ . '/layout.php';
 require_once dirname(__DIR__) . '/lib/blog_transfer.php';
 require_once dirname(__DIR__) . '/lib/event_transfer.php';
 require_once dirname(__DIR__) . '/lib/podcast_transfer.php';
+require_once dirname(__DIR__) . '/lib/download_transfer.php';
 requireCapability('import_export_manage', 'Přístup odepřen. Pro import a export dat nemáte potřebné oprávnění.');
 requireHttpMethods(['GET', 'HEAD', 'POST']);
 
@@ -852,149 +853,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $summary[] = 'Appmarket – screenshoty importovány.';
                 }
 
-                // Kategorie ke stažení
-                if (!empty($data['dl_categories']) && is_array($data['dl_categories'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_dl_categories
-                         (id, name, slug, description, meta_title, meta_description, created_at, updated_at)
-                         VALUES (?,?,?,?,?,?,?,?)"
-                    );
-                    foreach ($data['dl_categories'] as $row) {
-                        $name = trim((string)($row['name'] ?? 'Kategorie ke stažení'));
-                        $createdAt = !empty($row['created_at']) ? (string)$row['created_at'] : date('Y-m-d H:i:s');
-                        $updatedAt = !empty($row['updated_at']) ? (string)$row['updated_at'] : $createdAt;
-                        $slug = uniqueDownloadCategorySlug(
-                            $pdo,
-                            (string)($row['slug'] ?? '') !== '' ? (string)$row['slug'] : $name,
-                            (int)$row['id']
-                        );
-                        $ins->execute([
-                            (int)$row['id'],
-                            $name,
-                            $slug,
-                            $row['description'] ?? '',
-                            mb_substr(trim((string)($row['meta_title'] ?? '')), 0, 160, 'UTF-8'),
-                            $row['meta_description'] ?? '',
-                            $createdAt,
-                            $updatedAt,
-                        ]);
-                    }
-                    $summary[] = 'Kategorie ke stažení importovány.';
-                }
-
-                // Série ke stažení
-                if (!empty($data['download_series']) && is_array($data['download_series'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_download_series
-                         (id, title, slug, description, is_active, sort_order, created_at, updated_at)
-                         VALUES (?,?,?,?,?,?,?,?)"
-                    );
-                    foreach ($data['download_series'] as $row) {
-                        $title = trim((string)($row['title'] ?? 'Série ke stažení'));
-                        $createdAt = !empty($row['created_at']) ? (string)$row['created_at'] : date('Y-m-d H:i:s');
-                        $updatedAt = !empty($row['updated_at']) ? (string)$row['updated_at'] : $createdAt;
-                        $slug = uniqueDownloadSeriesSlug(
-                            $pdo,
-                            (string)($row['slug'] ?? '') !== '' ? (string)$row['slug'] : $title,
-                            (int)$row['id']
-                        );
-                        $ins->execute([
-                            (int)$row['id'],
-                            $title,
-                            $slug,
-                            $row['description'] ?? '',
-                            (int)($row['is_active'] ?? 1),
-                            (int)($row['sort_order'] ?? 0),
-                            $createdAt,
-                            $updatedAt,
-                        ]);
-                    }
-                    $summary[] = 'Série ke stažení importovány.';
-                }
-
-                // Soubory ke stažení
-                if (!empty($data['downloads']) && is_array($data['downloads'])) {
-                    $invalidDownloadReferences = 0;
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_downloads
-                         (id, title, slug, download_type, dl_category_id, excerpt, description,
-                          image_file, version_label, platform_label, license_label, project_url,
-                          release_date, requirements, checksum_sha256, series_key, download_series_id, is_current_version, external_url,
-                          filename, original_name, file_size, download_count, external_click_count, is_featured, sort_order, is_published, status,
-                          created_at, updated_at)
-                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
-                    );
-                    $findDownloadSeriesStmt = $pdo->prepare("SELECT id FROM cms_download_series WHERE slug = ? LIMIT 1");
-                    foreach ($data['downloads'] as $row) {
-                        foreach (['filename' => false, 'image_file' => true] as $column => $image) {
-                            $reference = $row[$column] ?? '';
-                            $row[$column] = is_string($reference) ? downloadStoredFilename($reference, $image) : '';
-                            if ($reference !== '' && $row[$column] === '') {
-                                $invalidDownloadReferences++;
-                                if (!$image) {
-                                    $row['file_size'] = 0;
-                                    $row['original_name'] = '';
-                                    $row['checksum_sha256'] = '';
-                                    if (normalizeDownloadExternalUrl((string)($row['external_url'] ?? '')) === '') {
-                                        $row['is_published'] = 0;
-                                    }
-                                }
-                            }
-                        }
-                        $catId = $row['dl_category_id'] ?? null;
-                        $title = (string)($row['title'] ?? 'Soubor ke stažení');
-                        $createdAt = !empty($row['created_at']) ? (string)$row['created_at'] : date('Y-m-d H:i:s');
-                        $updatedAt = !empty($row['updated_at']) ? (string)$row['updated_at'] : $createdAt;
-                        $slug = uniqueDownloadSlug(
-                            $pdo,
-                            (string)($row['slug'] ?? '') !== '' ? (string)$row['slug'] : $title,
-                            (int)$row['id']
-                        );
-                        $seriesKey = normalizeDownloadSeriesKey((string)($row['series_key'] ?? ''));
-                        $downloadSeriesId = !empty($row['download_series_id']) ? (int)$row['download_series_id'] : null;
-                        if ($downloadSeriesId === null && $seriesKey !== '') {
-                            $findDownloadSeriesStmt->execute([$seriesKey]);
-                            $foundSeriesId = $findDownloadSeriesStmt->fetchColumn();
-                            $downloadSeriesId = $foundSeriesId !== false ? (int)$foundSeriesId : null;
-                        }
-                        $ins->execute([
-                            (int)$row['id'],
-                            $title,
-                            $slug,
-                            normalizeDownloadType((string)($row['download_type'] ?? 'document')),
-                            $catId !== '' ? $catId : null,
-                            $row['excerpt'] ?? '',
-                            $row['description'] ?? '',
-                            $row['image_file'] ?? '',
-                            $row['version_label'] ?? '',
-                            $row['platform_label'] ?? '',
-                            $row['license_label'] ?? '',
-                            normalizeDownloadExternalUrl((string)($row['project_url'] ?? '')),
-                            !empty($row['release_date']) ? (string)$row['release_date'] : null,
-                            $row['requirements'] ?? '',
-                            normalizeDownloadChecksum((string)($row['checksum_sha256'] ?? '')),
-                            $seriesKey,
-                            $downloadSeriesId,
-                            (int)($row['is_current_version'] ?? 0),
-                            normalizeDownloadExternalUrl((string)($row['external_url'] ?? '')),
-                            $row['filename'] ?? '',
-                            $row['original_name'] ?? '',
-                            (int)($row['file_size'] ?? 0),
-                            max(0, min(2147483647, (int)($row['download_count'] ?? 0))),
-                            max(0, min(2147483647, (int)($row['external_click_count'] ?? 0))),
-                            (int)($row['is_featured'] ?? 0),
-                            (int)($row['sort_order'] ?? 0),
-                            (int)($row['is_published'] ?? 1),
-                            $row['status'] ?? 'published',
-                            $createdAt,
-                            $updatedAt,
-                        ]);
-                    }
-                    $summary[] = 'Soubory ke stažení importovány.';
-                    if ($invalidDownloadReferences > 0) {
-                        $summary[] = 'Ke stažení: počet vynechaných neplatných odkazů na soubory: ' . $invalidDownloadReferences . '. Položky bez náhradního odkazu byly skryty.';
-                    }
-                }
+                array_push($summary, ...importDownloadCatalog($pdo, $data));
 
                 // Jídelní / nápojové lístky
                 if (!empty($data['food_cards']) && is_array($data['food_cards'])) {

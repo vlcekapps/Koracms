@@ -129,6 +129,9 @@ try {
             'publish' => $module === 'news' ? "status = 'published'" : "status = 'published', is_published = 1",
             'hide' => $module === 'news' ? "status = IF(status = 'published', 'draft', status)" : 'is_published = 0',
         };
+        if ($module === 'downloads' && $action !== 'publish') {
+            $change .= ', is_current_version = 0';
+        }
         $update = $pdo->prepare("UPDATE {$table} SET {$change} WHERE {$where}");
     }
     $update->execute($params);

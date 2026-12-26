@@ -10,15 +10,15 @@ if (!isModuleEnabled('downloads')) {
 
 /**
  * @param list<array<string, mixed>> $items
- * @return array<string, list<array<string, mixed>>>
+ * @return array<int, list<array<string, mixed>>>
  */
 function groupDownloadsByCategory(array $items): array
 {
     $grouped = [];
     foreach ($items as $item) {
-        $grouped[$item['category_name'] ?: 'Ostatní'][] = $item;
+        $grouped[(int)($item['dl_category_id'] ?? 0)][] = $item;
     }
-    ksort($grouped);
+    uasort($grouped, static fn (array $a, array $b): int => strcmp($a[0]['category_name'] ?: 'Ostatní', $b[0]['category_name'] ?: 'Ostatní'));
     return $grouped;
 }
 
@@ -38,21 +38,14 @@ $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 $perPage = 12;
 
-$q = trim((string)($_GET['q'] ?? ''));
-$categoryId = inputInt('get', 'kat');
-$categorySlug = downloadCategorySlug(trim((string)($_GET['category_slug'] ?? '')));
-$typeFilter = trim((string)($_GET['typ'] ?? 'all'));
-$platformFilter = trim((string)($_GET['platform'] ?? ''));
-$sourceFilter = trim((string)($_GET['source'] ?? 'all'));
-$featuredOnly = (string)($_GET['featured'] ?? '0') === '1';
-
-$allowedSourceFilters = ['all', 'local', 'external', 'hybrid'];
-if (!in_array($sourceFilter, $allowedSourceFilters, true)) {
-    $sourceFilter = 'all';
-}
-if ($typeFilter !== 'all' && !isset(downloadTypeDefinitions()[$typeFilter])) {
-    $typeFilter = 'all';
-}
+$filters = downloadListingContext($_GET);
+$q = $filters['q'] ?? '';
+$categoryId = $filters['kat'] ?? null;
+$categorySlug = downloadCategorySlug(is_string($_GET['category_slug'] ?? null) ? trim($_GET['category_slug']) : '');
+$typeFilter = $filters['typ'] ?? 'all';
+$platformFilter = $filters['platform'] ?? '';
+$sourceFilter = $filters['source'] ?? 'all';
+$featuredOnly = isset($filters['featured']);
 
 $categories = $pdo->query(
     "SELECT c.id, c.name, c.slug, c.description, c.meta_title, c.meta_description, c.updated_at, COUNT(d.id) AS item_count
@@ -106,7 +99,7 @@ $platformOptions = $pdo->query(
        AND TRIM(COALESCE(platform_label, '')) <> ''
      ORDER BY platform_label"
 )->fetchAll(PDO::FETCH_COLUMN);
-$platformOptions = array_values(array_filter(array_map(static fn ($value): string => trim((string)$value), $platformOptions)));
+$platformOptions = array_values(array_filter(array_map(static fn ($value): string => trim((string)$value), $platformOptions), static fn (string $value): bool => $value !== ''));
 if ($platformFilter !== '' && !in_array($platformFilter, $platformOptions, true)) {
     $platformFilter = '';
 }
@@ -183,30 +176,22 @@ $items = array_map(
 $grouped = groupDownloadsByCategory($items);
 $showCategoryHeadings = count($grouped) > 1;
 
-$buildDownloadsIndexUrl = static function (array $overrides = []) use ($q, $categoryId, $activeCategory, $typeFilter, $platformFilter, $sourceFilter, $featuredOnly): string {
-    $query = [];
-    $merged = array_merge([
-        'q' => $q,
-        'kat' => $activeCategory !== null && downloadCategorySlug((string)($activeCategory['slug'] ?? '')) !== '' ? null : $categoryId,
-        'typ' => $typeFilter,
-        'platform' => $platformFilter,
-        'source' => $sourceFilter,
-        'featured' => $featuredOnly ? '1' : '0',
-    ], $overrides);
-
-    foreach ($merged as $key => $value) {
-        if ($value === null || $value === '' || ($key === 'typ' && $value === 'all') || ($key === 'source' && $value === 'all') || ($key === 'featured' && $value === '0')) {
-            continue;
-        }
-        $query[$key] = $value;
-    }
-
-    $basePath = $activeCategory !== null && downloadCategorySlug((string)($activeCategory['slug'] ?? '')) !== ''
-        ? downloadCategoryPath($activeCategory)
-        : BASE_URL . '/downloads/index.php';
-
-    return $basePath . ($query !== [] ? (str_contains($basePath, '?') ? '&' : '?') . http_build_query($query) : '');
-};
+$catalogQuery = downloadListingContext([
+    'q' => $q,
+    'kat' => $categoryId,
+    'typ' => $typeFilter,
+    'platform' => $platformFilter,
+    'source' => $sourceFilter,
+    'featured' => $featuredOnly ? '1' : '0',
+    'strana' => $page,
+]);
+$listingQuery = $catalogQuery;
+if ($activeCategory !== null) {
+    unset($listingQuery['kat']);
+}
+$listingBase = $activeCategory !== null ? downloadCategoryPath($activeCategory) : BASE_URL . '/downloads/index.php';
+$listingCanonical = appendUrlQuery($listingBase, $listingQuery);
+unset($listingQuery['strana']);
 
 $filterSummary = [];
 if ($q !== '') {
@@ -253,7 +238,7 @@ if ($activeCategory !== null) {
     }
 }
 
-$paginBase = $buildDownloadsIndexUrl(['strana' => null]);
+$paginBase = appendUrlQuery($listingBase, $listingQuery);
 $paginBase .= str_contains($paginBase, '?') ? '&' : '?';
 
 $pageHeading = $activeCategory !== null ? (string)$activeCategory['name'] : 'Ke stažení';
@@ -264,10 +249,11 @@ renderPublicPage([
     'meta' => [
         'title' => $metaTitle,
         'description' => $metaDescription,
-        'url' => siteUrl(str_replace(BASE_URL, '', $buildDownloadsIndexUrl(['strana' => null]))),
+        'url' => siteUrl(substr($listingCanonical, strlen(BASE_URL))),
     ],
     'view' => 'modules/downloads-index',
     'view_data' => [
+        'catalogQuery' => $catalogQuery,
         'items' => $items,
         'grouped' => $grouped,
         'showCategoryHeadings' => $showCategoryHeadings,

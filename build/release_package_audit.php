@@ -135,6 +135,7 @@ if (!is_file($releaseSmokePath)) {
         "'lib/blog_transfer.php',",
         "'lib/event_transfer.php',",
         "'lib/podcast_transfer.php',",
+        "'lib/download_transfer.php',",
         "'.htaccess',",
         "'LICENSE',",
         "'NOTICE.md',",

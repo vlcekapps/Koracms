@@ -28,6 +28,7 @@ $isFeatured = isset($_POST['is_featured']) ? 1 : 0;
 $deleteStoredFile = ($_POST['confirm_download_file_delete'] ?? '') === '1';
 $deleteImage = ($_POST['confirm_download_image_delete'] ?? '') === '1';
 
+$requestedStatus = is_string($_POST['article_status'] ?? null) ? trim($_POST['article_status']) : '';
 $formValues = [
     'title' => $title,
     'slug' => $slugInput,
@@ -47,7 +48,7 @@ $formValues = [
     'external_url' => $externalUrlInput,
     'is_published' => $isPublished,
     'is_featured' => $isFeatured,
-    'status' => trim((string)($_POST['article_status'] ?? '')),
+    'status' => $requestedStatus,
 ];
 
 $redirectBase = BASE_URL . '/admin/download_form.php';
@@ -125,17 +126,45 @@ if ($uniqueSlug !== $resolvedSlug) {
     $redirectWithError('slug_taken');
 }
 
-$seriesKey = '';
-if ($downloadSeriesId !== null) {
-    $seriesStmt = $pdo->prepare("SELECT id, slug FROM cms_download_series WHERE id = ?");
-    $seriesStmt->execute([$downloadSeriesId]);
-    $downloadSeries = $seriesStmt->fetch() ?: null;
-    if (!$downloadSeries) {
-        $redirectWithError('series');
-    }
-    $seriesKey = downloadSeriesSlug((string)$downloadSeries['slug']);
-} else {
+if (!in_array($requestedStatus, ['draft', 'pending', 'published'], true)) {
+    $requestedStatus = 'draft';
+}
+if ($requestedStatus === 'published' && !currentUserHasCapability('content_approve_shared')) {
+    $requestedStatus = 'pending';
+}
+if ($requestedStatus !== 'published' || !$isPublished || $downloadSeriesId === null) {
     $isCurrentVersion = 0;
+}
+
+$seriesKey = '';
+if ($dlCategoryId === null && !in_array($_POST['dl_category_id'] ?? '', ['', '0', 0], true)) {
+    $redirectWithError('category');
+}
+if ($downloadSeriesId === null && !in_array($_POST['download_series_id'] ?? '', ['', '0', 0], true)) {
+    $redirectWithError('series');
+}
+$checkGroups = static function (string $lock) use ($pdo, $dlCategoryId, $downloadSeriesId, &$seriesKey): ?string {
+    if ($dlCategoryId !== null) {
+        $categoryStmt = $pdo->prepare("SELECT id FROM cms_dl_categories WHERE id = ?" . $lock);
+        $categoryStmt->execute([$dlCategoryId]);
+        if (!$categoryStmt->fetchColumn()) {
+            return 'category';
+        }
+    }
+    if ($downloadSeriesId !== null) {
+        $seriesStmt = $pdo->prepare("SELECT id, slug FROM cms_download_series WHERE id = ?" . $lock);
+        $seriesStmt->execute([$downloadSeriesId]);
+        $downloadSeries = $seriesStmt->fetch();
+        if (!$downloadSeries) {
+            return 'series';
+        }
+        $seriesKey = (string)$downloadSeries['slug'];
+    }
+    return null;
+};
+$groupError = $checkGroups('');
+if ($groupError !== null) {
+    $redirectWithError($groupError);
 }
 
 $externalUrl = normalizeDownloadExternalUrl($externalUrlInput);
@@ -173,8 +202,12 @@ if ($storedFilename === '' && $checksumInput === '') {
 $notifyNewDownload = false;
 try {
     $pdo->beginTransaction();
+    $lock = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+    $groupError = $checkGroups($lock);
+    if ($groupError !== null) {
+        throw new RuntimeException('Zařazení položky již není dostupné.');
+    }
     if ($id !== null) {
-        $lock = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
         $currentRow = $pdo->prepare('SELECT * FROM cms_downloads WHERE id = ? AND deleted_at IS NULL' . $lock);
         $currentRow->execute([$id]);
         $lockedDownload = $currentRow->fetch();
@@ -185,13 +218,7 @@ try {
         $oldSnapshot = downloadRevisionSnapshot($existingDownload);
         $oldPath = downloadPublicPath($existingDownload);
 
-        $requestedStatus = trim($_POST['article_status'] ?? '');
-        if (!in_array($requestedStatus, ['draft', 'pending', 'published'], true)) {
-            $requestedStatus = $existingDownload['status'] ?? 'published';
-        }
-        if ($requestedStatus === 'published' && !currentUserHasCapability('content_approve_shared')) {
-            $requestedStatus = (($existingDownload['status'] ?? '') === 'published') ? 'published' : 'pending';
-        }
+        $notifyNewDownload = $requestedStatus === 'pending' && $existingDownload['status'] !== 'pending';
 
         // Při první publikaci aktualizovat created_at
         $publishingNow = $requestedStatus === 'published' && ($existingDownload['status'] ?? '') !== 'published';
@@ -255,20 +282,13 @@ try {
             'external_url' => $externalUrl,
             'is_featured' => $isFeatured,
             'is_published' => $isPublished,
-        ]));
+        ]), true);
         if ($downloadSeriesId !== null && $isCurrentVersion === 1) {
             $pdo->prepare("UPDATE cms_downloads SET is_current_version = 0 WHERE download_series_id = ? AND id <> ?")->execute([$downloadSeriesId, $id]);
         }
-        upsertPathRedirect($pdo, $oldPath, downloadPublicPath(['id' => $id, 'slug' => $uniqueSlug]));
+        upsertPathRedirect($pdo, $oldPath, downloadPublicPath(['id' => $id, 'slug' => $uniqueSlug]), 301, true);
         logAction('download_edit', "id={$id} title={$title} slug={$uniqueSlug} featured={$isFeatured}");
     } else {
-        $requestedStatus = trim($_POST['article_status'] ?? '');
-        if (!in_array($requestedStatus, ['draft', 'pending', 'published'], true)) {
-            $requestedStatus = 'draft';
-        }
-        if ($requestedStatus === 'published' && !currentUserHasCapability('content_approve_shared')) {
-            $requestedStatus = 'pending';
-        }
         $status = $requestedStatus;
         $authorId = currentUserId();
         $stmt = $pdo->prepare(
@@ -324,7 +344,7 @@ try {
     }
     koraLog('error', 'download save failed', ['download_id' => $id, 'exception' => $e]);
     mediaRemoveWorkDirectory($prepared['directory']);
-    $redirectWithError('file');
+    $redirectWithError($groupError ?? 'save');
 }
 mediaRemoveWorkDirectory($prepared['directory']);
 if (is_array($_SESSION['download_form_flash'] ?? null)

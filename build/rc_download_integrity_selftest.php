@@ -47,7 +47,7 @@ function db_connect(): PDO
 }
 function currentUserHasCapability(string $capability): bool
 {
-    return $GLOBALS['rcStaff'];
+    return $GLOBALS['rcStaff'] && ($capability !== 'content_approve_shared' || empty($GLOBALS['rcNoApproval']));
 }
 function currentUserId(): int
 {
@@ -117,7 +117,10 @@ function koraLog(mixed ...$args): void
 }
 function notifyPendingContent(mixed ...$args): void
 {
-    throw new RuntimeException('Mail is forbidden in this fixture.');
+    if (empty($GLOBALS['rcNoApproval']) || db_connect()->inTransaction()) {
+        throw new RuntimeException('Unexpected or premature notification.');
+    }
+    $GLOBALS['pendingSent'] = true;
 }
 function sendNoStoreNoIndexHeaders(): void
 {
@@ -325,7 +328,7 @@ function removeFixtureTree(): void
 }
 
 $GLOBALS['rcProject'] = dirname(__DIR__);
-$GLOBALS['rcRoot'] = str_replace('\\', '/', sys_get_temp_dir()) . '/kora_rc_downloads_' . bin2hex(random_bytes(12));
+$GLOBALS['rcRoot'] = str_replace('\\', '/', (string)realpath(sys_get_temp_dir())) . '/kora_rc_downloads_' . bin2hex(random_bytes(12));
 $GLOBALS['rcPrefix'] = 'namespace KoraRcDownloadsTest; use \\PDO; use \\RuntimeException; use \\Throwable; use \\DateTimeImmutable; use \\finfo;';
 $GLOBALS['rcChecks'] = 0;
 $GLOBALS['rcStaff'] = true;
@@ -447,6 +450,16 @@ try {
     $response = request('admin/download_form.php', [], ['id' => '1', 'err' => 'image_delete_confirmation'], 'GET');
     same(element($response['body'], 'input', 'name', 'confirm_download_image_delete')->getAttribute('aria-invalid'), 'true', 'Attachment confirmation error rendered');
     validDescriptions($response['body']);
+    foreach (['dl_category_id' => 'category', 'download_series_id' => 'series'] as $name => $error) {
+        foreach (['945', 'not-an-id'] as $invalid) {
+            $response = request('admin/download_save.php', array_replace(formPost(1), [$name => $invalid]));
+            same(str_contains(implode(' ', $response['headers']), 'err=' . $error), true, 'Missing group rejected');
+            $response = request('admin/download_form.php', [], ['id' => '1', 'err' => $error], 'GET');
+            same(element($response['body'], 'select', 'id', $name)->getAttribute('aria-invalid'), 'true', 'Group field error');
+            same(element($response['body'], 'textarea', 'id', 'description')->textContent, formPost()['description'], 'Group error retains description');
+            validDescriptions($response['body']);
+        }
+    }
     same((int)$pdo->query('SELECT COUNT(*) FROM fixture_logs')->fetchColumn(), 0, 'Rejected saves do not audit');
     same((int)$pdo->query('SELECT COUNT(*) FROM fixture_revisions')->fetchColumn(), 0, 'Rejected saves do not revise');
 
@@ -509,14 +522,14 @@ try {
     $failedPost = array_merge(formPost(1), ['title' => 'Neuložená změna', 'confirm_download_image_delete' => '1']);
     $pdo->failNextCommit = true;
     $response = request('admin/download_save.php', $failedPost, [], 'POST', ['file' => upload('replacement.txt', 'failed replacement bytes')]);
-    same(str_contains(implode('\n', $response['headers']), 'err=file'), true, 'Commit failure returns form error');
+    same(str_contains(implode('\n', $response['headers']), 'err=save'), true, 'Commit failure returns form error');
     same($pdo->query('SELECT * FROM cms_downloads WHERE id = 1')->fetch(), $before, 'Commit failure rolls row back');
     same(file_get_contents($filePath), 'original bytes', 'Commit failure restores file bytes');
     same(file_get_contents($imagePath), 'original image bytes', 'Commit failure restores image bytes');
     same((int)$pdo->query('SELECT COUNT(*) FROM fixture_logs')->fetchColumn(), $logsBefore, 'Commit failure rolls audit back');
     same((int)$pdo->query('SELECT COUNT(*) FROM fixture_revisions')->fetchColumn(), $revisionsBefore, 'Commit failure rolls revision back');
     same((int)$pdo->query('SELECT COUNT(*) FROM cms_downloads WHERE download_series_id = 1 AND is_current_version = 1')->fetchColumn(), 1, 'Commit failure restores current-version invariant');
-    $response = request('admin/download_form.php', [], ['id' => '1', 'err' => 'file'], 'GET');
+    $response = request('admin/download_form.php', [], ['id' => '1', 'err' => 'save'], 'GET');
     same(element($response['body'], 'input', 'id', 'title')->getAttribute('value'), 'Neuložená změna', 'Commit error retains submitted title');
     same(element($response['body'], 'input', 'name', 'confirm_download_image_delete')->hasAttribute('checked'), false, 'Commit error cannot restore deletion consent');
     same(str_contains($response['body'], 'nutné vybrat znovu'), true, 'Upload re-selection explained');
@@ -557,6 +570,7 @@ try {
     $response = request('admin/download_delete.php', ['csrf_token' => 'fixture-csrf', 'id' => '1', 'confirm_download_delete_1' => '1']);
     same($response['headers'], ['Location: /admin/downloads.php?msg=deleted'], 'Confirmed soft deletion redirects');
     same((int)$pdo->query('SELECT COUNT(*) FROM cms_downloads WHERE id = 1 AND deleted_at IS NOT NULL')->fetchColumn(), 1, 'Confirmed soft deletion, numeric COUNT');
+    same((int)$pdo->query("SELECT is_current_version FROM cms_downloads WHERE id = 1")->fetchColumn(), 0, 'Trashed item cannot be current');
     same((int)$pdo->query("SELECT COUNT(*) FROM fixture_logs WHERE action = 'download_delete'")->fetchColumn(), 1, 'One delete audit entry');
     request('admin/download_delete.php', ['csrf_token' => 'fixture-csrf', 'id' => '1', 'confirm_download_delete_1' => '1']);
     same((int)$pdo->query("SELECT COUNT(*) FROM fixture_logs WHERE action = 'download_delete'")->fetchColumn(), 1, 'Repeated delete cannot audit a nonexistent transition');
@@ -569,6 +583,20 @@ try {
         $pdo->exec('UPDATE cms_downloads SET ' . $state . ' WHERE id = 1');
         same(request('downloads/external.php', [], ['id' => '1'], 'GET')['status'], 404, 'Nonpublic or unsafe external source denied');
     }
+    $GLOBALS['rcStaff'] = true;
+    $pdo->exec("UPDATE cms_downloads SET is_current_version = 1 WHERE id = 2");
+    foreach (['draft', 'pending'] as $state) {
+        $GLOBALS['rcNoApproval'] = $state === 'pending';
+        $proposed = formPost(1);
+        $proposed['article_status'] = $state === 'pending' ? 'published' : 'draft';
+        $pdo->exec("UPDATE cms_downloads SET status = 'published' WHERE id = 1");
+        $response = request('admin/download_save.php', $proposed);
+        same($response['headers'], ['Location: /admin/downloads.php'], 'Unapproved changes saved for review');
+        same($pdo->query("SELECT status FROM cms_downloads WHERE id = 1")->fetchColumn(), $state, 'Effective status');
+        same((int)$pdo->query("SELECT is_current_version FROM cms_downloads WHERE id = 1")->fetchColumn(), 0, 'Unapproved version cannot be current');
+        same((int)$pdo->query("SELECT is_current_version FROM cms_downloads WHERE id = 2")->fetchColumn(), 1, 'Published release remains current');
+    }
+    same($GLOBALS['pendingSent'] ?? false, true, 'Approval notification after commit');
     echo 'PASS rc_download_integrity_selftest: ' . $GLOBALS['rcChecks'] . ' checks; SQLite stringify=' . (getenv('KORA_RC_STRINGIFY_FETCHES') === '1' ? 'on' : 'off') . PHP_EOL;
 } catch (Throwable $e) {
     fwrite(STDERR, 'FAIL rc_download_integrity_selftest: ' . $e->getMessage() . PHP_EOL);

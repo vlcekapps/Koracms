@@ -1310,6 +1310,14 @@ Upozornění se posílá jen při první veřejné publikaci položky nebo při 
 
 ## Ke stažení – katalog verzí a veřejné filtry
 
+Z detailu i série se odkazem „Zpět na přehled ke stažení“ vrátíte ke svému hledání, kategorii, typu, platformě, zdroji, doporučení a stránce. Odkazy v kartách čtečka rozliší podle názvu a vyplněného čísla verze.
+
+**Publikace a změny zařazení.** Aktuální může být jen viditelná publikovaná položka. Koncept, skrytí ani čekání na schválení neoznačí novou verzi. Skrytím nebo přesunem aktuální verze do koše její označení zanikne; po obnově ho nastavte znovu. Bez práva schvalovat se při úpravě publikované položky nabídne čekání na schválení. Uložením bude položka do schválení neveřejná. Když mezitím zanikne kategorie nebo série, údaje v editoru zůstanou a formulář vysvětlí, co změnit.
+
+**Mazání a aktualizace.** Počet dotčených položek zahrnuje i koš, jeho podíl se uvádí zvlášť. Změní-li se před potvrzením zařazení, název či slug nebo u série aktuální verze, znovu zkontrolujte přehled a potvrďte smazání. Samotné soubory se nemažou. Po záloze spusťte při aktualizaci obvyklé `migrate.php`. Opraví klíče spravovaných sérií a označení aktuální verze. Pouze při prvním převodu starých textových skupin založí kategorie a série a vybere nejnovější veřejnou verzi v sérii.
+
+**Přenos JSON.** Nové exporty zachovávají stav koše. Dříve publikované záznamy bez informace o smazání a položky bez platného zdroje se uloží jako neveřejné koncepty. Při shodě ID s místní kategorií nebo sérií se závislé záznamy přeskočí, nepřipojí se k ní. Ze starého samotného `series_key` vznikne skrytá série. Zkontrolujte souhrn, zdroje a koncepty před publikací: JSON neobsahuje binární soubory a použitá místní příloha ani náhled se nepřevezmou.
+
 Modul **Ke stažení** už neslouží jen jako jednoduchý seznam souborů. Je připravený i pro katalog dokumentů, aplikací a instalačních balíčků, kde je potřeba držet verze, kompatibilitu a bezpečnější download workflow.
 
 ### Kategorie a série

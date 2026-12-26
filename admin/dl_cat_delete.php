@@ -20,26 +20,34 @@ if ($id === null) {
 }
 
 $confirmFieldName = 'confirm_download_category_delete_' . $id;
-$confirmedCategoryDelete = isset($_POST[$confirmFieldName])
-    && (string)$_POST[$confirmFieldName] === '1';
+$confirmedCategoryDelete = ($_POST[$confirmFieldName] ?? '') === '1';
 if (!$confirmedCategoryDelete) {
     $redirectToCategories(['delete_error' => 'confirm_required', 'delete_error_id' => $id]);
 }
 
 $pdo = db_connect();
-$categoryStmt = $pdo->prepare('SELECT id FROM cms_dl_categories WHERE id = ? LIMIT 1');
-$categoryStmt->execute([$id]);
-if (!$categoryStmt->fetch()) {
-    $redirectToCategories(['delete_error' => 'invalid', 'delete_error_id' => $id]);
+try {
+    $pdo->beginTransaction();
+    $groupStmt = $pdo->prepare("SELECT id, name, slug FROM cms_dl_categories WHERE id = ? FOR UPDATE");
+    $groupStmt->execute([$id]);
+    $group = $groupStmt->fetch();
+    $impact = downloadGroupImpacts($pdo, false, $id)[$id] ?? downloadEmptyImpact();
+    if (!$group || ($_POST['download_category_review_' . $id] ?? '') !== downloadGroupReview($group, $impact['signature'])) {
+        $pdo->rollBack();
+        $redirectToCategories(['delete_error' => 'changed']);
+    }
+    $downloadCount = $impact['download_count'];
+    $pdo->prepare("UPDATE cms_downloads SET dl_category_id = NULL WHERE dl_category_id = ?")->execute([$id]);
+    deleteRedirectsTargetingPath($pdo, downloadCategoryPath($group), true);
+    $pdo->prepare("DELETE FROM cms_dl_categories WHERE id = ?")->execute([$id]);
+    logAction('dl_cat_delete', "id={$id};download_count={$downloadCount}");
+    $pdo->commit();
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    koraLog('error', 'download category delete failed', ['exception' => $e]);
+    $redirectToCategories(['delete_error' => 'failed']);
 }
-
-$downloadCountStmt = $pdo->prepare('SELECT COUNT(*) FROM cms_downloads WHERE dl_category_id = ? AND deleted_at IS NULL');
-$downloadCountStmt->execute([$id]);
-$downloadCount = (int)$downloadCountStmt->fetchColumn();
-
-// Zruší vazbu souborů na tuto kategorii.
-$pdo->prepare('UPDATE cms_downloads SET dl_category_id = NULL WHERE dl_category_id = ?')->execute([$id]);
-$pdo->prepare('DELETE FROM cms_dl_categories WHERE id = ?')->execute([$id]);
-logAction('dl_cat_delete', "id={$id};download_count={$downloadCount}");
 
 $redirectToCategories(['deleted' => '1']);

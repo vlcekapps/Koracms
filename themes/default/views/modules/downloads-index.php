@@ -134,13 +134,18 @@ $pageKicker = (string)($pageKicker ?? 'Dokumenty, software a materiály');
       </p>
     <?php else: ?>
       <div class="stack-sections">
-        <?php $groupIndex = 0; foreach ($grouped as $category => $files): ?>
+        <?php $groupIndex = 0; foreach ($grouped as $files):
+        $category = (string)($files[0]['category_name'] ?? '');
+        if ($category === '') {
+            $category = 'Ostatní';
+        }
+      ?>
           <section aria-labelledby="downloads-group-<?= $groupIndex ?>">
             <?php if ($showCategoryHeadings): ?>
               <?php
                 $categoryLink = '';
                 foreach ($categories as $categoryRow) {
-                    if ((string)($categoryRow['name'] ?? '') === (string)$category && downloadCategorySlug((string)($categoryRow['slug'] ?? '')) !== '') {
+                    if ((int)$categoryRow['id'] === (int)($files[0]['dl_category_id'] ?? 0) && downloadCategorySlug((string)($categoryRow['slug'] ?? '')) !== '') {
                         $categoryLink = downloadCategoryPath($categoryRow);
                         break;
                     }
@@ -162,15 +167,15 @@ $pageKicker = (string)($pageKicker ?? 'Dokumenty, software a materiály');
                 <?php $downloadTitleId = 'download-card-title-' . (int)$download['id']; ?>
                 <article class="card card--rich" aria-labelledby="<?= h($downloadTitleId) ?>">
                   <?php if ($download['image_url'] !== ''): ?>
-                    <a class="card__media" href="<?= h(downloadPublicPath($download)) ?>">
-                      <img src="<?= h((string)$download['image_url']) ?>" alt="<?= h((string)$download['title']) ?>">
+                    <a class="card__media" href="<?= h(downloadPublicPath($download, $catalogQuery ?? [])) ?>">
+                      <img src="<?= h((string)$download['image_url']) ?>" alt="<?= h(downloadLinkLabel($download)) ?>">
                     </a>
                   <?php endif; ?>
 
                   <div class="card__body">
                     <p class="card__eyebrow"><?= h((string)$download['download_type_label']) ?></p>
                     <h3 id="<?= h($downloadTitleId) ?>" class="card__title">
-                      <a href="<?= h(downloadPublicPath($download)) ?>"><?= h((string)$download['title']) ?></a>
+                      <a href="<?= h(downloadPublicPath($download, $catalogQuery ?? [])) ?>"><?= h((string)$download['title']) ?><?php if ($download['version_label'] !== ''): ?><span class="sr-only">, verze <?= h((string)$download['version_label']) ?></span><?php endif; ?></a>
                     </h3>
 
                     <p class="meta-row meta-row--tight">
@@ -196,13 +201,13 @@ $pageKicker = (string)($pageKicker ?? 'Dokumenty, software a materiály');
                     <?php endif; ?>
 
                     <div class="card__actions">
-                      <a class="section-link" href="<?= h(downloadPublicPath($download)) ?>">Zobrazit položku <span aria-hidden="true">→</span></a>
+                      <a class="section-link" href="<?= h(downloadPublicPath($download, $catalogQuery ?? [])) ?>">Zobrazit položku<span class="sr-only">: <?= h(downloadLinkLabel($download)) ?></span> <span aria-hidden="true">→</span></a>
                       <?php if ($download['has_file']): ?>
                         <a class="section-link" href="<?= moduleFileUrl('downloads', (int)$download['id']) ?>"
-                           download="<?= h((string)$download['original_name']) ?>">Stáhnout soubor <span aria-hidden="true">→</span></a>
+                           download="<?= h((string)$download['original_name']) ?>">Stáhnout soubor<span class="sr-only">: <?= h(downloadLinkLabel($download)) ?></span> <span aria-hidden="true">→</span></a>
                       <?php endif; ?>
                       <?php if ($download['has_external_url']): ?>
-                        <a class="section-link" href="<?= h(downloadExternalOpenPath($download)) ?>" target="_blank" rel="nofollow noopener noreferrer">Otevřít externí odkaz na <?= h((string)$download['external_host_label']) ?><?= newWindowLinkSrOnlySuffix() ?> <span aria-hidden="true">→</span></a>
+                        <a class="section-link" href="<?= h(downloadExternalOpenPath($download)) ?>" target="_blank" rel="nofollow noopener noreferrer">Otevřít externí odkaz na <?= h((string)$download['external_host_label']) ?><span class="sr-only">: <?= h(downloadLinkLabel($download)) ?></span><?= newWindowLinkSrOnlySuffix() ?> <span aria-hidden="true">→</span></a>
                       <?php endif; ?>
                     </div>
                   </div>
