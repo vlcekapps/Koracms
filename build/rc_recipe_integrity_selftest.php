@@ -72,6 +72,12 @@ function currentUserId(): int
 {
     return 7;
 }
+function requireHttpMethods(array $methods): void
+{
+    if (!in_array($_SERVER['REQUEST_METHOD'], $methods, true)) {
+        throw new Response('method-rejected');
+    }
+}
 function verifyCsrf(): void
 {
     if (($_POST['csrf_token'] ?? '') !== 'fixture-token') {
@@ -165,18 +171,18 @@ function fixture(): FixturePdo
             image_alt_text TEXT, source_name TEXT, source_url TEXT, meta_title TEXT, meta_description TEXT,
             status TEXT, publish_at TEXT, deleted_at TEXT, updated_at TEXT);
         INSERT INTO cms_recipes (id, category_id, title, slug, summary, status) VALUES (1, 1, 'Recipe', 'recipe', 'Summary', 'draft');
-        CREATE TABLE cms_recipe_ingredient_groups (id INTEGER PRIMARY KEY, recipe_id INTEGER, title TEXT, sort_order INTEGER, updated_at TEXT);
+        CREATE TABLE cms_recipe_ingredient_groups (id INTEGER PRIMARY KEY, recipe_id INTEGER, title TEXT, sort_order INTEGER, created_at TEXT, updated_at TEXT);
         CREATE TABLE cms_recipe_ingredients (id INTEGER PRIMARY KEY, recipe_id INTEGER, group_id INTEGER, name TEXT,
-            amount TEXT, quantity_min TEXT, quantity_max TEXT, unit TEXT, note TEXT, is_optional INTEGER, sort_order INTEGER, updated_at TEXT);
+            amount TEXT, quantity_min TEXT, quantity_max TEXT, unit TEXT, note TEXT, is_optional INTEGER, sort_order INTEGER, created_at TEXT, updated_at TEXT);
         CREATE TABLE cms_recipe_steps (id INTEGER PRIMARY KEY, recipe_id INTEGER, title TEXT, instruction TEXT, media_id INTEGER,
-            image_alt_text TEXT, sort_order INTEGER, updated_at TEXT);
+            image_alt_text TEXT, sort_order INTEGER, created_at TEXT, updated_at TEXT);
         CREATE TABLE cms_media (id INTEGER PRIMARY KEY, mime_type TEXT, visibility TEXT, original_name TEXT, alt_text TEXT, created_at TEXT, filename TEXT, folder TEXT);
         CREATE TABLE cms_recipe_structure_snapshots (id INTEGER PRIMARY KEY, recipe_id INTEGER, action_label TEXT, snapshot_json TEXT,
             ingredient_count INTEGER, step_count INTEGER, user_id INTEGER);
         CREATE TABLE cms_revisions (id INTEGER PRIMARY KEY, entity_type TEXT, entity_id INTEGER, field_name TEXT, old_value TEXT, new_value TEXT, user_id INTEGER, created_at TEXT);
         CREATE TABLE cms_content_locks (id INTEGER PRIMARY KEY, entity_type TEXT, entity_id INTEGER);
         CREATE TABLE cms_redirects (id INTEGER PRIMARY KEY, new_path TEXT);
-        INSERT INTO cms_recipe_ingredient_groups VALUES (1, 1, 'Ingredients', 10, NULL);
+        INSERT INTO cms_recipe_ingredient_groups VALUES (1, 1, 'Ingredients', 10, NULL, NULL);
         INSERT INTO cms_recipe_ingredients (id, recipe_id, group_id, name, sort_order) VALUES (1, 1, 1, 'Flour', 10);
         INSERT INTO cms_recipe_steps (id, recipe_id, instruction, sort_order) VALUES (1, 1, 'Mix', 10);
         INSERT INTO cms_revisions (id,entity_type,entity_id) VALUES (1, 'recipe', 1);
@@ -275,6 +281,16 @@ try {
     }
     if (in_array($scenario, ['all', 'publish'], true)) {
         $pdo = fixture();
+        $_POST['id'] = 'bad';
+        $before = snapshot($pdo);
+        runHandler('admin/recipe_save.php');
+        same(snapshot($pdo), $before, 'Invalid id cannot create a new recipe');
+        same($_SESSION['recipe_form_flash']['unavailable'], true, 'Invalid target leaves a recovery copy');
+        $pdo = fixture();
+        $_POST['publish_at'] = "2026-10-10T10:\0";
+        runHandler('admin/recipe_save.php');
+        same($_SESSION['recipe_form_flash']['field_errors'], ['publish_at'], 'Reject invalid scheduling input');
+        $pdo = fixture();
         $pdo->beforeUnprotectedUpdate = static function (PDO $connection): void {
             $connection->exec('DELETE FROM cms_recipe_ingredients WHERE recipe_id = 1');
         };
@@ -304,6 +320,7 @@ try {
         $pdo = fixture();
         unset($_POST['id']);
         $_POST['slug'] = 'new-recipe';
+        $_POST['publish_at'] = '2099-12-01T10:00';
         $pdo->exec("CREATE TRIGGER fail_initial_group BEFORE INSERT ON cms_recipe_ingredient_groups BEGIN SELECT RAISE(ABORT, 'fixture group failure'); END");
         $before = snapshot($pdo);
         same(runHandler('admin/recipe_save.php'), '/admin/recipe_form.php', 'Failed creation returns to new editor');
@@ -312,6 +329,7 @@ try {
         $pdo->exec('DROP TRIGGER fail_initial_group');
         same(runHandler('admin/recipe_save.php'), '/admin/recipe_content.php?id=2', 'New recipe proceeds to structure editor');
         same((int)$pdo->query('SELECT COUNT(*) FROM cms_recipe_ingredient_groups WHERE recipe_id=2')->fetchColumn(), 1, 'Initial group exists with new recipe');
+        same($pdo->query('SELECT publish_at FROM cms_recipes WHERE id=2')->fetchColumn(), '2099-12-01 10:00:00', 'Initial draft retains schedule');
         same($pdo->query('SELECT status FROM cms_recipes WHERE id=2')->fetchColumn(), 'draft', 'New recipe cannot bypass draft workflow');
     }
     if (in_array($scenario, ['all', 'structure'], true)) {
@@ -343,6 +361,16 @@ try {
         $pdo->rollBack();
         same((int)$pdo->query('SELECT COUNT(*) FROM cms_recipe_steps')->fetchColumn(), 2, 'Caller rollback restores deleted step');
     }
+    $pdo = fixture();
+    $pdo->exec("ALTER TABLE cms_recipe_categories ADD COLUMN name TEXT DEFAULT 'A';
+        ALTER TABLE cms_recipe_categories ADD COLUMN sort_order INTEGER DEFAULT 0;
+        INSERT INTO cms_recipe_categories VALUES (2,1,'B',0)");
+    $pdo->beginTransaction();
+    same(recipeMoveCategory($pdo, 1, 'up'), false, 'First category cannot move up');
+    same(recipeMoveCategory($pdo, 2, 'up'), true, 'Equal sort orders can be swapped');
+    same((int)$pdo->query('SELECT id FROM cms_recipe_categories ORDER BY sort_order, name LIMIT 1')->fetchColumn(), 2, 'Ties resolved in requested order');
+    $pdo->rollBack();
+    same(uniqueRecipeSlug($pdo, 'nakupni-seznam'), 'nakupni-seznam-2', 'Shopping route reserved');
     echo 'Recipe integrity self-test OK (' . $checks . ' checks).' . PHP_EOL;
 } catch (\Throwable $exception) {
     fwrite(STDERR, $exception->getMessage() . PHP_EOL . $exception->getTraceAsString() . PHP_EOL);

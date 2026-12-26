@@ -904,6 +904,14 @@ Detail lístku nově:
 
 ## Recepty
 
+V přehledu **Recepty** lze samostatně najít naplánovaná vydání a recepty skryté kvůli kategorii. Veřejný odkaz se nabízí jen u viditelného receptu. Pokud při úpravě někdo recept odstraní, zkopírujte si rozepsané hodnoty z formuláře. Uložení je v takovém případě zablokované. Datum v konceptu se uchová, ale samo o sobě nezveřejňuje. Adresa `nakupni-seznam` je vyhrazena seznamu.
+
+### Přenos receptů
+
+JSON export vynechá koš včetně ingrediencí a postupu. Při importu se stejný slug kategorie použije jako vazba, místní nastavení se nepřepíše. Shoda adresy receptu znamená přeskočení celého receptu, nikoli doplnění stávajícího. Bez platné kategorie se recept nepřevezme. Účty autorů se nepřenášejí. Odkaz na obrázek vyžaduje odpovídající veřejné médium v obou sadách dat; soubory přeneste zvlášť.
+
+Po importu zkontrolujte souhrn, koncepty, přiřazení obrázků a úplnost přísad, alergenů i postupu. Publikovaný recept bez ingrediencí nebo kroku, s neplatným termínem či ve vypnuté kategorii import nezveřejní. Neznámé alergeny či dietní štítky, chybné vazby a neplatné rozsahy množství vyžadují kontrolu před ručním vydáním. Pořadí i uložená data vytvoření a poslední změny jednotlivých částí se při přenosu zachovají.
+
 Modul **Recepty** je volitelný a po migraci zůstává vypnutý, dokud jej správce nezapne v **Obecných nastaveních → Správa modulů**. Veřejná část potom používá katalog `/recipes`, čisté adresy kategorií `/recipes/kategorie/{slug}` a detail `/recipes/{slug}`.
 
 ### Kategorie receptů
@@ -958,7 +966,9 @@ Veřejný katalog umí hledat podle názvu, popisu, poznámek, kategorie, skupin
 - Recipe JSON-LD,
 - akci `Vytisknout recept`.
 
-Pokud má recept zadaný výchozí počet porcí a alespoň jednu ingredienci s přesným číselným množstvím, detail nabídne formulář `Přepočítat ingredience`. Přepočet přijímá 1–100 porcí, mění jen přesné hodnoty a u každého slovního množství zachová původní text.
+Pokud má recept zadaný výchozí počet porcí a alespoň jednu ingredienci s přesným číselným množstvím, detail nabídne formulář `Přepočítat ingredience`. Přepočet přijímá 1 až 100 porcí, u většího receptu až původní počet (nejvýše 10 000), mění jen přesné hodnoty a u každého slovního množství zachová původní text. Při návratu z detailu zůstanou aktivní filtry a stránka katalogu. EPUB obsahuje celý veřejný katalog nebo kategorii bez dalších filtrů.
+
+Do seznamu lze zařadit nejvýše 50 různých receptů. Po dosažení limitu lze upravit stávající recept nebo jeden odebrat. Chybný počet porcí ani nepotvrzené vyprázdnění seznam nezmění.
 
 Tlačítko `Přidat do nákupního seznamu` uloží recept a zvolený počet porcí pouze do session aktuálního prohlížeče. Stránka `/recipes/nakupni-seznam` seskupuje ingredience podle receptů, dovolí upravit porce, jednotlivé řádky odškrtávat, recept odstranit nebo seznam vymazat a nabízí tisk. Ingredience různých receptů se záměrně neslučují a jednotky se nepřevádějí, aby CMS nevytvářel nepřesné součty. Seznam používá `no-store`/`noindex` a neukládá osobní údaje do databáze.
 

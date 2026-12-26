@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../db.php';
 checkMaintenanceMode();
+requireHttpMethods(['GET', 'HEAD']);
 
 if (!isModuleEnabled('recipes')) {
     renderPublicNotFoundPage([
@@ -11,7 +12,10 @@ if (!isModuleEnabled('recipes')) {
 }
 
 $pdo = db_connect();
-$categorySlug = recipeCategorySlug(trim((string)($_GET['category_slug'] ?? '')));
+$categorySlug = recipeCategorySlug(is_string($_GET['category_slug'] ?? null) ? $_GET['category_slug'] : '');
+if (isset($_GET['category_slug']) && $categorySlug === '') {
+    renderPublicNotFoundPage(['title' => 'Kategorie kuchařky nebyla nalezena']);
+}
 $category = null;
 $params = [];
 $categorySql = '';

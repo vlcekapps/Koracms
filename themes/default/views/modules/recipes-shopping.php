@@ -1,6 +1,8 @@
 <?php
 $entries = is_array($entries ?? null) ? $entries : [];
 $message = trim((string)($message ?? ''));
+$error = (string)($error ?? '');
+$confirmError = !empty($confirmError);
 ?>
 <div class="article-shell" aria-labelledby="recipe-shopping-title">
   <header class="article-shell__header">
@@ -11,6 +13,7 @@ $message = trim((string)($message ?? ''));
     </p>
   </header>
 
+  <?php if ($error !== ''): ?><p class="error" role="alert" id="recipe-shopping-error"><?= h($error) ?></p><?php endif; ?>
   <?php if ($message !== ''): ?><p class="success" role="status"><?= h($message) ?></p><?php endif; ?>
 
   <?php if ($entries === []): ?>
@@ -27,21 +30,31 @@ $message = trim((string)($message ?? ''));
         ?>
       <article class="surface" aria-labelledby="<?= h($titleId) ?>">
         <h2 id="<?= h($titleId) ?>"><a href="<?= h(recipePublicPath($recipe)) ?>"><?= h((string)$recipe['title']) ?></a></h2>
-        <form method="post" class="button-row button-row--start">
-          <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
-          <input type="hidden" name="action" value="update">
-          <input type="hidden" name="recipe_id" value="<?= $recipeId ?>">
-          <div>
-            <label for="shopping-servings-<?= $recipeId ?>">Porce</label>
-            <input type="number" id="shopping-servings-<?= $recipeId ?>" name="servings"
-                   min="1" max="100" value="<?= $servings ?>"
-                   aria-describedby="shopping-servings-help-<?= $recipeId ?>">
-          </div>
-          <button type="submit" class="button-secondary">Přepočítat tento recept</button>
-        </form>
-        <p id="shopping-servings-help-<?= $recipeId ?>" class="field-help">
-          Přepočítají se jen přesně číselně zadané suroviny. Textové množství zůstane beze změny.
-        </p>
+        <?php if (recipeCanScale($structure, $baseServings)): ?>
+          <?php $limit = recipeServingsLimit($baseServings);
+            $invalid = ($servingsErrorId ?? 0) === $recipeId; ?>
+          <form method="post">
+            <fieldset class="button-row button-row--start">
+              <legend class="sr-only">Přepočet porcí<span class="sr-only">: <?= h((string)$recipe['title']) ?></span></legend>
+              <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
+              <input type="hidden" name="action" value="update">
+              <input type="hidden" name="recipe_id" value="<?= $recipeId ?>">
+              <div>
+                <label for="shopping-servings-<?= $recipeId ?>">Porce<span class="sr-only">: <?= h((string)$recipe['title']) ?></span></label>
+                <input type="number" id="shopping-servings-<?= $recipeId ?>" name="servings"
+                       min="1" max="<?= $limit ?>" value="<?= $servings ?>" required
+                       <?= $invalid ? 'aria-invalid="true"' : '' ?>
+                       aria-describedby="shopping-servings-help-<?= $recipeId ?><?= $invalid ? ' recipe-shopping-error' : '' ?>">
+              </div>
+              <button type="submit" class="button-secondary">Přepočítat tento recept<span class="sr-only">: <?= h((string)$recipe['title']) ?></span></button>
+            </fieldset>
+          </form>
+          <p id="shopping-servings-help-<?= $recipeId ?>" class="field-help">
+            Zadejte 1 až <?= $limit ?> porcí. Přepočítají se jen číselná množství, text zůstane beze změny.
+          </p>
+        <?php else: ?>
+          <p class="field-help">Původní množství z receptu. Pro přepočet chybí počet porcí nebo číselná množství.</p>
+        <?php endif; ?>
 
         <?php foreach (($structure['groups'] ?? []) as $group): ?>
           <?php $groupTitle = trim((string)($group['title'] ?? '')); ?>
@@ -49,9 +62,9 @@ $message = trim((string)($message ?? ''));
           <ul class="recipe-ingredient-list recipe-shopping-list">
           <?php foreach (($group['ingredients'] ?? []) as $ingredient): ?>
             <?php
-                if (!is_array($ingredient)) {
-                    continue;
-                }
+                  if (!is_array($ingredient)) {
+                      continue;
+                  }
               $ingredientId = 'shopping-item-' . $recipeId . '-' . (int)($ingredient['id'] ?? 0);
               $amount = recipeIngredientAmountLabel($ingredient, $baseServings, $servings);
               ?>
@@ -69,10 +82,13 @@ $message = trim((string)($message ?? ''));
         <?php endforeach; ?>
 
         <form method="post">
-          <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
-          <input type="hidden" name="action" value="remove">
-          <input type="hidden" name="recipe_id" value="<?= $recipeId ?>">
-          <button type="submit" class="button-secondary">Odebrat recept ze seznamu</button>
+          <fieldset>
+            <legend class="sr-only">Úprava nákupního seznamu</legend>
+            <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
+            <input type="hidden" name="action" value="remove">
+            <input type="hidden" name="recipe_id" value="<?= $recipeId ?>">
+            <button type="submit" class="button-secondary">Odebrat recept ze seznamu<span class="sr-only">: <?= h((string)$recipe['title']) ?></span></button>
+          </fieldset>
         </form>
       </article>
     <?php endforeach; ?>
@@ -80,13 +96,17 @@ $message = trim((string)($message ?? ''));
     <div class="article-actions">
       <button type="button" class="button-secondary js-print-page">Vytisknout nákupní seznam</button>
       <form method="post">
-        <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
-        <input type="hidden" name="action" value="clear">
-        <label for="confirm-shopping-clear">
-          <input type="checkbox" id="confirm-shopping-clear" name="confirm_action" value="1" required aria-required="true">
-          Potvrzuji vyprázdnění celého nákupního seznamu
-        </label>
-        <button type="submit" class="button-secondary">Vyprázdnit seznam</button>
+        <fieldset>
+          <legend class="sr-only">Vyprázdnění nákupního seznamu</legend>
+          <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
+          <input type="hidden" name="action" value="clear">
+          <label for="confirm-shopping-clear">
+            <input type="checkbox" id="confirm-shopping-clear" name="confirm_action" value="1" required aria-required="true"
+                   <?= $confirmError ? 'aria-invalid="true" aria-describedby="recipe-shopping-error"' : '' ?>>
+            Potvrzuji vyprázdnění celého nákupního seznamu
+          </label>
+          <button type="submit" class="button-secondary">Vyprázdnit seznam</button>
+        </fieldset>
       </form>
     </div>
   <?php endif; ?>

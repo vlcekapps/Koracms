@@ -10,6 +10,7 @@ parameters:
         - lib/download_transfer.php
         - lib/faq_transfer.php
         - lib/news_transfer.php
+        - lib/recipe_transfer.php
         - lib/board_categories.php
         - lib/json_transfer.php
         - lib/navigation_admin.php
@@ -55,6 +56,7 @@ parameters:
         - lib/download_transfer.php
         - lib/faq_transfer.php
         - lib/news_transfer.php
+        - lib/recipe_transfer.php
         - lib/board_categories.php
         - lib/json_transfer.php
         - lib/navigation_admin.php

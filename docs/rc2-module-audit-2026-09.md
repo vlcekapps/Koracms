@@ -1,5 +1,22 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Recepty, 2026-12-26
+
+- RC2-316: počáteční množství respektuje i recepty nad 100 porcí. Slovní údaje se nemění.
+- RC2-317: bez výchozího počtu nebo přesných množství se nenabízí neúčinný přepočet.
+- RC2-318: limit 50 položek, neplatná změna a nepotvrzené vymazání mají vlastní výsledek; hlášení pochází ze session, ne z URL.
+- RC2-319: detail a přepočet zachovávají kontext katalogu. Odkaz na EPUB popisuje skutečný rozsah.
+- RC2-320: vyhledávání bere znaky pro vzor doslova. Přehled v administraci má stránkování a odlišuje skryté recepty.
+- RC2-321: vyhrazená adresa seznamu a délka slugu včetně přípony jsou zohledněny při vytváření a kopírování.
+- RC2-322: nový koncept uchová termín. Chybějící cíl úpravy nemůže založit kopii.
+- RC2-323: operace zápisu vyžadují POST. Kopie čte zdroj pod zámkem, změna kategorie kontroluje aktuální stav.
+- RC2-324: přesuny kategorií fungují i při shodě pořadí a na hranici nenabízejí neproveditelnou akci.
+- RC2-325: koš a jeho části se nepřenášejí. Opakovaný import nepřipojuje žádné řádky ke stávajícímu receptu.
+- RC2-326: neúplná struktura, neznámý alergen či dietní štítek, neplatné množství nebo neaktivní kategorie nemohou při přenosu vést k okamžité publikaci. Části se přenesou v pořadí podle pozice a ID včetně původních časů.
+- RC2-327: bez přenosu účtů se nepřisuzuje autorství podle číselného ID, odkazy na média vyžadují shodu údajů veřejného obrázku.
+
+Důkazy: `build/unit_tests.php`, `build/rc_recipe_integrity_selftest.php`, `build/rc_recipe_transfer_selftest.php`, `build/http_integration.php`, `build/runtime_audit.php`, [modulová příloha ACR](accessibility/modules/recipes.md). Beze změny schématu.
+
 ## Novinky a plánování, 2026-12-26
 
 - RC2-306: termín už nemění koncept ani čekající obsah na schválený. Stránky a události vyžadují i zapnuté zveřejnění. Koš zůstává beze změny.

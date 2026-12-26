@@ -30,24 +30,31 @@ $recipe = [
     'publish_at' => '',
 ];
 
-$contentLockWarning = null;
-if ($id !== null) {
-    $stmt = $pdo->prepare('SELECT * FROM cms_recipes WHERE id = ? AND deleted_at IS NULL');
-    $stmt->execute([$id]);
-    $existing = $stmt->fetch();
-    if (!is_array($existing)) {
-        header('Location: ' . BASE_URL . '/admin/recipes.php');
-        exit;
-    }
-    $recipe = array_merge($recipe, $existing);
-    $contentLockWarning = acquireContentLock('recipe', $id);
-}
-
 $pendingFlash = $_SESSION['recipe_form_flash'] ?? null;
 $flash = is_array($pendingFlash) && array_key_exists('recipe_id', $pendingFlash)
     && $pendingFlash['recipe_id'] === $id ? $pendingFlash : [];
 if ($flash !== [] || (is_array($pendingFlash) && !array_key_exists('recipe_id', $pendingFlash))) {
     unset($_SESSION['recipe_form_flash']);
+}
+$unavailable = !empty($flash['unavailable']);
+$contentLockWarning = null;
+$publicPath = '';
+if ($id !== null && !$unavailable) {
+    $stmt = $pdo->prepare('SELECT r.*, c.is_active AS category_is_active FROM cms_recipes r
+        LEFT JOIN cms_recipe_categories c ON c.id = r.category_id WHERE r.id = ? AND r.deleted_at IS NULL');
+    $stmt->execute([$id]);
+    $existing = $stmt->fetch();
+    if (is_array($existing)) {
+        $recipe = array_merge($recipe, $existing);
+        $publicPath = recipeIsPubliclyVisible($recipe) ? recipePublicPath($recipe) : '';
+        $contentLockWarning = acquireContentLock('recipe', $id);
+    } elseif ($flash !== []) {
+        $unavailable = true;
+        $flash['errors'][] = ['message' => 'Recept už není dostupný. Text lze zachránit, ne uložit.'];
+    } else {
+        header('Location: ' . BASE_URL . '/admin/recipes.php');
+        exit;
+    }
 }
 if (isset($flash['form']) && is_array($flash['form'])) {
     $recipe = array_merge($recipe, $flash['form']);
@@ -88,7 +95,7 @@ $mediaRows = $pdo->query(
      ORDER BY created_at DESC, id DESC
      LIMIT 500"
 )->fetchAll();
-$structure = $id !== null ? recipeLoadStructure($pdo, $id) : [
+$structure = $id !== null && !$unavailable ? recipeLoadStructure($pdo, $id) : [
     'ingredient_count' => 0,
     'step_count' => 0,
 ];
@@ -120,7 +127,7 @@ adminHeader($id !== null ? 'Upravit recept' : 'Nový recept');
   </div>
 <?php endif; ?>
 
-<?php if ($id !== null): ?>
+<?php if ($id !== null && !$unavailable): ?>
   <section class="admin-card" aria-labelledby="recipe-content-summary-title">
     <h2 id="recipe-content-summary-title">Obsah receptu</h2>
     <p>
@@ -131,7 +138,7 @@ adminHeader($id !== null ? 'Upravit recept' : 'Nový recept');
       <a href="recipe_history.php?id=<?= $id ?>">Obnovit starší strukturu</a>.
     </p>
   </section>
-<?php else: ?>
+<?php elseif (!$unavailable): ?>
   <p class="admin-description">
     Nejprve uložte základní údaje. Potom doplníte ingredience a postup a teprve hotový recept zveřejníte.
   </p>
@@ -267,11 +274,13 @@ adminHeader($id !== null ? 'Upravit recept' : 'Nový recept');
 
     <label for="image_alt_text">Alternativní text obrázku</label>
     <input type="text" id="image_alt_text" name="image_alt_text" maxlength="255"
-           value="<?= h((string)$recipe['image_alt_text']) ?>" aria-describedby="recipe-alt-help">
+           value="<?= h((string)$recipe['image_alt_text']) ?>" <?= adminFieldAttributes('image_alt_text', $fieldErrors, $fieldErrorMap, ['recipe-alt-help']) ?>>
+    <?php adminRenderFieldError('image_alt_text', $fieldErrors, $fieldErrorMap, $fieldMessage('image_alt_text')); ?>
     <small id="recipe-alt-help" class="field-help">Popište důležitý vizuální obsah. Prázdné pole použije alt text média a potom název receptu.</small>
 
     <label for="source_name">Název zdroje nebo autora předlohy</label>
-    <input type="text" id="source_name" name="source_name" maxlength="255" value="<?= h((string)$recipe['source_name']) ?>">
+    <input type="text" id="source_name" name="source_name" <?= adminFieldAttributes('source_name', $fieldErrors, $fieldErrorMap) ?> maxlength="255" value="<?= h((string)$recipe['source_name']) ?>">
+    <?php adminRenderFieldError('source_name', $fieldErrors, $fieldErrorMap, $fieldMessage('source_name')); ?>
 
     <label for="source_url">Odkaz na zdroj</label>
     <input type="url" id="source_url" name="source_url" maxlength="500"
@@ -284,10 +293,12 @@ adminHeader($id !== null ? 'Upravit recept' : 'Nový recept');
   <fieldset>
     <legend>SEO a zveřejnění</legend>
     <label for="meta_title">Meta title</label>
-    <input type="text" id="meta_title" name="meta_title" maxlength="160" value="<?= h((string)$recipe['meta_title']) ?>">
+    <input type="text" id="meta_title" name="meta_title" <?= adminFieldAttributes('meta_title', $fieldErrors, $fieldErrorMap) ?> maxlength="160" value="<?= h((string)$recipe['meta_title']) ?>">
+    <?php adminRenderFieldError('meta_title', $fieldErrors, $fieldErrorMap, $fieldMessage('meta_title')); ?>
 
     <label for="meta_description">Meta description</label>
-    <textarea id="meta_description" name="meta_description" rows="3" maxlength="320"><?= h((string)$recipe['meta_description']) ?></textarea>
+    <textarea id="meta_description" name="meta_description" rows="3" <?= adminFieldAttributes('meta_description', $fieldErrors, $fieldErrorMap) ?> maxlength="320"><?= h((string)$recipe['meta_description']) ?></textarea>
+    <?php adminRenderFieldError('meta_description', $fieldErrors, $fieldErrorMap, $fieldMessage('meta_description')); ?>
 
     <?php if ($id === null): ?>
       <p>Nový recept se uloží jako koncept. Po doplnění ingrediencí a postupu jej můžete zveřejnit.</p>
@@ -305,20 +316,20 @@ adminHeader($id !== null ? 'Upravit recept' : 'Nový recept');
       <small id="recipe-status-help" class="field-help">Publikovat lze pouze recept s aktivní kategorií, alespoň jednou ingrediencí a jedním krokem.</small>
       <?php adminRenderFieldError('status', $fieldErrors, $fieldErrorMap, $fieldMessage('status')); ?>
 
-      <label for="publish_at">Datum a čas zveřejnění</label>
-      <input type="datetime-local" id="publish_at" name="publish_at"
-             value="<?= h(str_replace(' ', 'T', substr((string)$recipe['publish_at'], 0, 16))) ?>"
-             <?= adminFieldAttributes('publish_at', $fieldErrors, $fieldErrorMap, ['recipe-publish-help']) ?>>
-      <small id="recipe-publish-help" class="field-help">Prázdné pole zveřejní recept ihned po nastavení stavu Publikováno.</small>
-      <?php adminRenderFieldError('publish_at', $fieldErrors, $fieldErrorMap, $fieldMessage('publish_at')); ?>
     <?php endif; ?>
+    <label for="publish_at">Datum a čas zveřejnění</label>
+    <input type="datetime-local" id="publish_at" name="publish_at"
+           value="<?= h(str_replace(' ', 'T', substr((string)$recipe['publish_at'], 0, 16))) ?>"
+           <?= adminFieldAttributes('publish_at', $fieldErrors, $fieldErrorMap, ['recipe-publish-help']) ?>>
+    <small id="recipe-publish-help" class="field-help">Termín platí až pro stav Publikováno. Bez termínu se recept v tomto stavu zobrazí ihned. Koncept zůstane neveřejný.</small>
+    <?php adminRenderFieldError('publish_at', $fieldErrors, $fieldErrorMap, $fieldMessage('publish_at')); ?>
   </fieldset>
 
   <div class="button-row">
-    <button type="submit" class="btn"><?= $id !== null ? 'Uložit recept' : 'Uložit a doplnit obsah' ?></button>
+    <button type="submit" class="btn"<?= $unavailable ? ' disabled aria-describedby="recipe-form-errors"' : '' ?>><?= $id !== null ? 'Uložit recept' : 'Uložit a doplnit obsah' ?></button>
     <a href="recipes.php">Zrušit</a>
-    <?php if ($id !== null && recipeIsPubliclyVisible($recipe)): ?>
-      <a href="<?= h(recipePublicPath($recipe)) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
+    <?php if ($publicPath !== ''): ?>
+      <a href="<?= h($publicPath) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
     <?php endif; ?>
   </div>
 </form>
@@ -341,5 +352,7 @@ adminHeader($id !== null ? 'Upravit recept' : 'Nový recept');
 })();
 </script>
 
-<?php adminRenderContentLockRefreshScript('recipe', $id); ?>
+<?php if (!$unavailable) {
+    adminRenderContentLockRefreshScript('recipe', $id);
+} ?>
 <?php adminFooter(); ?>

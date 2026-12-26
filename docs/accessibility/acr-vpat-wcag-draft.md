@@ -188,6 +188,8 @@ Process evidence, 2026-07-10: a retrospective found that earlier podcast expansi
 
 ## Doplnění důkazů 2026-12-22: Kontakt
 
+RC2-316 až RC2-327: [Recepty](modules/recipes.md). Dílčí důkaz k formulářům a navigaci: zachování filtrů, popisky akcí s názvem receptu, chyby s vazbou na pole, ochrana před přepsáním při importu. Bez změny celkového hodnocení, ruční test čtečkou čeká.
+
 RC2-306 až RC2-315: [Novinky](modules/news.md). Výchozí šablona zachovává kontext při návratu, administrace popisuje opakované akce a chyby časů textem. Změny plánování a přenosu jsou testovány odděleně. Bez ručního ověření se celkové hodnocení nemění.
 
 RC2-294 až RC2-303: [Znalostní báze](modules/faq.md). Výchozí šablona odlišuje cíle odkazů a propojuje chybové zprávy s poli. Správa požaduje nové potvrzení změněných vazeb. Dílčí důkaz z automatických testů, bez změny celkového hodnocení nebo hodnocení autorského HTML.

@@ -528,6 +528,7 @@ try {
         'lib/download_transfer.php',
         'lib/faq_transfer.php',
         'lib/news_transfer.php',
+        'lib/recipe_transfer.php',
         'admin/assets/navigation.js',
         'admin/redirects.php',
         'admin/login.php',

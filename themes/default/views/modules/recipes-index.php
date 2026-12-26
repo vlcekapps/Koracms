@@ -1,4 +1,5 @@
 <?php
+$listingParams = is_array($listingParams ?? null) ? $listingParams : [];
 $recipes = is_array($recipes ?? null) ? $recipes : [];
 $categories = is_array($categories ?? null) ? $categories : [];
 $activeCategory = is_array($activeCategory ?? null) ? $activeCategory : null;
@@ -104,7 +105,9 @@ $cookbookUrl = (string)($cookbookUrl ?? recipeCookbookPublicPath());
         <div class="button-row button-row--start">
           <button type="submit" class="button-primary">Použít filtr</button>
           <?php if ($filterSummary !== []): ?><a href="<?= h($clearUrl) ?>" class="button-secondary">Zrušit filtr</a><?php endif; ?>
-          <a href="<?= h($cookbookUrl) ?>" class="button-secondary">Stáhnout kuchařku EPUB</a>
+          <?php if (!empty($hasCookbook)): ?>
+            <a href="<?= h($cookbookUrl) ?>" class="button-secondary">Stáhnout kuchařku EPUB: <?= $activeCategory !== null ? 'celá kategorie ' . h((string)$activeCategory['name']) : 'všechny recepty' ?></a>
+          <?php endif; ?>
         </div>
       </fieldset>
     </form>
@@ -143,7 +146,7 @@ $cookbookUrl = (string)($cookbookUrl ?? recipeCookbookPublicPath());
             <p class="card__eyebrow">
               <a href="<?= h(recipeCategoryPublicPath((string)$recipe['category_slug'])) ?>"><?= h((string)$recipe['category_name']) ?></a>
             </p>
-            <h2 id="<?= h($titleId) ?>" class="card__title"><a href="<?= h(recipePublicPath($recipe)) ?>"><?= h((string)$recipe['title']) ?></a></h2>
+            <h2 id="<?= h($titleId) ?>" class="card__title"><a href="<?= h(appendUrlQuery(recipePublicPath($recipe), $listingParams)) ?>"><?= h((string)$recipe['title']) ?></a></h2>
             <p class="card__description"><?= h((string)$recipe['summary']) ?></p>
             <?php if ($recipeMetadata !== []): ?><p class="meta-row"><?= h(implode(', ', $recipeMetadata)) ?></p><?php endif; ?>
             <?php if ($recipe['dietary_labels'] !== []): ?>
@@ -151,7 +154,7 @@ $cookbookUrl = (string)($cookbookUrl ?? recipeCookbookPublicPath());
                 <?php foreach ($recipe['dietary_labels'] as $label): ?><li><?= h((string)$label) ?></li><?php endforeach; ?>
               </ul>
             <?php endif; ?>
-            <div class="card__actions"><a class="section-link" href="<?= h(recipePublicPath($recipe)) ?>">Zobrazit recept <span aria-hidden="true">→</span></a></div>
+            <div class="card__actions"><a class="section-link" href="<?= h(appendUrlQuery(recipePublicPath($recipe), $listingParams)) ?>">Zobrazit recept<span class="sr-only">: <?= h((string)$recipe['title']) ?></span> <span aria-hidden="true">→</span></a></div>
           </div>
         </article>
       <?php endforeach; ?>

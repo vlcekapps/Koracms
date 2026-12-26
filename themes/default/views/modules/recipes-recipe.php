@@ -1,4 +1,6 @@
 <?php
+$listingParams = is_array($listingParams ?? null) ? $listingParams : [];
+$servingsError = !empty($servingsError);
 $recipe = is_array($recipe ?? null) ? $recipe : [];
 $structure = is_array($structure ?? null) ? $structure : ['groups' => [], 'steps' => []];
 $difficultyLabel = (string)($difficultyLabel ?? '');
@@ -54,14 +56,26 @@ $shoppingUrl = (string)($shoppingUrl ?? recipeShoppingPublicPath());
   <section aria-labelledby="recipe-ingredients-title">
     <h2 id="recipe-ingredients-title">Ingredience</h2>
     <?php if ($hasScalableIngredients && $baseServings !== null): ?>
-      <form method="get" action="<?= h(recipePublicPath($recipe)) ?>" class="button-row button-row--start">
-        <div>
-          <label for="recipe-servings">Přepočítat na počet porcí</label>
-          <input type="number" id="recipe-servings" name="porce" min="1" max="100"
-                 value="<?= $requestedServings ?>" aria-describedby="recipe-serving-help">
-        </div>
-        <button type="submit" class="button-secondary">Přepočítat ingredience</button>
+      <form method="get" action="<?= h(recipePublicPath($recipe)) ?>">
+        <fieldset class="button-row button-row--start">
+          <legend class="sr-only">Přepočet porcí</legend>
+          <?php foreach ($listingParams as $key => $values): ?>
+            <?php foreach ((array)$values as $value): ?>
+              <input type="hidden" name="<?= h((string)$key) ?><?= is_array($values) ? '[]' : '' ?>" value="<?= h((string)$value) ?>">
+            <?php endforeach; ?>
+          <?php endforeach; ?>
+          <div>
+            <label for="recipe-servings">Přepočítat na počet porcí</label>
+            <input type="number" id="recipe-servings" name="porce" min="1" max="<?= recipeServingsLimit($baseServings) ?>" required
+                   value="<?= $requestedServings ?>" <?= $servingsError ? 'aria-invalid="true"' : '' ?>
+                   aria-describedby="recipe-serving-help<?= $servingsError ? ' recipe-serving-error' : '' ?>">
+          </div>
+          <button type="submit" class="button-secondary">Přepočítat ingredience</button>
+        </fieldset>
       </form>
+      <?php if ($servingsError): ?>
+        <p role="alert" id="recipe-serving-error" class="error">Zadejte celé číslo od 1 do <?= recipeServingsLimit($baseServings) ?>. Zobrazeno je původní množství.</p>
+      <?php endif; ?>
       <p id="recipe-serving-help" class="field-help">
         Přepočítají se pouze přesně číselně zadaná množství. Údaje jako „podle chuti“ zůstanou beze změny.
       </p>
@@ -84,13 +98,16 @@ $shoppingUrl = (string)($shoppingUrl ?? recipeShoppingPublicPath());
       <?php endforeach; ?>
       </ul>
     <?php endforeach; ?>
-    <form method="post" action="<?= h($shoppingUrl) ?>" class="button-row button-row--start">
-      <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
-      <input type="hidden" name="action" value="add">
-      <input type="hidden" name="recipe_id" value="<?= (int)$recipe['id'] ?>">
-      <input type="hidden" name="servings" value="<?= $requestedServings ?>">
-      <button type="submit" class="button-secondary">Přidat recept do nákupního seznamu</button>
-      <a href="<?= h($shoppingUrl) ?>">Zobrazit nákupní seznam</a>
+    <form method="post" action="<?= h($shoppingUrl) ?>">
+      <fieldset class="button-row button-row--start">
+        <legend class="sr-only">Nákupní seznam</legend>
+        <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
+        <input type="hidden" name="action" value="add">
+        <input type="hidden" name="recipe_id" value="<?= (int)$recipe['id'] ?>">
+        <input type="hidden" name="servings" value="<?= $requestedServings ?>">
+        <button type="submit" class="button-secondary">Přidat recept do nákupního seznamu</button>
+        <a href="<?= h($shoppingUrl) ?>">Zobrazit nákupní seznam</a>
+      </fieldset>
     </form>
   </section>
 
@@ -147,7 +164,7 @@ $shoppingUrl = (string)($shoppingUrl ?? recipeShoppingPublicPath());
   <?php endif; ?>
 
   <footer class="article-actions">
-    <a class="button-secondary" href="<?= BASE_URL ?>/recipes/index.php"><span aria-hidden="true">←</span> Zpět na recepty</a>
+    <a class="button-secondary" href="<?= h(recipeListingPath($listingParams)) ?>"><span aria-hidden="true">←</span> Zpět na recepty</a>
     <button type="button" class="button-secondary js-print-page">Vytisknout recept</button>
   </footer>
 </article>

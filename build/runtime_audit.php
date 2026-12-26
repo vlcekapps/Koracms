@@ -24335,7 +24335,10 @@ if (!str_contains($recipesIndexSource, "recipePublicVisibilitySql('r')")
     || !str_contains($recipeDetailSource, 'recipeFindPublicBySlug(')
     || !str_contains($recipeDetailSource, "trackPageView('recipe'")
     || !str_contains($recipesIndexSource, 'bez_alergenu')
-    || !str_contains($recipesIndexSource, 'recipeMaximumMinutes(')
+    || !str_contains($recipesIndexSource, 'recipeListingParams($_GET)')
+    || !str_contains($recipesHelperSource, 'recipeMaximumMinutes(')
+    || !str_contains($recipeShoppingSource, 'recipe_shopping_notice')
+    || !str_contains($recipeShoppingViewSource, 'recipe-shopping-error')
     || !str_contains($sitemapSource, "if (isModuleEnabled('recipes'))")
     || !str_contains($searchSource, "if (isModuleEnabled('recipes'))")) {
     $recipeIssues[] = 'Recipes must share public visibility across catalog, detail, search, sitemap and statistics';
@@ -24404,20 +24407,17 @@ foreach ([
 }
 if (!str_contains($adminExportSource, 'quantity_min')
     || !str_contains($adminExportSource, 'quantity_max')
-    || !str_contains($adminImportSource, 'recipeNullableQuantity(')
+    || substr_count($adminExportSource, 'recipe_id IN (SELECT id FROM cms_recipes WHERE deleted_at IS NULL)') !== 3
     || str_contains($adminExportSource, "'recipe_structure_snapshots'")) {
-    $recipeIssues[] = 'Recipe export must preserve exact quantities but exclude operational structure history';
+    $recipeIssues[] = 'Recipe export must preserve exact quantities but exclude trash and operational structure history';
 }
-foreach ([
-    'Kategorie receptů importovány.',
-    'Recepty importovány.',
-    'Skupiny ingrediencí receptů importovány.',
-    'Ingredience receptů importovány.',
-    'Postupy receptů importovány.',
-] as $recipeImportFragment) {
-    if (!str_contains($adminImportSource, $recipeImportFragment)) {
-        $recipeIssues[] = 'JSON import is missing recipe structure: ' . $recipeImportFragment;
-    }
+$recipeTransferSource = (string)file_get_contents(__DIR__ . '/../lib/recipe_transfer.php');
+if (!str_contains($adminImportSource, 'importRecipeCatalog($pdo, $data)')
+    || !str_contains($recipeTransferSource, 'recipeNullableQuantity(')
+    || !str_contains($recipeTransferSource, 'recipeTransferImage(')
+    || !str_contains($recipeTransferSource, 'recipeStructureSnapshotIsPublishable(')
+    || !str_contains($recipeTransferSource, 'recipeRestoreStructure(')) {
+    $recipeIssues[] = 'JSON import must validate recipes and remap their complete structure';
 }
 foreach ([
     '# Recepty: Accessibility Conformance Report',

@@ -2,13 +2,14 @@
 
 require_once __DIR__ . '/../db.php';
 checkMaintenanceMode();
+requireHttpMethods(['GET', 'HEAD']);
 
 if (!isModuleEnabled('recipes')) {
     header('Location: ' . BASE_URL . '/index.php');
     exit;
 }
 
-$slug = recipeSlug(trim((string)($_GET['slug'] ?? '')));
+$slug = recipeSlug(is_string($_GET['slug'] ?? null) ? $_GET['slug'] : '');
 $recipe = $slug !== '' ? recipeFindPublicBySlug(db_connect(), $slug) : null;
 if ($recipe === null) {
     renderPublicNotFoundPage([
@@ -26,16 +27,11 @@ if ($recipe === null) {
 $pdo = db_connect();
 $structure = recipeLoadStructure($pdo, (int)$recipe['id']);
 $baseServings = recipeNullablePositiveInt($recipe['servings'] ?? null);
-$requestedServings = recipeRequestedServings($_GET['porce'] ?? null, $baseServings);
-$hasScalableIngredients = false;
-foreach ($structure['groups'] as $group) {
-    foreach (($group['ingredients'] ?? []) as $ingredient) {
-        if (is_array($ingredient) && recipeIngredientIsScalable($ingredient)) {
-            $hasScalableIngredients = true;
-            break 2;
-        }
-    }
-}
+$listingParams = recipeListingParams($_GET);
+$hasScalableIngredients = recipeCanScale($structure, $baseServings);
+$requestedServings = recipeRequestedServings($hasScalableIngredients ? ($_GET['porce'] ?? null) : null, $baseServings);
+$servingsError = $hasScalableIngredients && isset($_GET['porce'])
+    && recipeNullablePositiveInt($_GET['porce']) !== $requestedServings;
 $scalingActive = $hasScalableIngredients
     && $baseServings !== null
     && $requestedServings !== $baseServings;
@@ -61,7 +57,9 @@ $recipe['allergen_labels'] = array_intersect_key(
 );
 $difficultyLabel = recipeDifficultyDefinitions()[(string)($recipe['difficulty'] ?? '')] ?? '';
 
-trackPageView('recipe', (int)$recipe['id']);
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && !isset($_SESSION['cms_user_id'])) {
+    trackPageView('recipe', (int)$recipe['id']);
+}
 
 $siteName = getSetting('site_name', 'Kora CMS');
 $metaTitle = trim((string)$recipe['meta_title']) !== ''
@@ -76,13 +74,15 @@ renderPublicPage([
     'meta' => [
         'title' => $metaTitle . ' - ' . $siteName,
         'description' => $metaDescription,
-        'url' => recipePublicPath($recipe),
+        'url' => recipePublicUrl($recipe),
         'type' => 'article',
         'image' => (string)$recipe['image_url'],
     ],
     'view' => 'modules/recipes-recipe',
     'view_data' => [
         'recipe' => $recipe,
+        'listingParams' => $listingParams,
+        'servingsError' => $servingsError,
         'structure' => $structure,
         'difficultyLabel' => $difficultyLabel,
         'baseServings' => $baseServings,

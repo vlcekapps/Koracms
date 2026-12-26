@@ -13,6 +13,8 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- Recepty: opraven přepočet velkých receptů, návrat do filtrovaného katalogu a hlášení nákupního seznamu. Administrace rozlišuje vypnuté kategorie a plánované vydání, chrání rozepsané změny a řadí i kategorie se stejnou pozicí.
+- Přenos receptů: koš se neexportuje ani po částech. Import nepřidává ingredience a postup k existujícímu receptu se shodnou adresou. Neúplný recept určený k publikaci zůstane konceptem ke kontrole.
 - Plánování: cron nezveřejní koncepty, obsah čekající na schválení ani ručně skryté stránky a události. Po skončení publikace se článek nebo novinka vrátí do konceptů. Před aktualizací zkontrolujte schválení naplánovaného obsahu.
 - Novinky: kopie respektují vlastnictví, editor kontroluje časový rozsah, přehled odlišuje skutečně veřejné zprávy od plánovaných. Návrat z detailu zachová hledání, autora i stránku.
 - JSON přenos novinek zachová časové okno a koš. Starší publikované záznamy bez úplných údajů o zveřejnění vyžadují ruční kontrolu konceptů.

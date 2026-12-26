@@ -217,6 +217,12 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 
 Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
 
+### Recepty (RC2-316 až RC2-327)
+
+1. Klávesnicí zvolte kategorii a hledání, otevřete recept, přepočítejte porce a vraťte se na stejnou stránku výsledků. Zkontrolujte, že název odkazu EPUB vystihuje rozsah.
+2. V NVDA s Firefoxem porovnejte dva recepty v seznamu. Ověřte rozlišení akcí, chybu porcí a potvrzení vyprázdnění; při obnovení se hlášení nemá opakovat.
+3. Při 200 a 400 % v administraci zkontrolujte čitelnost stavů, focus, pořadí kategorií a možnost zachránit text po zániku cíle. Přenos a mazání zkoušejte jen na zkušební kopii.
+
 ### Novinky a plánování (RC2-306 až RC2-315)
 
 1. V NVDA s Firefoxem vyhledejte novinku podle autora, přejděte na druhou stránku a otevřete detail. Ověřte návrat se stejnými filtry a zrušení samotného autora.

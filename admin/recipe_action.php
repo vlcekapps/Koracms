@@ -3,24 +3,25 @@
 require_once __DIR__ . '/../db.php';
 requireCapability('content_manage_shared', 'Přístup odepřen. Pro správu receptů nemáte potřebné oprávnění.');
 requireModuleEnabled('recipes');
+requireHttpMethods(['POST']);
 verifyCsrf();
 
 $pdo = db_connect();
 $id = inputInt('post', 'id');
-$action = trim((string)($_POST['action'] ?? ''));
+$action = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
 $redirect = BASE_URL . '/admin/recipes.php';
 if ($id === null || !in_array($action, ['delete', 'restore', 'purge'], true)) {
-    header('Location: ' . $redirect);
+    header('Location: ' . $redirect . '?action_error=unavailable');
     exit;
 }
 
-if (in_array($action, ['delete', 'purge'], true) && (string)($_POST['confirm_action'] ?? '') !== '1') {
+if (in_array($action, ['delete', 'purge'], true) && ($_POST['confirm_action'] ?? '') !== '1') {
     header('Location: ' . appendUrlQuery($redirect, ['action_error' => 'confirm']));
     exit;
 }
 
 if (!recipeApplyLifecycleAction($pdo, $id, $action)) {
-    header('Location: ' . $redirect);
+    header('Location: ' . $redirect . '?action_error=unavailable');
     exit;
 }
 

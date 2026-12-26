@@ -203,13 +203,16 @@ $tables = [
                   FROM cms_recipes
                   WHERE deleted_at IS NULL",
     'recipe_ingredient_groups' => "SELECT id, recipe_id, title, sort_order, created_at, updated_at
-                                   FROM cms_recipe_ingredient_groups",
+                                   FROM cms_recipe_ingredient_groups
+                                   WHERE recipe_id IN (SELECT id FROM cms_recipes WHERE deleted_at IS NULL) ORDER BY sort_order, id",
     'recipe_ingredients' => "SELECT id, recipe_id, group_id, amount, quantity_min, quantity_max, unit, name, note,
                                     is_optional, sort_order, created_at, updated_at
-                             FROM cms_recipe_ingredients",
+                             FROM cms_recipe_ingredients
+                             WHERE recipe_id IN (SELECT id FROM cms_recipes WHERE deleted_at IS NULL) ORDER BY sort_order, id",
     'recipe_steps' => "SELECT id, recipe_id, title, instruction, media_id, image_alt_text,
                               sort_order, created_at, updated_at
-                       FROM cms_recipe_steps",
+                       FROM cms_recipe_steps
+                       WHERE recipe_id IN (SELECT id FROM cms_recipes WHERE deleted_at IS NULL) ORDER BY sort_order, id",
     'res_categories' => "SELECT id, name, sort_order, created_at FROM cms_res_categories",
     'res_resources' => "SELECT id, category_id, name, slug, description, capacity, slot_mode, slot_duration_min,
                                min_advance_hours, max_advance_days, cancellation_hours, requires_approval, allow_guests,

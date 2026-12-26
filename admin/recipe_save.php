@@ -3,31 +3,34 @@
 require_once __DIR__ . '/../db.php';
 requireCapability('content_manage_shared', 'Přístup odepřen. Pro správu receptů nemáte potřebné oprávnění.');
 requireModuleEnabled('recipes');
+requireHttpMethods(['POST']);
 verifyCsrf();
 
 $pdo = db_connect();
 $id = inputInt('post', 'id');
+$text = static fn (string $field, string $fallback = ''): string =>
+    is_string($_POST[$field] ?? null) ? trim($_POST[$field]) : $fallback;
 $form = [
     'category_id' => inputInt('post', 'category_id'),
-    'title' => trim((string)($_POST['title'] ?? '')),
-    'slug' => trim((string)($_POST['slug'] ?? '')),
-    'summary' => trim((string)($_POST['summary'] ?? '')),
-    'notes' => trim((string)($_POST['notes'] ?? '')),
-    'servings' => trim((string)($_POST['servings'] ?? '')),
-    'prep_minutes' => trim((string)($_POST['prep_minutes'] ?? '')),
-    'cook_minutes' => trim((string)($_POST['cook_minutes'] ?? '')),
-    'difficulty' => trim((string)($_POST['difficulty'] ?? '')),
+    'title' => $text('title'),
+    'slug' => $text('slug'),
+    'summary' => $text('summary'),
+    'notes' => $text('notes'),
+    'servings' => $text('servings'),
+    'prep_minutes' => $text('prep_minutes'),
+    'cook_minutes' => $text('cook_minutes'),
+    'difficulty' => $text('difficulty'),
     'dietary_flags' => (array)($_POST['dietary_flags'] ?? []),
     'allergens' => (array)($_POST['allergens'] ?? []),
-    'calories_kcal' => trim((string)($_POST['calories_kcal'] ?? '')),
+    'calories_kcal' => $text('calories_kcal'),
     'media_id' => inputInt('post', 'media_id'),
-    'image_alt_text' => trim((string)($_POST['image_alt_text'] ?? '')),
-    'source_name' => trim((string)($_POST['source_name'] ?? '')),
-    'source_url' => trim((string)($_POST['source_url'] ?? '')),
-    'meta_title' => trim((string)($_POST['meta_title'] ?? '')),
-    'meta_description' => trim((string)($_POST['meta_description'] ?? '')),
-    'status' => trim((string)($_POST['status'] ?? 'draft')),
-    'publish_at' => trim((string)($_POST['publish_at'] ?? '')),
+    'image_alt_text' => $text('image_alt_text'),
+    'source_name' => $text('source_name'),
+    'source_url' => $text('source_url'),
+    'meta_title' => $text('meta_title'),
+    'meta_description' => $text('meta_description'),
+    'status' => $text('status', 'draft'),
+    'publish_at' => $text('publish_at'),
 ];
 $errors = [];
 $fieldErrors = [];
@@ -41,10 +44,22 @@ try {
     $existing = null;
     if ($id !== null) {
         $existing = recipeLockForWrite($pdo, $id);
-        if (!is_array($existing)) {
-            $pdo->rollBack();
-            header('Location: ' . BASE_URL . '/admin/recipes.php');
-            exit;
+    }
+    if (array_key_exists('id', $_POST) && !is_array($existing)) {
+        $pdo->rollBack();
+        $_SESSION['recipe_form_flash'] = [
+            'recipe_id' => $id,
+            'form' => $form,
+            'unavailable' => true,
+            'errors' => [['message' => 'Recept už není dostupný. Zadané údaje můžete zkopírovat, ale nelze je uložit.']],
+        ];
+        header('Location: ' . BASE_URL . '/admin/recipe_form.php' . ($id !== null ? '?id=' . $id : ''));
+        exit;
+    }
+    foreach (['title' => 255, 'slug' => 150, 'image_alt_text' => 255, 'source_name' => 255,
+        'source_url' => 500, 'meta_title' => 160, 'meta_description' => 320] as $field => $limit) {
+        if (mb_strlen($form[$field]) > $limit) {
+            $addError($field, "Zkraťte text v tomto poli na nejvýše {$limit} znaků.");
         }
     }
 
@@ -57,7 +72,7 @@ try {
 
     $category = null;
     if ($form['category_id'] !== null) {
-        $categoryStmt = $pdo->prepare('SELECT * FROM cms_recipe_categories WHERE id = ?');
+        $categoryStmt = $pdo->prepare('SELECT * FROM cms_recipe_categories WHERE id = ? FOR UPDATE');
         $categoryStmt->execute([$form['category_id']]);
         $category = $categoryStmt->fetch();
     }
@@ -71,9 +86,10 @@ try {
     } else {
         $uniqueSlug = uniqueRecipeSlug($pdo, $slugCandidate, $id);
         if ($form['slug'] !== '' && $uniqueSlug !== $slugCandidate) {
-            $addError('slug', 'Tento slug už používá jiný recept.');
+            $addError('slug', 'Tento slug je příliš dlouhý, obsazený nebo vyhrazený. Zvolte jiný nebo pole nechte prázdné.');
+        } else {
+            $form['slug'] = $uniqueSlug;
         }
-        $form['slug'] = $uniqueSlug;
     }
 
     $numericFields = [
@@ -121,12 +137,14 @@ try {
     }
 
     $publishAt = null;
-    if ($form['publish_at'] !== '') {
+    if (!is_string($_POST['publish_at'] ?? '') || str_contains($form['publish_at'], "\0")) {
+        $addError('publish_at', 'Vyberte platné datum a čas zveřejnění.');
+    } elseif ($form['publish_at'] !== '') {
         $dateTime = DateTimeImmutable::createFromFormat('Y-m-d\TH:i', $form['publish_at']);
         $dateErrors = DateTimeImmutable::getLastErrors();
         $hasDateErrors = is_array($dateErrors)
             && ((int)$dateErrors['warning_count'] > 0 || (int)$dateErrors['error_count'] > 0);
-        if ($dateTime === false || $hasDateErrors || $dateTime->format('Y-m-d\TH:i') !== $form['publish_at']) {
+        if ($dateTime === false || (int)$dateTime->format('Y') < 1000 || $hasDateErrors || $dateTime->format('Y-m-d\TH:i') !== $form['publish_at']) {
             $addError('publish_at', 'Vyberte platné datum a čas zveřejnění, nebo pole nechte prázdné.');
         } else {
             $publishAt = $dateTime->format('Y-m-d H:i:s');
@@ -221,9 +239,9 @@ try {
         ]);
         saveRevision($pdo, 'recipe', $id, $oldSnapshot, recipeRevisionSnapshot($newRecipe), true);
         if (recipeIsPubliclyVisible($existing) && recipeIsPubliclyVisible($newRecipe)) {
-            upsertPathRedirect($pdo, $oldPath, recipePublicPath($newRecipe));
+            upsertPathRedirect($pdo, $oldPath, recipePublicPath($newRecipe), 301, true);
         } elseif (!recipeIsPubliclyVisible($newRecipe)) {
-            deleteRedirectsTargetingPath($pdo, $oldPath);
+            deleteRedirectsTargetingPath($pdo, $oldPath, true);
         }
         releaseContentLock('recipe', $id);
         logAction('recipe_edit', "id={$id} slug={$form['slug']} status={$requestedStatus}");
@@ -259,7 +277,7 @@ try {
         mb_substr($form['meta_title'], 0, 160),
         mb_substr($form['meta_description'], 0, 320),
         'draft',
-        null,
+        $publishAt,
     ]);
     $newId = (int)$pdo->lastInsertId();
     $pdo->prepare(

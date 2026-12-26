@@ -7,6 +7,13 @@
 - Dokument je technická modulová příloha ACR Kora CMS, nikoli právní certifikace.
 - Automatizované kontroly jsou součástí `composer ci:module-ready`; ruční scénáře níže musí být provedeny před označením modulu za plně ověřený na konkrétní šabloně a v konkrétní EPUB čtečce.
 
+## Kontrola RC2-316 až RC2-327, 26. 12. 2026
+
+- Ve výchozí šabloně: odlišené odkazy na detail a rozsah EPUB, návrat k filtrům, pojmenované akce pro každý recept. Neplatné porce a chybějící potvrzení mají text chyby a vazbu k ovládacímu prvku. Hlášení se při běžném obnovení neopakuje.
+- V administraci: rozlišení neaktivní kategorie od naplánování textem, ovladatelné řazení, zachování hodnot při chybě, souhrn importu a ochrana stávajícího obsahu při shodné adrese.
+- Automatické důkazy: `build/http_integration.php` (filtry, zprávy a stav seznamu, administrace), `build/rc_recipe_integrity_selftest.php` (editor, pořadí, koš), `build/rc_recipe_transfer_selftest.php` (opakovaný přenos, vazby a viditelnost). Vztah k WCAG: 1.3.1, 2.4.4, 2.4.6, 3.3.1–3.3.4, 4.1.2 a 4.1.3.
+- [Ruční protokol](../manual-test-protocol.md): čeká ověření klávesnicí, NVDA/Firefox, při 200 a 400 % a v EPUB čtečce. Nejde o potvrzení shody celého modulu.
+
 ## Testované rozhraní
 
 ### Veřejný katalog

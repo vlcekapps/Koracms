@@ -45,10 +45,13 @@ function recipeAllergenDefinitions(): array
  */
 function normalizeRecipeSelection(mixed $value, array $allowed): array
 {
-    $values = is_array($value) ? $value : explode(',', (string)$value);
+    $values = is_array($value) ? $value : (is_scalar($value) ? explode(',', (string)$value) : []);
     $result = [];
     $seen = [];
     foreach ($values as $item) {
+        if (!is_string($item) && !is_int($item)) {
+            continue;
+        }
         $key = trim((string)$item);
         $deduplicationKey = 'value:' . $key;
         if ($key !== '' && isset($allowed[$key]) && !isset($seen[$deduplicationKey])) {
@@ -65,6 +68,9 @@ function normalizeRecipeSelection(mixed $value, array $allowed): array
  */
 function recipeNullablePositiveInt(mixed $value): ?int
 {
+    if (!is_string($value) && !is_int($value)) {
+        return null;
+    }
     $normalized = trim((string)$value);
     if ($normalized === '' || !ctype_digit($normalized)) {
         return null;
@@ -161,23 +167,86 @@ function recipeIngredientIsScalable(array $ingredient): bool
     return recipeNullableQuantity($ingredient['quantity_min'] ?? null) !== null;
 }
 
+function recipeServingsLimit(?int $base): int
+{
+    return max(100, min(10000, $base ?? 0));
+}
+
+/** @param array<string,mixed> $structure */
+function recipeCanScale(array $structure, ?int $base): bool
+{
+    if ($base === null || $base < 1) {
+        return false;
+    }
+    foreach ($structure['groups'] ?? [] as $group) {
+        foreach ($group['ingredients'] ?? [] as $ingredient) {
+            if (recipeIngredientIsScalable($ingredient)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 function recipeRequestedServings(mixed $value, ?int $defaultServings): int
 {
-    $default = $defaultServings !== null && $defaultServings > 0
-        ? min(100, $defaultServings)
-        : 1;
+    $limit = recipeServingsLimit($defaultServings);
     $requested = recipeNullablePositiveInt($value);
-    if ($requested === null || $requested > 100) {
-        return $default;
-    }
-
-    return $requested;
+    return $requested !== null && $requested <= $limit
+        ? $requested
+        : max(1, min($defaultServings ?? 1, $limit));
 }
 
 function recipeMaximumMinutes(mixed $value): ?int
 {
     $minutes = recipeNullablePositiveInt($value);
     return $minutes !== null && $minutes <= 1440 ? $minutes : null;
+}
+
+/**
+ * @param array<string,mixed> $input
+ * @return array<string,string|int|list<string>>
+ */
+function recipeListingParams(array $input): array
+{
+    $params = [];
+    $query = is_string($input['q'] ?? null) ? trim($input['q']) : '';
+    if ($query !== '') {
+        $params['q'] = $query;
+    }
+    $category = recipeCategorySlug(is_string($input['category_slug'] ?? null) ? $input['category_slug'] : '');
+    if ($category !== '') {
+        $params['category_slug'] = $category;
+    }
+    $difficulty = $input['obtiznost'] ?? '';
+    if (is_string($difficulty) && isset(recipeDifficultyDefinitions()[$difficulty])) {
+        $params['obtiznost'] = $difficulty;
+    }
+    $flags = normalizeRecipeSelection($input['dieta'] ?? [], recipeDietaryFlagDefinitions());
+    $excluded = normalizeRecipeSelection($input['bez_alergenu'] ?? [], recipeAllergenDefinitions());
+    if ($flags !== []) {
+        $params['dieta'] = $flags;
+    }
+    if ($excluded !== []) {
+        $params['bez_alergenu'] = $excluded;
+    }
+    $minutes = recipeMaximumMinutes($input['cas_max'] ?? null);
+    if ($minutes !== null) {
+        $params['cas_max'] = $minutes;
+    }
+    $page = recipeNullablePositiveInt($input['strana'] ?? null);
+    if ($page !== null && $page > 1) {
+        $params['strana'] = $page;
+    }
+    return $params;
+}
+
+/** @param array<string,mixed> $params */
+function recipeListingPath(array $params): string
+{
+    $category = (string)($params['category_slug'] ?? '');
+    unset($params['category_slug']);
+    return appendUrlQuery($category === '' ? BASE_URL . '/recipes/index.php' : recipeCategoryPublicPath($category), $params);
 }
 
 function recipeShoppingPublicPath(): string
@@ -200,7 +269,7 @@ function normalizeRecipeShoppingSelection(mixed $value): array
             'options' => ['min_range' => 1],
         ]);
         $normalizedServings = recipeNullablePositiveInt($servings);
-        if ($normalizedRecipeId === false || $normalizedServings === null || $normalizedServings > 100) {
+        if ($normalizedRecipeId === false || $normalizedServings === null || $normalizedServings > 10000) {
             continue;
         }
         $selection[(int)$normalizedRecipeId] = $normalizedServings;
@@ -217,6 +286,11 @@ function recipeSlug(string $candidate): string
     return slugify($candidate);
 }
 
+function recipeLimitedSlug(string $base, string $suffix = ''): string
+{
+    return rtrim(substr($base, 0, 150 - strlen($suffix)), '-') . $suffix;
+}
+
 function uniqueRecipeSlug(PDO $pdo, string $candidate, ?int $excludeId = null): string
 {
     $base = recipeSlug($candidate);
@@ -224,9 +298,12 @@ function uniqueRecipeSlug(PDO $pdo, string $candidate, ?int $excludeId = null): 
         $base = 'recept';
     }
 
-    $slug = $base;
+    $slug = recipeLimitedSlug($base);
     $suffix = 2;
     while (true) {
+        if ($slug === 'nakupni-seznam') {
+            $slug = recipeLimitedSlug($base, '-' . $suffix++);
+        }
         $sql = 'SELECT id FROM cms_recipes WHERE slug = ?';
         $params = [$slug];
         if ($excludeId !== null) {
@@ -238,9 +315,37 @@ function uniqueRecipeSlug(PDO $pdo, string $candidate, ?int $excludeId = null): 
         if (!$stmt->fetchColumn()) {
             return $slug;
         }
-        $slug = $base . '-' . $suffix;
+        $slug = recipeLimitedSlug($base, '-' . $suffix);
         $suffix++;
     }
+}
+
+/** Call inside the category action transaction to lock the entire ordering. */
+function recipeMoveCategory(PDO $pdo, int $categoryId, string $direction): bool
+{
+    if (!in_array($direction, ['up', 'down'], true)) {
+        return false;
+    }
+    $lock = $pdo->prepare(
+        'SELECT id FROM cms_recipe_categories ORDER BY sort_order, name, id FOR UPDATE'
+    );
+    $lock->execute();
+    $ids = array_map('intval', $lock->fetchAll(PDO::FETCH_COLUMN));
+    $index = array_search($categoryId, $ids, true);
+    if ($index === false) {
+        return false;
+    }
+    $target = $index + ($direction === 'up' ? -1 : 1);
+    if (!isset($ids[$target])) {
+        return false;
+    }
+    [$ids[$index], $ids[$target]] = [$ids[$target], $ids[$index]];
+    $stmt = $pdo->prepare('UPDATE cms_recipe_categories SET sort_order = ? WHERE id = ? AND sort_order <> ?');
+    foreach ($ids as $position => $id) {
+        $order = ($position + 1) * 10;
+        $stmt->execute([$order, $id, $order]);
+    }
+    return true;
 }
 
 function recipeCategorySlug(string $candidate): string
@@ -255,7 +360,7 @@ function uniqueRecipeCategorySlug(PDO $pdo, string $candidate, ?int $excludeId =
         $base = 'kategorie';
     }
 
-    $slug = $base;
+    $slug = recipeLimitedSlug($base);
     $suffix = 2;
     while (true) {
         $sql = 'SELECT id FROM cms_recipe_categories WHERE slug = ?';
@@ -269,7 +374,7 @@ function uniqueRecipeCategorySlug(PDO $pdo, string $candidate, ?int $excludeId =
         if (!$stmt->fetchColumn()) {
             return $slug;
         }
-        $slug = $base . '-' . $suffix;
+        $slug = recipeLimitedSlug($base, '-' . $suffix);
         $suffix++;
     }
 }
@@ -330,7 +435,8 @@ function recipePublicVisibilitySql(string $alias = 'r'): string
  */
 function recipeIsPubliclyVisible(array $recipe, ?DateTimeImmutable $now = null): bool
 {
-    if ((string)($recipe['status'] ?? '') !== 'published' || !empty($recipe['deleted_at'])) {
+    if ((string)($recipe['status'] ?? '') !== 'published' || !empty($recipe['deleted_at'])
+        || (array_key_exists('category_is_active', $recipe) && (int)$recipe['category_is_active'] !== 1)) {
         return false;
     }
     $publishAt = trim((string)($recipe['publish_at'] ?? ''));
@@ -762,12 +868,12 @@ function recipeRestoreStructure(PDO $pdo, int $recipeId, array $snapshot): bool
         $pdo->prepare('DELETE FROM cms_recipe_ingredient_groups WHERE recipe_id = ?')->execute([$recipeId]);
 
         $insertGroup = $pdo->prepare(
-            'INSERT INTO cms_recipe_ingredient_groups (recipe_id, title, sort_order) VALUES (?, ?, ?)'
+            'INSERT INTO cms_recipe_ingredient_groups (recipe_id, title, sort_order, created_at, updated_at) VALUES (?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), COALESCE(?, CURRENT_TIMESTAMP))'
         );
         $insertIngredient = $pdo->prepare(
             'INSERT INTO cms_recipe_ingredients
-             (recipe_id, group_id, amount, quantity_min, quantity_max, unit, name, note, is_optional, sort_order)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+             (recipe_id, group_id, amount, quantity_min, quantity_max, unit, name, note, is_optional, sort_order, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), COALESCE(?, CURRENT_TIMESTAMP))'
         );
         foreach ($snapshot['groups'] as $group) {
             if (!is_array($group)) {
@@ -777,6 +883,8 @@ function recipeRestoreStructure(PDO $pdo, int $recipeId, array $snapshot): bool
                 $recipeId,
                 mb_substr(trim((string)($group['title'] ?? '')), 0, 255),
                 max(0, (int)($group['sort_order'] ?? 0)),
+                $group['created_at'] ?? null,
+                $group['updated_at'] ?? $group['created_at'] ?? null,
             ]);
             $groupId = (int)$pdo->lastInsertId();
             $ingredients = is_array($group['ingredients'] ?? null) ? $group['ingredients'] : [];
@@ -804,14 +912,16 @@ function recipeRestoreStructure(PDO $pdo, int $recipeId, array $snapshot): bool
                     mb_substr(trim((string)($ingredient['note'] ?? '')), 0, 255),
                     (int)($ingredient['is_optional'] ?? 0) === 1 ? 1 : 0,
                     max(0, (int)($ingredient['sort_order'] ?? 0)),
+                    $ingredient['created_at'] ?? null,
+                    $ingredient['updated_at'] ?? $ingredient['created_at'] ?? null,
                 ]);
             }
         }
 
         $insertStep = $pdo->prepare(
             'INSERT INTO cms_recipe_steps
-             (recipe_id, title, instruction, media_id, image_alt_text, sort_order)
-             VALUES (?, ?, ?, ?, ?, ?)'
+             (recipe_id, title, instruction, media_id, image_alt_text, sort_order, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), COALESCE(?, CURRENT_TIMESTAMP))'
         );
         foreach ($snapshot['steps'] as $step) {
             if (!is_array($step) || !is_scalar($step['instruction'] ?? null)) {
@@ -831,6 +941,8 @@ function recipeRestoreStructure(PDO $pdo, int $recipeId, array $snapshot): bool
                 $mediaId,
                 mb_substr(trim((string)($step['image_alt_text'] ?? '')), 0, 255),
                 max(0, (int)($step['sort_order'] ?? 0)),
+                $step['created_at'] ?? null,
+                $step['updated_at'] ?? $step['created_at'] ?? null,
             ]);
         }
 
@@ -849,20 +961,21 @@ function recipeRestoreStructure(PDO $pdo, int $recipeId, array $snapshot): bool
 
 function recipeDuplicate(PDO $pdo, int $sourceId, ?int $authorId): ?int
 {
-    $stmt = $pdo->prepare('SELECT * FROM cms_recipes WHERE id = ? AND deleted_at IS NULL LIMIT 1');
-    $stmt->execute([$sourceId]);
-    $source = $stmt->fetch();
-    if (!is_array($source)) {
-        return null;
-    }
 
     $ownsTransaction = !$pdo->inTransaction();
     if ($ownsTransaction) {
         $pdo->beginTransaction();
     }
     try {
-        $title = mb_substr((string)$source['title'] . ' (kopie)', 0, 255);
-        $slug = uniqueRecipeSlug($pdo, recipeSlug((string)$source['slug'] . '-kopie'));
+        $source = recipeLockForWrite($pdo, $sourceId);
+        if ($source === null) {
+            if ($ownsTransaction) {
+                $pdo->rollBack();
+            }
+            return null;
+        }
+        $title = mb_substr((string)$source['title'], 0, 247) . ' (kopie)';
+        $slug = uniqueRecipeSlug($pdo, recipeLimitedSlug((string)$source['slug'], '-kopie'));
         $pdo->prepare(
             'INSERT INTO cms_recipes
              (category_id, author_id, title, slug, summary, notes, servings, prep_minutes, cook_minutes,

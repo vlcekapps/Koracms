@@ -2582,6 +2582,12 @@ assert_false(
 );
 assert_equals(6, recipeRequestedServings('6', 4), 'recipe servings accepts explicit public selection');
 assert_equals(4, recipeRequestedServings('101', 4), 'recipe servings falls back above the public limit');
+assert_equals(250, recipeRequestedServings(null, 250), 'large recipe retains original servings');
+assert_equals(250, recipeRequestedServings(['6'], 250), 'malformed servings retain original');
+assert_equals(10000, recipeServingsLimit(10000), 'maximum editor servings can be displayed');
+assert_equals(50, count(normalizeRecipeShoppingSelection(array_fill(1, 51, 4))), 'shopping list limit');
+assert_equals(['q' => 'oves', 'strana' => 3], recipeListingParams(['q' => ' oves ', 'porce' => 5, 'strana' => '3', 'dieta' => [[]]]), 'listing preserves only valid filters');
+assert_equals(false, recipeIsPubliclyVisible(['status' => 'published', 'category_is_active' => 0]), 'disabled category hides a published recipe');
 assert_equals(90, recipeMaximumMinutes('90'), 'recipe maximum time accepts exact minutes');
 assert_equals(null, recipeMaximumMinutes('1500'), 'recipe maximum time rejects values above one day');
 assert_equals(

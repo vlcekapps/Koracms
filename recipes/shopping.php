@@ -9,73 +9,87 @@ if (!isModuleEnabled('recipes')) {
 }
 
 sendNoStoreNoIndexHeaders();
+requireHttpMethods(['GET', 'HEAD', 'POST']);
 $pdo = db_connect();
 $selection = normalizeRecipeShoppingSelection($_SESSION['recipe_shopping_list'] ?? []);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verifyCsrf();
-    $action = trim((string)($_POST['action'] ?? ''));
-    if ($action === 'add') {
-        $recipeId = inputInt('post', 'recipe_id');
-        $recipe = $recipeId !== null ? recipeFindPublicById($pdo, $recipeId) : null;
-        if ($recipe !== null) {
-            $selection[(int)$recipe['id']] = recipeRequestedServings(
-                $_POST['servings'] ?? null,
-                recipeNullablePositiveInt($recipe['servings'] ?? null)
-            );
-            $_SESSION['recipe_shopping_list'] = normalizeRecipeShoppingSelection($selection);
-            header('Location: ' . appendUrlQuery(recipeShoppingPublicPath(), ['msg' => 'added']));
-            exit;
+    $action = is_string($_POST['action'] ?? null) ? $_POST['action'] : '';
+    $recipeId = inputInt('post', 'recipe_id');
+    $result = 'missing';
+    if ($action === 'clear') {
+        if (($_POST['confirm_action'] ?? '') === '1') {
+            $selection = [];
+            $result = 'cleared';
+        } else {
+            $result = 'confirm';
         }
-    } elseif ($action === 'update') {
-        $recipeId = inputInt('post', 'recipe_id');
-        if ($recipeId !== null && isset($selection[$recipeId])) {
-            $recipe = recipeFindPublicById($pdo, $recipeId);
-            if ($recipe !== null) {
-                $selection[$recipeId] = recipeRequestedServings(
-                    $_POST['servings'] ?? null,
-                    recipeNullablePositiveInt($recipe['servings'] ?? null)
-                );
+    } elseif ($recipeId !== null && $action === 'remove' && isset($selection[$recipeId])) {
+        unset($selection[$recipeId]);
+        $result = 'removed';
+    } elseif ($recipeId !== null && ($action === 'add' || ($action === 'update' && isset($selection[$recipeId])))) {
+        $recipe = recipeFindPublicById($pdo, $recipeId);
+        if ($recipe !== null) {
+            $base = recipeNullablePositiveInt($recipe['servings'] ?? null);
+            $canScale = recipeCanScale(recipeLoadStructure($pdo, $recipeId), $base);
+            $requested = recipeNullablePositiveInt($_POST['servings'] ?? null);
+            if (!$canScale && $action === 'update') {
+                $result = 'fixed';
+            } elseif ($canScale && ($requested === null || $requested > recipeServingsLimit($base))) {
+                $result = 'servings';
+            } else {
+                if (!isset($selection[$recipeId]) && count($selection) >= 50) {
+                    foreach (array_keys($selection) as $selectedId) {
+                        if (recipeFindPublicById($pdo, $selectedId) === null) {
+                            unset($selection[$selectedId]);
+                        }
+                    }
+                }
+                if (!isset($selection[$recipeId]) && count($selection) >= 50) {
+                    $result = 'full';
+                } else {
+                    $result = isset($selection[$recipeId]) ? 'updated' : 'added';
+                    $selection[$recipeId] = recipeRequestedServings($canScale ? $requested : null, $base);
+                }
             }
         }
-        $_SESSION['recipe_shopping_list'] = normalizeRecipeShoppingSelection($selection);
-        header('Location: ' . appendUrlQuery(recipeShoppingPublicPath(), ['msg' => 'updated']));
-        exit;
-    } elseif ($action === 'remove') {
-        $recipeId = inputInt('post', 'recipe_id');
-        if ($recipeId !== null) {
-            unset($selection[$recipeId]);
-        }
-        $_SESSION['recipe_shopping_list'] = $selection;
-        header('Location: ' . appendUrlQuery(recipeShoppingPublicPath(), ['msg' => 'removed']));
-        exit;
-    } elseif ($action === 'clear' && (string)($_POST['confirm_action'] ?? '') === '1') {
-        unset($_SESSION['recipe_shopping_list']);
-        header('Location: ' . appendUrlQuery(recipeShoppingPublicPath(), ['msg' => 'cleared']));
-        exit;
     }
-
-    header('Location: ' . recipeShoppingPublicPath());
+    $_SESSION['recipe_shopping_list'] = $selection;
+    $_SESSION['recipe_shopping_notice'] = ['result' => $result, 'id' => $recipeId];
+    header('Location: ' . appendUrlQuery(recipeShoppingPublicPath(), ['msg' => $result]));
     exit;
 }
 
 $entries = [];
-$validSelection = [];
 foreach ($selection as $recipeId => $servings) {
     $recipe = recipeFindPublicById($pdo, $recipeId);
     if ($recipe === null) {
         continue;
     }
+    $structure = recipeLoadStructure($pdo, $recipeId);
+    $base = recipeNullablePositiveInt($recipe['servings'] ?? null);
     $entries[] = [
         'recipe' => $recipe,
-        'structure' => recipeLoadStructure($pdo, $recipeId),
-        'servings' => $servings,
+        'structure' => $structure,
+        'servings' => recipeRequestedServings(recipeCanScale($structure, $base) ? $servings : null, $base),
     ];
-    $validSelection[$recipeId] = $servings;
 }
-$_SESSION['recipe_shopping_list'] = $validSelection;
 
-$message = match (trim((string)($_GET['msg'] ?? ''))) {
+$notice = $_SESSION['recipe_shopping_notice'] ?? [];
+if ($_SERVER['REQUEST_METHOD'] !== 'HEAD') {
+    unset($_SESSION['recipe_shopping_notice']);
+}
+$result = $notice['result'] ?? '';
+$error = match ($result) {
+    'confirm' => 'Pro vyprázdnění seznamu nejprve zaškrtněte potvrzení.',
+    'missing' => 'Zvolený recept už není dostupný nebo není v seznamu. Zkontrolujte aktuální seznam.',
+    'full' => 'Nákupní seznam už obsahuje 50 receptů. Před přidáním dalšího některý odeberte.',
+    'fixed' => 'Tento recept nelze přepočítat. Ponechali jsme původní množství.',
+    'servings' => 'Počet porcí se nezměnil. Zadejte celé kladné číslo v rozsahu uvedeném u receptu.',
+    default => '',
+};
+$message = match ($result) {
     'added' => 'Recept byl přidán do nákupního seznamu.',
     'updated' => 'Počet porcí v nákupním seznamu byl upraven.',
     'removed' => 'Recept byl z nákupního seznamu odebrán.',
@@ -96,6 +110,9 @@ renderPublicPage([
     'view_data' => [
         'entries' => $entries,
         'message' => $message,
+        'error' => $error,
+        'confirmError' => $result === 'confirm',
+        'servingsErrorId' => $result === 'servings' ? (int)($notice['id'] ?? 0) : 0,
     ],
     'current_nav' => 'recipes',
     'body_class' => 'page-recipes-shopping',

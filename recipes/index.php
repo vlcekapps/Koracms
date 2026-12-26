@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../db.php';
 checkMaintenanceMode();
+requireHttpMethods(['GET', 'HEAD']);
 
 if (!isModuleEnabled('recipes')) {
     header('Location: ' . BASE_URL . '/index.php');
@@ -10,15 +11,16 @@ if (!isModuleEnabled('recipes')) {
 
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
-$query = trim((string)($_GET['q'] ?? ''));
-$categorySlug = recipeCategorySlug(trim((string)($_GET['category_slug'] ?? '')));
+$listingParams = recipeListingParams($_GET);
+$query = (string)($listingParams['q'] ?? '');
+$categorySlug = (string)($listingParams['category_slug'] ?? '');
 $categoryId = inputInt('get', 'category');
-$difficulty = trim((string)($_GET['obtiznost'] ?? ''));
-$dietaryFlags = normalizeRecipeSelection($_GET['dieta'] ?? [], recipeDietaryFlagDefinitions());
-$excludedAllergens = normalizeRecipeSelection($_GET['bez_alergenu'] ?? [], recipeAllergenDefinitions());
-$maxTotalMinutes = recipeMaximumMinutes($_GET['cas_max'] ?? null);
-if ($difficulty !== '' && !isset(recipeDifficultyDefinitions()[$difficulty])) {
-    $difficulty = '';
+$difficulty = (string)($listingParams['obtiznost'] ?? '');
+$dietaryFlags = (array)($listingParams['dieta'] ?? []);
+$excludedAllergens = (array)($listingParams['bez_alergenu'] ?? []);
+$maxTotalMinutes = isset($listingParams['cas_max']) ? (int)$listingParams['cas_max'] : null;
+if (isset($_GET['category_slug']) && $categorySlug === '') {
+    renderPublicNotFoundPage(['title' => 'Kategorie receptů nenalezena']);
 }
 if ($query !== '') {
     rateLimit('recipes_search', 30, 60);
@@ -85,18 +87,19 @@ if ($maxTotalMinutes !== null) {
     $params[] = $maxTotalMinutes;
 }
 if ($query !== '') {
-    $where[] = '(r.title LIKE ? OR r.summary LIKE ? OR r.notes LIKE ? OR c.name LIKE ?
+    $where[] = "(r.title LIKE ? ESCAPE '!' OR r.summary LIKE ? ESCAPE '!' OR r.notes LIKE ? ESCAPE '!' OR c.name LIKE ? ESCAPE '!'
         OR EXISTS (
             SELECT 1 FROM cms_recipe_ingredients ri
             WHERE ri.recipe_id = r.id
-              AND (ri.name LIKE ? OR ri.note LIKE ? OR ri.unit LIKE ?)
+              AND (ri.name LIKE ? ESCAPE '!' OR ri.note LIKE ? ESCAPE '!' OR ri.unit LIKE ? ESCAPE '!')
         )
         OR EXISTS (
             SELECT 1 FROM cms_recipe_ingredient_groups rig
-            WHERE rig.recipe_id = r.id AND rig.title LIKE ?
-        ))';
+            WHERE rig.recipe_id = r.id AND rig.title LIKE ? ESCAPE '!'
+        ))";
+    $like = siteSearchLikePattern($query);
     for ($i = 0; $i < 8; $i++) {
-        $params[] = '%' . $query . '%';
+        $params[] = $like;
     }
 }
 $whereSql = implode(' AND ', $where);
@@ -144,33 +147,16 @@ foreach ($recipes as &$recipe) {
 }
 unset($recipe);
 
-$buildUrl = static function (array $overrides = []) use (
-    $query,
-    $activeCategory,
-    $categoryId,
-    $difficulty,
-    $dietaryFlags,
-    $excludedAllergens,
-    $maxTotalMinutes
-): string {
-    $params = [
-        'q' => $query !== '' ? $query : null,
-        'category' => $activeCategory === null ? $categoryId : null,
-        'obtiznost' => $difficulty !== '' ? $difficulty : null,
-        'dieta' => $dietaryFlags !== [] ? $dietaryFlags : null,
-        'bez_alergenu' => $excludedAllergens !== [] ? $excludedAllergens : null,
-        'cas_max' => $maxTotalMinutes,
-        'strana' => null,
-    ];
-    foreach ($overrides as $key => $value) {
-        $params[$key] = $value;
-    }
-    $params = array_filter($params, static fn (mixed $value): bool => $value !== null && $value !== '' && $value !== []);
-    $base = $activeCategory !== null
-        ? recipeCategoryPublicPath($activeCategory)
-        : BASE_URL . '/recipes/index.php';
-    return appendUrlQuery($base, $params);
-};
+unset($listingParams['strana']);
+if ($activeCategory !== null) {
+    $listingParams['category_slug'] = (string)$activeCategory['slug'];
+}
+$pagerBase = recipeListingPath($listingParams);
+$pagerBase .= str_contains($pagerBase, '?') ? '&' : '?';
+if ($page > 1) {
+    $listingParams['strana'] = $page;
+}
+$canonical = recipeListingPath($listingParams);
 
 $filterSummary = [];
 if ($query !== '') {
@@ -202,21 +188,22 @@ $title = $activeCategory !== null && trim((string)$activeCategory['meta_title'])
 $description = $activeCategory !== null && trim((string)$activeCategory['meta_description']) !== ''
     ? (string)$activeCategory['meta_description']
     : ($intro !== '' ? normalizePlainText($intro) : 'Veřejný katalog receptů.');
-$pagerBase = $buildUrl(['strana' => null]);
-$pagerBase .= str_contains($pagerBase, '?') ? '&' : '?';
-$canonical = $buildUrl(['strana' => $page > 1 ? $page : null]);
 
 renderPublicPage([
     'title' => $title . ' - ' . $siteName,
     'meta' => [
         'title' => $title . ' - ' . $siteName,
         'description' => $description,
-        'url' => siteUrl(str_replace(BASE_URL, '', $canonical)),
+        'url' => siteUrl(substr($canonical, strlen(BASE_URL))),
         'type' => 'website',
     ],
     'view' => 'modules/recipes-index',
     'view_data' => [
         'recipes' => $recipes,
+        'listingParams' => $listingParams,
+        'hasCookbook' => $activeCategory !== null
+            ? (int)$activeCategory['public_count'] > 0
+            : array_sum(array_column($categories, 'public_count')) > 0,
         'categories' => $categories,
         'activeCategory' => $activeCategory,
         'query' => $query,

@@ -16567,6 +16567,56 @@ try {
         $recipeIssues[] = 'session nákupní seznam neuložil veřejný recept, nepřepočítal množství nebo nemá no-store';
     }
 
+    foreach ([
+        ['update', $recipeId, 'Počet porcí se nezměnil.'],
+        ['clear', $recipeId, 'nejprve zaškrtněte potvrzení'],
+        ['remove', $recipeInactiveId, 'není v seznamu'],
+    ] as [$shoppingAction, $shoppingId, $shoppingError]) {
+        $shoppingRejected = postUrl($baseUrl . recipeShoppingPublicPath(), [
+            'csrf_token' => extractHiddenInputValue($recipeShoppingPage['body'], 'csrf_token'),
+            'action' => $shoppingAction,
+            'recipe_id' => (string)$shoppingId,
+            'servings' => '101',
+        ], $recipePublicSession['cookie'], 0);
+        $recipeShoppingPage = fetchUrl($baseUrl . recipeShoppingPublicPath(), $recipePublicSession['cookie'], 0);
+        $shoppingHtml = $recipeShoppingPage['body'];
+        if (httpIntegrationStatusCode($shoppingRejected) !== 302
+            || !str_contains($shoppingHtml, '375 g')
+            || !str_contains($shoppingHtml, 'id="recipe-shopping-error"')
+            || !str_contains($shoppingHtml, $shoppingError)
+            || ($shoppingAction !== 'remove' && !str_contains($shoppingHtml, 'aria-invalid="true"'))
+            || ($shoppingAction === 'update' && !str_contains($shoppingHtml, 'shopping-servings-help-' . $recipeId . ' recipe-shopping-error'))) {
+            $recipeIssues[] = 'nákupní seznam po neplatné akci nezachoval množství nebo neoznámil chybu: ' . $shoppingAction;
+        }
+    }
+    $shoppingReload = fetchUrl($baseUrl . recipeShoppingPublicPath() . '?msg=added', $recipePublicSession['cookie'], 0);
+    if (str_contains($shoppingReload['body'], 'Recept byl přidán do nákupního seznamu.')
+        || str_contains($shoppingReload['body'], 'id="recipe-shopping-error"')) {
+        $recipeIssues[] = 'nákupní seznam opakuje nebo přebírá zprávu z URL';
+    }
+    $recipeContext = ['q' => $recipeIngredientNeedle, 'category_slug' => $recipeCategorySlug];
+    $recipeFromList = appendUrlQuery(recipePublicPath($recipeSlug), $recipeContext);
+    $filteredRecipes = fetchUrl($baseUrl . recipeListingPath($recipeContext), '', 0);
+    $filteredRecipe = fetchUrl($baseUrl . $recipeFromList . '&porce=6', '', 0);
+    if (!str_contains($filteredRecipes['body'], 'href="' . h($recipeFromList) . '"')
+        || !str_contains($filteredRecipe['body'], 'href="' . h(recipeListingPath($recipeContext)) . '"')
+        || !str_contains($filteredRecipe['body'], '375 g')
+        || !str_contains($filteredRecipe['body'], 'name="category_slug"')) {
+        $recipeIssues[] = 'přepočet porcí nebo odkazy mezi katalogem a detailem ztratily filtr';
+    }
+    $recipeHidden = fetchUrl($baseUrl . BASE_URL . '/admin/recipes.php?status=hidden&q=' . $recipeToken, $adminSession['cookie'], 0);
+    if (!str_contains($recipeHidden['body'], 'HTTP Recept neaktivní kategorie ' . $recipeToken)
+        || !str_contains($recipeHidden['body'], 'Skryto: neaktivní')
+        || str_contains($recipeHidden['body'], 'href="' . recipePublicPath($recipeInactiveSlug) . '"')) {
+        $recipeIssues[] = 'administrace nesprávně rozlišuje viditelnost receptu ve vypnuté kategorii';
+    }
+    foreach (['recipe_action', 'recipe_clone', 'recipe_save'] as $recipeHandler) {
+        $recipeGet = fetchUrl($baseUrl . BASE_URL . '/admin/' . $recipeHandler . '.php', $adminSession['cookie'], 0);
+        if (httpIntegrationStatusCode($recipeGet) !== 405) {
+            $recipeIssues[] = 'GET pro zápis receptu nevrací 405: ' . $recipeHandler;
+        }
+    }
+
     foreach ([$recipeDraftSlug, $recipeFutureSlug, $recipeInactiveSlug] as $hiddenRecipeSlug) {
         $hiddenRecipeResponse = fetchUrl(
             $baseUrl . BASE_URL . '/recipes/' . rawurlencode($hiddenRecipeSlug),
@@ -16578,6 +16628,13 @@ try {
         }
     }
 
+    $recipeNewForm = fetchUrl($baseUrl . BASE_URL . '/admin/recipe_form.php', $adminSession['cookie'], 0);
+    if (!str_contains($recipeNewForm['body'], 'for="publish_at"')
+        || !str_contains($recipeNewForm['body'], 'id="publish_at"')
+        || !str_contains($recipeNewForm['body'], 'id="recipe-publish-help"')
+        || !str_contains($recipeNewForm['body'], 'Koncept zůstane neveřejný.')) {
+        $recipeIssues[] = 'nový koncept nenabízí přístupné nastavení termínu';
+    }
     $recipeAdminFormResponse = fetchUrl(
         $baseUrl . BASE_URL . '/admin/recipe_form.php?id=' . $recipeId,
         $adminSession['cookie'],
