@@ -188,6 +188,8 @@ Process evidence, 2026-07-10: a retrospective found that earlier podcast expansi
 
 ## Doplnění důkazů 2026-12-22: Kontakt
 
+RC2-294 až RC2-303: [Znalostní báze](modules/faq.md). Výchozí šablona odlišuje cíle odkazů a propojuje chybové zprávy s poli. Správa požaduje nové potvrzení změněných vazeb. Dílčí důkaz z automatických testů, bez změny celkového hodnocení nebo hodnocení autorského HTML.
+
 RC2-284 až RC2-293: [Ke stažení](modules/downloads.md). Výchozí šablona doplňuje do odkazů číslo verze, editor váže chybu na výběr a mazání vyžaduje čerstvou kontrolu dopadu. Automatické důkazy nezahrnují poslech s NVDA ani posouzení stažených dokumentů, celkový stav se nemění.
 
 RC2-274 až RC2-283: [Podcasty](modules/podcasts.md). Popisky odkazů, cíl přepisu, potvrzení dopadu a návrat k výběru pokrývá kontrola HTML a chování serveru. Poslech NVDA, reflow a kvalitu přepisů je třeba ověřit ručně. Beze změny celkového hodnocení.

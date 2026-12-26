@@ -12,7 +12,7 @@ $clearUrl = (string)($clearUrl ?? (BASE_URL . '/faq/index.php'));
 $detailQuery = is_array($detailQuery ?? null) ? $detailQuery : [];
 $categoryRootUrl = (string)($categoryRootUrl ?? (BASE_URL . '/faq/index.php'));
 $buildFaqIndexUrl = is_callable($buildFaqIndexUrl ?? null) ? $buildFaqIndexUrl : static fn(array $params = []): string => BASE_URL . '/faq/index.php';
-$renderCatNav = static function (array $tree, int $parentId, int $depth, ?int $activeCatId, callable $self) use ($buildFaqIndexUrl): string {
+$renderCatNav = static function (array $tree, int $parentId, int $depth, ?int $activeCatId, callable $self) use ($buildFaqIndexUrl, $categoryLabels): string {
     if (empty($tree[$parentId])) {
         return '';
     }
@@ -27,7 +27,7 @@ $renderCatNav = static function (array $tree, int $parentId, int $depth, ?int $a
             'strana' => null,
         ])) . '"'
               . ($isActive ? ' aria-current="page"' : '') . '>'
-              . h((string)$cat['name']) . '</a>';
+              . h($categoryLabels[$cid]) . '</a>';
         if ($hasChildren) {
             $out .= $self($tree, $cid, $depth + 1, $activeCatId, $self);
         }
@@ -105,7 +105,7 @@ $renderCatNav = static function (array $tree, int $parentId, int $depth, ?int $a
               <?php foreach ($categories as $category): ?>
                 <?php $categoryId = (int)($category['id'] ?? 0); ?>
                 <option value="<?= $categoryId ?>" <?= $filterCatId !== null && (int)$filterCatId === $categoryId ? 'selected' : '' ?>>
-                  <?= h((string)($category['name'] ?? '')) ?>
+                  <?= h($categoryLabels[$categoryId]) ?>
                 </option>
               <?php endforeach; ?>
             </select>
@@ -174,7 +174,7 @@ $renderCatNav = static function (array $tree, int $parentId, int $depth, ?int $a
             <?php if ($displayMode === 'inline'): ?>
               <div class="stack-sections stack-sections--tight">
                 <?php foreach ($items as $faq): ?>
-                  <details class="toggle-card">
+                  <details class="toggle-card" open>
                     <summary><?= h((string)$faq['question']) ?></summary>
                     <div class="toggle-card__content">
                       <?php if ($faq['excerpt'] !== ''): ?>
@@ -184,7 +184,7 @@ $renderCatNav = static function (array $tree, int $parentId, int $depth, ?int $a
                         <?= renderContent((string)$faq['answer']) ?>
                       </div>
                       <div class="article-actions">
-                        <a class="button-secondary" href="<?= h(faqPublicPath($faq, $detailQuery)) ?>">Otevřít samostatný detail</a>
+                        <a class="button-secondary" href="<?= h(faqPublicPath($faq, $detailQuery)) ?>">Otevřít samostatný detail<span class="sr-only">: <?= h((string)$faq['question']) ?></span></a>
                       </div>
                     </div>
                   </details>
@@ -208,7 +208,7 @@ $renderCatNav = static function (array $tree, int $parentId, int $depth, ?int $a
                       <?php endif; ?>
 
                       <div class="card__actions">
-                        <a class="section-link" href="<?= h(faqPublicPath($faq, $detailQuery)) ?>">Zobrazit odpověď <span aria-hidden="true">→</span></a>
+                        <a class="section-link" href="<?= h(faqPublicPath($faq, $detailQuery)) ?>">Zobrazit odpověď<span class="sr-only">: <?= h((string)$faq['question']) ?></span> <span aria-hidden="true">→</span></a>
                       </div>
                     </div>
                   </article>

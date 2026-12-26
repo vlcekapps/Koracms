@@ -8,12 +8,14 @@ use PDO;
 use RuntimeException;
 use Throwable;
 
+require_once __DIR__ . '/test_sqlite.php';
+
 // Only transport/auth/session seams are replaced; handlers, SQL and file mutations run unchanged.
 final class EndpointExit extends RuntimeException
 {
 }
 
-final class FixtureDatabase extends PDO
+final class FixtureDatabase extends \KoraTestSqlite
 {
     public bool $failNextCommit = false;
 
@@ -366,8 +368,8 @@ try {
         PDO::ATTR_STRINGIFY_FETCHES => getenv('KORA_RC_STRINGIFY_FETCHES') === '1',
     ]);
     $GLOBALS['rcDb'] = $pdo;
-    $pdo->sqliteCreateFunction('NOW', static fn (): string => '2026-10-05 12:00:00');
-    $pdo->sqliteCreateFunction('CONCAT', static fn (mixed ...$values): string => implode('', $values));
+    $pdo->createFunction('NOW', static fn (): string => '2026-10-05 12:00:00');
+    $pdo->createFunction('CONCAT', static fn (mixed ...$values): string => implode('', $values));
     $pdo->exec("CREATE TABLE cms_downloads (
         id INTEGER PRIMARY KEY, title TEXT DEFAULT '', slug TEXT UNIQUE, download_type TEXT DEFAULT 'document',
         dl_category_id INTEGER, excerpt TEXT DEFAULT '', description TEXT DEFAULT '', image_file TEXT DEFAULT '',

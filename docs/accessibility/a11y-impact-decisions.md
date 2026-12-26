@@ -14,6 +14,14 @@ Záznam je povinný u nového nebo podstatně změněného formuláře, dialogu,
 
 ## Rozhodnutí
 
+### 2026-12-26: Galerie a izolované testy
+
+- Datum a rozsah: RC2-304 a RC2-305. Testovací SQLite a tvorba náhledů a WebP v `lib/gallery.php`.
+- Dotčená kritéria: `1.1.1`, `1.3.1`.
+- Rozhodnutí: končí pouze zastaralé uvolňování objektů GD, nemění se zdrojové soubory, alternativní texty, šablony ani ovládání. Testovací databáze není součástí webu. Bez změny stavu v matici.
+- Automatizovaný důkaz: `build/rc_media_security_selftest.php` ověřuje velikost náhledu, formát WebP a generování bez upozornění na zastaralé funkce. `build/rc_editor_publication_selftest.php` ověřuje redakční formuláře.
+- Ruční ověření nebo zbývající riziko: obsahovou správnost alternativního textu nadále ověřuje autor fotografie.
+
 ### 2026-12-12: Samostatné ověření formulářů a oprava chyb v Kontaktu
 
 - Datum a rozsah: RC2-110 až RC2-112. Deset veřejných formulářů s matematickou otázkou, souhrn Kontaktu a pole Formulářů se shodnými technickými názvy.

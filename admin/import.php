@@ -4,6 +4,7 @@ require_once dirname(__DIR__) . '/lib/blog_transfer.php';
 require_once dirname(__DIR__) . '/lib/event_transfer.php';
 require_once dirname(__DIR__) . '/lib/podcast_transfer.php';
 require_once dirname(__DIR__) . '/lib/download_transfer.php';
+require_once dirname(__DIR__) . '/lib/faq_transfer.php';
 requireCapability('import_export_manage', 'Přístup odepřen. Pro import a export dat nemáte potřebné oprávnění.');
 requireHttpMethods(['GET', 'HEAD', 'POST']);
 
@@ -1495,74 +1496,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         . (count($data['polls']) - $importedPolls) . '.';
                 }
 
-                // FAQ kategorie
-                if (!empty($data['faq_categories']) && is_array($data['faq_categories'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_faq_categories
-                         (id, name, slug, description, meta_title, meta_description, parent_id, sort_order, created_at, updated_at)
-                         VALUES (?,?,?,?,?,?,?,?,?,?)"
-                    );
-                    foreach ($data['faq_categories'] as $row) {
-                        $categoryName = trim((string)($row['name'] ?? ''));
-                        if ($categoryName === '') {
-                            $categoryName = 'Kategorie FAQ';
-                        }
-                        $categorySlug = uniqueFaqCategorySlug(
-                            $pdo,
-                            (string)($row['slug'] ?? $categoryName),
-                            isset($row['id']) ? (int)$row['id'] : null
-                        );
-                        $ins->execute([
-                            (int)$row['id'],
-                            $categoryName,
-                            $categorySlug,
-                            (string)($row['description'] ?? ''),
-                            trim((string)($row['meta_title'] ?? '')),
-                            trim((string)($row['meta_description'] ?? '')),
-                            !empty($row['parent_id']) ? (int)$row['parent_id'] : null,
-                            (int)($row['sort_order'] ?? 0),
-                            $row['created_at'] ?? date('Y-m-d H:i:s'),
-                            $row['updated_at'] ?? ($row['created_at'] ?? date('Y-m-d H:i:s')),
-                        ]);
-                    }
-                    $summary[] = 'FAQ kategorie importovány.';
-                }
-
-                // FAQ
-                if (!empty($data['faqs']) && is_array($data['faqs'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_faqs
-                         (id, question, slug, excerpt, answer, category_id, meta_title, meta_description, is_published, status, created_at, updated_at)
-                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)"
-                    );
-                    foreach ($data['faqs'] as $row) {
-                        $importQuestion = trim((string)($row['question'] ?? ''));
-                        if ($importQuestion === '') {
-                            $importQuestion = 'Otázka';
-                        }
-                        $importSlug = faqSlug((string)($row['slug'] ?? ''));
-                        if ($importSlug === '') {
-                            $importSlug = uniqueFaqSlug($pdo, $importQuestion);
-                        } else {
-                            $importSlug = uniqueFaqSlug($pdo, $importSlug, (int)$row['id']);
-                        }
-                        $ins->execute([
-                            (int)$row['id'],
-                            $importQuestion,
-                            $importSlug,
-                            $row['excerpt'] ?? '',
-                            $row['answer'] ?? '',
-                            ($row['category_id'] ?? null) ?: null,
-                            trim((string)($row['meta_title'] ?? '')),
-                            trim((string)($row['meta_description'] ?? '')),
-                            (int)($row['is_published'] ?? 1),
-                            $row['status'] ?? 'published',
-                            $row['created_at'] ?? date('Y-m-d H:i:s'),
-                            $row['updated_at'] ?? ($row['created_at'] ?? date('Y-m-d H:i:s')),
-                        ]);
-                    }
-                    $summary[] = 'FAQ importovány.';
-                }
+                array_push($summary, ...importFaqCatalog($pdo, $data));
 
                 // Kategorie úřední desky
                 $boardTransferTotal = 0;

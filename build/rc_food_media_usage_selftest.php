@@ -9,13 +9,15 @@ use PDOStatement;
 use RuntimeException;
 use Throwable;
 
+require_once __DIR__ . '/test_sqlite.php';
+
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
     exit;
 }
 
 /** Only schema introspection is adapted; production usage queries execute unchanged. */
-final class FixtureDatabase extends PDO
+final class FixtureDatabase extends \KoraTestSqlite
 {
     public function prepare(string $query, array $options = []): PDOStatement|false
     {
@@ -189,7 +191,7 @@ try {
         PDO::ATTR_STRINGIFY_FETCHES => getenv('KORA_RC_STRINGIFY_FETCHES') === '1',
     ]);
     $GLOBALS['foodMediaDb'] = $pdo;
-    $pdo->sqliteCreateFunction('CONCAT', static fn (mixed ...$values): string => implode('', $values));
+    $pdo->createFunction('CONCAT', static fn (mixed ...$values): string => implode('', $values));
     $pdo->exec('CREATE TABLE cms_media (id INTEGER PRIMARY KEY, filename TEXT, original_name TEXT, mime_type TEXT, visibility TEXT)');
     $pdo->exec('CREATE TABLE cms_food_cards (id INTEGER PRIMARY KEY, title TEXT, description TEXT, content TEXT, status TEXT, is_published INT, deleted_at TEXT)');
     $pdo->exec('CREATE TABLE cms_food_items (id INTEGER PRIMARY KEY, card_id INT, title TEXT, media_id INT, is_available INT)');

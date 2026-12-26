@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/test_sqlite.php';
+
 // Isolated production-function tests: no config, application DB, SMTP or cron
 // endpoint execution. PDO translates MySQL-only syntax for in-memory SQLite.
 date_default_timezone_set('Europe/Prague');
@@ -68,7 +70,7 @@ function rcModuleLoadFunctions(string $relativePath, array $names): void
     rcModuleSame($loaded, $names, 'Loaded production functions from ' . $relativePath);
 }
 
-class RcModuleStatePdo extends PDO
+class RcModuleStatePdo extends \KoraTestSqlite
 {
     public function __construct()
     {
@@ -77,12 +79,12 @@ class RcModuleStatePdo extends PDO
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_STRINGIFY_FETCHES => getenv('KORA_RC_STRINGIFY_FETCHES') === '1',
         ]);
-        $this->sqliteCreateFunction('NOW', static fn (): string => $GLOBALS['rcClock'], 0);
-        $this->sqliteCreateFunction('CURDATE', static fn (): string => substr($GLOBALS['rcClock'], 0, 10), 0);
-        $this->sqliteCreateFunction('TIMESTAMP', static fn (string $day, string $time): string => $day . ' ' . $time, 2);
-        $this->sqliteCreateFunction('GREATEST', static fn (int $first, int $second): int => max($first, $second), 2);
-        $this->sqliteCreateFunction('TRUNCATE', static fn (mixed $value, int $precision): int => (int)$value, 2);
-        $this->sqliteCreateFunction('TIMESTAMPDIFF', static function (string $unit, string $start, string $end): int {
+        $this->createFunction('NOW', static fn (): string => $GLOBALS['rcClock'], 0);
+        $this->createFunction('CURDATE', static fn (): string => substr($GLOBALS['rcClock'], 0, 10), 0);
+        $this->createFunction('TIMESTAMP', static fn (string $day, string $time): string => $day . ' ' . $time, 2);
+        $this->createFunction('GREATEST', static fn (int $first, int $second): int => max($first, $second), 2);
+        $this->createFunction('TRUNCATE', static fn (mixed $value, int $precision): int => (int)$value, 2);
+        $this->createFunction('TIMESTAMPDIFF', static function (string $unit, string $start, string $end): int {
             $timezone = new DateTimeZone('UTC');
             return (new DateTimeImmutable($end, $timezone))->getTimestamp()
                 - (new DateTimeImmutable($start, $timezone))->getTimestamp();

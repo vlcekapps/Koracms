@@ -1758,6 +1758,121 @@ function pollVoteSelectionLabel(int $count, bool $multiple): string
     return $count . ' výběrů';
 }
 
+/**
+ * @param array<string,mixed> $input
+ * @return array{q?:string,kat?:int,zobrazeni?:string,strana?:int}
+ */
+function faqListingContext(array $input): array
+{
+    $context = [];
+    $query = is_string($input['q'] ?? null) ? trim($input['q']) : '';
+    if ($query !== '') {
+        $context['q'] = $query;
+    }
+    foreach (['kat' => 1, 'strana' => 2] as $key => $minimum) {
+        $value = filter_var($input[$key] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => $minimum]]);
+        if ($value !== false) {
+            $context[$key] = $value;
+        }
+    }
+    if (($input['zobrazeni'] ?? null) === 'inline') {
+        $context['zobrazeni'] = 'inline';
+    }
+    return $context;
+}
+
+/**
+ * @param array<int,array<string,mixed>> $categories
+ * @return array<int,string>
+ */
+function faqCategoryLabels(array $categories): array
+{
+    $byId = [];
+    $labels = [];
+    foreach ($categories as $row) {
+        $id = (int)$row['id'];
+        $byId[$id] = $row;
+        $labels[$id] = (string)$row['name'];
+    }
+    $counts = array_count_values($labels);
+    foreach ($labels as $id => $label) {
+        if ($counts[$label] > 1) {
+            $labels[$id] = implode(' / ', array_column(faqCategoryBreadcrumbs($byId, $id), 'name'));
+        }
+    }
+    $counts = array_count_values($labels);
+    foreach ($labels as $id => $label) {
+        if ($counts[$label] > 1 || $label === 'Ostatní') {
+            $labels[$id] .= ' (' . ($byId[$id]['slug'] ?: $id) . ')';
+        }
+    }
+    return $labels;
+}
+
+/** @return array<int,array<string,mixed>> */
+function faqSitemapCategories(PDO $pdo): array
+{
+    $rows = $pdo->query(
+        "SELECT c.id, c.slug, c.parent_id, COALESCE(c.updated_at, c.created_at) AS category_updated,
+                MAX(COALESCE(f.updated_at, f.created_at)) AS last_faq
+         FROM cms_faq_categories c
+         LEFT JOIN cms_faqs f ON f.category_id = c.id AND " . faqPublicVisibilitySql('f') . "
+         GROUP BY c.id, c.slug, c.parent_id, c.updated_at, c.created_at
+         ORDER BY c.id"
+    )->fetchAll();
+    $byId = array_column($rows, null, 'id');
+    $visible = [];
+    foreach ($rows as $row) {
+        if ($row['last_faq'] === null) {
+            continue;
+        }
+        foreach (faqCategoryBreadcrumbs($byId, (int)$row['id']) as $ancestor) {
+            if ($ancestor['slug'] === '') {
+                continue;
+            }
+            $id = (int)$ancestor['id'];
+            $ancestor['sitemap_lastmod'] = max($ancestor['category_updated'], $row['last_faq'], $visible[$id]['sitemap_lastmod'] ?? '');
+            $visible[$id] = $ancestor;
+        }
+    }
+    return $visible;
+}
+
+/**
+ * @return array<int,array{children?:list<int>,questions?:array<int,bool>}>
+ */
+function faqCategoryImpacts(PDO $pdo, ?int $lockedId = null): array
+{
+    $impacts = [];
+    foreach (['cms_faq_categories' => 'parent_id', 'cms_faqs' => 'category_id'] as $table => $column) {
+        $columns = $column === 'parent_id' ? 'id, parent_id' : 'id, category_id, deleted_at';
+        $where = $lockedId === null ? 'IS NOT NULL ORDER BY id' : '= ? ORDER BY id FOR UPDATE';
+        $stmt = $pdo->prepare("SELECT {$columns} FROM {$table} WHERE {$column} {$where}");
+        $stmt->execute($lockedId === null ? [] : [$lockedId]);
+        foreach ($stmt as $row) {
+            $id = (int)$row[$column];
+            if ($column === 'parent_id') {
+                $impacts[$id]['children'][] = (int)$row['id'];
+            } else {
+                $impacts[$id]['questions'][(int)$row['id']] = $row['deleted_at'] !== null;
+            }
+        }
+    }
+    return $impacts;
+}
+
+/**
+ * @param array<string,mixed> $category
+ * @param array{children?:list<int>,questions?:array<int,bool>} $impact
+ */
+function faqCategoryReview(array $category, array $impact): string
+{
+    return hash('sha256', serialize([
+        (int)$category['id'], $category['name'], $category['slug'], (int)$category['parent_id'],
+        $impact['children'] ?? [], $impact['questions'] ?? [],
+    ]));
+}
+
 function faqSlug(string $value): string
 {
     return slugify(trim($value));

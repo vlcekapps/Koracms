@@ -8,6 +8,8 @@ use PDO;
 use RuntimeException;
 use Throwable;
 
+require_once __DIR__ . '/test_sqlite.php';
+
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
     exit;
@@ -251,12 +253,12 @@ function presentationLogFileDeleteFailure(string $type, string $path): void
 
 function fixture(bool $stringify): PDO
 {
-    $pdo = new PDO('sqlite::memory:', null, null, [
+    $pdo = new \KoraTestSqlite('sqlite::memory:', null, null, [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         PDO::ATTR_STRINGIFY_FETCHES => $stringify,
     ]);
-    $pdo->sqliteCreateFunction('NOW', static fn (): string => '2026-10-05 12:00:00');
+    $pdo->createFunction('NOW', static fn (): string => '2026-10-05 12:00:00');
     $pdo->exec("CREATE TABLE cms_redirects (old_path TEXT PRIMARY KEY);
         CREATE TABLE cms_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, slug TEXT UNIQUE, event_kind TEXT,

@@ -8,6 +8,8 @@ use PDO;
 use RuntimeException;
 use Throwable;
 
+require_once __DIR__ . '/test_sqlite.php';
+
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
     exit;
@@ -30,11 +32,11 @@ try {
         }
         eval('namespace ' . __NAMESPACE__ . '; ' . $match[0]);
     }
-    $pdo = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+    $pdo = new \KoraTestSqlite('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_STRINGIFY_FETCHES => getenv('KORA_RC_STRINGIFY_FETCHES') === '1']);
     $clock = '2026-10-19 00:30:00';
-    $pdo->sqliteCreateFunction('NOW', static fn (): string => $clock);
-    $pdo->sqliteCreateFunction('CURDATE', static fn (): string => substr($clock, 0, 10));
+    $pdo->createFunction('NOW', static fn (): string => $clock);
+    $pdo->createFunction('CURDATE', static fn (): string => substr($clock, 0, 10));
     $pdo->exec('CREATE TABLE board (slug TEXT, status TEXT, is_published INT, deleted_at TEXT, posted_date TEXT, publish_at TEXT, unpublish_at TEXT)');
     $public = ['slug' => 'owned', 'status' => 'published', 'is_published' => 1, 'deleted_at' => null,
         'posted_date' => '2026-10-19', 'publish_at' => '2026-10-19 00:15:00', 'unpublish_at' => '2026-10-19 01:00:00'];

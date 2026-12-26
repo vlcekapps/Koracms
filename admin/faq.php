@@ -17,10 +17,11 @@ if (!in_array($feedbackFilter, ['all', 'needs'], true)) {
 }
 
 $faqCategories = $pdo->query(
-    "SELECT id, name, parent_id, sort_order
+    "SELECT id, name, slug, parent_id, sort_order
      FROM cms_faq_categories
      ORDER BY sort_order, name"
 )->fetchAll();
+$categoryLabels = faqCategoryLabels($faqCategories);
 
 $whereParts = ['f.deleted_at IS NULL'];
 $params = [];
@@ -55,7 +56,7 @@ $whereSql = 'WHERE ' . implode(' AND ', $whereParts);
 $stmt = $pdo->prepare(
     "SELECT f.id, f.question, f.slug, f.excerpt, f.answer, f.is_published,
             COALESCE(f.status,'published') AS status, f.created_at, f.updated_at,
-            c.name AS category_name,
+            f.category_id,
             COALESCE(ff.helpful_count, 0) AS helpful_count,
             COALESCE(ff.not_helpful_count, 0) AS not_helpful_count
      FROM cms_faqs f
@@ -119,7 +120,7 @@ adminHeader('Znalostní báze');
       <option value="">Všechny kategorie</option>
       <?php foreach ($faqCategories as $category): ?>
         <option value="<?= (int)$category['id'] ?>"<?= $categoryFilter !== null && $categoryFilter === (int)$category['id'] ? ' selected' : '' ?>>
-          <?= h((string)$category['name']) ?>
+          <?= h($categoryLabels[(int)$category['id']]) ?>
         </option>
       <?php endforeach; ?>
     </select>
@@ -171,7 +172,7 @@ adminHeader('Znalostní báze');
             <br><small class="table-meta"><?= h((string)$faq['excerpt']) ?></small>
           <?php endif; ?>
         </td>
-        <td><?= h((string)($faq['category_name'] ?: '–')) ?></td>
+        <td><?= h($categoryLabels[(int)$faq['category_id']] ?? '–') ?></td>
         <td>
           <?php
             $helpfulCount = (int)($faq['helpful_count'] ?? 0);
@@ -194,7 +195,7 @@ adminHeader('Znalostní báze');
         <td class="actions">
           <a href="faq_form.php?id=<?= (int)$faq['id'] ?>" class="btn">Upravit<span class="sr-only">: <?= h($faq['question']) ?></span></a>
           <?php if ($faq['is_publicly_visible']): ?>
-            <a href="<?= h(faqPublicPath($faq)) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
+            <a href="<?= h(faqPublicPath($faq)) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<span class="sr-only">: <?= h((string)$faq['question']) ?></span><?= newWindowLinkSrOnlySuffix() ?></a>
           <?php endif; ?>
           <?php if ($faq['status'] === 'pending' && $canApproveFaq): ?>
             <form action="approve.php" method="post">

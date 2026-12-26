@@ -13135,7 +13135,13 @@ if (!str_contains($faqSaveSource, 'faqRevisionSnapshot')) {
 if (!str_contains($faqFormSource, 'name="meta_title"') || !str_contains($faqFormSource, 'name="meta_description"')) {
     $faqSourceIssues[] = 'faq form is missing SEO fields';
 }
-if (!str_contains($faqIndexControllerSource, "trim((string)(\$_GET['q'] ?? ''))")) {
+if (!str_contains($faqIndexControllerSource, 'faqListingContext($_GET)')
+    || !str_contains($faqIndexControllerSource, 'faqCategoryDescendantIds(')
+    || !str_contains($faqIndexControllerSource, 'LIMIT ? OFFSET ?')
+    || !str_contains($sitemapSource, 'faqSitemapCategories($pdo)')
+    || !str_contains($presentationSource, 'function faqSitemapCategories(')
+    || !str_contains($presentationSource, 'LEFT JOIN cms_faqs f ON f.category_id = c.id AND " . faqPublicVisibilitySql(')
+    || !str_contains($presentationSource, 'faqCategoryBreadcrumbs($byId,')) {
     $faqSourceIssues[] = 'public faq index is missing search support';
 }
 if (!str_contains($faqIndexControllerSource, 'paginateArray(')) {
@@ -13144,7 +13150,7 @@ if (!str_contains($faqIndexControllerSource, 'paginateArray(')) {
 if (!str_contains($faqIndexControllerSource, 'faqStructuredData(')) {
     $faqSourceIssues[] = 'public faq index is missing FAQPage structured data';
 }
-if (!str_contains($faqIndexControllerSource, "(\$_GET['category_slug'] ?? '')")
+if (!str_contains($faqIndexControllerSource, "is_string(\$_GET['category_slug'] ?? null)")
     || !str_contains($faqIndexControllerSource, 'faqCategoryPath(')
     || !str_contains($faqIndexControllerSource, 'meta_description')) {
     $faqSourceIssues[] = 'public faq index is missing clean category URL or category SEO support';
@@ -13198,6 +13204,12 @@ if (!str_contains($faqItemSource, 'faqStructuredData(')) {
 }
 if (!str_contains($faqItemSource, '$relatedFaqs')) {
     $faqSourceIssues[] = 'faq detail is missing related questions support';
+}
+if (!str_contains($faqItemSource, 'FOR UPDATE')
+    || !str_contains($faqItemSource, 'faq_feedback_thanks')
+    || !str_contains($faqArticleViewSource, 'feedback_version')
+    || !str_contains($faqArticleViewSource, 'aria-invalid="true" aria-describedby="faq-feedback-error"')) {
+    $faqSourceIssues[] = 'FAQ feedback needs current answer checks, one-time confirmation and linked errors';
 }
 if (!str_contains($faqItemSource, 'cms_faq_feedback')
     || !str_contains($faqItemSource, 'verifyCsrf()')
@@ -18900,7 +18912,7 @@ foreach ([
 }
 foreach ([
     '$fieldErrorMessages = [];',
-    '$deleteConfirmError = trim((string)($_GET[\'delete_error\'] ?? \'\')) === \'confirm_required\';',
+    '$deleteConfirmError = ($_GET[\'delete_error\'] ?? \'\') === \'confirm_required\';',
     '$error = \'Kategorii FAQ nejde uložit bez názvu. U pole Název je konkrétní nápověda.\';',
     '$fieldErrorMessages[\'name\'] = \'Doplňte krátký název kategorie, například Účet a přihlášení.\';',
     '$error = \'Meta title kategorie FAQ je příliš dlouhý. U pole Meta title je konkrétní nápověda.\';',
@@ -18915,7 +18927,8 @@ foreach ([
     "adminRenderFieldError('slug', \$editId === null ? \$fieldErrors : [], [], \$fieldErrorMessages['slug'] ?? '');",
     "adminRenderFieldError('meta_title', \$editId === null ? \$fieldErrors : [], [], \$fieldErrorMessages['meta_title'] ?? '');",
     '$deleteConfirmField = \'confirm_faq_category_delete_\' . $categoryId;',
-    'Smazání odebere kategorii z <?= (int)$category[\'faq_count\'] ?> otázek',
+    'Počet otázek, které ztratí kategorii: <?= $questionCount ?>',
+    'faqCategoryReview($category, $impact)',
     'adminFieldAttributes($deleteConfirmField, $deleteErrorFields, [], [$deleteReviewId], $deleteFieldErrorId)',
     'adminRenderFieldError($deleteConfirmField, $deleteErrorFields, [], \'Před smazáním FAQ kategorie potvrďte',
 ] as $faqCategorySuggestionFragment) {
@@ -24499,7 +24512,7 @@ foreach ([
     'composer.json' => 'php build/rc_poll_mysql_selftest.php',
     'polls/index.php' => "'save' => 'Hlas se nepodařilo uložit.",
     'themes/default/views/modules/polls-index.php' => '$selectedOptionIds',
-    'faq/item.php' => "\$_SERVER['REQUEST_METHOD'] !== 'POST'",
+    'faq/item.php' => "if (\$slug === '' && !empty(\$faq['slug']) && \$method !== 'POST')",
 ] as $rc2File => $rc2Fragment) {
     if (!str_contains((string)file_get_contents(__DIR__ . '/../' . $rc2File), $rc2Fragment)) {
         $rc2ModuleIssues[] = $rc2File . ' is missing the follow-up RC2 protection.';
@@ -24999,7 +25012,9 @@ foreach ([
     'admin/faq_form.php' => ['id="faq-answer-label"', '<textarea id="answer"', 'quill.clipboard.convert(',
         "setAttribute('aria-labelledby', 'faq-answer-label')", "'aria-required', 'aria-invalid', 'aria-describedby'", 'disabled aria-describedby="form-error"'],
     'admin/faq_cats.php' => ['faqCategoryParentAllowed(', 'FOR UPDATE', 'faqCategoryPath($updatedCategory), 301, true)', "adminRenderFieldError('parent_id'"],
-    'admin/faq_cat_delete.php' => ['$pdo->beginTransaction()', 'FOR UPDATE', '$pdo->rollBack()', '$pdo->commit()'],
+    'admin/faq_cat_delete.php' => ['$pdo->beginTransaction()', 'FOR UPDATE', '$pdo->rollBack()', '$pdo->commit()', 'faqCategoryReview(', 'faqCategoryImpacts($pdo, $id)'],
+    'lib/faq_transfer.php' => ['importFaqCatalog(', 'jsonTransferRows(', 'cms_faq_feedback', 'deleted_at', 'sort_order'],
+    'admin/import.php' => ['importFaqCatalog('],
     'admin/faq.php' => ['confirm_faq_delete_', 'adminRenderFieldError($confirmField', 'value="draft"'],
     'admin/faq_delete.php' => ['verifyCsrf()', "requireHttpMethods(['POST'])", "['confirm_faq_delete_' . \$id]", "!== '1'", '$stmt->rowCount()'],
     'admin/trash.php' => ['DELETE FROM cms_faq_feedback WHERE faq_id = ?', 'deleteRedirectsTargetingPath($pdo, $path, true)'],

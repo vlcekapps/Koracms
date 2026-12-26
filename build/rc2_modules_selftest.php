@@ -7,6 +7,8 @@ namespace KoraRc2ModulesTest;
 use PDO;
 use RuntimeException;
 
+require_once __DIR__ . '/test_sqlite.php';
+
 // Execute production helpers, handlers and views against an isolated database.
 // No application bootstrap, persistent writes or outgoing mail are used.
 define('BASE_URL', '');
@@ -339,7 +341,7 @@ try {
     same($xpath->query('//input[@name="qty[item-1]" and @aria-invalid="true" and @value="120"]')->length, 1, 'Item preserves rejected quantity and field error');
     same($xpath->query('//input[@name="qty[variant-3]" and @aria-invalid="true" and @value="1.5"]')->length, 1, 'Variant preserves rejected quantity and field error');
 
-    $testDb = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+    $testDb = new \KoraTestSqlite('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_STRINGIFY_FETCHES => getenv('KORA_RC_STRINGIFY_FETCHES') === '1']);
     $testDb->exec('CREATE TABLE cms_polls (id INTEGER PRIMARY KEY, question TEXT, slug TEXT, description TEXT, vote_mode TEXT,
         max_choices INTEGER, results_visibility TEXT, status TEXT, start_date TEXT, end_date TEXT, meta_title TEXT, meta_description TEXT)');
@@ -347,7 +349,7 @@ try {
     $testDb->exec('CREATE TABLE cms_poll_options (id INTEGER PRIMARY KEY, poll_id INTEGER, option_text TEXT, sort_order INTEGER)');
     $testDb->exec("INSERT INTO cms_poll_options VALUES (10,1,'One',0),(11,1,'Two',1),(20,2,'Foreign',0)");
     $testDb->exec('ALTER TABLE cms_polls ADD deleted_at TEXT');
-    $testDb->sqliteCreateFunction('NOW', static fn (): string => date('Y-m-d H:i:s'));
+    $testDb->createFunction('NOW', static fn (): string => date('Y-m-d H:i:s'));
     $testDb->exec('CREATE TABLE cms_poll_votes (poll_id INTEGER, option_id INTEGER, ip_hash TEXT, vote_session_id INTEGER,
         UNIQUE(poll_id, option_id, ip_hash))');
     $testDb->exec('CREATE TABLE cms_poll_vote_sessions (id INTEGER PRIMARY KEY, poll_id INTEGER, voter_hash TEXT,
@@ -625,22 +627,22 @@ try {
     }
     loadFunction('lib/webhooks.php', 'formWebhookEventDefinitions');
     loadFunction('lib/webhooks.php', 'formWebhookEventList');
-    $testDb->sqliteCreateFunction('DATABASE', static fn (): string => 'fixture');
-    $testDb->sqliteCreateFunction('CONCAT', static fn (...$parts): string => implode('', $parts));
-    $testDb->sqliteCreateFunction('SHA2', static fn (string $key, int $bits): string => hash('sha256', $key));
-    $testDb->sqliteCreateFunction('GET_LOCK', static function (string $key, int $timeout): int {
+    $testDb->createFunction('DATABASE', static fn (): string => 'fixture');
+    $testDb->createFunction('CONCAT', static fn (...$parts): string => implode('', $parts));
+    $testDb->createFunction('SHA2', static fn (string $key, int $bits): string => hash('sha256', $key));
+    $testDb->createFunction('GET_LOCK', static function (string $key, int $timeout): int {
         if (isset($GLOBALS['issueLock'])) {
             return 0;
         }
         $GLOBALS['issueLock'] = $key;
         return 1;
     });
-    $testDb->sqliteCreateFunction('RELEASE_LOCK', static function (string $key): int {
+    $testDb->createFunction('RELEASE_LOCK', static function (string $key): int {
         same($GLOBALS['issueLock'], $key, 'Unlock only the acquired submission');
         unset($GLOBALS['issueLock']);
         return 1;
     });
-    $testDb->sqliteCreateFunction('NOW', static fn (): string => '2026-09-05 12:00:00');
+    $testDb->createFunction('NOW', static fn (): string => '2026-09-05 12:00:00');
     $testDb->exec('CREATE TABLE cms_forms (id INTEGER PRIMARY KEY, title TEXT, slug TEXT, webhook_enabled INTEGER, webhook_url TEXT, webhook_events TEXT)');
     $testDb->exec("INSERT INTO cms_forms VALUES (1, 'Issue test', 'issue-test', 1, 'https://example.test/secret', 'github_issue_created,github_issue_linked')");
     $issueForm = $testDb->query('SELECT * FROM cms_forms')->fetch();

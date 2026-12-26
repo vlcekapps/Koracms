@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/test_sqlite.php';
+
 // No config.php, db.php or application database: exercise the production SQL
 // against an isolated legacy schema, translating only MySQL date/index syntax.
 $projectRoot = dirname(__DIR__);
@@ -58,12 +60,12 @@ try {
         $addIndexSql
     ) ?? '';
 
-    $pdo = new PDO('sqlite::memory:', null, null, [
+    $pdo = new \KoraTestSqlite('sqlite::memory:', null, null, [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_STRINGIFY_FETCHES => getenv('KORA_RC_STRINGIFY_FETCHES') === '1',
     ]);
     $now = '2026-09-05 12:00:00';
-    $pdo->sqliteCreateFunction('NOW', static function () use (&$now): string {
+    $pdo->createFunction('NOW', static function () use (&$now): string {
         return $now;
     }, 0);
     $pdo->exec('CREATE TABLE cms_rate_limit (

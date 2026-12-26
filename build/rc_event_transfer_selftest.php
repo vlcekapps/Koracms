@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/test_sqlite.php';
+
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
     exit;
@@ -29,7 +31,7 @@ function checkTransfer(bool $ok, string $context): void
     }
 }
 
-final class EventTransferDatabase extends PDO
+final class EventTransferDatabase extends \KoraTestSqlite
 {
     public function __construct(bool $stringify)
     {
@@ -62,7 +64,7 @@ final class EventTransferDatabase extends PDO
 $export = (string)file_get_contents(dirname(__DIR__) . '/admin/export.php');
 foreach ([false, true] as $stringify) {
     $upgrade = new EventTransferDatabase($stringify);
-    $upgrade->sqliteCreateFunction('NOW', static fn (): string => '2026-01-01 10:00:00');
+    $upgrade->createFunction('NOW', static fn (): string => '2026-01-01 10:00:00');
     $upgrade->exec("INSERT INTO cms_events (id, event_kind) VALUES (1, 'workshop'), (2, 'general')");
     checkTransfer(migrateLegacyEventTypes($upgrade, true, true), 'Legacy upgrade skipped');
     checkTransfer((int)$upgrade->query('SELECT COUNT(event_type_id) FROM cms_events')->fetchColumn() === 2, 'Legacy types not attached');

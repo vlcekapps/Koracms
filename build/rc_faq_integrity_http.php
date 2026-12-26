@@ -79,6 +79,8 @@ function rcFaqIntegrityHttpChecks(PDO $pdo, string $baseUrl, array $adminSession
         $catFailure = $failWrite('INSERT ON cms_redirects', 'NEW.old_path = ' . $pdo->quote(faqCategoryPath($beforeCats[0])), static fn () => $post('faq_cats.php', $catFields));
         $check($catState() === $beforeCats && $dom($catFailure)->query('//*[@id="form-error" and @role="alert"]')->length === 1, 'FAQ category redirect failure not atomic');
 
+        $reviewField = 'faq_category_review_' . $root;
+        $firstReview = extractHiddenInputValue($get('faq_cats.php')['body'], $reviewField);
         $fields = ['question' => $prefix, 'answer' => 'Původní odpověď', 'slug' => $prefix, 'article_status' => 'draft', 'category_id' => $root, 'is_published' => '1'];
         $created = $post('faq_save.php', $fields);
         $id = (int)($rows('SELECT id FROM cms_faqs WHERE slug = ?', [$prefix])[0]['id'] ?? 0);
@@ -91,8 +93,17 @@ function rcFaqIntegrityHttpChecks(PDO $pdo, string $baseUrl, array $adminSession
         $approve = ['id' => $id, 'module' => 'faq', 'redirect' => BASE_URL . '/admin/faq.php'];
         $post('approve.php', $approve);
         $check($snapshot($id) === $before && str_contains($get('faq.php')['body'], 'Položka už nečeká'), 'Approval of non-pending FAQ changed content or lacked error');
+        $staleDelete = $post('faq_cat_delete.php', [
+            'id' => $root, 'confirm_faq_category_delete_' . $root => '1', $reviewField => $firstReview,
+        ]);
+        $check($firstReview !== '' && $catState() === $beforeCats && $snapshot($id) === $before
+            && responseHasLocationHeader($staleDelete['headers'], BASE_URL . '/admin/faq_cats.php?delete_error=changed', $baseUrl),
+            'FAQ stale category review accepted');
+        $reviewPage = $get('faq_cats.php?delete_error=changed');
+        $check($dom($reviewPage)->query('//*[@id="form-error" and @role="alert"]')->length === 1, 'FAQ stale review alert missing');
+        $freshReview = extractHiddenInputValue($reviewPage['body'], $reviewField);
         $categoryFailure = $failWrite('DELETE ON cms_faq_categories', "OLD.id = {$root}", static fn () => $post('faq_cat_delete.php', [
-            'id' => $root, 'confirm_faq_category_delete_' . $root => '1',
+            'id' => $root, 'confirm_faq_category_delete_' . $root => '1', $reviewField => $freshReview,
         ]));
         $check($catState() === $beforeCats && $snapshot($id) === $before
             && responseHasLocationHeader($categoryFailure['headers'], BASE_URL . '/admin/faq_cats.php?delete_error=failed', $baseUrl), 'FAQ delete failed to restore category relationships');
@@ -165,6 +176,30 @@ function rcFaqIntegrityHttpChecks(PDO $pdo, string $baseUrl, array $adminSession
         $check(!empty($trashed[0]['deleted_at']) && $trashed[1] !== [] && $trashed[2] !== [] && $trashed[3] !== [], 'Bulk FAQ trash lost dependencies');
         $post('trash.php', ['action' => 'purge', 'confirm_permanent_delete' => '1'] + $trash);
         $check($snapshot($id) === [[], [], [], []], 'FAQ purge left feedback, history or redirects');
+
+        $term = 'dotaz' . bin2hex(random_bytes(5));
+        $pdo->prepare('UPDATE cms_faq_categories SET name = ? WHERE id IN (?, ?)')->execute([$term, $root, $child]);
+        $insertFaq = $pdo->prepare("INSERT INTO cms_faqs (category_id, slug, question, excerpt, answer, status, is_published)
+            VALUES (?, ?, ?, '', 'Odpověď', 'published', 1)");
+        $insertFaq->execute([null, $prefix . '-elsewhere', $term]);
+        for ($i = 1; $i <= 13; $i++) {
+            $insertFaq->execute([$child, $prefix . '-' . $i, $prefix . ' otázka ' . $i]);
+        }
+        $index = $baseUrl . BASE_URL . '/faq/index.php?kat=' . $root . '&q=' . $term;
+        $public = $dom(fetchUrl($index . '&strana=2&zobrazeni=inline', '', 0));
+        $check($public->query('//details[@open and contains(@class,"toggle-card")]')->length === 1
+            && $public->query('//select[@id="faq-filter-category"]/option[normalize-space(.)="' . $term . ' / ' . $term . '"]')->length === 1,
+            'FAQ category search, second page or duplicate navigation labels lost');
+        $check($public->query('//a[contains(@href,"strana=2") and contains(.,"Přehled karet")]')->length === 1
+            && $public->query('//a[contains(.,"Otevřít samostatný detail") and contains(.,"' . $prefix . '")]')->length === 1,
+            'FAQ switch lost page or inline links have no question');
+        $literal = $dom(fetchUrl($baseUrl . BASE_URL . '/faq/index.php?kat=' . $root . '&q=%25', '', 0));
+        $check($literal->query('//main//a[contains(.,"Zobrazit odpověď")]')->length === 0, 'FAQ wildcard not literal');
+        $visible = faqSitemapCategories($pdo);
+        $check(isset($visible[$root], $visible[$child]), 'FAQ parent category missing from sitemap');
+        $pdo->prepare("UPDATE cms_faqs SET status = 'pending' WHERE category_id = ?")->execute([$child]);
+        $visible = faqSitemapCategories($pdo);
+        $check(!isset($visible[$root]) && !isset($visible[$child]), 'FAQ hidden children leaked to sitemap');
     } catch (Throwable $exception) {
         $issues[] = $exception->getMessage();
     } finally {

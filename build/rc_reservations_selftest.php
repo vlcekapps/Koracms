@@ -3,6 +3,8 @@
 // Standalone: no application bootstrap, network, mail or configured database connection.
 require_once __DIR__ . '/../lib/reservation_booking_validation.php';
 
+require_once __DIR__ . '/test_sqlite.php';
+
 date_default_timezone_set('Europe/Prague');
 $checks = 0;
 function rcReservationCheck(bool $condition, string $message): void
@@ -102,7 +104,7 @@ if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
 
 // SQLite executes the production queries in memory. Only MySQL lock syntax is adapted;
 // the lock order/transaction contract is checked here, not InnoDB contention behavior.
-final class RcReservationFixturePdo extends PDO
+final class RcReservationFixturePdo extends \KoraTestSqlite
 {
     /** @var list<string> */
     public array $lockingReads = [];
@@ -114,7 +116,7 @@ final class RcReservationFixturePdo extends PDO
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_STRINGIFY_FETCHES => getenv('KORA_RC_STRINGIFY_FETCHES') === '1',
         ]);
-        $this->sqliteCreateFunction('NOW', static fn (): string => date('Y-m-d H:i:s'), 0);
+        $this->createFunction('NOW', static fn (): string => date('Y-m-d H:i:s'), 0);
     }
 
     public function beginTransaction(): bool

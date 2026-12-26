@@ -223,6 +223,8 @@ RC2-167 (2.4.1, 2.4.3, 2.4.7): ve výchozí šabloně, administraci, přihláše
 
 RC2-273: [Odpojení typu události](modules/events.md), 3.3.2, 3.3.4 a 4.1.2. Uložení a opětovné vykreslení prázdné volby pokrývají automatické testy; poslech při změně výběru je v ručním protokolu.
 
+RC2-294 až RC2-303: [Znalostní báze](modules/faq.md), 1.3.1, 2.4.4, 2.4.6, 3.3.1 až 3.3.4, 4.1.2 a 4.1.3. Regrese vazeb na chyby, rozlišení cílů, zachování hodnot a kontroly před odstraněním. Poslech a zvětšení zbývají ručně.
+
 RC2-284 až RC2-293: [Ke stažení](modules/downloads.md), 1.3.1, 2.4.4, 3.3.1 až 3.3.4 a 4.1.2: HTTP kontroluje cíle a rozlišení odkazů i opakované potvrzení, izolovaný editor kontroluje vazby chyb. Klávesnice, čtečka a přeformátování zůstávají ruční.
 
 RC2-274 až RC2-283: [Podcasty](modules/podcasts.md), 1.2.1, 1.3.1, 2.4.3, 2.4.4, 2.4.6, 3.3.1, 3.3.4, 4.1.2. Dílčí důkazy pro navigaci k přepisu, návrat do výpisů, potvrzení a vratnost přesunu do koše. Úplnost přepisu je odpovědností autora.

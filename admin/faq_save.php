@@ -85,7 +85,7 @@ try {
         $status = $oldData['status'] ?? 'draft';
     }
     if (!currentUserHasCapability('content_approve_shared')) {
-        if ($status === 'published' && ($oldData['status'] ?? '') !== 'published') {
+        if ($status === 'published') {
             $status = 'pending';
         }
         $isPublished = min($isPublished, (int)($oldData['is_published'] ?? 0));
@@ -121,7 +121,7 @@ try {
 
 adminEditorFormFlashTake('faq', $wasNew ? null : $id);
 logAction($wasNew ? 'faq_add' : 'faq_edit', "id={$id} slug={$uniqueSlug} status={$status}");
-if ($wasNew && $status === 'pending') {
+if ($status === 'pending' && ($oldData['status'] ?? '') !== 'pending') {
     try {
         notifyPendingContent('Znalostní báze', $question, '/admin/faq.php');
     } catch (Throwable $exception) {

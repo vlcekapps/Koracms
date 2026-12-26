@@ -478,8 +478,6 @@ function gallery_make_thumb(string $src, string $dst, int $maxDim = 300): bool
         IMAGETYPE_WEBP => imagewebp($thumb, $dst, 85),
         default        => false,
     };
-    imagedestroy($image);
-    imagedestroy($thumb);
     return (bool)$ok;
 }
 
@@ -522,7 +520,6 @@ function generateWebp(string $srcPath, int $quality = 80): string
     }
 
     $ok = @imagewebp($image, $webpPath, $quality);
-    imagedestroy($image);
     return $ok ? $webpPath : '';
 }
 

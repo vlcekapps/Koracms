@@ -10,8 +10,10 @@ use PDOStatement;
 use RuntimeException;
 use Throwable;
 
+require_once __DIR__ . '/test_sqlite.php';
+
 /** Production helpers run from a private temporary tree, never against the CMS DB. */
-final class FixtureDatabase extends PDO
+final class FixtureDatabase extends \KoraTestSqlite
 {
     /** @param array<int,mixed> $options */
     public function prepare(string $query, array $options = []): PDOStatement|false
@@ -226,7 +228,6 @@ function imageBytes(string $format): string
         imagepng($image);
     }
     $bytes = (string)ob_get_clean();
-    imagedestroy($image);
     return $bytes;
 }
 
@@ -325,6 +326,20 @@ try {
     foreach (['uploads', 'gallery', 'media_library', 'presentation', 'content', 'webhooks'] as $library) {
         require $GLOBALS['rcRoot'] . '/lib/' . $library . '.php';
     }
+    $thumbnailSource = $GLOBALS['rcRoot'] . '/fixture.png';
+    $thumbnailPath = $GLOBALS['rcRoot'] . '/small.png';
+    writeFixture($thumbnailSource, imageBytes('png'));
+    set_error_handler(static function (int $level, string $message): bool {
+        throw new RuntimeException($message);
+    }, E_DEPRECATED);
+    try {
+        same(gallery_make_thumb($thumbnailSource, $thumbnailPath, 10), true, 'Gallery thumbnail generation');
+        same(getimagesize($thumbnailPath)[0], 10, 'Gallery thumbnail width');
+        $webpPath = generateWebp($thumbnailSource);
+        same(getimagesize($webpPath)[2], IMAGETYPE_WEBP, 'Gallery WebP generation');
+    } finally {
+        restore_error_handler();
+    }
     foreach (['safeDownloadName', 'safeDownloadAsciiFallback', 'storedFileContentDisposition', 'storedFileMimeType'] as $name) {
         eval($prefix . productionFunction($projectRoot . '/lib/filedownloads.php', $name));
     }
@@ -336,8 +351,8 @@ try {
         PDO::ATTR_STRINGIFY_FETCHES => getenv('KORA_RC_STRINGIFY_FETCHES') === '1',
     ]);
     $GLOBALS['rcDb'] = $pdo;
-    $pdo->sqliteCreateFunction('CONCAT', static fn (mixed ...$values): string => implode('', $values));
-    $pdo->sqliteCreateFunction('NOW', static fn (): string => '2026-09-05 12:00:00');
+    $pdo->createFunction('CONCAT', static fn (mixed ...$values): string => implode('', $values));
+    $pdo->createFunction('NOW', static fn (): string => '2026-09-05 12:00:00');
     $pdo->exec('CREATE TABLE cms_media (id INTEGER PRIMARY KEY, filename TEXT, original_name TEXT, mime_type TEXT, visibility TEXT, file_size INT)');
     $pdo->exec('CREATE TABLE cms_media_collections (id INT, name TEXT, slug TEXT, description TEXT, sort_order INT, default_visibility TEXT, default_credit TEXT, default_license_label TEXT, default_license_url TEXT, created_at TEXT, updated_at TEXT)');
     $pdo->exec('CREATE TABLE cms_pages (id INT, title TEXT, content TEXT)');

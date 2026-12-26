@@ -341,6 +341,8 @@ Měsíční akce připadne v kratším měsíci na jeho poslední den, v další
 
 Modul **Znalostní báze** umí veřejné hledání, filtrování podle kategorie, stránkování, přepínání `karty / rozbalené odpovědi`, per-FAQ SEO metadata, redirecty při změně slugu a `FAQPage` strukturovaná data pro vyhledávače. Kategorie FAQ mají vlastní landing stránky `/faq/kategorie/{slug}` s volitelným popisem a SEO poli; staré filtry `?kat=` zůstávají funkční. Detail otázky může od návštěvníků sbírat jednoduchou zpětnou vazbu `Pomohla vám tato odpověď?`, kterou správce vidí jen v administraci jako redakční signál.
 
+FAQ rozlišuje stejně pojmenované kategorie, vyhledává v celé vybrané větvi a zachovává kontext při přepnutí zobrazení. Export zahrnuje pořadí a stav Koše, nikoli hlasy a poznámky. Při přenosu starších dat zkontrolujte [koncepty a vazby kategorií](docs/admin-guide.md#znalostní-báze--faq-workflow).
+
 Modul **Novinky** nově drží stejný publikační model jako ostatní obsahové moduly: respektuje `unpublish_at`, podporuje veřejné fulltextové hledání, admin stránkování, redirecty po změně slugu, širší revize a volitelná SEO pole `meta title` a `meta description`.
 
 Veřejné profily autorů fungují jako obsahové huby. Na `/author/slug-autora` se zobrazuje medailonek autora a publikovaný obsah napříč zapnutými moduly Blogy a Novinky; návštěvník může přepínat `Vše`, `Články` a `Novinky`. Přehled `/authors/` ukazuje souhrn obsahu autora podle zapnutých modulů a novinky podporují filtr `news/index.php?autor=slug`.

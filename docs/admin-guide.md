@@ -1579,6 +1579,18 @@ JSON export/import přenáší konfiguraci rezervačních kategorií, zdrojů, o
 
 ## Znalostní báze – FAQ workflow
 
+### Hledání a hodnocení
+
+Kategorie zahrnuje i otázky v podkategoriích. Hledání prochází otázku, shrnutí, odpověď a název její kategorie. Znaky `%` a `_` se hledají doslova. Přepnutí na **Rozbalené odpovědi** zachová stránku výsledků. Z detailu i souvisejících otázek se můžete vrátit k výběru. Nadřazená kategorie s veřejnými otázkami jen v podkategoriích se také objeví v mapě webu.
+
+U hodnocení je povinná volba, nikoli poznámka. Při překročení limitu 1 000 znaků se poznámka nezkrátí potichu. Pokud se odpověď od otevření formuláře změnila, přečtěte ji před opětovným odesláním. Poděkování se ukáže jednou po úspěšném zápisu.
+
+### Schválení, kategorie a přenos
+
+Úpravou zveřejněné odpovědi bez práva schvalovat ji skryjete do dalšího schválení. Při shodě názvů kategorií sledujte i cestu nebo slug. Před smazáním kategorie ověřte počet přímo přiřazených otázek včetně Koše a počet přesouvaných podkategorií. Změní-li se mezitím vazby, zkontrolujte nový stav a potvrďte smazání znovu.
+
+JSON přenáší otázky včetně pořadí, stavu a Koše. Nepřenáší hodnocení návštěvníků. Pokud u publikované otázky ve starším souboru chybí `deleted_at`, nelze poznat, zda byla v Koši. Import ji proto uloží jako neveřejný koncept. V přehledu vyberte **Stav → Koncept**, zkontrolujte obsah a před zveřejněním i volbu **Zveřejnit na webu**. Import při konfliktu ID nepřepisuje místní záznamy ani k nim nepřipojuje cizí otázky. V souhrnu zkontrolujte počet přeskočených záznamů, zejména u neúplných nebo cyklických větví.
+
 ### Bezpečné úpravy a Koš
 
 Koncept najdete přes filtr **Stav → Koncept**. Zaškrtnutí „Zveřejnit na webu“ samo o sobě nepublikuje koncept. Je-li slug prázdný, vytvoří se z otázky. Při chybě zůstávají zadané hodnoty v editoru. Pokud někdo mezitím otázku odstranil, zkopírujte si rozepsanou odpověď z formuláře. Ukládání je v takovém případě vypnuté. Když se vizuální editor nenačte, odpověď lze upravit v textovém poli.
@@ -1605,7 +1617,7 @@ Při změně slugu se automaticky uloží redirect ze staré adresy na novou, ta
 - Revize ukládají nejen text otázky a odpovědi, ale i kategorii, SEO metadata a publikační stav.
 - FAQ export a import drží stejná pole jako aktuální editor, takže se metadata neztratí při migraci obsahu.
 - Kategorie FAQ se spravují samostatně: mají editovatelný slug, popis, `meta title`, `meta description` a veřejný odkaz `/faq/kategorie/{slug}`. Při změně slugu CMS uloží redirect ze staré URL.
-- Přehled FAQ umí filtr `Potřebuje doplnit`, který vychází ze zpětné vazby návštěvníků na detailu odpovědi.
+- Přehled FAQ umí filtr `Potřebuje doplnit`, který vychází ze zpětné vazby návštěvníků na detailu odpovědi. Editor ukáže až pět posledních neprázdných poznámek zvlášť pro každou volbu. Změna hlasu nahradí i původní poznámku.
 
 ### Veřejný výpis a detail
 

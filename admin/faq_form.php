@@ -10,7 +10,7 @@ $formValues = adminEditorFormFlashTake('faq', $id);
 $err = is_string($_GET['err'] ?? null) ? trim($_GET['err']) : '';
 $faq = null;
 $feedbackSummary = ['helpful' => 0, 'not_helpful' => 0];
-$negativeFeedbackNotes = [];
+$feedbackNotes = [];
 
 if ($id !== null) {
     $stmt = $pdo->prepare("SELECT * FROM cms_faqs WHERE id = ? AND deleted_at IS NULL");
@@ -42,15 +42,20 @@ if ($faq) {
         'not_helpful' => (int)($feedbackRow['not_helpful_count'] ?? 0),
     ];
 
-    $negativeFeedbackStmt = $pdo->prepare(
+    $notesStmt = $pdo->prepare(
         "SELECT note, created_at
          FROM cms_faq_feedback
-         WHERE faq_id = ? AND vote = 'not_helpful' AND TRIM(COALESCE(note, '')) <> ''
+         WHERE faq_id = ? AND vote = ? AND TRIM(COALESCE(note, '')) <> ''
          ORDER BY created_at DESC, id DESC
          LIMIT 5"
     );
-    $negativeFeedbackStmt->execute([$id]);
-    $negativeFeedbackNotes = $negativeFeedbackStmt->fetchAll();
+    foreach (['not_helpful' => 'Potřebuje doplnit', 'helpful' => 'Pomohlo'] as $vote => $label) {
+        $notesStmt->execute([$id, $vote]);
+        $notes = $notesStmt->fetchAll();
+        if ($notes !== []) {
+            $feedbackNotes[$label] = $notes;
+        }
+    }
 }
 
 $faq = $faq ?: [
@@ -66,7 +71,13 @@ $faq = $faq ?: [
 ];
 
 $faq = array_replace($faq, $formValues);
-$categories = $pdo->query("SELECT id, name FROM cms_faq_categories ORDER BY sort_order, name")->fetchAll();
+$categories = $pdo->query("SELECT id, name, slug, parent_id FROM cms_faq_categories ORDER BY sort_order, name")->fetchAll();
+$categoryLabels = faqCategoryLabels($categories);
+$canApprove = currentUserHasCapability('content_approve_shared');
+$approvalNotice = !$canApprove && $publicPath !== '';
+if (!$canApprove && ($faq['status'] ?? '') === 'published') {
+    $faq['status'] = 'pending';
+}
 $useWysiwyg = !$formUnavailable && getSetting('content_editor', 'html') === 'wysiwyg';
 $formError = match ($err) {
     'required' => 'FAQ položku nejde uložit bez otázky a odpovědi. Doplňte označená pole.',
@@ -105,18 +116,19 @@ adminHeader($id ? 'Upravit položku znalostní báze' : 'Nová položka znalostn
       Pomohlo: <?= (int)$feedbackSummary['helpful'] ?>,
       potřebuje doplnit: <?= (int)$feedbackSummary['not_helpful'] ?>.
     </p>
-    <?php if ($negativeFeedbackNotes !== []): ?>
-      <h3>Poslední poznámky</h3>
+    <?php foreach ($feedbackNotes as $label => $notes): ?>
+      <h3>Poslední poznámky: <?= h($label) ?></h3>
       <ul>
-        <?php foreach ($negativeFeedbackNotes as $feedbackNote): ?>
+        <?php foreach ($notes as $feedbackNote): ?>
           <li>
-            <time datetime="<?= h((string)$feedbackNote['created_at']) ?>"><?= h(formatCzechDate((string)$feedbackNote['created_at'])) ?></time>:
+            <time datetime="<?= h(str_replace(' ', 'T', (string)$feedbackNote['created_at'])) ?>"><?= h(formatCzechDate((string)$feedbackNote['created_at'])) ?></time>:
             <?= h((string)$feedbackNote['note']) ?>
           </li>
         <?php endforeach; ?>
       </ul>
-    <?php else: ?>
-      <p class="admin-description">Zatím tu nejsou žádné negativní poznámky.</p>
+    <?php endforeach; ?>
+    <?php if ($feedbackNotes === []): ?>
+      <p class="admin-description">Zatím tu nejsou žádné poznámky.</p>
     <?php endif; ?>
   </section>
 <?php endif; ?>
@@ -184,7 +196,7 @@ adminHeader($id ? 'Upravit položku znalostní báze' : 'Nová položka znalostn
       <option value="">– bez kategorie –</option>
       <?php foreach ($categories as $category): ?>
         <option value="<?= (int)$category['id'] ?>"<?= (string)($faq['category_id'] ?? '') === (string)$category['id'] ? ' selected' : '' ?>>
-          <?= h((string)$category['name']) ?>
+          <?= h($categoryLabels[(int)$category['id']]) ?>
         </option>
       <?php endforeach; ?>
     </select>
@@ -201,13 +213,16 @@ adminHeader($id ? 'Upravit položku znalostní báze' : 'Nová položka znalostn
 
     <div class="admin-field-row">
       <label for="article_status">Stav</label>
-      <select id="article_status" name="article_status">
+      <select id="article_status" name="article_status"<?= $approvalNotice ? ' aria-describedby="faq-approval-notice"' : '' ?>>
         <option value="draft"<?= ($faq['status'] ?? '') === 'draft' ? ' selected' : '' ?>>Koncept</option>
-        <?php if (currentUserHasCapability('content_approve_shared')): ?>
+        <?php if ($canApprove): ?>
           <option value="published"<?= ($faq['status'] ?? 'published') === 'published' ? ' selected' : '' ?>>Publikováno</option>
         <?php endif; ?>
         <option value="pending"<?= ($faq['status'] ?? '') === 'pending' ? ' selected' : '' ?>>Čeká na schválení</option>
       </select>
+      <?php if ($approvalNotice): ?>
+        <p id="faq-approval-notice" class="field-help">Uložením změn se tato otázka skryje z webu. Znovu ji může zveřejnit schvalovatel.</p>
+      <?php endif; ?>
     </div>
 
     <div class="button-row admin-fieldset-spaced">

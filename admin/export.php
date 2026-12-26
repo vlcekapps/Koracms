@@ -242,7 +242,7 @@ $tables = [
                         ORDER BY o.poll_id, o.sort_order, o.id",
     'faq_categories' => "SELECT id, name, slug, description, meta_title, meta_description, parent_id, sort_order, created_at, updated_at FROM cms_faq_categories",
     'faqs'          => "SELECT id, question, slug, excerpt, answer, category_id, meta_title, meta_description,
-                               is_published, status, created_at, updated_at FROM cms_faqs",
+                               sort_order, is_published, status, deleted_at, created_at, updated_at FROM cms_faqs",
     'board_categories' => "SELECT id, name, slug, description, meta_title, meta_description, sort_order, created_at, updated_at
                                FROM cms_board_categories",
     'board'         => "SELECT id, title, slug, board_type, excerpt, description, category_id, posted_date, removal_date,

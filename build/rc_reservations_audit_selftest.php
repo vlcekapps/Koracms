@@ -9,6 +9,8 @@ use PDOException;
 use PDOStatement;
 use RuntimeException;
 
+require_once __DIR__ . '/test_sqlite.php';
+
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
     exit;
@@ -205,7 +207,7 @@ function renderPublicPage(array $page): void
     echo runFile('themes/default/views/' . $page['view'] . '.php', $page['view_data']);
 }
 
-final class FixturePdo extends PDO
+final class FixturePdo extends \KoraTestSqlite
 {
     public array $lockingReads = [];
 
@@ -216,9 +218,9 @@ final class FixturePdo extends PDO
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_STRINGIFY_FETCHES => getenv('KORA_RC_STRINGIFY_FETCHES') === '1',
         ]);
-        $this->sqliteCreateFunction('NOW', static fn (): string => date('Y-m-d H:i:s'), 0);
-        $this->sqliteCreateFunction('CONCAT', static fn (...$parts): ?string => in_array(null, $parts, true) ? null : implode('', $parts));
-        $this->sqliteCreateFunction('CONCAT_WS', static fn ($separator, ...$parts): string => implode($separator, array_filter($parts, static fn ($part): bool => $part !== null)));
+        $this->createFunction('NOW', static fn (): string => date('Y-m-d H:i:s'), 0);
+        $this->createFunction('CONCAT', static fn (...$parts): ?string => in_array(null, $parts, true) ? null : implode('', $parts));
+        $this->createFunction('CONCAT_WS', static fn ($separator, ...$parts): string => implode($separator, array_filter($parts, static fn ($part): bool => $part !== null)));
     }
 
     public function beginTransaction(): bool

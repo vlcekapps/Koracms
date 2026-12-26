@@ -1,5 +1,25 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Galerie a kompatibilita testů, 2026-12-26
+
+- RC2-304: testy registrují SQLite funkce přes ovladač dostupný v daném PHP. Editor simuluje i CONCAT_WS na starších verzích SQLite.
+- RC2-305: tvorba náhledu a převod WebP nepoužívají zastaralé uvolnění GD obrázku. Regrese kontroluje skutečný výstup a odmítne upozornění na zastaralou funkci.
+
+## Znalostní báze, 2026-12-26
+
+- RC2-294: export a import zachovávají Koš a pořadí. U starých publikovaných otázek bez informace o smazání je nutná kontrola konceptů.
+- RC2-295: import sleduje nově založené větve od kořene, nepřebírá vazby podle shody s místním ID ani osiřelé hodnocení.
+- RC2-296: výběr kategorie, hledání v textu i názvech kategorií a stránkování probíhají v SQL před načtením obsahu. Shoda mimo větev nepotlačí místní výsledek.
+- RC2-297: stejně pojmenované kategorie v různých větvích mají odlišné popisky ve výpisu a formulářích.
+- RC2-298: rozbalený režim skutečně otevře odpovědi, přepnutí a odkaz na související detail neztratí stránku ani filtry.
+- RC2-299: mapa webu zahrnuje také rodiče veřejných podkategorií, nikoli větve jen s neveřejnými dotazy.
+- RC2-300: hodnocení vyznačí chybu přímo u voleb nebo poznámky, tiché zkrácení nahrazuje opravitelná chyba.
+- RC2-301: zpětná vazba kontroluje verzi a veřejnost odpovědi, potvrzení je jednorázové. Odeslání ani potvrzení nepřidá další přečtení. Editor zobrazuje i poznámky u kladných hlasů, odděleně od připomínek k doplnění.
+- RC2-302: úprava publikované odpovědi nepřebírá oprávnění schvalovatele. Editor upozorní na dopad.
+- RC2-303: smazání kontroluje aktuální kategorii, konkrétní vazby a Koš v transakci, nejen součty.
+
+Důkazy a zbývající ruční kontroly: [ACR pro FAQ](accessibility/modules/faq.md). Beze změny schématu, instalace nebo migrace.
+
 ## Ke stažení, 2026-12-26
 
 - RC2-284: JSON přenáší koš, staré publikované záznamy bez příznaku vyžadují kontrolu.

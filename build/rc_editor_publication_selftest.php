@@ -9,6 +9,8 @@ use PDO;
 use RuntimeException;
 use Throwable;
 
+require_once __DIR__ . '/test_sqlite.php';
+
 // Isolated production-code tests: no application bootstrap, credentials, sessions,
 // HTTP requests or persistent database/filesystem writes.
 define('BASE_URL', '');
@@ -189,6 +191,24 @@ function eventSlug(string $slug): string
 function faqSlug(string $slug): string
 {
     return $slug;
+}
+function uniqueFaqSlug(SaveDb $pdo, string $slug, ?int $id): string
+{
+    return $slug;
+}
+/** @param array<string,mixed> $faq */
+function faqPublicPath(array $faq): string
+{
+    return '/faq/' . $faq['slug'];
+}
+/**
+ * @param array<string,mixed> $faq
+ * @param array<int,string> $categories
+ * @return array<string,mixed>
+ */
+function faqRevisionSnapshot(array $faq, array $categories): array
+{
+    return $faq;
 }
 function podcastEpisodeSlug(string $slug): string
 {
@@ -484,6 +504,7 @@ final class SaveDb
             public function execute(array $params): bool
             {
                 if (str_starts_with($this->sql, 'UPDATE cms_podcast_shows')
+                    || str_starts_with($this->sql, 'UPDATE cms_faqs')
                     || str_starts_with($this->sql, 'UPDATE cms_podcasts') || str_starts_with($this->sql, 'INSERT INTO cms_podcasts')) {
                     $GLOBALS['trace'][] = 'update';
                     if ($this->db->fail) {
@@ -530,12 +551,13 @@ final class SaveDb
 
 function memoryDb(): PDO
 {
-    $pdo = new PDO('sqlite::memory:', null, null, [
+    $pdo = new \KoraTestSqlite('sqlite::memory:', null, null, [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_STRINGIFY_FETCHES => getenv('KORA_RC_STRINGIFY_FETCHES') === '1',
     ]);
-    $pdo->sqliteCreateFunction('NOW', static fn (): string => '2026-09-05 12:00:00', 0);
-    $pdo->sqliteCreateFunction('CONCAT', static fn (...$parts): string => implode('', $parts));
+    $pdo->createFunction('NOW', static fn (): string => '2026-09-05 12:00:00', 0);
+    $pdo->createFunction('CONCAT', static fn (...$parts): string => implode('', $parts));
+    $pdo->createFunction('CONCAT_WS', static fn ($separator, ...$parts): string => implode($separator, array_filter($parts, static fn ($part): bool => $part !== null)));
     $pdo->exec("CREATE TABLE cms_blogs (id INTEGER PRIMARY KEY, slug TEXT, name TEXT, description TEXT);
         INSERT INTO cms_blogs VALUES (1, 'blog', 'Blog', '');
         CREATE TABLE cms_pages (id INTEGER PRIMARY KEY, title TEXT, slug TEXT, blog_id INT, content TEXT,
@@ -551,8 +573,8 @@ function memoryDb(): PDO
             meta_title TEXT, meta_description TEXT, is_active INT);
         CREATE TABLE cms_places (id INT, name TEXT, slug TEXT, address TEXT, locality TEXT, latitude TEXT,
             longitude TEXT, status TEXT, is_published INT, deleted_at TEXT);
-        CREATE TABLE cms_faq_categories (id INT, name TEXT, sort_order INT);
-        INSERT INTO cms_faq_categories VALUES (8, 'Category', 1);
+        CREATE TABLE cms_faq_categories (id INT, name TEXT, sort_order INT, parent_id INT, slug TEXT);
+        INSERT INTO cms_faq_categories VALUES (8, 'Category', 1, NULL, 'category');
         CREATE TABLE cms_podcast_shows (id INT, slug TEXT, title TEXT, description TEXT, status TEXT,
             category TEXT, cover_image TEXT, deleted_at TEXT);
         INSERT INTO cms_podcast_shows VALUES (1, 'test', 'Test', '', 'draft', '', '', NULL);
@@ -634,7 +656,7 @@ try {
         loadFunction('admin/layout.php', $function);
     }
     loadFunction('lib/ui.php', 'validateDateTimeLocal');
-    foreach (['isValidArticlePreviewToken', 'newsPublicVisibilitySql', 'eventPublicVisibilitySql'] as $function) {
+    foreach (['isValidArticlePreviewToken', 'newsPublicVisibilitySql', 'eventPublicVisibilitySql', 'faqCategoryLabels', 'faqCategoryBreadcrumbs'] as $function) {
         loadFunction('lib/presentation.php', $function);
     }
     loadFunction('auth.php', 'sendNoStoreNoIndexHeaders');
@@ -788,6 +810,22 @@ try {
             if ($case === 'replacement' || $case === 'delete') {
                 same(array_search('commit', $trace, true) < array_search('delete:old.jpg', $trace, true), true, 'cover cleanup after commit');
             }
+        }
+    }
+    foreach (['published', 'pending'] as $previousStatus) {
+        $db = new SaveDb();
+        $GLOBALS['testDb'] = $db;
+        $GLOBALS['trace'] = [];
+        $db->existing['status'] = $previousStatus;
+        $db->existing['is_published'] = 1;
+        $_POST = ['id' => '1', 'question' => 'FAQ edit', 'answer' => 'Updated', 'slug' => 'old',
+            'article_status' => 'published', 'is_published' => '1'];
+        same(runFile('admin/faq_save.php')->kind, 'redirect', 'FAQ approval redirect');
+        same($db->saved[8] ?? null, 'pending', 'FAQ changes require approval');
+        $trace = operationTrace();
+        same(in_array('notify', $trace, true), $previousStatus === 'published', 'FAQ only notify on transition');
+        if ($previousStatus === 'published') {
+            same(array_search('commit', $trace, true) < array_search('notify', $trace, true), true, 'FAQ notify after commit');
         }
     }
     unset($GLOBALS['canApprove']);

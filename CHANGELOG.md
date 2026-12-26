@@ -13,6 +13,8 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- Galerie: vytváření náhledů a WebP nezapisuje do logu upozornění na zastaralou funkci `imagedestroy()` v PHP 8.5.
+- Znalostní báze: hledání zahrnuje i názvy kategorií a podřazené větve, přepnutí zobrazení zachová stránku. Hodnocení hlásí chyby u voleb a poznámky. Opraveno schvalování změn, kontrola vazeb při smazání kategorie i přenos otázek v Koši. Publikované otázky ze starého exportu bez údaje o smazání vyžadují nové schválení.
 - Ke stažení: návrat z detailu i série zachová filtry a stránku, odkazy pro čtečky rozlišují vydání. Editor ověří kategorii, sérii i schválení. Smazání vyžaduje aktuální kontrolu včetně koše. Migrace neobnovuje zrušené série a JSON import chrání koš, místní vazby a používané soubory.
 - Podcasty: JSON přenos zachová koš a nepřipojuje epizody, kapitoly, osoby, platformy ani používané soubory k nesouvisejícím místním záznamům. Starší exporty bez příznaku smazání vyžadují kontrolu před zveřejněním.
 - Knihovna médií rozpozná i soubory použité výhradně v přepisu podcastu a nenabízí je jako nepoužívané.

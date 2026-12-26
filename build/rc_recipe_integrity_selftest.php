@@ -7,6 +7,8 @@ namespace KoraRecipeIntegrityTest;
 use PDO;
 use RuntimeException;
 
+require_once __DIR__ . '/test_sqlite.php';
+
 // Execute real recipe handlers without application bootstrap, mail or persistent data.
 define('BASE_URL', '');
 $checks = 0;
@@ -118,7 +120,7 @@ function adminHeader(string $title): void
     throw new Response('render:' . $GLOBALS['renderedState']['error']);
 }
 
-final class FixturePdo extends PDO
+final class FixturePdo extends \KoraTestSqlite
 {
     public mixed $beforeBegin = null;
     public mixed $beforeUnprotectedUpdate = null;
@@ -130,7 +132,7 @@ final class FixturePdo extends PDO
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_STRINGIFY_FETCHES => getenv('KORA_RC_STRINGIFY_FETCHES') === '1',
         ]);
-        $this->sqliteCreateFunction('NOW', static fn (): string => '2026-10-03 12:00:00');
+        $this->createFunction('NOW', static fn (): string => '2026-10-03 12:00:00');
     }
     public function beginTransaction(): bool
     {

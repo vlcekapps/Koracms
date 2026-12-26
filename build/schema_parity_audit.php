@@ -1063,7 +1063,7 @@ schemaParityRequire(
 );
 schemaParityRequire(
     str_contains($sitemapSource, 'faqCategoryUrl(')
-    && str_contains($sitemapSource, 'cms_faq_categories c')
+    && str_contains($sitemapSource, 'faqSitemapCategories($pdo)')
     && str_contains($sitemapSource, "sitemapLogSectionError('faq_categories'"),
     'sitemap.php must keep public FAQ category landing URLs.',
     $issues

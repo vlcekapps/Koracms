@@ -217,6 +217,13 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 
 Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
 
+### Znalostní báze (RC2-294 až RC2-303)
+
+1. Pouze klávesnicí a s NVDA ve Firefoxu vyberte jednu ze dvou stejně nazvaných kategorií. Na druhé stránce výsledků přepněte režim, zavřete a znovu otevřete odpověď. V seznamu odkazů rozlište otázky. Vraťte se přes související detail.
+2. Odešlete poznámku bez hlasu. Ověřte zachování textu, čtení chyby u volby a jediné poděkování po opravě. Změňte odpověď ve druhém okně a ověřte požadavek na nové přečtení.
+3. Bez schvalovacího práva ověřte upozornění u stavu. Ve dvou oknech změňte přiřazení otázky a zkuste odstranit kategorii se starým potvrzením. Ověřte alert a nové nezaškrtnuté potvrzení.
+4. Zopakujte při 200 a 400 % a šířce 320 CSS px, sledujte fokus, zalamování názvů a dostupnost tlačítek.
+
 ### Ke stažení (RC2-284 až RC2-293)
 
 1. Při 200 a 400 % a šířce 320 CSS px vyfiltrujte klávesnicí katalog, otevřete druhou stránku, detail a sérii. Zkontrolujte viditelný fokus i návrat na stejnou stránku výsledků.

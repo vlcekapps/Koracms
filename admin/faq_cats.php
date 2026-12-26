@@ -9,7 +9,7 @@ $error = '';
 $fieldErrors = [];
 $fieldErrorMessages = [];
 $editId = inputInt('get', 'edit');
-$deleteConfirmError = trim((string)($_GET['delete_error'] ?? '')) === 'confirm_required';
+$deleteConfirmError = ($_GET['delete_error'] ?? '') === 'confirm_required';
 $deleteErrorId = inputInt('get', 'delete_error_id');
 $emptyForm = [
     'name' => '',
@@ -155,20 +155,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && $deleteConfirmError) {
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['delete_error'] ?? '') === 'failed') {
     $error = 'Kategorii se nepodařilo smazat. Zkontrolujte seznam a zkuste akci znovu.';
 }
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['delete_error'] ?? '') === 'changed') {
+    $error = 'Kategorie nebo její vazby se mezitím změnily. Zkontrolujte znovu dopad smazání a potvrďte ho.';
+}
 $createFormHasError = $error !== '' && $editId === null && $_SERVER['REQUEST_METHOD'] === 'POST';
 
-$categories = $pdo->query(
-    "SELECT c.id, c.name, c.slug, c.description, c.meta_title, c.meta_description,
-            c.sort_order, c.parent_id, c.updated_at,
-            COUNT(DISTINCT f.id) AS faq_count,
-            COUNT(DISTINCT child.id) AS child_count
-     FROM cms_faq_categories c
-     LEFT JOIN cms_faqs f ON f.category_id = c.id
-     LEFT JOIN cms_faq_categories child ON child.parent_id = c.id
-     GROUP BY c.id, c.name, c.slug, c.description, c.meta_title, c.meta_description,
-              c.sort_order, c.parent_id, c.updated_at
-     ORDER BY c.sort_order, c.name"
-)->fetchAll();
+$categories = $pdo->query('SELECT * FROM cms_faq_categories ORDER BY sort_order, name, id')->fetchAll();
+$categoryImpacts = faqCategoryImpacts($pdo);
+$categoryLabels = faqCategoryLabels($categories);
 
 $categoryTree = [];
 foreach ($categories as $cat) {
@@ -178,6 +172,7 @@ foreach ($categories as $cat) {
         }
     }
     $pid = $cat['parent_id'] !== null ? (int)$cat['parent_id'] : 0;
+    $cat['name'] = $categoryLabels[(int)$cat['id']];
     $categoryTree[$pid][] = $cat;
 }
 
@@ -265,6 +260,10 @@ adminHeader('Kategorie znalostní báze');
     <?php foreach ($categories as $category): ?>
       <?php
         $categoryId = (int)$category['id'];
+        $impact = $categoryImpacts[$categoryId] ?? [];
+        $questionCount = count($impact['questions'] ?? []);
+        $trashedCount = count(array_filter($impact['questions'] ?? []));
+        $categoryLabel = $categoryLabels[$categoryId];
         $deleteConfirmField = 'confirm_faq_category_delete_' . $categoryId;
         $deleteConfirmId = 'confirm-faq-category-delete-' . $categoryId;
         $deleteReviewId = 'faq-category-delete-review-' . $categoryId;
@@ -335,26 +334,29 @@ adminHeader('Kategorie znalostní báze');
           </td>
         <?php else: ?>
           <td>
-            <strong><?= h((string)$category['name']) ?></strong>
+            <strong><?= h($categoryLabel) ?></strong>
             <?php if (trim((string)($category['description'] ?? '')) !== ''): ?>
               <br><small><?= h(mb_strimwidth(normalizePlainText((string)$category['description']), 0, 120, '…', 'UTF-8')) ?></small>
             <?php endif; ?>
           </td>
           <td><code><?= h((string)$category['slug']) ?></code></td>
-          <td><?= (int)$category['faq_count'] ?></td>
-          <td><a href="<?= h(faqCategoryPath($category)) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a></td>
+          <td><?= $questionCount ?></td>
+          <td><a href="<?= h(faqCategoryPath($category)) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<span class="sr-only">: <?= h($categoryLabel) ?></span><?= newWindowLinkSrOnlySuffix() ?></a></td>
         <?php endif; ?>
         <td class="actions">
           <?php if ($editId !== $categoryId): ?>
-            <a href="faq_cats.php?edit=<?= $categoryId ?>" class="btn">Upravit</a>
+            <a href="faq_cats.php?edit=<?= $categoryId ?>" class="btn">Upravit<span class="sr-only">: <?= h($categoryLabel) ?></span></a>
           <?php endif; ?>
           <form action="faq_cat_delete.php" method="post" class="admin-inline-form" novalidate<?= $deleteHasError ? ' aria-describedby="form-error"' : '' ?>>
             <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
             <input type="hidden" name="id" value="<?= $categoryId ?>">
+            <input type="hidden" name="faq_category_review_<?= $categoryId ?>" value="<?= h(faqCategoryReview($category, $impact)) ?>">
             <fieldset class="admin-inline-fieldset">
-              <legend class="sr-only">Smazání FAQ kategorie <?= h((string)$category['name']) ?></legend>
+              <legend class="sr-only">Smazání FAQ kategorie <?= h($categoryLabel) ?></legend>
               <p id="<?= h($deleteReviewId) ?>" class="field-help field-help--flush">
-                Smazání odebere kategorii z <?= (int)$category['faq_count'] ?> otázek a <?= (int)$category['child_count'] ?> podkategorií přesune na kořen. Počet zahrnuje i otázky v Koši. Otázky i podkategorie zůstanou zachované bez této kategorie.
+                Počet otázek, které ztratí kategorii: <?= $questionCount ?> (v Koši: <?= $trashedCount ?>).
+                Počet podkategorií přesunutých do kořene: <?= count($impact['children'] ?? []) ?>.
+                Otázky i podkategorie zůstanou zachované bez této kategorie.
               </p>
               <label for="<?= h($deleteConfirmId) ?>" class="admin-checkbox-label">
                 <input
@@ -368,7 +370,7 @@ adminHeader('Kategorie znalostní báze');
               </label>
               <?php adminRenderFieldError($deleteConfirmField, $deleteErrorFields, [], 'Před smazáním FAQ kategorie potvrďte, že jste zkontrolovali dopad na otázky a podkategorie.', $deleteFieldErrorId); ?>
               <button type="submit" class="btn btn-danger"
-                      data-confirm="<?= h('Smazat kategorii? Otázky i podkategorie zůstanou zachované bez této kategorie.') ?>">Smazat</button>
+                      data-confirm="<?= h('Smazat kategorii? Otázky i podkategorie zůstanou zachované bez této kategorie.') ?>">Smazat<span class="sr-only">: <?= h($categoryLabel) ?></span></button>
             </fieldset>
           </form>
         </td>

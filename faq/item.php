@@ -8,20 +8,19 @@ if (!isModuleEnabled('faq')) {
     exit;
 }
 
+$method = requireHttpMethods(['GET', 'HEAD', 'POST']);
 $id = inputInt('get', 'id');
-$slug = faqSlug(trim($_GET['slug'] ?? ''));
+$slug = faqSlug(is_string($_GET['slug'] ?? null) ? trim($_GET['slug']) : '');
+$thanks = ($_GET['feedback'] ?? '') === 'thanks';
+if ($method === 'POST' || $thanks) {
+    sendNoStoreNoIndexHeaders();
+}
 if ($id === null && $slug === '') {
     header('Location: ' . BASE_URL . '/faq/index.php');
     exit;
 }
 
-$listingQuery = [];
-foreach (['q', 'kat', 'zobrazeni', 'strana'] as $queryKey) {
-    $queryValue = trim((string)($_GET[$queryKey] ?? ''));
-    if ($queryValue !== '') {
-        $listingQuery[$queryKey] = $queryValue;
-    }
-}
+$listingQuery = faqListingContext($_GET);
 
 $pdo = db_connect();
 
@@ -60,30 +59,35 @@ if (!$faq) {
     ]);
 }
 
+$feedbackVersion = hash('sha256', serialize([$faq['id'], $faq['question'], $faq['answer']]));
 $faq = hydrateFaqPresentation($faq);
-$feedbackSuccess = (string)($_GET['feedback'] ?? '') === 'thanks';
+$feedbackErrorField = '';
+$feedbackSuccess = $method === 'GET' && $thanks && ($_SESSION['faq_feedback_thanks'] ?? null) === (int)$faq['id'];
+if ($feedbackSuccess) {
+    unset($_SESSION['faq_feedback_thanks']);
+}
 $feedbackError = '';
 $feedbackVote = '';
 $feedbackNote = '';
 
 // Breadcrumbs pro kategorii
 $faqBreadcrumbs = [];
+$catsById = [];
 $faqCatId = (int)($faq['category_id'] ?? 0);
-if ($faqCatId > 0) {
+if ($faqCatId > 0 || isset($listingQuery['kat'])) {
     $allCats = $pdo->query("SELECT id, name, slug, parent_id FROM cms_faq_categories")->fetchAll();
-    $catsById = [];
     foreach ($allCats as $c) {
         $catsById[(int)$c['id']] = $c;
     }
     $faqBreadcrumbs = faqCategoryBreadcrumbs($catsById, $faqCatId);
 }
 
-if ($slug === '' && !empty($faq['slug']) && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+if ($slug === '' && !empty($faq['slug']) && $method !== 'POST') {
     header('Location: ' . faqPublicPath($faq, $listingQuery));
     exit;
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+if ($method === 'POST') {
     rateLimit('faq_feedback', 10, 60);
 
     if (honeypotTriggered()) {
@@ -92,30 +96,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     verifyCsrf();
-    $feedbackVote = trim((string)($_POST['vote'] ?? ''));
-    $feedbackNote = mb_substr(trim((string)($_POST['note'] ?? '')), 0, 1000);
-
+    $feedbackVote = is_string($_POST['vote'] ?? null) ? trim($_POST['vote']) : '';
+    $feedbackNote = is_string($_POST['note'] ?? null) ? trim($_POST['note']) : '';
     if (!in_array($feedbackVote, ['helpful', 'not_helpful'], true)) {
+        $feedbackErrorField = 'vote';
         $feedbackError = 'Vyberte prosím, zda vám odpověď pomohla.';
+    } elseif (!is_string($_POST['note'] ?? '') || mb_strlen($feedbackNote) > 1000) {
+        $feedbackErrorField = 'note';
+        $feedbackError = 'Poznámka může mít nejvýše 1 000 znaků.';
+    } elseif (($_POST['feedback_version'] ?? $feedbackVersion) !== $feedbackVersion) {
+        $feedbackError = 'Odpověď se změnila. Před odesláním hodnocení si ji prosím znovu přečtěte.';
     } else {
         $visitorHash = faqFeedbackVisitorHash((int)$faq['id']);
-        $pdo->prepare(
-            "INSERT INTO cms_faq_feedback (faq_id, vote, note, visitor_hash, created_at)
-             VALUES (?, ?, ?, ?, NOW())
-             ON DUPLICATE KEY UPDATE vote = VALUES(vote), note = VALUES(note), created_at = NOW()"
-        )->execute([
-            (int)$faq['id'],
-            $feedbackVote,
-            $feedbackNote,
-            $visitorHash,
-        ]);
-
-        header('Location: ' . faqPublicPath($faq, $listingQuery + ['feedback' => 'thanks']));
-        exit;
+        try {
+            $pdo->beginTransaction();
+            $check = $pdo->prepare('SELECT id, question, answer FROM cms_faqs WHERE id = ? AND '
+                . faqPublicVisibilitySql() . ' FOR UPDATE');
+            $check->execute([(int)$faq['id']]);
+            $current = $check->fetch(PDO::FETCH_NUM);
+            if (!$current || hash('sha256', serialize($current)) !== $feedbackVersion) {
+                $pdo->rollBack();
+                $feedbackError = 'Odpověď se mezitím změnila. Obnovte prosím stránku a zkontrolujte její obsah.';
+            } else {
+                $pdo->prepare(
+                    "INSERT INTO cms_faq_feedback (faq_id, vote, note, visitor_hash, created_at)
+                     VALUES (?, ?, ?, ?, NOW())
+                     ON DUPLICATE KEY UPDATE vote = VALUES(vote), note = VALUES(note), created_at = NOW()"
+                )->execute([(int)$faq['id'], $feedbackVote, $feedbackNote, $visitorHash]);
+                $pdo->commit();
+                $_SESSION['faq_feedback_thanks'] = (int)$faq['id'];
+                header('Location: ' . faqPublicPath($faq, $listingQuery + ['feedback' => 'thanks']));
+                exit;
+            }
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            koraLog('warning', 'FAQ feedback save failed', ['faq_id' => (int)$faq['id'], 'code' => $e->getCode()]);
+            $feedbackError = 'Hodnocení se nepodařilo uložit. Zkuste to prosím znovu.';
+        }
     }
 }
 
-if (!isset($_SESSION['cms_user_id'])) {
+if ($method === 'GET' && !$thanks && !isset($_SESSION['cms_user_id'])) {
     trackPageView('faq', (int)$faq['id']);
 }
 
@@ -155,11 +178,9 @@ $relatedFaqs = array_map(
 );
 
 $backUrl = BASE_URL . appendUrlQuery('/faq/index.php', $listingQuery);
-if ($listingQuery === [] && !empty($faq['category_id'])) {
-    $backUrl = faqCategoryPath([
-        'id' => (int)$faq['category_id'],
-        'slug' => (string)($faq['category_slug'] ?? ''),
-    ]);
+$returnCategoryId = $listingQuery['kat'] ?? ($listingQuery === [] ? $faqCatId : 0);
+if (isset($catsById[$returnCategoryId])) {
+    $backUrl = faqCategoryPath($catsById[$returnCategoryId], array_diff_key($listingQuery, ['kat' => true]));
 }
 $extraHeadHtml = faqStructuredData([$faq], faqPublicUrl($faq));
 
@@ -179,6 +200,8 @@ renderPublicPage([
         'backUrl' => $backUrl,
         'listingQuery' => $listingQuery,
         'feedbackSuccess' => $feedbackSuccess,
+        'feedbackErrorField' => $feedbackErrorField,
+        'feedbackVersion' => $feedbackVersion,
         'feedbackError' => $feedbackError,
         'feedbackVote' => $feedbackVote,
         'feedbackNote' => $feedbackNote,

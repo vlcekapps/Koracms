@@ -28,12 +28,17 @@ if (($_POST[$confirmFieldName] ?? '') !== '1') {
 $pdo = db_connect();
 try {
     $pdo->beginTransaction();
-    $categoryStmt = $pdo->prepare('SELECT id, slug FROM cms_faq_categories WHERE id = ? FOR UPDATE');
+    $categoryStmt = $pdo->prepare('SELECT id, name, slug, parent_id FROM cms_faq_categories WHERE id = ? FOR UPDATE');
     $categoryStmt->execute([$id]);
     $category = $categoryStmt->fetch();
     if (!$category) {
         $pdo->rollBack();
         $redirectToCategories(['delete_error' => 'failed']);
+    }
+    $impact = faqCategoryImpacts($pdo, $id)[$id] ?? [];
+    if (($_POST['faq_category_review_' . $id] ?? null) !== faqCategoryReview($category, $impact)) {
+        $pdo->rollBack();
+        $redirectToCategories(['delete_error' => 'changed']);
     }
     $questions = $pdo->prepare('UPDATE cms_faqs SET category_id = NULL WHERE category_id = ?');
     $questions->execute([$id]);

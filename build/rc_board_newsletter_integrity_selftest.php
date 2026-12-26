@@ -9,6 +9,8 @@ use PDOException;
 use RuntimeException;
 use Throwable;
 
+require_once __DIR__ . '/test_sqlite.php';
+
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
     exit;
@@ -22,7 +24,7 @@ $GLOBALS['checks'] = 0;
 final class Response extends RuntimeException
 {
 }
-final class FixturePdo extends PDO
+final class FixturePdo extends \KoraTestSqlite
 {
     public bool $failCommit = false;
     public function prepare(string $query, array $options = []): \PDOStatement|false
@@ -257,8 +259,8 @@ function fixture(): FixturePdo
     $pdo = new FixturePdo('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         PDO::ATTR_STRINGIFY_FETCHES => getenv('KORA_RC_STRINGIFY_FETCHES') === '1']);
-    $pdo->sqliteCreateFunction('NOW', static fn (): string => date('Y-m-d H:i:s'));
-    $pdo->sqliteCreateFunction('CURDATE', static fn (): string => date('Y-m-d'));
+    $pdo->createFunction('NOW', static fn (): string => date('Y-m-d H:i:s'));
+    $pdo->createFunction('CURDATE', static fn (): string => date('Y-m-d'));
     $pdo->exec("CREATE TABLE cms_board (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, slug TEXT NOT NULL UNIQUE,
         board_type TEXT DEFAULT 'document', excerpt TEXT DEFAULT '', description TEXT DEFAULT '', category_id INTEGER,
         posted_date TEXT NOT NULL, removal_date TEXT, image_file TEXT DEFAULT '', contact_name TEXT DEFAULT '',

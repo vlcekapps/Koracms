@@ -964,7 +964,7 @@ $downloadCategory = downloadCategoryUrl($category);
 $downloadSeries = downloadSeriesUrl($series);
 $downloadsTaxonomySql = 'FROM cms_dl_categories c INNER JOIN cms_download_series s ON s.id = 1';
 $faqCategory = faqCategoryUrl($category);
-$faqCategorySql = 'FROM cms_faq_categories c';
+$faqCategories = faqSitemapCategories($pdo);
 sitemapLogSectionError('faq_categories', $e);
 PHP,
         'feed.php' => <<<'PHP'

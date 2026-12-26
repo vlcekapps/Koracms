@@ -578,7 +578,6 @@ function httpIntegrationCreatePngFixtureFile(string $prefix, array &$createdTemp
     imagefilledellipse($image, (int)floor($width / 2), (int)floor($height / 2), max(6, (int)floor($width / 2)), max(6, (int)floor($height / 2)), $accent);
 
     $written = imagepng($image, $path);
-    imagedestroy($image);
 
     if ($written !== true) {
         @unlink($path);
@@ -16048,7 +16047,8 @@ try {
             || $faqCategoryDeleteCsrf === ''
             || !str_contains($faqCategoryDeletePage['body'], 'confirm_faq_category_delete_' . $deleteFaqCategoryId)
             || !str_contains($faqCategoryDeletePage['body'], 'faq-category-delete-review-' . $deleteFaqCategoryId)
-            || !str_contains($faqCategoryDeletePage['body'], 'Smazání odebere kategorii z 1 otázek a 1 podkategorií přesune na kořen.')) {
+            || !str_contains($faqCategoryDeletePage['body'], 'Počet otázek, které ztratí kategorii: 1')
+            || !str_contains($faqCategoryDeletePage['body'], 'Počet podkategorií přesunutých do kořene: 1.')) {
             $faqIssues[] = 'mazání FAQ kategorie nevykreslilo review text a checkbox';
         }
         $faqCategoryDeleteLogBefore = (int)$pdo->query("SELECT COUNT(*) FROM cms_log WHERE action = 'faq_cat_delete'")->fetchColumn();
@@ -16091,6 +16091,7 @@ try {
             'csrf_token' => $faqCategoryDeleteErrorCsrf,
             'id' => (string)$deleteFaqCategoryId,
             'confirm_faq_category_delete_' . $deleteFaqCategoryId => '1',
+            'faq_category_review_' . $deleteFaqCategoryId => extractHiddenInputValue($faqCategoryDeleteErrorPage['body'], 'faq_category_review_' . $deleteFaqCategoryId),
         ], $adminSession['cookie'], 0);
         $faqCategoryAfterConfirmedStmt = $pdo->prepare('SELECT COUNT(*) FROM cms_faq_categories WHERE id = ?');
         $faqCategoryAfterConfirmedStmt->execute([$deleteFaqCategoryId]);
@@ -16122,6 +16123,7 @@ try {
         $faqFeedbackResponse = postUrl(
             $baseUrl . $faqDetailPath,
             [
+                'feedback_version' => extractHiddenInputValue($faqDetailResponse['body'], 'feedback_version'),
                 'csrf_token' => $faqFeedbackCsrf,
                 'vote' => 'not_helpful',
                 'note' => 'Chybí mi jeden praktický příklad.',
@@ -16133,6 +16135,12 @@ try {
         if (httpIntegrationStatusCode($faqFeedbackResponse) !== 302
             || !responseHasLocationHeader($faqFeedbackResponse['headers'], $faqDetailPath . '?feedback=thanks', $baseUrl)) {
             $faqIssues[] = 'odeslání FAQ feedbacku nevrátilo bezpečný redirect na detail';
+        }
+        $faqThanks = fetchUrl($baseUrl . $faqDetailPath . '?feedback=thanks', $faqFeedbackSession['cookie'], 0);
+        $faqThanksReplay = fetchUrl($baseUrl . $faqDetailPath . '?feedback=thanks', $faqFeedbackSession['cookie'], 0);
+        if (!str_contains($faqThanks['body'], 'id="faq-feedback-success"')
+            || str_contains($faqThanksReplay['body'], 'id="faq-feedback-success"')) {
+            $faqIssues[] = 'FAQ potvrzení má být dostupné pouze jednou po úspěšném uložení';
         }
         $faqFeedbackCountStmt = $pdo->prepare("SELECT COUNT(*), MAX(vote) FROM cms_faq_feedback WHERE faq_id = ?");
         $faqFeedbackCountStmt->execute([$faqId]);
@@ -16157,7 +16165,7 @@ try {
             [
                 'csrf_token' => $faqFeedbackCsrf,
                 'vote' => 'helpful',
-                'note' => '',
+                'note' => 'Pomohla ukázka <text>.',
                 'hp_website' => '',
             ],
             $faqFeedbackSession['cookie'],
@@ -16172,6 +16180,12 @@ try {
             $faqIssues[] = 'opakovaný FAQ feedback nevytvořil aktualizaci jednoho hlasu';
         }
 
+        $faqPositiveNotes = fetchUrl($baseUrl . BASE_URL . '/admin/faq_form.php?id=' . $faqId, $adminSession['cookie'], 0);
+        if (!str_contains($faqPositiveNotes['body'], '<h3>Poslední poznámky: Pomohlo</h3>')
+            || !str_contains($faqPositiveNotes['body'], 'Pomohla ukázka &lt;text&gt;.')
+            || str_contains($faqPositiveNotes['body'], 'Chybí mi jeden praktický příklad.')) {
+            $faqIssues[] = 'editor FAQ neukazuje aktuální poznámku u kladného hlasu jako prostý text';
+        }
         $faqLegacyPath = BASE_URL . '/faq/item.php?id=' . $faqId;
         $faqLegacyGet = fetchUrl($baseUrl . $faqLegacyPath, $faqFeedbackSession['cookie'], 0);
         if (httpIntegrationStatusCode($faqLegacyGet) !== 302 || !responseHasLocationHeader($faqLegacyGet['headers'], $faqDetailPath, $baseUrl)) {
@@ -16182,10 +16196,30 @@ try {
         $faqLegacyInvalid = postUrl($baseUrl . $faqLegacyPath, ['csrf_token' => $faqLegacyCsrf, 'vote' => 'invalid', 'note' => 'Rozepsaná poznámka.'], $faqFeedbackSession['cookie'], 0);
         if (httpIntegrationStatusCode($faqLegacyInvalid) !== 200
             || !str_contains($faqLegacyInvalid['body'], 'Vyberte prosím, zda vám odpověď pomohla.')
+            || !httpIntegrationInputHasAttributes($faqLegacyInvalid['body'], 'faq-feedback-vote-helpful', [
+                'aria-invalid' => 'true', 'aria-describedby' => 'faq-feedback-error',
+            ])
             || !str_contains($faqLegacyInvalid['body'], 'Rozepsaná poznámka.')) {
             $faqIssues[] = 'chyba feedbacku na staré FAQ adrese zahodila formulář nebo poznámku';
         }
         $faqLegacyCsrf = extractHiddenInputValue($faqLegacyInvalid['body'], 'csrf_token');
+        $faqLongNote = str_repeat('ž', 1001);
+        $faqLongResponse = postUrl($baseUrl . $faqDetailPath, [
+            'csrf_token' => $faqLegacyCsrf, 'vote' => 'not_helpful', 'note' => $faqLongNote,
+        ], $faqFeedbackSession['cookie'], 0);
+        if (!httpIntegrationElementHasAttributes($faqLongResponse['body'], 'textarea', 'faq-feedback-note', [
+            'aria-invalid' => 'true', 'aria-describedby' => 'faq-feedback-note-help faq-feedback-error',
+        ]) || !str_contains($faqLongResponse['body'], $faqLongNote)) {
+            $faqIssues[] = 'FAQ dlouhá poznámka se ztratila nebo chybí vazba na chybu';
+        }
+        $faqStaleResponse = postUrl($baseUrl . $faqDetailPath, [
+            'csrf_token' => extractHiddenInputValue($faqLongResponse['body'], 'csrf_token'),
+            'feedback_version' => 'stale', 'vote' => 'not_helpful', 'note' => 'Nový text',
+        ], $faqFeedbackSession['cookie'], 0);
+        if (!str_contains($faqStaleResponse['body'], 'Odpověď se změnila.') || !str_contains($faqStaleResponse['body'], 'Nový text')) {
+            $faqIssues[] = 'FAQ hodnocení změněné odpovědi nevyžádalo novou kontrolu';
+        }
+        $faqLegacyCsrf = extractHiddenInputValue($faqStaleResponse['body'], 'csrf_token');
         $faqLegacyBadCsrf = postRawUrl($baseUrl . $faqLegacyPath, http_build_query(['csrf_token' => 'invalid', 'vote' => 'not_helpful']), 'application/x-www-form-urlencoded', $faqFeedbackSession['cookie'], 0);
         $faqFeedbackCountStmt->execute([$faqId]);
         $faqAfterInvalidCsrf = $faqFeedbackCountStmt->fetch(PDO::FETCH_NUM);
