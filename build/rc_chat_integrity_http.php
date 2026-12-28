@@ -150,6 +150,14 @@ function rcChatIntegrityHttpChecks(PDO $pdo, string $baseUrl, array $adminSessio
               END IF;
             END");
         $triggerCreated = true;
+        $invalidReply = $post($replyPath, ['name' => str_repeat('n', 101), 'email' => 'bad', 'message' => '']);
+        $check(httpIntegrationStatusCode($invalidReply) === 200 && $checkAria($invalidReply['body'])
+            && httpIntegrationInputHasAttributes($invalidReply['body'], 'reply-name', [
+                'aria-invalid' => 'true', 'aria-describedby' => 'reply-error-name',
+            ]) && httpIntegrationInputHasAttributes($invalidReply['body'], 'reply-email', [
+                'aria-invalid' => 'true', 'aria-describedby' => 'reply-email-help reply-error-email',
+            ]) && str_contains($invalidReply['body'], 'aria-describedby="reply-error-message"')
+            && $read($parentId) === $parentBefore, 'Invalid reply lacks field-level feedback or changed the thread');
         $failedReply = $post($replyPath, $replyFields);
         $check(httpIntegrationStatusCode($failedReply) === 200 && $read($parentId) === $parentBefore
             && str_contains($failedReply['body'], 'Odpověď se nepodařilo uložit.')

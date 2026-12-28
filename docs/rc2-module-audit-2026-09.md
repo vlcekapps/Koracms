@@ -1,5 +1,12 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Chat a Kontakt, 2026-12-28
+
+- RC2-352 až RC2-354: potvrzení podpory vázané na relaci s omezenou platností, žádné zobrazení podvrženého kódu z URL, soukromé stránky bez ukládání do cache.
+- RC2-355 až RC2-357: odkazy jen na aktivní témata, kontextový návrat z vlákna a popsané chyby odpovědi.
+- RC2-358 až RC2-360: editory obou typů témat kontrolují verzi pod zámkem i při mazání, odmítají neplatné údaje a omezují délku automatického slugu včetně přípony.
+- RC2-361 až RC2-363: mapování témat při importu, zachování soukromí i při rozporu v datech a oddělení místních účtů a vláken. Bez změny schématu. Důkazy: `build/rc_message_transfer_selftest.php`, `build/rc2_modules_http.php`, `build/rc_chat_integrity_http.php`, `build/http_integration.php` a `build/runtime_audit.php`.
+
 ## Rezervace a přenos rozvrhů, 2026-12-28
 
 - RC2-340 až RC2-342: kalendář a výběr času používají pravidla uložení včetně předstihu a otevírací doby. Započítává se i souběh uvnitř půlhodiny. Neplatná délka nezacyklí generování.

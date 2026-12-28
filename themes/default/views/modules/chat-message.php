@@ -67,11 +67,18 @@
       <div id="chat-reply-errors" class="status-message status-message--error" role="alert" aria-atomic="true" aria-labelledby="chat-reply-errors-heading">
         <p id="chat-reply-errors-heading" class="sr-only">Odpověď se nepodařilo odeslat</p>
         <ul>
-          <?php foreach ($errors as $error): ?><li><?= h($error) ?></li><?php endforeach; ?>
+          <?php foreach ($errors as $key => $error): ?><li id="reply-error-<?= h((string)$key) ?>"><?= h($error) ?></li><?php endforeach; ?>
         </ul>
       </div>
     <?php endif; ?>
 
+    <?php
+    $replyField = static function (string $field, string $help = '') use ($errors): string {
+        $invalid = isset($errors[$field]);
+        $ids = trim($help . ($invalid ? ' reply-error-' . $field : ''));
+        return ($invalid ? ' aria-invalid="true"' : '') . ($ids === '' ? '' : ' aria-describedby="' . h($ids) . '"');
+    };
+    ?>
     <form method="post" novalidate class="form-stack"<?php if ($errors !== []): ?> aria-describedby="chat-reply-errors"<?php endif; ?>>
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <?= honeypotField() ?>
@@ -80,23 +87,23 @@
         <div class="field">
           <label for="reply-name">Jméno <span aria-hidden="true">*</span></label>
           <input type="text" id="reply-name" name="name" class="form-control" required aria-required="true" maxlength="100"
-                 autocomplete="name" value="<?= h($formData['name']) ?>">
+                 autocomplete="name" value="<?= h($formData['name']) ?>"<?= $replyField('name') ?>>
         </div>
         <div class="field">
           <label for="reply-email">E-mail</label>
           <input type="email" id="reply-email" name="email" class="form-control" maxlength="255"
-                 aria-describedby="reply-email-help" autocomplete="email" value="<?= h($formData['email']) ?>">
+                 autocomplete="email"<?= $replyField('email', 'reply-email-help') ?> value="<?= h($formData['email']) ?>">
           <small id="reply-email-help" class="help-text">Nepovinné pole. Veřejně se nezobrazuje.</small>
         </div>
         <div class="field">
           <label for="reply-message">Odpověď <span aria-hidden="true">*</span></label>
-          <textarea id="reply-message" name="message" class="form-control" required aria-required="true"><?= h($formData['message']) ?></textarea>
+          <textarea id="reply-message" name="message" class="form-control" required aria-required="true"<?= $replyField('message') ?>><?= h($formData['message']) ?></textarea>
         </div>
         <div class="field">
           <input type="hidden" name="captcha_id" value="<?= h((string)($captchaId ?? '')) ?>">
           <label for="reply-captcha">Ověření: kolik je <?= h($captchaExpr) ?>? <span aria-hidden="true">*</span></label>
           <input type="text" id="reply-captcha" name="captcha" class="form-control form-control--compact" required
-                 aria-required="true" inputmode="numeric" autocomplete="off">
+                 aria-required="true" inputmode="numeric" autocomplete="off"<?= $replyField('captcha') ?>>
         </div>
         <div class="button-row button-row--start">
           <button type="submit" class="button-primary"<?= !$threadAvailable ? ' disabled' : '' ?>>Odeslat odpověď</button>

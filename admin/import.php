@@ -9,6 +9,7 @@ require_once dirname(__DIR__) . '/lib/news_transfer.php';
 require_once dirname(__DIR__) . '/lib/recipe_transfer.php';
 require_once dirname(__DIR__) . '/lib/food_transfer.php';
 require_once dirname(__DIR__) . '/lib/reservation_transfer.php';
+require_once dirname(__DIR__) . '/lib/message_transfer.php';
 requireCapability('import_export_manage', 'Přístup odepřen. Pro import a export dat nemáte potřebné oprávnění.');
 requireHttpMethods(['GET', 'HEAD', 'POST']);
 
@@ -193,178 +194,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 array_push($summary, ...importNewsCatalog($pdo, $data));
 
-                if (!empty($data['chat_topics']) && is_array($data['chat_topics'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_chat_topics
-                         (id, name, slug, description, is_active, sort_order, created_at, updated_at)
-                         VALUES (?,?,?,?,?,?,?,?)"
-                    );
-                    foreach ($data['chat_topics'] as $row) {
-                        $topicName = trim((string)($row['name'] ?? ''));
-                        if ($topicName === '') {
-                            continue;
-                        }
-                        $topicId = (int)($row['id'] ?? 0);
-                        $topicSlug = chatTopicSlug((string)($row['slug'] ?? ''));
-                        $topicSlug = uniqueChatTopicSlug(
-                            $pdo,
-                            $topicSlug !== '' ? $topicSlug : $topicName,
-                            $topicId > 0 ? $topicId : null
-                        );
-                        $ins->execute([
-                            $topicId,
-                            $topicName,
-                            $topicSlug,
-                            (string)($row['description'] ?? ''),
-                            !empty($row['is_active']) ? 1 : 0,
-                            max(0, (int)($row['sort_order'] ?? 0)),
-                            $row['created_at'] ?? date('Y-m-d H:i:s'),
-                            $row['updated_at'] ?? ($row['created_at'] ?? date('Y-m-d H:i:s')),
-                        ]);
-                    }
-                    $summary[] = 'Témata chatu importována.';
-                }
-
-                // INSERT IGNORE may skip a parent already owned by this installation.
-                $importedChats = [];
-                if (!empty($data['chat']) && is_array($data['chat'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_chat
-                         (id, topic_id, topic_label, conversation_type, reference_code,
-                          name, email, web, message, status, public_visibility,
-                          is_pinned, pinned_until, pinned_at, pinned_by_user_id,
-                          approved_at, approved_by_user_id, internal_note, replied_at, replied_by_user_id,
-                          replied_subject, replied_to_email, replied_body, created_at, updated_at)
-                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
-                    );
-                    foreach ($data['chat'] as $row) {
-                        $chatId = (int)($row['id'] ?? 0);
-                        if ($chatId <= 0 || isset($importedChats[$chatId])) {
-                            continue;
-                        }
-                        $type = chatImportedType($row);
-                        $visibility = $type === 'public' ? normalizeChatPublicVisibility((string)($row['public_visibility'] ?? 'pending')) : 'hidden';
-                        $approved = $visibility === 'approved';
-                        $pinned = $approved && !empty($row['is_pinned']);
-                        $ins->execute([
-                            $chatId,
-                            !empty($row['topic_id']) ? (int)$row['topic_id'] : null,
-                            trim((string)($row['topic_label'] ?? '')),
-                            $type,
-                            trim((string)($row['reference_code'] ?? '')),
-                            trim((string)($row['name'] ?? '')),
-                            trim((string)($row['email'] ?? '')),
-                            trim((string)($row['web'] ?? '')),
-                            (string)($row['message'] ?? ''),
-                            normalizeMessageStatus((string)($row['status'] ?? 'new')),
-                            $visibility,
-                            (int)$pinned,
-                            $pinned && !empty($row['pinned_until']) ? $row['pinned_until'] : null,
-                            $pinned && !empty($row['pinned_at']) ? $row['pinned_at'] : null,
-                            $pinned && !empty($row['pinned_by_user_id']) ? (int)$row['pinned_by_user_id'] : null,
-                            $approved && !empty($row['approved_at']) ? $row['approved_at'] : null,
-                            $approved && !empty($row['approved_by_user_id']) ? (int)$row['approved_by_user_id'] : null,
-                            (string)($row['internal_note'] ?? ''),
-                            !empty($row['replied_at']) ? $row['replied_at'] : null,
-                            !empty($row['replied_by_user_id']) ? (int)$row['replied_by_user_id'] : null,
-                            (string)($row['replied_subject'] ?? ''),
-                            trim((string)($row['replied_to_email'] ?? '')),
-                            (string)($row['replied_body'] ?? ''),
-                            $row['created_at'] ?? date('Y-m-d H:i:s'),
-                            $row['updated_at'] ?? ($row['created_at'] ?? date('Y-m-d H:i:s')),
-                        ]);
-                        if ($ins->rowCount() === 1) {
-                            $importedChats[$chatId] = $type;
-                        }
-                    }
-                    $summary[] = 'Chat zprávy importovány: ' . count($importedChats) . '. Přeskočeno: ' . (count($data['chat']) - count($importedChats)) . '.';
-                }
-
-                if (!empty($data['chat_replies']) && is_array($data['chat_replies'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_chat_replies
-                         (id, chat_id, name, email, message, status, approved_at, approved_by_user_id, created_at, updated_at)
-                         VALUES (?,?,?,?,?,?,?,?,?,?)"
-                    );
-                    foreach ($data['chat_replies'] as $row) {
-                        $chatId = (int)($row['chat_id'] ?? 0);
-                        if (($importedChats[$chatId] ?? null) !== 'public') {
-                            continue;
-                        }
-                        $ins->execute([
-                            (int)($row['id'] ?? 0),
-                            $chatId,
-                            trim((string)($row['name'] ?? '')),
-                            trim((string)($row['email'] ?? '')),
-                            (string)($row['message'] ?? ''),
-                            normalizeChatReplyStatus((string)($row['status'] ?? 'pending')),
-                            !empty($row['approved_at']) ? $row['approved_at'] : null,
-                            !empty($row['approved_by_user_id']) ? (int)$row['approved_by_user_id'] : null,
-                            $row['created_at'] ?? date('Y-m-d H:i:s'),
-                            $row['updated_at'] ?? ($row['created_at'] ?? date('Y-m-d H:i:s')),
-                        ]);
-                    }
-                    $summary[] = 'Odpovědi chatu importovány.';
-                }
-
-                if (!empty($data['chat_history']) && is_array($data['chat_history'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_chat_history (id, chat_id, actor_user_id, event_type, message, created_at)
-                         VALUES (?,?,?,?,?,?)"
-                    );
-                    foreach ($data['chat_history'] as $row) {
-                        $chatId = (int)($row['chat_id'] ?? 0);
-                        if (!isset($importedChats[$chatId])) {
-                            continue;
-                        }
-                        $ins->execute([
-                            (int)($row['id'] ?? 0),
-                            $chatId,
-                            !empty($row['actor_user_id']) ? (int)$row['actor_user_id'] : null,
-                            trim((string)($row['event_type'] ?? 'workflow')),
-                            (string)($row['message'] ?? ''),
-                            $row['created_at'] ?? date('Y-m-d H:i:s'),
-                        ]);
-                    }
-                    $summary[] = 'Historie chat zpráv importována.';
-                }
-
-                if (!empty($data['contact_topics']) && is_array($data['contact_topics'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_contact_topics
-                         (id, name, slug, description, recipient_email, is_active, sort_order, created_at, updated_at)
-                         VALUES (?,?,?,?,?,?,?,?,?)"
-                    );
-                    foreach ($data['contact_topics'] as $row) {
-                        $topicName = trim((string)($row['name'] ?? ''));
-                        if ($topicName === '') {
-                            continue;
-                        }
-                        $topicId = (int)($row['id'] ?? 0);
-                        $topicSlug = contactTopicSlug((string)($row['slug'] ?? ''));
-                        $topicSlug = uniqueContactTopicSlug(
-                            $pdo,
-                            $topicSlug !== '' ? $topicSlug : $topicName,
-                            $topicId > 0 ? $topicId : null
-                        );
-                        $topicEmail = trim((string)($row['recipient_email'] ?? ''));
-                        if ($topicEmail !== '' && !filter_var($topicEmail, FILTER_VALIDATE_EMAIL)) {
-                            $topicEmail = '';
-                        }
-                        $ins->execute([
-                            $topicId,
-                            $topicName,
-                            $topicSlug,
-                            (string)($row['description'] ?? ''),
-                            $topicEmail,
-                            (int)($row['is_active'] ?? 1),
-                            (int)($row['sort_order'] ?? 0),
-                            $row['created_at'] ?? date('Y-m-d H:i:s'),
-                            $row['updated_at'] ?? ($row['created_at'] ?? date('Y-m-d H:i:s')),
-                        ]);
-                    }
-                    $summary[] = 'Témata kontaktu importována.';
-                }
+                array_push($summary, ...importMessageCatalog($pdo, $data));
 
                 array_push($summary, ...importEventContent($pdo, $data));
 
@@ -1139,6 +969,8 @@ adminHeader('Import / Export dat');
     <p id="json-import-review-help" class="field-help">
       Import může přepsat nastavení webu. Starší exporty nemusí rozlišovat obsah koše nebo plánované zveřejnění stránek.
       Vývěska přeskočí odběry, u nichž nelze bezpečně obnovit celý výběr kategorií. Místní odběry nezmění.
+      Chat může obsahovat soukromé dotazy, odpovědi i historii. Vlákno s obsazeným číslem nebo nejasným tématem se přeskočí.
+      Před importem zkontrolujte také cílové e-maily nových témat kontaktu.
       Použijte jen důvěryhodný soubor a zkontrolujte, co se může zveřejnit.
     </p>
     <label for="confirm_json_import" class="admin-checkbox-label">

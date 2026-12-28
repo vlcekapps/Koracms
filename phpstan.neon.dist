@@ -13,6 +13,7 @@ parameters:
         - lib/recipe_transfer.php
         - lib/food_transfer.php
         - lib/reservation_transfer.php
+        - lib/message_transfer.php
         - lib/board_categories.php
         - lib/json_transfer.php
         - lib/navigation_admin.php
@@ -61,6 +62,7 @@ parameters:
         - lib/recipe_transfer.php
         - lib/food_transfer.php
         - lib/reservation_transfer.php
+        - lib/message_transfer.php
         - lib/board_categories.php
         - lib/json_transfer.php
         - lib/navigation_admin.php

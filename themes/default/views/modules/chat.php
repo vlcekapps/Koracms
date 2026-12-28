@@ -39,12 +39,12 @@
       </nav>
     <?php endif; ?>
 
-    <form method="get" class="chat-filter-form">
+    <form method="get" action="<?= h($baseListingPath) ?>" class="chat-filter-form" role="search" aria-labelledby="chat-filter-legend">
       <fieldset class="button-row">
-        <legend class="sr-only">Filtrovat zprávy chatu</legend>
+        <legend id="chat-filter-legend" class="sr-only">Filtrovat zprávy chatu</legend>
 
         <label for="chat-q" class="sr-only">Hledat v chatu</label>
-        <input type="search" id="chat-q" name="q" class="form-control chat-filter-search" placeholder="Hledat ve zprávách…"
+        <input type="search" maxlength="150" id="chat-q" name="q" class="form-control chat-filter-search" placeholder="Hledat ve zprávách…"
                value="<?= h($searchQuery) ?>">
 
         <label for="chat-razeni" class="sr-only">Řazení zpráv</label>
@@ -55,7 +55,7 @@
 
         <button type="submit" class="btn">Použít filtr</button>
         <?php if ($searchQuery !== '' || $sortOrder !== 'newest'): ?>
-          <a href="<?= BASE_URL ?>/chat/index.php" class="btn">Zrušit filtr</a>
+          <a href="<?= h($baseListingPath) ?>" class="btn">Zrušit filtr</a>
         <?php endif; ?>
       </fieldset>
     </form>
@@ -69,7 +69,7 @@
       <div class="chat-stream" role="list" aria-labelledby="chat-messages-heading">
         <?php foreach ($messages as $messageIndex => $message): ?>
           <?php $chatMessageTitleId = 'chat-message-author-' . (int)$messageIndex; ?>
-          <article class="chat-message" role="listitem" aria-labelledby="<?= h($chatMessageTitleId) ?>">
+          <article class="chat-message" role="listitem" aria-labelledby="<?= h($chatMessageTitleId) ?>" id="chat-thread-<?= (int)$message['id'] ?>" tabindex="-1">
             <header class="chat-message__header">
               <p class="meta-row">
                 <strong id="<?= h($chatMessageTitleId) ?>"><?= h((string)$message['name']) ?></strong>
@@ -93,8 +93,8 @@
             </header>
             <p class="chat-message__body"><?= nl2br(h((string)$message['message'])) ?></p>
             <p class="chat-message__actions">
-              <a href="<?= h(chatMessagePath($message)) ?>">Zobrazit vlákno</a>
-              <span>· <?= (int)($message['reply_count'] ?? 0) ?> odpovědí</span>
+              <a href="<?= h(appendUrlQuery(chatMessagePath($message), $threadParams)) ?>">Zobrazit vlákno<span class="sr-only">: <?= h((string)$message['name']) ?>, <?= formatCzechDate((string)$message['created_at']) ?>, číslo <?= (int)$message['id'] ?></span></a>
+              <span>Počet odpovědí: <?= (int)($message['reply_count'] ?? 0) ?></span>
             </p>
           </article>
         <?php endforeach; ?>
@@ -105,8 +105,8 @@
           (int)$pagination['totalPages'],
           $pagerBaseUrl,
           'Stránkování veřejného chatu',
-          'Novější zprávy',
-          'Starší zprávy'
+          $sortOrder === 'oldest' ? 'Starší zprávy' : 'Novější zprávy',
+          $sortOrder === 'oldest' ? 'Novější zprávy' : 'Starší zprávy'
       ) ?>
     <?php endif; ?>
   </section>

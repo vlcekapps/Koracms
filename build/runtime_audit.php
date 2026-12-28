@@ -80,6 +80,7 @@ $contactIndexSource = (string) file_get_contents(__DIR__ . '/../contact/index.ph
 $contactTopicsAdminSource = (string) file_get_contents(__DIR__ . '/../admin/contact_topics.php');
 $contactReplyAdminSource = (string) file_get_contents(__DIR__ . '/../admin/contact_reply.php');
 $chatIndexSource = (string) file_get_contents(__DIR__ . '/../chat/index.php');
+$messageTransferSource = (string) file_get_contents(__DIR__ . '/../lib/message_transfer.php');
 $chatMessageSource = (string) file_get_contents(__DIR__ . '/../chat/message.php');
 $adminChatSource = (string) file_get_contents(__DIR__ . '/../admin/chat.php');
 $adminChatMessageSource = (string) file_get_contents(__DIR__ . '/../admin/chat_message.php');
@@ -10211,8 +10212,8 @@ foreach ([
         && str_contains($sitemapSource, "c.public_visibility = 'approved'"),
     'chat export includes topics and replies' => str_contains($exportAdminSource, "'chat_topics'")
         && str_contains($exportAdminSource, "'chat_replies'"),
-    'chat import includes fallback conversation type' => str_contains($importAdminSource, 'chatImportedType($row)')
-        && str_contains($importAdminSource, "normalizeChatReplyStatus((string)(\$row['status'] ?? 'pending'))"),
+    'chat import includes fallback conversation type' => str_contains($messageTransferSource, 'chatImportedType($row)')
+        && str_contains($messageTransferSource, "normalizeChatReplyStatus((string)(\$row['status'] ?? 'pending'))"),
     'chat cron cleanup removes replies' => str_contains($cronSource, 'deleteChatMessage($pdo, $expiredChatId, $chatRetentionCutoff)')
         && str_contains($messagesSource, 'DELETE FROM cms_chat_replies WHERE chat_id = ?'),
     'chat router self-test covers clean URLs' => str_contains($httpServerRouterSelftestSource, '/chat/tema/obecne')
@@ -11537,7 +11538,7 @@ foreach ([
     'contact route guard includes topics endpoint' => [$authSource, "'contact_topics.php'"],
     'contact module definitions include topics admin path' => [$definitionsSource, '/admin/contact_topics.php'],
     'contact export includes topics configuration' => [$adminExportSource, "'contact_topics'"],
-    'contact import includes topics configuration' => [$adminImportSource, '$data[\'contact_topics\']'],
+    'contact import includes topics configuration' => [$messageTransferSource, "'contact_topics'"],
 ] as $contactGuardLabel => [$contactGuardSource, $contactGuardFragment]) {
     if (!str_contains((string)$contactGuardSource, (string)$contactGuardFragment)) {
         $contactModuleIssues[] = $contactGuardLabel . ' is missing fragment: ' . $contactGuardFragment;
@@ -19113,7 +19114,7 @@ foreach ([
             '$fieldErrors[\'slug\'] = \'Použijte alespoň jedno písmeno nebo číslo. Vhodný slug může vypadat třeba fakturace.\';',
             '$fieldErrors[\'slug\'] = \'Zadejte jiný unikátní slug, nebo pole nechte prázdné a CMS ho vytvoří z názvu.\';',
             '$error = \'Téma kontaktu nejde uložit. U zvýrazněných polí je konkrétní nápověda.\';',
-            '$deleteConfirmError = trim((string)($_GET[\'error\'] ?? \'\')) === \'delete_confirm_required\';',
+            '$deleteConfirmError = !$isPost && ($_GET[\'error\'] ?? \'\') === \'delete_confirm_required\';',
             '$confirmFieldName = \'confirm_contact_topic_delete_\' . $deleteId;',
             '$deleteConfirmField = \'confirm_contact_topic_delete_\' . $topicId;',
             'adminFieldAttributes($deleteConfirmField, $deleteErrorFields, [], [$deleteReviewId], $deleteFieldErrorId)',
@@ -19139,7 +19140,7 @@ foreach ([
             '$fieldErrors[\'slug\'] = \'Použijte alespoň jedno písmeno nebo číslo. Vhodný slug může vypadat třeba technicka-podpora.\';',
             '$fieldErrors[\'slug\'] = \'Zadejte jiný unikátní slug, nebo pole nechte prázdné a CMS ho vytvoří z názvu.\';',
             '$error = \'Téma chatu nejde uložit. U zvýrazněných polí je konkrétní nápověda.\';',
-            '$deleteConfirmError = trim((string)($_GET[\'error\'] ?? \'\')) === \'delete_confirm_required\';',
+            '$deleteConfirmError = !$isPost && ($_GET[\'error\'] ?? \'\') === \'delete_confirm_required\';',
             '$confirmFieldName = \'confirm_chat_topic_delete_\' . $deleteId;',
             '$deleteConfirmField = \'confirm_chat_topic_delete_\' . $topicId;',
             'adminFieldAttributes($deleteConfirmField, $deleteErrorFields, [], [$deleteReviewId], $deleteFieldErrorId)',
@@ -24713,8 +24714,8 @@ foreach ([
         "AND conversation_type = 'public' AND public_visibility = 'approved'",
         'UPDATE cms_chat SET updated_at = CURRENT_TIMESTAMP, thread_revision = thread_revision + 1 WHERE id = ?',
         "AND status = 'handled' AND updated_at < ?"],
-    'chat/index.php' => ['chatCreateSubmission(', 'chat submission insert failed'],
-    'chat/message.php' => ['chatCreatePublicReply(', 'http_response_code(409)', "'threadAvailable' => \$threadAvailable", 'Rozepsaný obsah zůstal zachovaný'],
+    'chat/index.php' => ['chatCreateSubmission(', 'chat submission insert failed', 'chat_receipts', 't.is_active = 1', 'private, no-store'],
+    'chat/message.php' => ['chatCreatePublicReply(', 'http_response_code(409)', "'threadAvailable' => \$threadAvailable", 'Rozepsaný obsah zůstal zachovaný', 't.is_active = 1', 'private, no-store'],
     'cron.php' => ['deleteChatMessage($pdo, $expiredChatId, $chatRetentionCutoff)'],
     'themes/default/views/modules/chat-message.php' => ['if ($threadAvailable)', 'chat-reply-errors', "!\$threadAvailable ? ' disabled'"],
     'admin/chat_action.php' => ['verifyCsrf()', 'chatThreadSelection(', 'applyChatInboxAction('],
@@ -24722,9 +24723,11 @@ foreach ([
     'admin/chat_update.php' => ['verifyCsrf()', 'chatThreadSelection(', 'lockChatThreads(', 'thread_revision = thread_revision + 1'],
     'admin/chat_reply.php' => ['verifyCsrf()', 'chatThreadSelection(', 'lockChatThreads(', 'thread_revision = thread_revision + 1'],
     'admin/chat_reply_action.php' => ['verifyCsrf()', 'lockChatThreads(', 'WHERE chat_id = ? AND id = ? FOR UPDATE'],
-    'admin/chat_topics.php' => ['thread_revision = thread_revision + 1'],
+    'admin/chat_topics.php' => ['thread_revision = thread_revision + 1', 'name="topic_review"', 'messageTopicMatchesReview(', 'saveMessageTopic('],
+    'admin/contact_topics.php' => ['name="topic_review"', 'messageTopicMatchesReview(', 'saveMessageTopic('],
     'admin/chat_message.php' => ['name="thread_revision"', 'chat-previous-note', 'chat-pin-error'],
-    'admin/import.php' => ['$ins->rowCount() === 1', '$importedChats[$chatId] = $type', 'if (!isset($importedChats[$chatId]))', "(\$importedChats[\$chatId] ?? null) !== 'public'"],
+    'admin/import.php' => ['importMessageCatalog($pdo, $data)'],
+    'lib/message_transfer.php' => ['importMessageTopics(', '$pdo->lastInsertId()', '$occupied->fetchColumn()', '$importedChats[$chatId] = $type', 'if (!isset($importedChats[$chatId])', "(\$importedChats[\$chatId] ?? null) !== 'public'"],
     'themes/default/views/modules/chat.php' => ["\$chatField('email', 'chat-email-help')", 'id="chat-error-'],
     'build/http_integration.php' => ['rcChatIntegrityHttpChecks(', 'rc2ChatInboxHttpChecks(', '$chatImportProbe'],
     'build/rc_chat_integrity_http.php' => ['Owned reply history failure', '$read($parentId) === $parentBefore', '$checkAria('],

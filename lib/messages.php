@@ -479,25 +479,131 @@ function contactTopicSlug(string $value): string
     return slugify($value);
 }
 
-function uniqueContactTopicSlug(PDO $pdo, string $candidate, ?int $excludeId = null): string
+/** @param array<string,mixed> $topic */
+function messageTopicRevision(array $topic): string
 {
-    $baseSlug = contactTopicSlug($candidate);
-    if ($baseSlug === '') {
-        $baseSlug = 'tema';
+    // DATETIME alone does not distinguish two edits in the same second.
+    return hash('sha256', serialize([
+        (int)$topic['id'], (string)$topic['name'], (string)$topic['slug'],
+        (string)($topic['description'] ?? ''), (string)($topic['recipient_email'] ?? ''),
+        (int)$topic['is_active'], (int)$topic['sort_order'], (string)$topic['updated_at'],
+    ]));
+}
+
+function messageTopicMatchesReview(PDO $pdo, bool $contact, int $id, string $revision): bool
+{
+    if (!$pdo->inTransaction()) {
+        throw new LogicException('Kontrola tématu vyžaduje transakci.');
     }
+    $sql = $contact ? 'SELECT * FROM cms_contact_topics WHERE id = ?' : 'SELECT * FROM cms_chat_topics WHERE id = ?';
+    $stmt = $pdo->prepare($sql . ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : ''));
+    $stmt->execute([$id]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    return is_array($row) && hash_equals(messageTopicRevision($row), $revision);
+}
 
-    $slug = $baseSlug;
-    $suffix = 2;
-    $stmt = $pdo->prepare("SELECT id FROM cms_contact_topics WHERE slug = ? AND id != ?");
+/** @param array<string,string> $fields */
+function saveMessageTopic(PDO $pdo, bool $contact, ?int $id, string $revision, array $fields, string $slug): string
+{
+    $pdo->beginTransaction();
+    try {
+        if ($id !== null && !messageTopicMatchesReview($pdo, $contact, $id, $revision)) {
+            $pdo->rollBack();
+            return 'conflict';
+        }
+        $values = [$fields['name'], $slug, $fields['description'], (int)$fields['is_active'], (int)$fields['sort_order']];
+        if ($contact) {
+            $values[] = $fields['recipient_email'];
+        }
+        if ($id === null) {
+            $sql = $contact
+                ? 'INSERT INTO cms_contact_topics (name, slug, description, is_active, sort_order, recipient_email) VALUES (?,?,?,?,?,?)'
+                : 'INSERT INTO cms_chat_topics (name, slug, description, is_active, sort_order) VALUES (?,?,?,?,?)';
+        } else {
+            $sql = $contact
+                ? 'UPDATE cms_contact_topics SET name=?, slug=?, description=?, is_active=?, sort_order=?, recipient_email=? WHERE id=?'
+                : 'UPDATE cms_chat_topics SET name=?, slug=?, description=?, is_active=?, sort_order=? WHERE id=?';
+            $values[] = $id;
+        }
+        $pdo->prepare($sql)->execute($values);
+        $pdo->commit();
+        return 'saved';
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        if ($e instanceof PDOException && (int)($e->errorInfo[1] ?? 0) === 1062) {
+            return 'duplicate';
+        }
+        koraLog('warning', 'message topic save failed', ['id' => $id, 'code' => $e->getCode()]);
+        return 'failed';
+    }
+}
 
-    while (true) {
+function uniqueMessageTopicSlug(PDO $pdo, bool $contact, string $candidate, ?int $excludeId): string
+{
+    $base = rtrim(substr(slugify($candidate), 0, 150), '-');
+    if ($base === '') {
+        $base = 'tema';
+    }
+    $stmt = $pdo->prepare($contact
+        ? 'SELECT id FROM cms_contact_topics WHERE slug = ? AND id != ?'
+        : 'SELECT id FROM cms_chat_topics WHERE slug = ? AND id != ?');
+    $slug = $base;
+    for ($i = 2; ; $i++) {
         $stmt->execute([$slug, $excludeId ?? 0]);
         if (!$stmt->fetch()) {
             return $slug;
         }
-        $slug = $baseSlug . '-' . $suffix;
-        $suffix++;
+        $suffix = '-' . $i;
+        $slug = rtrim(substr($base, 0, 150 - strlen($suffix)), '-') . $suffix;
     }
+}
+
+/**
+ * @param array<string,mixed> $post
+ * @param array<string,string> $errors
+ * @return array<string,string>
+ */
+function messageTopicFormValues(array $post, bool $contact, array &$errors): array
+{
+    $fields = ['name', 'slug', 'description', 'sort_order'];
+    if ($contact) {
+        $fields[] = 'recipient_email';
+    }
+    $values = [];
+    foreach ($fields as $field) {
+        $value = $post[$field] ?? null;
+        if (!is_string($value) || str_contains($value, "\0")) {
+            $errors[$field] = 'Údaj nebyl správně odeslán. Zkontrolujte pole a zkuste to znovu.';
+            $value = '';
+        }
+        $values[$field] = trim($value);
+    }
+    $values['is_active'] = isset($post['is_active']) ? '1' : '0';
+    if (isset($post['is_active']) && $post['is_active'] !== '1') {
+        $errors['is_active'] = 'Zkontrolujte, zda má být téma aktivní.';
+    }
+    if (mb_strlen($values['name']) > 255) {
+        $errors['name'] = 'Zkraťte název tématu na nejvýše 255 znaků.';
+    }
+    if (mb_strlen($values['slug']) > 150 || strlen(slugify($values['slug'])) > 150) {
+        $errors['slug'] = 'Zkraťte slug na nejvýše 150 znaků, nebo jej nechte vytvořit z názvu.';
+    }
+    if (strlen($values['description']) > 65535) {
+        $errors['description'] = 'Zkraťte popis tématu na nejvýše 65 535 bajtů.';
+    }
+    if (filter_var($values['sort_order'], FILTER_VALIDATE_INT, [
+        'options' => ['min_range' => 0, 'max_range' => 2147483647],
+    ]) === false) {
+        $errors['sort_order'] = 'Zadejte celé číslo od 0 do 2 147 483 647.';
+    }
+    return $values;
+}
+
+function uniqueContactTopicSlug(PDO $pdo, string $candidate, ?int $excludeId = null): string
+{
+    return uniqueMessageTopicSlug($pdo, true, $candidate, $excludeId);
 }
 
 /**
@@ -735,23 +841,7 @@ function chatTopicSlug(string $value): string
 
 function uniqueChatTopicSlug(PDO $pdo, string $candidate, ?int $excludeId = null): string
 {
-    $baseSlug = chatTopicSlug($candidate);
-    if ($baseSlug === '') {
-        $baseSlug = 'tema';
-    }
-
-    $slug = $baseSlug;
-    $suffix = 2;
-    $stmt = $pdo->prepare("SELECT id FROM cms_chat_topics WHERE slug = ? AND id != ?");
-
-    while (true) {
-        $stmt->execute([$slug, $excludeId ?? 0]);
-        if (!$stmt->fetch()) {
-            return $slug;
-        }
-        $slug = $baseSlug . '-' . $suffix;
-        $suffix++;
-    }
+    return uniqueMessageTopicSlug($pdo, false, $candidate, $excludeId);
 }
 
 /**
@@ -861,9 +951,12 @@ function normalizeChatConversationType(string $conversationType): string
 /** @param array<string,mixed> $row */
 function chatImportedType(array $row): string
 {
-    // Older exports predate support messages. Never guess public for an unknown explicit type.
+    // A support reference wins even when an inconsistent export claims the thread is public.
+    if (!in_array($row['reference_code'] ?? null, [null, ''], true)) {
+        return 'support';
+    }
     if (!array_key_exists('conversation_type', $row)) {
-        return empty($row['reference_code']) ? 'public' : 'support';
+        return 'public';
     }
     return $row['conversation_type'] === 'public' ? 'public' : 'support';
 }
@@ -1174,6 +1267,27 @@ function chatPublicMessagesPerPage(): int
 function chatAdminMessagesPerPage(): int
 {
     return 25;
+}
+
+function chatSearchQuery(mixed $value): string
+{
+    return is_string($value) ? mb_substr(trim($value), 0, 150) : '';
+}
+
+/** @return array<string,int|string> */
+function chatListingParams(string $search, string $sort, int $page = 1): array
+{
+    $params = [];
+    if ($search !== '') {
+        $params['q'] = $search;
+    }
+    if ($sort === 'oldest') {
+        $params['razeni'] = 'oldest';
+    }
+    if ($page > 1) {
+        $params['strana'] = $page;
+    }
+    return $params;
 }
 
 function normalizeChatSort(string $sort): string

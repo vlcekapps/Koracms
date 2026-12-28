@@ -14,12 +14,13 @@ if ($messageId === null) {
     exit;
 }
 
+header('Cache-Control: private, no-store, max-age=0');
 $pdo = db_connect();
 $stmt = $pdo->prepare(
     "SELECT c.id, c.name, c.message, c.created_at, c.topic_id, c.topic_label, c.is_pinned, c.pinned_until,
             t.name AS topic_name, t.slug AS topic_slug
      FROM cms_chat c
-     LEFT JOIN cms_chat_topics t ON t.id = c.topic_id
+     LEFT JOIN cms_chat_topics t ON t.id = c.topic_id AND t.is_active = 1
      WHERE c.id = ?
        AND c.conversation_type = 'public'
        AND c.public_visibility = 'approved'
@@ -40,11 +41,23 @@ if (!$message) {
 
 $errors = [];
 $threadAvailable = true;
-$successState = trim((string)($_GET['reply'] ?? ''));
+$successState = '';
+$listingParams = chatListingParams(
+    chatSearchQuery($_GET['q'] ?? null),
+    normalizeChatSort(is_string($_GET['razeni'] ?? null) ? $_GET['razeni'] : ''),
+    inputInt('get', 'strana') ?? 1
+);
+$fromTopic = ($_GET['z'] ?? '') === 'tema' && !empty($message['topic_slug']);
+$replyParams = ['reply' => 'pending'] + $listingParams;
+if ($fromTopic) {
+    $replyParams['z'] = 'tema';
+}
 $contactDefaults = currentUserContactDefaults($pdo);
 $isPostRequest = $_SERVER['REQUEST_METHOD'] === 'POST';
-if ($isPostRequest) {
-    $successState = '';
+if (!$isPostRequest && ($_GET['reply'] ?? '') === 'pending'
+    && ($_SESSION['chat_reply_pending'][$messageId] ?? 0) >= time()) {
+    $successState = 'pending';
+    unset($_SESSION['chat_reply_pending'][$messageId]);
 }
 $formData = [
     'name' => $contactDefaults['name'],
@@ -61,28 +74,32 @@ if ($isPostRequest) {
     }
 
     verifyCsrf();
-    $formData = [
-        'name' => trim((string)($_POST['name'] ?? '')),
-        'email' => trim((string)($_POST['email'] ?? '')),
-        'message' => trim((string)($_POST['message'] ?? '')),
-    ];
+    $formData = [];
+    foreach (['name', 'email', 'message'] as $field) {
+        $formData[$field] = is_string($_POST[$field] ?? null) ? trim($_POST[$field]) : '';
+        if (isset($_POST[$field]) && !is_string($_POST[$field])) {
+            $errors[$field] = 'Zadejte textovou hodnotu.';
+        }
+    }
 
     if ($formData['name'] === '') {
-        $errors[] = 'Jméno je povinný údaj.';
+        $errors['name'] = 'Jméno je povinný údaj.';
+    } elseif (mb_strlen($formData['name']) > 100) {
+        $errors['name'] = 'Zkraťte jméno na nejvýše 100 znaků.';
     }
     if ($formData['email'] !== '' && !filter_var($formData['email'], FILTER_VALIDATE_EMAIL)) {
-        $errors[] = 'Neplatná e-mailová adresa.';
+        $errors['email'] = 'Neplatná e-mailová adresa.';
     }
     if ($formData['message'] === '') {
-        $errors[] = 'Odpověď je povinný údaj.';
-    }
-    if ($formData['message'] !== '' && chatMessageContainsUrl($formData['message'])) {
-        $errors[] = 'Do textu odpovědi nevkládejte webové adresy ani odkazy.';
+        $errors['message'] = 'Odpověď je povinný údaj.';
+    } elseif (strlen($formData['message']) > 65535) {
+        $errors['message'] = 'Odpověď je příliš dlouhá. Zkraťte ji prosím.';
+    } elseif (chatMessageContainsUrl($formData['message'])) {
+        $errors['message'] = 'Do textu odpovědi nevkládejte webové adresy ani odkazy.';
     }
     if (!captchaVerify('chat-reply:' . $messageId)) {
-        $errors[] = 'Nesprávná odpověď na ověřovací příklad.';
+        $errors['captcha'] = 'Nesprávná odpověď na ověřovací příklad.';
     }
-
     if ($errors === []) {
         try {
             $replyStored = chatCreatePublicReply(
@@ -93,7 +110,9 @@ if ($isPostRequest) {
                 $formData['message']
             );
             if ($replyStored) {
-                header('Location: ' . appendUrlQuery(chatMessagePath($message), ['reply' => 'pending']));
+                $_SESSION['chat_reply_pending'][$messageId] = time() + 600;
+                $_SESSION['chat_reply_pending'] = array_slice($_SESSION['chat_reply_pending'], -5, null, true);
+                header('Location: ' . internalRedirectTarget(appendUrlQuery(chatMessagePath($message), $replyParams), chatMessagePath($message)));
                 exit;
             }
             $threadAvailable = false;
@@ -109,11 +128,11 @@ if ($isPostRequest) {
 $replies = $threadAvailable ? chatPublicReplies($pdo, (int)$message['id']) : [];
 [$captchaExpr, $captchaId] = captchaGenerate('chat-reply:' . $messageId);
 $siteName = getSetting('site_name', 'Kora CMS');
-$topicName = trim((string)($message['topic_name'] ?? $message['topic_label'] ?? ''));
 $pageTitle = $threadAvailable ? 'Zpráva od ' . (string)$message['name'] : 'Vlákno chatu již není dostupné';
-$backUrl = $topicName !== '' && trim((string)($message['topic_slug'] ?? '')) !== ''
+$backPath = $threadAvailable && $fromTopic
     ? chatTopicPath(['slug' => (string)$message['topic_slug']])
     : BASE_URL . '/chat/index.php';
+$backUrl = appendUrlQuery($backPath, $listingParams) . ($threadAvailable ? '#chat-thread-' . $messageId : '');
 
 renderPublicPage([
     'title' => $pageTitle . ' – Chat – ' . $siteName,

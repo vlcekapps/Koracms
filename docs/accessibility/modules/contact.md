@@ -1,5 +1,11 @@
 # Kontakt: přístupnost veřejného formuláře a správy zpráv
 
+## Témata a příjemci (RC2-358 až RC2-363)
+
+Editor rozlišuje akce podle názvu tématu, při chybě popisuje pole a při konfliktu ponechá rozepsané hodnoty pro porovnání. Původní potvrzení smazání nestačí pro změněné téma. Import nesmí změnit příjemce stejnojmenného místního tématu. Dílčí důkaz pro 1.3.1, 2.4.4, 3.3.1, 3.3.4 a 3.3.7: `build/rc2_modules_http.php`, `build/rc_message_transfer_selftest.php` a `build/runtime_audit.php`. Poslech chyb a ovládání dvou karet s NVDA zbývá ověřit.
+
+## Dosavadní pokrytí
+
 Rozsah RC2-160 až RC2-166, 22. 12. 2026: veřejná výchozí šablona, potvrzení, seznam zpráv, detail, odpověď, změny stavu a mazání. Nejde o samostatné prohlášení o shodě.
 
 | Oblast | Dopad na návštěvníka nebo správce | Automatický důkaz |

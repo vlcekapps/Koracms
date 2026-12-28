@@ -8041,6 +8041,7 @@ try {
                 'csrf_token' => extractHiddenInputValue($contactDeleteErrorPage['body'], 'csrf_token'),
                 'action' => 'delete',
                 'id' => (string)$contactDeleteTopicId,
+                'topic_review' => extractHiddenInputValue(fetchUrl($baseUrl . BASE_URL . '/admin/contact_topics.php?edit=' . $contactDeleteTopicId, $adminSession['cookie'], 0)['body'], 'topic_review'),
                 'confirm_contact_topic_delete_' . $contactDeleteTopicId => '1',
             ],
             $adminSession['cookie'],
@@ -8597,6 +8598,7 @@ try {
                 'csrf_token' => extractHiddenInputValue($chatDeleteErrorPage['body'], 'csrf_token'),
                 'action' => 'delete',
                 'id' => (string)$chatDeleteTopicId,
+                'topic_review' => extractHiddenInputValue(fetchUrl($baseUrl . BASE_URL . '/admin/chat_topics.php?edit=' . $chatDeleteTopicId, $adminSession['cookie'], 0)['body'], 'topic_review'),
                 'confirm_chat_topic_delete_' . $chatDeleteTopicId => '1',
             ],
             $adminSession['cookie'],
@@ -8650,6 +8652,24 @@ try {
             $chatCenterIssues[] = 'veřejná stránka tématu chatu nezobrazila téma, připnutí nebo detail vlákna';
         }
 
+        $listingUrl = $baseUrl . BASE_URL . '/chat/tema/' . rawurlencode($chatTopicSlug) . '?q=HTTP&razeni=oldest';
+        $listing = fetchUrl($listingUrl, '', 0);
+        $threadPath = chatMessagePath(['id' => $approvedChatId]) . '?q=HTTP&razeni=oldest&z=tema';
+        $thread = fetchUrl($baseUrl . $threadPath, '', 0);
+        $backPath = BASE_URL . '/chat/tema/' . rawurlencode($chatTopicSlug) . '?q=HTTP&razeni=oldest#chat-thread-' . $approvedChatId;
+        if (!str_contains($listing['body'], 'href="' . h($threadPath) . '"')
+            || !str_contains($listing['body'], 'id="chat-thread-' . $approvedChatId . '"')
+            || !str_contains($thread['body'], 'href="' . h($backPath) . '"')) {
+            $chatCenterIssues[] = 'Návrat z vlákna nezachoval téma, hledání, řazení nebo cíl.';
+        }
+        $toggle = $pdo->prepare('UPDATE cms_chat_topics SET is_active = ? WHERE id = ?');
+        $toggle->execute([0, $chatTopicId]);
+        $inactive = fetchUrl($baseUrl . $threadPath, '', 0);
+        $toggle->execute([1, $chatTopicId]);
+        if (httpIntegrationStatusCode($inactive) !== 200 || str_contains($inactive['body'], '/chat/tema/' . $chatTopicSlug)
+            || !str_contains($inactive['body'], h(BASE_URL . '/chat/index.php?q=HTTP&razeni=oldest#chat-thread-' . $approvedChatId))) {
+            $chatCenterIssues[] = 'Vlákno s vypnutým tématem musí odkazovat na funkční výpis.';
+        }
         $chatMessageUrl = $baseUrl . chatMessagePath(['id' => $approvedChatId]);
         if ($prefillPublicUserId > 0) {
             $chatPrefillSession = koraPrimeTestSession([
@@ -8820,10 +8840,8 @@ try {
             0
         );
         $supportLocation = responseLocationHeaderValue($supportPost['headers']);
-        if (httpIntegrationStatusCode($supportPost) !== 302
-            || !str_contains($supportLocation, BASE_URL . '/chat/index.php')
-            || !str_contains($supportLocation, 'ok=support')
-            || !str_contains($supportLocation, 'ref=CHT-')) {
+        if (httpIntegrationStatusCode($supportPost) !== 303
+            || !preg_match('~^' . preg_quote(BASE_URL, '~') . '/chat/index\.php\?odeslano=[a-f0-9]{32}#chat-title$~D', $supportLocation)) {
             $chatCenterIssues[] = 'soukromý chat dotaz nevrátil support redirect';
         }
 
@@ -8839,6 +8857,17 @@ try {
                 || (string)($supportRow['public_visibility'] ?? '') !== 'hidden'
                 || preg_match('/^CHT-\d{8}-[A-Z0-9]{4}$/', (string)($supportRow['reference_code'] ?? '')) !== 1) {
                 $chatCenterIssues[] = 'soukromý chat dotaz nemá typ support, hidden viditelnost nebo referenční kód';
+            }
+            if (str_starts_with($supportLocation, BASE_URL . '/chat/index.php?odeslano=')) {
+                $receiptPage = fetchUrl($baseUrl . $supportLocation, $supportChatCookie, 0);
+                $otherPage = fetchUrl($baseUrl . $supportLocation, '', 0);
+                $spoof = fetchUrl($baseUrl . BASE_URL . '/chat/index.php?ok=support&ref=CHT-FAKE', '', 0);
+                if (!httpIntegrationHeaderContains($receiptPage, 'Cache-Control', 'no-store')
+                    || !str_contains($receiptPage['body'], h((string)$supportRow['reference_code']))
+                    || str_contains($otherPage['body'], 'id="chat-support-message"')
+                    || str_contains($spoof['body'], 'id="chat-support-message"')) {
+                    $chatCenterIssues[] = 'Potvrzení dotazu musí patřit pouze odesílající relaci.';
+                }
             }
             $publicChatAfterSupport = fetchUrl($baseUrl . BASE_URL . '/chat/index.php', '', 0);
             if (str_contains($publicChatAfterSupport['body'], $supportMessage)) {

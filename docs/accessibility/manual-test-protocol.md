@@ -217,6 +217,12 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 
 Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
 
+### Chat a Kontakt (RC2-352 až RC2-363)
+
+1. Klávesnicí a s NVDA ve Firefoxu vyhledejte v tématu dvě zprávy, změňte řazení a otevřete vlákno ze druhé stránky. Rozlište odkazy podle názvu. Při návratu ověřte stránku, hledání, řazení, místo ve výpisu a další krok klávesou Tab.
+2. Odešlete neúplnou odpověď. Zkontrolujte souhrn, propojení chyby s polem a zachování textu. U soukromého dotazu přečtěte kód a ověřte, že obnovení nic neodešle a jiný profil prohlížeče kód nezobrazí.
+3. V obou editorech témat otevřete dvě karty. V první uložte změnu, ve druhé upravte popis a zkuste uložit. Najděte hlášení a vlastní text. Zopakujte se starým seznamem a smazáním; změněné téma musí zůstat. Při zvětšení 400 % zkontrolujte dostupnost ovládacích prvků a čitelnost chyb.
+
 ### Rezervace (RC2-340 až RC2-351)
 
 1. Projděte kalendář klávesnicí a v NVDA s Firefoxem. Rozlište plný den, uzávěrku a volný den. Otevřete budoucí měsíc a z formuláře se vraťte na nadpis téhož kalendáře.

@@ -1095,6 +1095,12 @@ Veřejný obrázek používá alt text v pořadí: ručně vyplněný alt text, 
 
 ## Chat
 
+**Potvrzení soukromého dotazu:** návštěvník si má poznamenat referenční kód, ne adresu stránky. Ve stejné relaci prohlížeče lze potvrzení obnovit deset minut od odeslání (nejvýše pět posledních dotazů). V jiné relaci odkaz kód neukáže. Odkaz zpět z veřejného vlákna zachová hledání, řazení a stránku. Vypnutí tématu odstraní jeho veřejný odkaz, nikoli schválené zprávy. Chcete-li skrýt i zprávu, změňte její viditelnost.
+
+**Správa témat Chatu a Kontaktu:** pokud někdo téma mezitím změnil nebo odstranil, starý formulář změnu neuloží ani téma nesmaže. Při úpravě si ponechte vlastní rozepsané hodnoty, otevřete aktuální seznam v další kartě a porovnejte je s novým stavem. Automatický slug včetně číselné přípony se vejde do 150 znaků.
+
+**Přenos JSON:** nové téma dostane místní číslo. Stávající téma se stejným slugem se použije pouze při shodě údajů včetně příjemce u Kontaktu. Zkontrolujte počty přeskočených záznamů. Zprávy bez tématu lze přenést, nejasná vazba se ale nepřiřadí odhadem. Číslo vlákna je součástí veřejné adresy: pokud je obsazené, přeskočí se celé přenášené vlákno včetně odpovědí a historie. Místní správci nezdědí autorství cizích zásahů. Export s chatem může obsahovat soukromé zprávy, chraňte ho stejně jako zálohu webu.
+
 Modul chatu funguje jako moderovaná veřejná nástěnka, ne jako okamžitě publikovaný shoutbox. Každá nová veřejná zpráva nejdřív přijde do administrace a veřejně se zobrazí až po schválení. Nově lze chat členit do témat, připínat důležité schválené zprávy a u veřejných zpráv povolit moderované odpovědi ve vlákně.
 
 Stejný formulář umí také soukromý podpůrný dotaz správci. V tom režimu je povinný e-mail pro odpověď, CMS vygeneruje referenční kód ve tvaru `CHT-YYYYMMDD-XXXX` a zpráva se nikdy nezobrazí ve veřejném chatu, v detailu veřejné zprávy ani v sitemapě.
@@ -1201,6 +1207,8 @@ Cleanup provádí `cron.php` a maže jen:
 ---
 
 ## Kontakt
+
+Při úpravě tématu zkontrolujte zejména cílovou adresu. Pokud se téma změnilo v jiné kartě, postupujte podle [správy témat Chatu a Kontaktu](#chat). Přenos konfigurace nepřepisuje místní příjemce a nezahrnuje kontaktní zprávy.
 
 Modul Kontakt směruje dotazy podle témat a umožňuje odpovídat přímo z administrace. **Po aktualizaci spusťte `migrate.php`** pro doplnění čísla revize a indexu přehledu. Dříve otevřené formuláře znovu načtěte; neodeslané texty si předtím ponechte stranou.
 

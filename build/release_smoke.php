@@ -531,6 +531,7 @@ try {
         'lib/recipe_transfer.php',
         'lib/food_transfer.php',
         'lib/reservation_transfer.php',
+        'lib/message_transfer.php',
         'admin/assets/navigation.js',
         'admin/redirects.php',
         'admin/login.php',

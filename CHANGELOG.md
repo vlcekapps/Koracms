@@ -13,6 +13,9 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- Chat: soukromý referenční kód už není v adrese potvrzení. Návrat z vlákna zachová hledání, řazení a stránku. Vypnutá témata nevedou na nefunkční odkazy a chyby odpovědi jsou popsané u polí.
+- Chat a Kontakt: stará karta správce nepřepíše ani nesmaže změněné téma. Přenos JSON rozlišuje místní témata, účty a veřejná čísla vláken, takže nespojí cizí odpovědi ani nezmění příjemce existujícího tématu.
+
 - Rezervace: kalendář i formulář respektují předstih, celou délku termínu a souběžnou kapacitu. Editor zdrojů odmítá neúplný rozvrh a po validační chybě obnoví rozepsané hodnoty. Import odděluje místní a přenášené rozvrhy.
 - Jídelní lístky: poptávka kontroluje platnost, den a čas podávání i změnu nabídky před uložením. Přehled je stránkovaný a starší formulář nepřepíše mezitím změněný stav. Přenos JSON vynechává koš, přemapuje vazby a nepřepisuje místní lístky.
 - Recepty: opraven přepočet velkých receptů, návrat do filtrovaného katalogu a hlášení nákupního seznamu. Administrace rozlišuje vypnuté kategorie a plánované vydání, chrání rozepsané změny a řadí i kategorie se stejnou pozicí.

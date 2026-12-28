@@ -1,5 +1,13 @@
 # Chat: veřejné zprávy a soukromé dotazy
 
+## Potvrzení, navigace a témata (RC2-352 až RC2-363)
+
+- **Veřejný web, 1.3.1, 2.4.4, 3.3.1 a 3.3.3:** název odkazu rozlišuje vlákna, návrat zachová kontext výpisu a formulář odpovědi propojuje text chyby s konkrétním polem. Neaktivní téma nevede na 404. Potvrzení zobrazuje soukromou referenci jen v relaci odesílatele.
+- **Správa dat, 3.3.4 a 3.3.7:** popis akce rozlišuje téma, po konfliktu zůstanou rozepsané údaje dostupné pro porovnání. Import nepřipojuje odpovědi k cizím vláknům.
+- **Důkazy:** `build/http_integration.php`, `build/rc_chat_integrity_http.php`, `build/rc2_modules_http.php` a `build/rc_message_transfer_selftest.php`. Pořadí čtení, návrat fokusu a poslech potvrzení vyžadují ruční kontrolu.
+
+## Dosavadní pokrytí
+
 Rozsah RC2-168 až RC2-173, 22. 12. 2026: výchozí veřejný formulář, přehled, detail, odpovědi, změna stavu, témata, mazání a přenos dat. Jde o dílčí důkazy, nikoli prohlášení o shodě.
 
 | Oblast WCAG 2.2 | Co ověřujeme | Automatický důkaz |

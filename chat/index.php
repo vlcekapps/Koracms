@@ -8,16 +8,28 @@ if (!isModuleEnabled('chat')) {
     exit;
 }
 
+header('Cache-Control: private, no-store, max-age=0');
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 $errors = [];
 $contactDefaults = currentUserContactDefaults($pdo);
 $isPostRequest = $_SERVER['REQUEST_METHOD'] === 'POST';
-$successState = trim((string)($_GET['ok'] ?? ''));
-$successReference = trim((string)($_GET['ref'] ?? ''));
-$searchQuery = trim((string)($_GET['q'] ?? ''));
-$sortOrder = normalizeChatSort(trim((string)($_GET['razeni'] ?? 'newest')));
-$topicSlug = chatTopicSlug(trim((string)($_GET['topic_slug'] ?? '')));
+$successState = '';
+$successReference = '';
+$receipt = is_string($_GET['odeslano'] ?? null) ? $_GET['odeslano'] : '';
+if (!$isPostRequest && isset($_SESSION['chat_receipts'][$receipt])) {
+    $result = $_SESSION['chat_receipts'][$receipt];
+    if ($result['expires'] >= time()) {
+        $successState = 'support';
+        $successReference = $result['reference'];
+    }
+} elseif (!$isPostRequest && ($_GET['ok'] ?? '') === 'pending' && ($_SESSION['chat_pending_until'] ?? 0) >= time()) {
+    $successState = 'pending';
+    unset($_SESSION['chat_pending_until']);
+}
+$searchQuery = chatSearchQuery($_GET['q'] ?? null);
+$sortOrder = normalizeChatSort(is_string($_GET['razeni'] ?? null) ? $_GET['razeni'] : '');
+$topicSlug = is_string($_GET['topic_slug'] ?? null) ? chatTopicSlug($_GET['topic_slug']) : '';
 $topics = chatTopics($pdo, true);
 $activeTopic = null;
 if ($topicSlug !== '') {
@@ -68,7 +80,7 @@ if ($isPostRequest) {
     } elseif (strlen($message) > 65535) {
         $errors['message'] = 'Zpráva je příliš dlouhá. Zkraťte ji prosím.';
     }
-    if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+    if (!is_string($_POST['email'] ?? '') || ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL))) {
         $errors['email'] = 'Neplatná e-mailová adresa.';
     }
     if ($conversationType === 'support' && ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL))) {
@@ -108,9 +120,19 @@ if ($isPostRequest) {
                 koraLog('warning', 'chat notification failed', ['exception' => $e]);
             }
             $targetPath = $activeTopic !== null ? chatTopicPath($activeTopic) : BASE_URL . '/chat/index.php';
-            $targetQuery = $conversationType === 'support'
-                ? ['ok' => 'support', 'ref' => $submission['reference_code']]
-                : ['ok' => 'pending'];
+            if ($conversationType === 'support') {
+                // A receipt only resolves within this session, even when two tabs submit at once.
+                $receipt = bin2hex(random_bytes(16));
+                $_SESSION['chat_receipts'][$receipt] = [
+                    'expires' => time() + 600,
+                    'reference' => $submission['reference_code'],
+                ];
+                $_SESSION['chat_receipts'] = array_slice($_SESSION['chat_receipts'], -5, null, true);
+                header('Location: ' . BASE_URL . '/chat/index.php?odeslano=' . $receipt . '#chat-title', true, 303);
+                exit;
+            }
+            $_SESSION['chat_pending_until'] = time() + 600;
+            $targetQuery = ['ok' => 'pending'];
             header('Location: ' . appendUrlQuery($targetPath, $targetQuery));
             exit;
         }
@@ -144,7 +166,7 @@ $messagesStmt = $pdo->prepare(
             t.slug AS topic_slug, t.name AS topic_name,
             (SELECT COUNT(*) FROM cms_chat_replies r WHERE r.chat_id = c.id AND r.status = 'approved') AS reply_count
      FROM cms_chat c
-     LEFT JOIN cms_chat_topics t ON t.id = c.topic_id
+     LEFT JOIN cms_chat_topics t ON t.id = c.topic_id AND t.is_active = 1
      {$whereSql}
      ORDER BY {$orderSql}
      LIMIT ? OFFSET ?"
@@ -156,12 +178,10 @@ $messagesStmt->execute(array_merge(
 $messages = $messagesStmt->fetchAll();
 [$captchaExpr, $captchaId] = captchaGenerate('chat');
 
-$pagerParams = [];
-if ($searchQuery !== '') {
-    $pagerParams['q'] = $searchQuery;
-}
-if ($sortOrder !== 'newest') {
-    $pagerParams['razeni'] = $sortOrder;
+$pagerParams = chatListingParams($searchQuery, $sortOrder);
+$threadParams = chatListingParams($searchQuery, $sortOrder, $pagination['page']);
+if ($activeTopic !== null) {
+    $threadParams['z'] = 'tema';
 }
 $baseListingPath = $activeTopic !== null ? chatTopicPath($activeTopic) : BASE_URL . '/chat/index.php';
 $pagerBaseUrl = $baseListingPath . '?' . ($pagerParams !== [] ? http_build_query($pagerParams) . '&' : '');
@@ -191,6 +211,8 @@ renderPublicPage([
         'activeTopic' => $activeTopic,
         'pagination' => $pagination,
         'pagerBaseUrl' => $pagerBaseUrl,
+        'baseListingPath' => $baseListingPath,
+        'threadParams' => $threadParams,
         'formData' => [
             'name' => $isPostRequest ? $name : $contactDefaults['name'],
             'email' => $isPostRequest ? $email : $contactDefaults['email'],

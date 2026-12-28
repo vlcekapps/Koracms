@@ -507,6 +507,43 @@ function rc2GalleryFileHttpChecks(PDO $pdo, string $baseUrl, array $adminSession
     return $issues;
 }
 
+/**
+ * @param array{cookie:string,csrf:string} $session
+ */
+function rc2MessageTopicEditChecks(PDO $pdo, string $root, string $module, int $id, array $session, callable $check): void
+{
+    $url = $root . $module . '_topics.php';
+    $form = fetchUrl($url . '?edit=' . $id, $session['cookie'], 0);
+    $review = extractHiddenInputValue($form['body'], 'topic_review');
+    $read = static fn (): ?array => $module === 'chat' ? chatTopicById($pdo, $id, false) : contactTopicById($pdo, $id, false);
+    $original = $read();
+    $check($original !== null && $review !== '' && $review === messageTopicRevision($original), $module . ' review missing');
+    $fields = [
+        'action' => 'update', 'update_id' => $id, 'name' => $original['name'], 'slug' => $original['slug'],
+        'sort_order' => '2', 'description' => 'New text', 'recipient_email' => 'routing@example.test', 'is_active' => '1',
+    ];
+    $submit = static function (array $values) use ($url, $session, $review): array {
+        $csrf = extractHiddenInputValue(fetchUrl($url, $session['cookie'], 0)['body'], 'csrf_token');
+        return postUrl($url, ['csrf_token' => $csrf, 'topic_review' => $review] + $values, $session['cookie'], 0);
+    };
+    $invalid = $submit(['sort_order' => '1.5', 'slug' => str_repeat('a', 151)] + $fields);
+    $check(httpIntegrationStatusCode($invalid) === 200 && $read() === $original
+        && httpIntegrationInputHasAttributes($invalid['body'], 'sort_order', [
+            'aria-invalid' => 'true', 'aria-describedby' => 'sort_order-error', 'value' => '1.5',
+        ]) && str_contains($invalid['body'], 'id="sort_order-error"') && str_contains($invalid['body'], 'id="slug-error"'),
+        $module . ' invalid order or slug not explained or changed the record');
+    $saved = $submit($fields);
+    $current = $read();
+    $check(httpIntegrationStatusCode($saved) === 302 && ($current['description'] ?? '') === 'New text'
+        && ($module !== 'contact' || $current['recipient_email'] === 'routing@example.test'), $module . ' update failed');
+    $stale = $submit(['description' => 'Retained draft'] + $fields);
+    $check(httpIntegrationStatusCode($stale) === 200 && $read() === $current
+        && str_contains($stale['body'], 'Nic jsme nepřepsali.') && str_contains($stale['body'], 'Retained draft</textarea>')
+        && !str_contains($stale['body'], '>Uložit téma</button>'), $module . ' stale edit not rejected or draft lost');
+    $submit(['action' => 'delete', 'id' => $id, 'confirm_' . $module . '_topic_delete_' . $id => '1']);
+    $check($read() === $current, $module . ' stale delete went through');
+}
+
 /** @return list<string> */
 function rc2ContactInboxHttpChecks(PDO $pdo, string $baseUrl): array
 {
@@ -631,7 +668,9 @@ function rc2ContactInboxHttpChecks(PDO $pdo, string $baseUrl): array
         $check(responseHasLocationHeader($failed['headers'], $self . '&reply=failed', $baseUrl)
             && $states() === $afterReply && str_contains($get($detail . '&reply=failed')['body'], 'Neodeslaná odpověď</textarea>'),
             'Delivery failure must roll back and retain a draft.');
-        $removed = $post('contact_topics.php', ['action' => 'delete', 'id' => $topic, 'confirm_contact_topic_delete_' . $topic => '1']);
+        rc2MessageTopicEditChecks($pdo, $root, 'contact', $topic, $session, $check);
+        $review = extractHiddenInputValue($get('contact_topics.php?edit=' . $topic)['body'], 'topic_review');
+        $removed = $post('contact_topics.php', ['topic_review' => $review, 'action' => 'delete', 'id' => $topic, 'confirm_contact_topic_delete_' . $topic => '1']);
         $staleList = $get($path);
         $post('contact_action.php', ['id' => $id, 'action' => 'new', 'inbox_revision' => 5]);
         $detached = $states();
@@ -1131,7 +1170,9 @@ function rc2ChatInboxHttpChecks(PDO $pdo, string $baseUrl): array
         $get($privatePath);
         $new = $state($private);
         $check(($new['status'] ?? '') === 'new' && (int)$new['thread_revision'] === 3, 'Explicit unread state did not survive opening detail');
-        $post('chat_topics', ['id' => $topic, 'action' => 'delete', 'confirm_chat_topic_delete_' . $topic => '1']);
+        rc2MessageTopicEditChecks($pdo, $root, 'chat', $topic, $session, $check);
+        $review = extractHiddenInputValue($get('chat_topics.php?edit=' . $topic)['body'], 'topic_review');
+        $post('chat_topics', ['topic_review' => $review, 'id' => $topic, 'action' => 'delete', 'confirm_chat_topic_delete_' . $topic => '1']);
         $detached = $state($private);
         $check((int)($detached['thread_revision'] ?? 0) === 4 && $detached['topic_id'] === null, 'Removing a topic should invalidate the open editor');
         $reply = $post('chat_reply', ['id' => $private, 'thread_revision' => '3', 'subject' => 'Draft', 'message' => 'Stale message',

@@ -5,6 +5,9 @@ requireModuleEnabled('chat');
 
 $pdo = db_connect();
 $success = '';
+$topicReview = '';
+$conflict = false;
+$isPost = $_SERVER['REQUEST_METHOD'] === 'POST';
 $error = '';
 $fieldErrors = [];
 $editId = inputInt('get', 'edit');
@@ -16,24 +19,30 @@ $formState = [
     'sort_order' => '0',
 ];
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+if ($isPost) {
     verifyCsrf();
-    $action = trim((string)($_POST['action'] ?? 'save'));
+    $action = $_POST['action'] ?? 'save';
+    $topicReview = is_string($_POST['topic_review'] ?? null) ? $_POST['topic_review'] : '';
     $updateId = inputInt('post', 'update_id');
 
     if ($action === 'delete') {
         $deleteId = inputInt('post', 'id');
         if ($deleteId !== null) {
             $confirmFieldName = 'confirm_chat_topic_delete_' . $deleteId;
-            $deleteConfirmed = isset($_POST[$confirmFieldName])
-                && (string)$_POST[$confirmFieldName] === '1';
+            $deleteConfirmed = ($_POST[$confirmFieldName] ?? null) === '1';
             if (!$deleteConfirmed) {
                 header('Location: ' . BASE_URL . '/admin/chat_topics.php?error=delete_confirm_required&delete_error_id=' . $deleteId);
                 exit;
             }
 
-            $pdo->beginTransaction();
             try {
+                $pdo->beginTransaction();
+                if (!messageTopicMatchesReview($pdo, false, $deleteId, $topicReview)) {
+                    $pdo->rollBack();
+                    $_SESSION['admin_content_error'] = 'Téma se mezitím změnilo nebo bylo smazáno. Zkontrolujte aktuální seznam. Nic jsme nesmazali.';
+                    header('Location: ' . BASE_URL . '/admin/chat_topics.php');
+                    exit;
+                }
                 $remove = $pdo->prepare("DELETE FROM cms_chat_topics WHERE id = ?");
                 $remove->execute([$deleteId]);
                 if (!$remove->rowCount()) {
@@ -48,21 +57,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
                 }
-                throw $e;
+                koraLog('warning', 'chat topic delete failed', ['id' => $deleteId, 'code' => $e->getCode()]);
+                $_SESSION['admin_content_error'] = 'Téma se nepodařilo smazat. Zkontrolujte aktuální seznam.';
+                header('Location: ' . BASE_URL . '/admin/chat_topics.php');
+                exit;
             }
             logAction('chat_topic_delete', 'id=' . $deleteId);
             header('Location: ' . BASE_URL . '/admin/chat_topics.php?ok=delete');
             exit;
         }
         $error = 'Téma se nepodařilo najít.';
+    } elseif (!in_array($action, ['save', 'update'], true)
+        || ($action === 'update' && $updateId === null)
+        || (isset($_POST['update_id']) && $updateId === null)
+        || ($updateId === null && isset($_POST['topic_review']))) {
+        $error = 'Téma se nepodařilo určit. Znovu otevřete editor z přehledu témat.';
+        $conflict = true;
     } else {
-        $formState = [
-            'name' => trim((string)($_POST['name'] ?? '')),
-            'slug' => trim((string)($_POST['slug'] ?? '')),
-            'description' => trim((string)($_POST['description'] ?? '')),
-            'is_active' => isset($_POST['is_active']) ? '1' : '0',
-            'sort_order' => (string)max(0, (int)($_POST['sort_order'] ?? 0)),
-        ];
+        $formState = messageTopicFormValues($_POST, false, $fieldErrors);
         $editId = $updateId;
 
         if ($formState['name'] === '') {
@@ -76,46 +88,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($fieldErrors === []) {
             $uniqueSlug = uniqueChatTopicSlug($pdo, $submittedSlug, $updateId);
-            if ($formState['slug'] !== '' && $uniqueSlug !== $submittedSlug) {
-                $fieldErrors['slug'] = 'Zadejte jiný unikátní slug, nebo pole nechte prázdné a CMS ho vytvoří z názvu.';
-            } else {
-                if ($updateId !== null) {
-                    $stmt = $pdo->prepare(
-                        "UPDATE cms_chat_topics
-                         SET name = ?, slug = ?, description = ?, is_active = ?, sort_order = ?, updated_at = NOW()
-                         WHERE id = ?"
-                    );
-                    $stmt->execute([
-                        $formState['name'],
-                        $uniqueSlug,
-                        $formState['description'],
-                        (int)$formState['is_active'],
-                        (int)$formState['sort_order'],
-                        $updateId,
-                    ]);
-                    logAction('chat_topic_edit', 'id=' . $updateId . ';slug=' . $uniqueSlug);
-                    header('Location: ' . BASE_URL . '/admin/chat_topics.php?ok=save');
-                    exit;
-                }
-
-                $stmt = $pdo->prepare(
-                    "INSERT INTO cms_chat_topics (name, slug, description, is_active, sort_order)
-                     VALUES (?, ?, ?, ?, ?)"
-                );
-                $stmt->execute([
-                    $formState['name'],
-                    $uniqueSlug,
-                    $formState['description'],
-                    (int)$formState['is_active'],
-                    (int)$formState['sort_order'],
-                ]);
-                logAction('chat_topic_add', 'slug=' . $uniqueSlug);
+            $result = $formState['slug'] !== '' && $uniqueSlug !== $submittedSlug
+                ? 'duplicate'
+                : saveMessageTopic($pdo, false, $updateId, $topicReview, $formState, $uniqueSlug);
+            if ($result === 'saved') {
+                logAction($updateId === null ? 'chat_topic_add' : 'chat_topic_edit', ($updateId === null ? '' : 'id=' . $updateId . ';') . 'slug=' . $uniqueSlug);
                 header('Location: ' . BASE_URL . '/admin/chat_topics.php?ok=save');
                 exit;
             }
+            if ($result === 'duplicate') {
+                $fieldErrors['slug'] = 'Zadejte jiný unikátní slug, nebo pole nechte prázdné a CMS ho vytvoří z názvu.';
+            } elseif ($result === 'conflict') {
+                $conflict = true;
+                $error = 'Téma se mezitím změnilo nebo už neexistuje. Nic jsme nepřepsali. Rozepsané hodnoty zůstaly ve formuláři. Před další úpravou otevřete aktuální téma z přehledu.';
+            } else {
+                $error = 'Téma se nepodařilo uložit. Zadané hodnoty zůstaly ve formuláři.';
+            }
         }
-
-        $error = 'Téma chatu nejde uložit. U zvýrazněných polí je konkrétní nápověda.';
+        if ($fieldErrors !== []) {
+            $error = 'Téma chatu nejde uložit. U zvýrazněných polí je konkrétní nápověda.';
+        }
     }
 }
 
@@ -124,6 +116,7 @@ $topics = chatTopics($pdo, false);
 if ($editId !== null && $_SERVER['REQUEST_METHOD'] !== 'POST') {
     $topic = chatTopicById($pdo, $editId, false);
     if ($topic !== null) {
+        $topicReview = messageTopicRevision($topic);
         $formState = [
             'name' => (string)($topic['name'] ?? ''),
             'slug' => (string)($topic['slug'] ?? ''),
@@ -133,15 +126,16 @@ if ($editId !== null && $_SERVER['REQUEST_METHOD'] !== 'POST') {
         ];
     } else {
         $editId = null;
+        $error = 'Téma už není dostupné. Vyberte jiné téma z přehledu.';
     }
 }
 
-$success = match ((string)($_GET['ok'] ?? '')) {
+$success = match (!$isPost && $error === '' ? ($_GET['ok'] ?? '') : '') {
     'save' => 'Téma chatu bylo uloženo.',
     'delete' => 'Téma chatu bylo smazáno.',
     default => $success,
 };
-$deleteConfirmError = trim((string)($_GET['error'] ?? '')) === 'delete_confirm_required';
+$deleteConfirmError = !$isPost && ($_GET['error'] ?? '') === 'delete_confirm_required';
 $deleteErrorId = inputInt('get', 'delete_error_id');
 if ($deleteConfirmError) {
     $error = 'Téma chatu nejde smazat bez potvrzení kontroly dopadu. U pole Potvrzení smazání je konkrétní nápověda.';
@@ -161,7 +155,9 @@ adminHeader('Témata chatu');
 <form method="post" novalidate<?= $saveFormHasError ? ' aria-describedby="chat-topic-form-error"' : '' ?>>
   <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
   <?php if ($editId !== null): ?>
+    <input type="hidden" name="action" value="update">
     <input type="hidden" name="update_id" value="<?= (int)$editId ?>">
+    <input type="hidden" name="topic_review" value="<?= h($topicReview) ?>">
   <?php endif; ?>
   <fieldset>
     <legend><?= $editId !== null ? 'Upravit téma chatu' : 'Nové téma chatu' ?></legend>
@@ -185,28 +181,36 @@ adminHeader('Témata chatu');
 
       <div class="form-group">
         <label for="sort_order">Pořadí</label>
-        <input type="number" id="sort_order" name="sort_order" min="0" value="<?= h($formState['sort_order']) ?>">
+        <input type="number" id="sort_order" name="sort_order" min="0" max="2147483647" value="<?= h($formState['sort_order']) ?>"
+               <?= adminFieldAttributes('sort_order', array_keys($fieldErrors)) ?>>
+        <?php adminRenderFieldError('sort_order', array_keys($fieldErrors), [], $fieldErrors['sort_order'] ?? ''); ?>
       </div>
     </div>
 
     <div class="form-group">
       <label for="description">Popis tématu</label>
-      <textarea id="description" name="description" rows="4" aria-describedby="chat-topic-help"><?= h($formState['description']) ?></textarea>
+      <textarea id="description" name="description" rows="4"<?= adminFieldAttributes('description', array_keys($fieldErrors), [], ['chat-topic-help']) ?>><?= h($formState['description']) ?></textarea>
+      <?php adminRenderFieldError('description', array_keys($fieldErrors), [], $fieldErrors['description'] ?? ''); ?>
     </div>
 
     <label class="checkbox-label">
-      <input type="checkbox" name="is_active" value="1"<?= $formState['is_active'] === '1' ? ' checked' : '' ?>>
+      <input type="checkbox" name="is_active" value="1"<?= $formState['is_active'] === '1' ? ' checked' : '' ?><?= adminFieldAttributes('is_active', array_keys($fieldErrors)) ?>>
       Aktivní téma zobrazit ve veřejném chatu
     </label>
+    <?php adminRenderFieldError('is_active', array_keys($fieldErrors), [], $fieldErrors['is_active'] ?? ''); ?>
 
     <div class="button-row button-row--start">
-      <button type="submit" class="btn"><?= $editId !== null ? 'Uložit téma' : 'Přidat téma' ?></button>
+      <?php if ($conflict): ?>
+        <a href="#topic-list">Přejít na aktuální přehled témat</a>
+      <?php else: ?>
+        <button type="submit" class="btn"><?= $editId !== null ? 'Uložit téma' : 'Přidat téma' ?></button>
+      <?php endif; ?>
       <?php if ($editId !== null): ?><a href="chat_topics.php" class="btn">Zrušit úpravu</a><?php endif; ?>
     </div>
   </fieldset>
 </form>
 
-<h2>Existující témata</h2>
+<h2 id="topic-list" tabindex="-1">Existující témata</h2>
 <?php if ($topics === []): ?>
   <p>Zatím tu nejsou žádná témata. Bez témat funguje veřejný chat stejně jako dříve.</p>
 <?php else: ?>
@@ -245,13 +249,13 @@ adminHeader('Témata chatu');
           <td><?= (int)$topic['sort_order'] ?></td>
           <td>
             <?php if ((int)$topic['is_active'] === 1): ?>
-              <a href="<?= h(chatTopicPath($topic)) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
+              <a href="<?= h(chatTopicPath($topic)) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<span class="sr-only">: <?= h((string)$topic['name']) ?></span><?= newWindowLinkSrOnlySuffix() ?></a>
             <?php else: ?>
               –
             <?php endif; ?>
           </td>
           <td class="actions">
-            <a href="chat_topics.php?edit=<?= $topicId ?>" class="btn">Upravit</a>
+            <a href="chat_topics.php?edit=<?= $topicId ?>" class="btn">Upravit<span class="sr-only"> téma <?= h((string)$topic['name']) ?></span></a>
             <form method="post" action="<?= BASE_URL ?>/admin/chat_topics.php"
                   class="admin-inline-form"
                   novalidate<?= $deleteHasError ? ' aria-describedby="chat-topic-form-error"' : '' ?>
@@ -259,6 +263,7 @@ adminHeader('Témata chatu');
               <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
               <input type="hidden" name="action" value="delete">
               <input type="hidden" name="id" value="<?= $topicId ?>">
+              <input type="hidden" name="topic_review" value="<?= h(messageTopicRevision($topic)) ?>">
               <fieldset class="admin-inline-fieldset">
                 <legend class="sr-only">Smazání tématu chatu <?= h((string)$topic['name']) ?></legend>
                 <p id="<?= h($deleteReviewId) ?>" class="field-help field-help--flush">
@@ -275,7 +280,7 @@ adminHeader('Témata chatu');
                   Potvrzuji smazání tohoto tématu chatu.
                 </label>
                 <?php adminRenderFieldError($deleteConfirmField, $deleteErrorFields, [], 'Před smazáním tématu potvrďte, že jste zkontrolovali dopad na veřejný chat a existující zprávy.', $deleteFieldErrorId); ?>
-                <button type="submit" class="btn btn-danger">Smazat</button>
+                <button type="submit" class="btn btn-danger">Smazat<span class="sr-only"> téma <?= h((string)$topic['name']) ?></span></button>
               </fieldset>
             </form>
           </td>
