@@ -10,9 +10,10 @@ $redirect = internalRedirectTarget(is_string($_POST['redirect'] ?? null) ? $_POS
 $subscriberId = inputInt('post', 'id');
 $action = $_POST['action'] ?? '';
 $errorRedirect = internalRedirectTarget(is_string($_POST['error_redirect'] ?? null) ? $_POST['error_redirect'] : '', $redirect);
+unset($_SESSION['newsletter_subscriber_result']);
 
 if ($subscriberId === null || !in_array($action, ['confirm', 'resend', 'delete'], true)) {
-    header('Location: ' . appendUrlQuery($redirect, ['error' => 'selection_changed']));
+    header('Location: ' . appendUrlQuery($errorRedirect, ['error' => 'selection_changed']));
     exit;
 }
 $confirmFieldName = 'confirm_newsletter_subscriber_delete_' . $subscriberId;
@@ -37,11 +38,22 @@ if (!$rows) {
 
 if ($action === 'resend') {
     $subscriber = $rows[0];
+    if (!newsletterSubscriberUnchanged($pdo, $subscriber)) {
+        header('Location: ' . appendUrlQuery($errorRedirect, ['error' => 'selection_changed']));
+        exit;
+    }
     $token = (string)$subscriber['token'];
-    $mailSent = newsletterSubscriberUnchanged($pdo, $subscriber)
-        && sendNewsletterSubscriptionConfirmation((string)$subscriber['email'], $token);
+    try {
+        $mailSent = sendNewsletterSubscriptionConfirmation((string)$subscriber['email'], $token);
+    } catch (Throwable $e) {
+        $mailSent = false;
+    }
     logAction('newsletter_subscriber_resend', 'id=' . $subscriberId . ' ok=' . ($mailSent ? '1' : '0'));
-    $result = $mailSent ? ['ok' => 'resent'] : ['error' => 'resend_failed'];
+    if (!$mailSent) {
+        header('Location: ' . appendUrlQuery($errorRedirect, ['error' => 'resend_failed']));
+        exit;
+    }
+    $result = ['ok' => 'resent'];
 } elseif ($action === 'confirm') {
     logAction('newsletter_subscriber_confirm', 'id=' . $subscriberId);
     $result = ['ok' => 'confirmed'];
@@ -49,5 +61,6 @@ if ($action === 'resend') {
     logAction('newsletter_subscriber_delete', 'id=' . $subscriberId);
     $result = ['ok' => 'deleted'];
 }
+$_SESSION['newsletter_subscriber_result'] = ['target' => $redirect, 'result' => $result];
 header('Location: ' . appendUrlQuery($redirect, $result));
 exit;

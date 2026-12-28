@@ -26,6 +26,10 @@ function checkSelection(page, formId, masterId, confirmId, wrapperId) {
   const wrapper = { hidden: true };
   const boxes = [control(), control()];
   const button = {};
+  const activate = { value: 'confirm' };
+  const resend = { value: 'resend' };
+  const consent = control();
+  const rowDelete = control();
   const status = {};
   const window = control();
   const elements = {
@@ -33,12 +37,20 @@ function checkSelection(page, formId, masterId, confirmId, wrapperId) {
     [confirmId]: confirmation,
     [wrapperId]: wrapper
   };
+  if (page === 'newsletter') {
+    elements.confirm_newsletter_bulk_activation = consent;
+    elements['confirm-newsletter-subscriber-delete-1'] = rowDelete;
+    boxes[0].value = '1';
+    boxes[0].dataset = { pending: '1' };
+    boxes[1].value = '2';
+    boxes[1].dataset = { pending: '0' };
+  }
   const document = {
     getElementById(id) { return elements[id]; },
     querySelectorAll(selector) {
       if (selector === `input[form="${formId}"][name="ids[]"]`) return boxes;
       assert.equal(selector, `#${formId} .bulk-action-btn`);
-      return [button];
+      return page === 'newsletter' ? [button, activate, resend] : [button];
     },
     querySelector(selector) {
       assert.equal(selector, `[data-selection-status="${page === 'newsletter' ? 'newsletter-subscribers' : page.replace('_', '-')}"]`);
@@ -52,15 +64,32 @@ function checkSelection(page, formId, masterId, confirmId, wrapperId) {
   master.change();
   assert.ok(boxes.every(box => box.checked));
   assert.equal(button.disabled, false);
+  if (page === 'newsletter') {
+    assert.equal(activate.disabled, false);
+    assert.equal(resend.disabled, false);
+    assert.match(status.textContent, /čeká na potvrzení: 1\./);
+    consent.checked = true;
+  }
   confirmation.checked = true;
   boxes[0].checked = false;
   boxes[0].change();
   assert.equal(confirmation.checked, false);
   assert.equal(master.indeterminate, true);
   assert.match(status.textContent, /1\./);
+  if (page === 'newsletter') {
+    assert.equal(consent.checked, false);
+    assert.equal(activate.disabled, true);
+    assert.equal(resend.disabled, true);
+    assert.equal(button.disabled, false);
+    assert.match(status.textContent, /čeká na potvrzení: 0\./);
+    consent.checked = true;
+    rowDelete.checked = true;
+  }
   confirmation.checked = true;
   window.pageshow();
   assert.equal(confirmation.checked, false);
+  assert.equal(consent.checked, false);
+  assert.equal(rowDelete.checked, false);
   assert.equal(boxes[1].checked, true);
   boxes[1].checked = false;
   boxes[1].change();

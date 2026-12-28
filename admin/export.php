@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../db.php';
+require_once __DIR__ . '/../lib/json_transfer.php';
 requireCapability('import_export_manage', 'Přístup odepřen. Pro export dat nemáte potřebné oprávnění.');
 
 $requestMethod = requireHttpMethods(['GET', 'HEAD', 'POST']);
@@ -33,9 +34,25 @@ function renderJsonExportForm(bool $confirmExportError = false, bool $exportFail
     <form method="post" novalidate<?= $confirmExportError ? ' aria-describedby="json-export-form-error"' : '' ?>>
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <fieldset class="admin-fieldset-card">
+        <legend>Volitelné části exportu</legend>
+        <label for="confirm_export_subscriptions" class="admin-checkbox-label">
+          <input type="checkbox" id="confirm_export_subscriptions" name="confirm_export_subscriptions" value="1" aria-describedby="export-subscriptions-help">
+          Přidat potvrzené odběratele newsletteru a vývěsky
+        </label>
+        <p id="export-subscriptions-help" class="field-help">Zahrne e-mailové adresy a výběr kategorií vývěsky. Nepřenese čekající odběry ani osobní odkazy pro potvrzení a odhlášení.</p>
+        <?php if (isSuperAdmin()): ?>
+          <label for="confirm_export_shop" class="admin-checkbox-label">
+            <input type="checkbox" id="confirm_export_shop" name="confirm_export_shop" value="1" aria-describedby="export-shop-help">
+            Přidat katalog digitálního obchodu
+          </label>
+          <p id="export-shop-help" class="field-help">Zahrne produkty, kategorie, daňová pravidla a čísla účtů. Bez souborů, objednávek, údajů prodávajícího a klíčů.</p>
+        <?php endif; ?>
+      </fieldset>
+      <fieldset class="admin-fieldset-card">
         <legend>Export dat</legend>
         <p id="json-export-review-help" class="field-help field-help--flush">
-          JSON export obsahuje články, stránky, metadata médií, chatové zprávy, komentáře, odběratele, tokeny odběru a další provozní údaje.
+          JSON export obsahuje články, stránky, metadata médií, chatové zprávy, komentáře, historii newsletteru a další provozní údaje.
+          Z nastavení přenáší jen název a popis webu, označení vývěsky a počty položek na stránku. Nenahrazuje úplnou zálohu.
           U chatu zahrnuje i soukromé dotazy, e-mailové adresy, interní poznámky a historii odpovědí.
           U blogů obsahuje i původní čísla účtů pro evidenci. Import z nich neobnoví práva ani zakladatele.
           Články a stránky v koši, jejich vazby a komentáře v koši se nepřenesou. Termíny zveřejnění a stažení stránek se zachovají.
@@ -74,11 +91,10 @@ $pdo = db_connect();
 $data = [
     'exported_at' => date('c'),
     'site'        => 'cms',
-    'version'     => 11,
+    'version'     => 12,
 ];
 
 $tables = [
-    'settings'    => "SELECT `key`, value FROM cms_settings WHERE `key` NOT IN ('admin_password','shop_ready')",
     'shop_categories' => 'SELECT id,name,slug,description,is_active,sort_order FROM cms_shop_categories',
     'shop_products' => 'SELECT id,category_id,title,slug,description,requirements,license_text,update_policy,price_cents,tax_class FROM cms_shop_products',
     'shop_tax_rules' => 'SELECT country_code,country_name,general_rate_bp,publication_rate_bp,tax_note FROM cms_shop_tax_rules',
@@ -261,19 +277,35 @@ $tables = [
     'board_publication_events' => "SELECT id, board_id, event_type, event_date, public_path,
                                           attachment_name, attachment_size, attachment_checksum, created_at
                                    FROM cms_board_publication_events e WHERE EXISTS (SELECT 1 FROM cms_board b WHERE b.id = e.board_id)",
-    'board_subscribers' => "SELECT id, email, token, confirmed, all_categories, created_at, confirmed_at
-                            FROM cms_board_subscribers",
-    'board_subscriber_categories' => "SELECT subscriber_id, category_id FROM cms_board_subscriber_categories",
+    'board_subscribers' => "SELECT id, email, confirmed, all_categories, created_at, confirmed_at
+                            FROM cms_board_subscribers WHERE confirmed = 1",
+    'board_subscriber_categories' => "SELECT c.subscriber_id, c.category_id FROM cms_board_subscriber_categories c
+                                      JOIN cms_board_subscribers s ON s.id = c.subscriber_id WHERE s.confirmed = 1",
     'comments'      => "SELECT c.id, c.article_id, c.author_name, c.author_email, c.content, c.status, c.is_approved, c.created_at
                         FROM cms_comments c JOIN cms_articles a ON a.id = c.article_id
                         WHERE a.deleted_at IS NULL AND c.status <> 'trash'",
-    'subscribers'   => "SELECT id, email, confirmed, token, created_at FROM cms_subscribers",
+    'subscribers'   => "SELECT id, email, confirmed, created_at FROM cms_subscribers WHERE confirmed = 1",
     'newsletters'   => "SELECT id, subject, body, recipient_count, sent_at, created_at FROM cms_newsletters",
 ];
+
+if (($_POST['confirm_export_subscriptions'] ?? null) !== '1') {
+    // Preserve the array shape expected by readers of previous JSON formats.
+    foreach (['subscribers', 'board_subscribers', 'board_subscriber_categories'] as $section) {
+        unset($tables[$section]);
+        $data[$section] = [];
+    }
+}
+if (!isSuperAdmin() || ($_POST['confirm_export_shop'] ?? null) !== '1') {
+    unset($tables['shop_categories'], $tables['shop_products'], $tables['shop_tax_rules'], $tables['shop_payment_methods']);
+}
+if (!currentUserHasCapability('appmarket_manage')) {
+    unset($tables['appmarket_apps'], $tables['appmarket_certificates'], $tables['appmarket_releases'], $tables['appmarket_screenshots']);
+}
 
 try {
     $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
     $pdo->beginTransaction();
+    $data['settings'] = jsonExportSettings($pdo);
     foreach ($tables as $key => $sql) {
         $data[$key] = $pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
     }

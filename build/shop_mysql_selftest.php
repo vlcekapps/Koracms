@@ -426,7 +426,9 @@ function shopMysqlSelftest(PDO $pdo): int
         $pdo->prepare('UPDATE cms_shop_categories SET is_active=1 WHERE id=?')->execute([$fixture->categoryId]);
         $pdo->prepare('UPDATE cms_shop_payment_methods SET is_active=0 WHERE id=?')->execute([$fixture->methodId]);
         $rejects(static fn (): array => shopCreateOrder($pdo, $customer, $cart, $fixture->methodId), 'Inactive payment method');
-        $pdo->prepare('UPDATE cms_shop_payment_methods SET is_active=1 WHERE id=?')->execute([$fixture->methodId]);
+        $pdo->prepare("UPDATE cms_shop_payment_methods SET is_active=1,account_number='2000145399/0800' WHERE id=?")->execute([$fixture->methodId]);
+        $rejects(static fn (): array => $fixture->createOrder(), 'Inconsistent account and IBAN rejected before creating order');
+        $pdo->prepare("UPDATE cms_shop_payment_methods SET account_number='19-2000145399/0800' WHERE id=?")->execute([$fixture->methodId]);
         $pdo->prepare('UPDATE cms_shop_products SET is_active=0 WHERE id=?')->execute([$fixture->productIds[0]]);
         $rejects(static fn (): array => shopCreateOrder($pdo, $customer, $cart, $fixture->methodId), 'Inactive product');
         $pdo->prepare('UPDATE cms_shop_products SET is_active=1,price_cents=0 WHERE id=?')->execute([$fixture->productIds[0]]);

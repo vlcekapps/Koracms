@@ -11,24 +11,29 @@ if (!in_array($statusFilter, ['all', 'pending', 'confirmed'], true)) {
 $q = (is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '');
 
 $subscriberCounts = newsletterSubscriberCounts($pdo);
-$totalSubscribers = array_sum($subscriberCounts);
 $sentNewsletterCount = (int)$pdo->query("SELECT COUNT(*) FROM cms_newsletters")->fetchColumn();
 
+$filterCounts = $subscriberCounts;
 $subscriberWhere = 'WHERE 1';
 $subscriberParams = [];
+// Addresses may contain literal underscores and percent signs.
+$pattern = '%' . strtr($q, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
+if ($q !== '') {
+    $subscriberWhere .= " AND s.email LIKE ? ESCAPE '!'";
+    $subscriberParams[] = $pattern;
+    $countsStmt = $pdo->prepare("SELECT s.confirmed, COUNT(*) AS cnt FROM cms_subscribers s {$subscriberWhere} GROUP BY s.confirmed");
+    $countsStmt->execute($subscriberParams);
+    $filterCounts = ['pending' => 0, 'confirmed' => 0];
+    foreach ($countsStmt->fetchAll() as $row) {
+        $filterCounts[(int)$row['confirmed'] === 1 ? 'confirmed' : 'pending'] = (int)$row['cnt'];
+    }
+}
 if ($statusFilter === 'pending') {
     $subscriberWhere .= ' AND s.confirmed = 0';
 } elseif ($statusFilter === 'confirmed') {
     $subscriberWhere .= ' AND s.confirmed = 1';
 }
-if ($q !== '') {
-    $subscriberWhere .= ' AND s.email LIKE ?';
-    $subscriberParams[] = '%' . $q . '%';
-}
-
-$subscriberCountStmt = $pdo->prepare("SELECT COUNT(*) FROM cms_subscribers s {$subscriberWhere}");
-$subscriberCountStmt->execute($subscriberParams);
-$pagination = paginateArray((int)$subscriberCountStmt->fetchColumn(), 25);
+$pagination = paginateArray($filterCounts[$statusFilter] ?? array_sum($filterCounts), 25);
 $subscriberStmt = $pdo->prepare(
     "SELECT s.id, s.email, s.confirmed, s.token, s.created_at
      FROM cms_subscribers s
@@ -42,9 +47,8 @@ $subscribers = $subscriberStmt->fetchAll();
 $newsletterWhere = 'WHERE 1';
 $newsletterParams = [];
 if ($q !== '') {
-    $newsletterWhere .= ' AND (n.subject LIKE ? OR n.body LIKE ?)';
-    $newsletterParams[] = '%' . $q . '%';
-    $newsletterParams[] = '%' . $q . '%';
+    $newsletterWhere .= " AND (n.subject LIKE ? ESCAPE '!' OR n.body LIKE ? ESCAPE '!')";
+    $newsletterParams = [$pattern, $pattern];
 }
 
 $newsletterStmt = $pdo->prepare(
@@ -65,6 +69,9 @@ if ($q !== '') {
     $currentParams['q'] = $q;
 }
 $pagerBase = 'newsletter.php?' . ($currentParams ? http_build_query($currentParams) . '&' : '');
+// The last row on the requested page may just have been removed.
+$requestedPage = inputInt('get', 'strana') ?? 1;
+$requestedRedirect = appendUrlQuery(BASE_URL . '/admin/newsletter.php', $currentParams + ['strana' => $requestedPage > 1 ? $requestedPage : null]);
 if ($pagination['page'] > 1) {
     $currentParams['strana'] = $pagination['page'];
 }
@@ -74,49 +81,81 @@ $bulkOptions = [
     'resend' => 'Znovu poslat potvrzení',
     'delete' => 'Smazat vybrané',
 ];
-$bulkCount = max(0, (int)($_GET['count'] ?? 0));
-$bulkFailed = max(0, (int)($_GET['failed'] ?? 0));
-$bulkConfirmError = (is_string($_GET['error'] ?? null) ? trim($_GET['error']) : '') === 'bulk_confirm_required';
+$error = is_string($_GET['error'] ?? null) ? trim($_GET['error']) : '';
+$feedback = $_SESSION['newsletter_subscriber_result'] ?? [];
+$result = [];
+if (($feedback['target'] ?? null) === $requestedRedirect) {
+    unset($_SESSION['newsletter_subscriber_result']);
+    if (($feedback['result']['ok'] ?? '') === ($_GET['ok'] ?? '')
+        && ($feedback['result']['error'] ?? '') === $error) {
+        $result = $feedback['result'];
+    }
+}
+$bulkCount = (int)($result['count'] ?? 0);
+$bulkFailed = (int)($result['failed'] ?? 0);
+$bulkChanged = (int)($result['changed'] ?? 0);
+$bulkSkipped = (int)($result['skipped'] ?? 0);
+$bulkConfirmError = $error === 'bulk_confirm_required';
 $bulkErrorFields = $bulkConfirmError ? ['confirm_newsletter_bulk_action'] : [];
-$subscriberDeleteConfirmError = (is_string($_GET['error'] ?? null) ? trim($_GET['error']) : '') === 'subscriber_delete_confirm_required';
+$bulkActivationError = $error === 'bulk_activation_required' && $statusFilter !== 'confirmed';
+$bulkActivationFields = $bulkActivationError ? ['confirm_newsletter_bulk_activation'] : [];
+$subscriberDeleteConfirmError = $error === 'subscriber_delete_confirm_required';
 $subscriberDeleteErrorId = inputInt('get', 'delete_error_id');
 
-$successMessages = [
+$review = $_SESSION['newsletter_bulk_review'] ?? [];
+unset($_SESSION['newsletter_bulk_review']);
+$restored = [];
+if (($review['target'] ?? null) === $currentRedirect && ($bulkConfirmError || $bulkActivationError || $bulkFailed)) {
+    foreach ($subscribers as $row) {
+        $id = (int)$row['id'];
+        if (($review['selection'][$id] ?? null) === newsletterSubscriberReview($row)) {
+            $restored[$id] = true;
+        }
+    }
+}
+
+$errorTarget = '';
+if ($subscribers) {
+    $errorTarget = match ($error) {
+        'bulk_empty' => 'newsletter-subscriber-select-' . (int)$subscribers[0]['id'],
+        'bulk_confirm_required' => 'confirm_newsletter_bulk_action',
+        'bulk_activation_required' => $bulkActivationError ? 'confirm_newsletter_bulk_activation' : '',
+        'subscriber_delete_confirm_required' => in_array($subscriberDeleteErrorId, array_map('intval', array_column($subscribers, 'id')), true)
+            ? 'confirm-newsletter-subscriber-delete-' . $subscriberDeleteErrorId : '',
+        default => '',
+    };
+}
+$successMessage = match ($result['ok'] ?? '') {
     'confirmed' => 'Odběratel byl potvrzen.',
-    'resent' => 'Potvrzovací e-mail byl znovu odeslán.',
+    'resent' => 'Potvrzovací e-mail byl znovu předán k odeslání.',
     'deleted' => 'Odběratel byl smazán.',
-];
-$errorMessages = [
-    'selection_changed' => 'Výběr už neodpovídá aktuálním odběrům. Nic se nezměnilo. Zkontrolujte odběratele znovu.',
-    'resend_failed' => 'Potvrzovací e-mail se nepodařilo odeslat. Zkuste to prosím znovu.',
-];
-$ok = (is_string($_GET['ok'] ?? null) ? trim($_GET['ok']) : '');
-$error = (is_string($_GET['error'] ?? null) ? trim($_GET['error']) : '');
-$successMessage = match ($ok) {
-    'confirmed' => 'Odběratel byl potvrzen.',
-    'resent' => 'Potvrzovací e-mail byl znovu odeslán.',
-    'deleted' => 'Odběratel byl smazán.',
-    'bulk_confirmed' => $bulkCount === 1
-        ? 'Potvrzen byl 1 odběratel.'
-        : 'Potvrzeno bylo ' . $bulkCount . ' odběratelů.',
-    'bulk_resent' => $bulkCount === 1
-        ? 'Potvrzovací e-mail byl znovu odeslán 1 odběrateli.'
-        : 'Potvrzovací e-maily byly znovu odeslány ' . $bulkCount . ' odběratelům.',
-    'bulk_deleted' => $bulkCount === 1
-        ? 'Smazán byl 1 odběratel.'
-        : 'Smazáno bylo ' . $bulkCount . ' odběratelů.',
-    'bulk_no_change' => 'U vybraných odběratelů nebyla potřeba žádná změna.',
-    default => $successMessages[$ok] ?? '',
+    'bulk_confirmed' => 'Počet ručně potvrzených odběrů: ' . $bulkCount . '.',
+    'bulk_resent' => 'Počet potvrzovacích e-mailů předaných k odeslání: ' . $bulkCount . '.',
+    'bulk_deleted' => 'Počet smazaných odběratelů: ' . $bulkCount . '.',
+    'bulk_no_change' => 'Všechny vybrané odběry už jsou potvrzené. Nic se nezměnilo ani neodeslalo.',
+    default => '',
 };
 $errorMessage = match ($error) {
-    'bulk_resend_failed' => $bulkFailed === 1
-        ? 'Potvrzovací e-mail se nepodařilo odeslat 1 odběrateli.'
-        : 'Potvrzovací e-mail se nepodařilo odeslat ' . $bulkFailed . ' odběratelům.',
+    'selection_changed' => 'Výběr už neodpovídá aktuálním odběrům. Nic se nezměnilo. Zkontrolujte odběratele znovu.',
+    'resend_failed' => 'Potvrzovací e-mail se nepodařilo odeslat. Zkuste to prosím znovu.',
+    'bulk_resend_failed' => $bulkFailed ? 'Počet neodeslaných potvrzovacích e-mailů: ' . $bulkFailed . '. Neopakujte celou dávku. Zkontrolujte výběr neúspěšných adres.' : '',
     'bulk_empty' => 'Vyberte alespoň jednoho odběratele na této stránce.',
     'bulk_confirm_required' => 'Hromadnou akci nejde provést bez potvrzení kontroly vybraných odběratelů.',
-    'subscriber_delete_confirm_required' => 'Odběratele newsletteru nejde smazat bez potvrzení kontroly dopadu. U pole Potvrzení smazání je konkrétní nápověda.',
-    default => $errorMessages[$error] ?? '',
+    'bulk_activation_required' => 'Před ručním potvrzením ověřte zájem všech vybraných čekajících odběratelů.',
+    'subscriber_delete_confirm_required' => 'Odběratele newsletteru nejde smazat bez potvrzení kontroly dopadu.',
+    default => '',
 };
+if ($bulkChanged) {
+    $errorMessage .= ' Přeskočeno kvůli změně odběru před odesláním: ' . $bulkChanged . '.';
+}
+if ($bulkSkipped) {
+    $skippedMessage = ' Již potvrzené odběry byly přeskočeny. Počet: ' . $bulkSkipped . '.';
+    if ($errorMessage !== '') {
+        $errorMessage .= $skippedMessage;
+    } else {
+        $successMessage .= $skippedMessage;
+    }
+}
 
 adminHeader('Newsletter');
 ?>
@@ -125,31 +164,38 @@ adminHeader('Newsletter');
   <p class="success" role="status"><?= h($successMessage) ?></p>
 <?php endif; ?>
 <?php if ($errorMessage !== ''): ?>
-  <p class="error" role="alert" id="newsletter-page-error" aria-atomic="true"><?= h($errorMessage) ?></p>
+  <p class="error" role="alert" id="newsletter-page-error" aria-atomic="true"><?= h($errorMessage) ?>
+    <?php if ($errorTarget !== ''): ?>
+      <a href="#<?= h($errorTarget) ?>">Přejít k opravě</a>
+    <?php elseif ($subscriberDeleteConfirmError): ?>
+      Odběratel už na této stránce není. Zkontrolujte filtr a aktuální seznam.
+    <?php endif; ?>
+  </p>
 <?php endif; ?>
 
 <div class="button-row button-row--between button-row--top admin-stack-md">
   <div>
     <p class="admin-copy">Tady spravujete odběratele newsletteru a kontrolujete historii odeslaných rozesílek.</p>
     <p class="admin-copy admin-copy--compact">
-      <strong><?= $subscriberCounts['confirmed'] ?></strong> potvrzených odběratelů,
+      Celkem: <strong><?= $subscriberCounts['confirmed'] ?></strong> potvrzených odběratelů,
       <strong><?= $subscriberCounts['pending'] ?></strong> čeká na potvrzení,
       <strong><?= $sentNewsletterCount ?></strong> rozesílek v historii.
     </p>
   </div>
   <a href="newsletter_form.php" class="btn">+ Nová rozesílka</a>
 </div>
+<p class="field-help">Nová rozesílka je určena všem potvrzeným odběratelům bez ohledu na filtr a výběr na této stránce.</p>
 
 <nav aria-labelledby="newsletter-filter-heading" class="button-row admin-stack-sm">
   <h2 id="newsletter-filter-heading" class="sr-only">Filtr odběratelů newsletteru</h2>
   <a href="?status=all<?= $q === '' ? '' : '&amp;q=' . rawurlencode($q) ?>" <?= $statusFilter === 'all' ? 'aria-current="page"' : '' ?>>
-    Všichni (<?= $totalSubscribers ?>)
+    Všichni (<?= array_sum($filterCounts) ?>)
   </a>
   <a href="?status=pending<?= $q === '' ? '' : '&amp;q=' . rawurlencode($q) ?>" <?= $statusFilter === 'pending' ? 'aria-current="page"' : '' ?>>
-    Čekají na potvrzení (<?= $subscriberCounts['pending'] ?>)
+    Čekají na potvrzení (<?= $filterCounts['pending'] ?>)
   </a>
   <a href="?status=confirmed<?= $q === '' ? '' : '&amp;q=' . rawurlencode($q) ?>" <?= $statusFilter === 'confirmed' ? 'aria-current="page"' : '' ?>>
-    Potvrzení (<?= $subscriberCounts['confirmed'] ?>)
+    Potvrzení (<?= $filterCounts['confirmed'] ?>)
   </a>
 </nav>
 
@@ -157,42 +203,58 @@ adminHeader('Newsletter');
   <input type="hidden" name="status" value="<?= h($statusFilter) ?>">
   <fieldset class="admin-inline-fieldset">
   <legend class="sr-only">Hledání v newsletteru</legend>
-  <label for="q" class="sr-only">Hledat v odběratelích a historii newsletterů</label>
-  <input type="search" id="q" name="q" placeholder="Hledat podle e-mailu nebo předmětu rozesílky…"
+  <label for="q">E-mail odběratele nebo předmět či text rozesílky</label>
+  <input type="search" id="q" name="q" aria-describedby="newsletter-filter-help"
          value="<?= h($q) ?>" class="admin-search-input">
   <button type="submit" class="btn">Použít filtr</button>
   <?php if ($q !== ''): ?>
-    <a href="?status=<?= h($statusFilter) ?>" class="btn">Zrušit filtr</a>
+    <a href="?status=<?= h($statusFilter) ?>" class="btn">Zrušit hledání</a>
+  <?php endif; ?>
+  <?php if ($statusFilter !== 'all'): ?>
+    <a href="newsletter.php" class="btn">Zrušit všechny filtry</a>
   <?php endif; ?>
   </fieldset>
 </form>
+<p id="newsletter-filter-help" class="field-help">Počty u stavů odpovídají hledání. Volba stavu neomezuje historii rozesílek.</p>
 
 <section aria-labelledby="newsletter-subscribers-heading" class="admin-stack-lg">
   <div class="button-row button-row--between button-row--baseline admin-heading-row">
     <h2 id="newsletter-subscribers-heading">Odběratelé newsletteru</h2>
-    <small>Zobrazeno: <?= count($subscribers) ?> z <?= $pagination['total'] ?></small>
+    <small>Zobrazeno: <?= count($subscribers) ?> z <?= $pagination['total'] ?>. Stránka <?= $pagination['page'] ?> z <?= $pagination['totalPages'] ?>.</small>
   </div>
 
   <?php if (empty($subscribers)): ?>
     <p><?= $statusFilter === 'all' && $q === '' ? 'Zatím tu nejsou žádní odběratelé.' : 'Pro zvolený filtr teď není k dispozici žádný odběratel.' ?></p>
   <?php else: ?>
-    <form method="post" action="<?= BASE_URL ?>/admin/newsletter_bulk.php" id="newsletter-bulk-form"<?= $bulkConfirmError ? ' aria-describedby="newsletter-page-error"' : '' ?>>
+    <form method="post" action="<?= BASE_URL ?>/admin/newsletter_bulk.php" id="newsletter-bulk-form"<?= $bulkConfirmError || $bulkActivationError || $error === 'bulk_empty' ? ' aria-describedby="newsletter-page-error"' : '' ?>>
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <input type="hidden" name="redirect" value="<?= h($currentRedirect) ?>">
       <fieldset class="admin-fieldset-card">
         <legend>Hromadné akce s vybranými odběrateli</legend>
-        <p data-selection-status="newsletter-subscribers" class="field-help field-help--flush" aria-live="polite">Vyberte odběratele v tabulce na této stránce.</p>
+        <?php if ($restored || $bulkFailed): ?>
+          <p><?= $bulkFailed ? 'Vybrány jsou jen neúspěšné adresy, které se nezměnily a jsou na této stránce.' : 'Obnoveny jsou jen nezměněné odběry na této stránce.' ?> Počet: <?= count($restored) ?>. Výběr znovu zkontrolujte.</p>
+        <?php endif; ?>
+        <p data-selection-status="newsletter-subscribers" class="field-help field-help--flush" aria-live="polite" aria-atomic="true">Vyberte odběratele v tabulce na této stránce.</p>
         <div class="admin-stack-sm">
           <p id="newsletter-bulk-review-help" class="field-help field-help--flush">
-            Výběr platí jen pro tuto stránku. Před hromadnou akcí zkontrolujte vybrané odběratele a zvolenou akci. Potvrzení chrání před nechtěným mazáním,
-            změnou stavu odběru nebo opakovaným odesláním potvrzovacích e-mailů.
+            Výběr platí jen pro tuto stránku. Smazání odstraní všechny vybrané odběry, nikoli historii rozesílek.
+            <?php if ($statusFilter !== 'confirmed'): ?>
+              Ruční potvrzení a opětovné zaslání e-mailu se týkají jen čekajících odběrů.
+            <?php endif; ?>
           </p>
           <label for="confirm_newsletter_bulk_action" class="admin-checkbox-label">
-            <input type="checkbox" id="confirm_newsletter_bulk_action" name="confirm_newsletter_bulk_action" value="1" required
+            <input type="checkbox" id="confirm_newsletter_bulk_action" name="confirm_newsletter_bulk_action" value="1" autocomplete="off" required
                    <?= adminFieldAttributes('confirm_newsletter_bulk_action', $bulkErrorFields, [], ['newsletter-bulk-review-help'], 'confirm-newsletter-bulk-action-error') ?>>
             Potvrzuji, že jsem zkontroloval(a) vybrané odběratele a zvolenou hromadnou akci.
           </label>
           <?php adminRenderFieldError('confirm_newsletter_bulk_action', $bulkErrorFields, [], 'Před spuštěním hromadné akce zaškrtněte potvrzení kontroly vybraných odběratelů.', 'confirm-newsletter-bulk-action-error'); ?>
+          <?php if ($statusFilter !== 'confirmed'): ?>
+            <label for="confirm_newsletter_bulk_activation" class="admin-checkbox-label">
+              <input type="checkbox" id="confirm_newsletter_bulk_activation" name="confirm_newsletter_bulk_activation" value="1" autocomplete="off"<?= adminFieldAttributes('confirm_newsletter_bulk_activation', $bulkActivationFields, [], ['newsletter-bulk-review-help']) ?>>
+              Jen pro ruční potvrzení: ověřil(a) jsem, že všichni vybraní čekající odběratelé chtějí dostávat newsletter.
+            </label>
+            <?php adminRenderFieldError('confirm_newsletter_bulk_activation', $bulkActivationFields, [], 'Pro ruční potvrzení zaškrtněte ověření zájmu. Jinak zvolte opětovné zaslání e-mailu.'); ?>
+          <?php endif; ?>
         </div>
         <div class="button-row">
           <?php foreach ($bulkOptions as $bulkAction => $bulkLabel): ?>
@@ -201,7 +263,6 @@ adminHeader('Newsletter');
             <?php endif; ?>
             <button type="submit" form="newsletter-bulk-form" name="action" value="<?= h($bulkAction) ?>"
                     class="btn bulk-action-btn<?= $bulkAction === 'delete' ? ' btn-danger' : '' ?>"
-
                     <?php if ($bulkAction === 'resend'): ?>data-confirm="Opravdu znovu poslat potvrzovací e-mail vybraným odběratelům?"<?php endif; ?>
                     <?php if ($bulkAction === 'delete'): ?>data-confirm="Smazat vybrané odběratele?"<?php endif; ?>>
               <?= h($bulkLabel) ?>
@@ -239,7 +300,8 @@ adminHeader('Newsletter');
             <td>
               <label for="newsletter-subscriber-select-<?= $subscriberId ?>" class="sr-only">Vybrat odběratele <?= h((string)$subscriber['email']) ?></label>
               <input type="hidden" name="subscriber_review[<?= $subscriberId ?>]" value="<?= newsletterSubscriberReview($subscriber) ?>" form="newsletter-bulk-form">
-              <input type="checkbox" id="newsletter-subscriber-select-<?= $subscriberId ?>" name="ids[]" value="<?= $subscriberId ?>" form="newsletter-bulk-form">
+              <input type="checkbox" id="newsletter-subscriber-select-<?= $subscriberId ?>" name="ids[]" value="<?= $subscriberId ?>" form="newsletter-bulk-form"
+                     data-pending="<?= $isConfirmed ? '0' : '1' ?>"<?= isset($restored[$subscriberId]) ? ' checked' : '' ?><?= $error === 'bulk_empty' ? ' aria-describedby="newsletter-page-error"' : '' ?>>
             </td>
             <td><a href="mailto:<?= h((string)$subscriber['email']) ?>"><?= h((string)$subscriber['email']) ?></a></td>
             <td>
@@ -253,11 +315,11 @@ adminHeader('Newsletter');
               </time>
             </td>
             <td class="actions">
-              <a class="btn" href="newsletter_subscriber.php?id=<?= $subscriberId ?>&redirect=<?= rawurlencode($currentRedirect) ?>">Zobrazit detail<span class="sr-only"> odběratele <?= h((string)$subscriber['email']) ?></span></a>
+              <a class="btn" href="newsletter_subscriber.php?id=<?= $subscriberId ?>&amp;redirect=<?= rawurlencode($currentRedirect) ?>">Zobrazit detail<span class="sr-only"> odběratele <?= h((string)$subscriber['email']) ?></span></a>
               <form action="<?= BASE_URL ?>/admin/newsletter_subscriber_action.php" method="post"
                     class="admin-inline-form"
-                    novalidate<?= $subscriberDeleteHasError ? ' aria-describedby="newsletter-page-error"' : '' ?>
-                    data-confirm="Smazat tohoto odběratele?">
+                    <?= $subscriberDeleteHasError ? ' aria-describedby="newsletter-page-error"' : '' ?>
+                    data-confirm="Smazat odběratele <?= h((string)$subscriber['email']) ?>?">
                 <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
                 <input type="hidden" name="id" value="<?= $subscriberId ?>">
                 <input type="hidden" name="subscriber_review" value="<?= newsletterSubscriberReview($subscriber) ?>">
@@ -273,10 +335,11 @@ adminHeader('Newsletter');
                       type="checkbox"
                       id="<?= h($subscriberDeleteConfirmId) ?>"
                       name="<?= h($subscriberDeleteConfirmField) ?>"
+                      autocomplete="off"
                       value="1"
                       required
                       aria-required="true"<?= adminFieldAttributes($subscriberDeleteConfirmField, $subscriberDeleteErrorFields, [], [$subscriberDeleteReviewId], $subscriberDeleteFieldErrorId) ?>>
-                    Potvrzuji smazání tohoto odběratele.
+                    Potvrzuji smazání tohoto odběratele<span class="sr-only"> <?= h((string)$subscriber['email']) ?></span>.
                   </label>
                   <?php adminRenderFieldError($subscriberDeleteConfirmField, $subscriberDeleteErrorFields, [], 'Před smazáním odběratele potvrďte, že jste zkontrolovali jeho e-mail a dopad na další rozesílky.', $subscriberDeleteFieldErrorId); ?>
                   <button type="submit" class="btn btn-danger">Smazat<span class="sr-only"> odběratele <?= h((string)$subscriber['email']) ?></span></button>
@@ -289,12 +352,13 @@ adminHeader('Newsletter');
     </table>
     </div>
     <?= renderPager($pagination['page'], $pagination['totalPages'], $pagerBase, 'Stránkování odběratelů newsletteru', 'Předchozí', 'Další', 'newsletter-subscribers-heading') ?>
-    <div class="table-note">Po výběru odběratelů můžete použít hromadné akce nahoře.</div>
+    <div class="table-note"><a href="#confirm_newsletter_bulk_action">Přejít k potvrzení hromadné akce</a></div>
 
   <script nonce="<?= cspNonce() ?>">
   (() => {
       const checkAll = document.getElementById('newsletter-check-all');
       const confirmation = document.getElementById('confirm_newsletter_bulk_action');
+      const activation = document.getElementById('confirm_newsletter_bulk_activation');
       document.getElementById('newsletter-check-control').hidden = false;
       const checkboxes = Array.from(document.querySelectorAll('input[form="newsletter-bulk-form"][name="ids[]"]'));
       const actionButtons = Array.from(document.querySelectorAll('#newsletter-bulk-form .bulk-action-btn'));
@@ -302,12 +366,15 @@ adminHeader('Newsletter');
 
       const updateBulkUi = () => {
           confirmation.checked = false;
-          const selectedCount = checkboxes.filter((checkbox) => checkbox.checked).length;
+          if (activation) activation.checked = false;
+          const selected = checkboxes.filter((checkbox) => checkbox.checked);
+          const selectedCount = selected.length;
+          const pendingCount = selected.filter((checkbox) => checkbox.dataset?.pending === '1').length;
           if (status) {
-              status.textContent = 'Počet vybraných odběratelů: ' + selectedCount + '.';
+              status.textContent = 'Počet vybraných odběratelů: ' + selectedCount + '. Z toho čeká na potvrzení: ' + pendingCount + '.';
           }
           actionButtons.forEach((button) => {
-              button.disabled = selectedCount === 0;
+              button.disabled = selectedCount === 0 || (pendingCount === 0 && ['confirm', 'resend'].includes(button.value));
           });
           if (checkAll) {
               checkAll.checked = selectedCount > 0 && selectedCount === checkboxes.length;
@@ -326,7 +393,13 @@ adminHeader('Newsletter');
           checkbox.addEventListener('change', updateBulkUi);
       });
 
-      window.addEventListener('pageshow', updateBulkUi);
+      window.addEventListener('pageshow', () => {
+          updateBulkUi();
+          checkboxes.forEach((checkbox) => {
+              const rowConfirmation = document.getElementById('confirm-newsletter-subscriber-delete-' + checkbox.value);
+              if (rowConfirmation) rowConfirmation.checked = false;
+          });
+      });
       updateBulkUi();
   })();
   </script>
@@ -340,7 +413,7 @@ adminHeader('Newsletter');
   </div>
 
   <?php if (empty($newsletters)): ?>
-    <p>Zatím jste neodeslali žádný newsletter.</p>
+    <p><?= $q === '' ? 'Zatím jste neodeslali žádný newsletter.' : 'Hledanému textu neodpovídá žádná rozesílka.' ?></p>
   <?php else: ?>
     <div class="table-responsive" role="region" tabindex="0" aria-labelledby="newsletter-history-heading">
     <table>
@@ -368,7 +441,7 @@ adminHeader('Newsletter');
             </td>
             <td><?= (int)$newsletter['recipient_count'] ?></td>
             <td class="actions">
-              <a class="btn" href="newsletter_history.php?id=<?= (int)$newsletter['id'] ?>&redirect=<?= rawurlencode($currentRedirect) ?>">Zobrazit detail<span class="sr-only"> rozesílky <?= h((string)$newsletter['subject']) ?></span></a>
+              <a class="btn" href="newsletter_history.php?id=<?= (int)$newsletter['id'] ?>&amp;redirect=<?= rawurlencode($currentRedirect) ?>">Zobrazit detail<span class="sr-only"> rozesílky <?= h((string)$newsletter['subject']) ?></span></a>
             </td>
           </tr>
         <?php endforeach; ?>

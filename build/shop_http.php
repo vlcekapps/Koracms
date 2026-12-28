@@ -198,7 +198,33 @@ function shopHttpChecks(PDO $pdo, string $baseUrl, array $adminSession): array
         $country = $fixture->countries[0];
         $cart = [$fixture->productIds[0] => 1];
         $guest = $newSession(['shop_cart' => $cart]);
+        $paymentUrl = rtrim($baseUrl, '/') . BASE_URL . '/admin/shop_settings.php?edit_payment=' . $fixture->methodId;
+        $paymentResult = postUrl($paymentUrl, [
+            'csrf_token' => $adminSession['csrf'], 'action' => 'payment', 'name' => $fixture->prefix,
+            'account_number' => '2000145399/0800', 'iban' => 'CZ6508000000192000145399', 'is_active' => '1',
+        ], $adminSession['cookie'], 0);
+        $paymentError = fetchUrl($paymentUrl, $adminSession['cookie'], 0);
+        $account = $pdo->prepare('SELECT account_number FROM cms_shop_payment_methods WHERE id=?');
+        $account->execute([$fixture->methodId]);
+        $check(httpIntegrationStatusCode($paymentResult) === 303 && $account->fetchColumn() === '19-2000145399/0800'
+            && httpIntegrationFieldHasAriaInvalid($paymentError['body'], 'payment-account_number')
+            && str_contains($paymentError['body'], 'href="#payment-account_number"')
+            && str_contains($paymentError['body'], 'id="payment-account_number-error"')
+            && str_contains($paymentError['body'], 'Číslo účtu neodpovídá IBAN.'), 'Payment account mismatch must be explained at the unchanged field');
+        $setAccount = $pdo->prepare('UPDATE cms_shop_payment_methods SET account_number=? WHERE id=?');
+        try {
+            $setAccount->execute(['2000145399/0800', $fixture->methodId]);
+            $paymentList = fetchUrl($paymentUrl, $adminSession['cookie'], 0);
+            $invalidCheckout = fetchUrl($url . 'checkout.php', $guest['cookie'], 0);
+            $check(str_contains($paymentList['body'], 'Nedostupná pro nové objednávky.')
+                && httpIntegrationStatusCode($invalidCheckout) === 200
+                && !str_contains($invalidCheckout['body'], '>' . $fixture->prefix . '</option>'),
+                'A mismatched existing account must be flagged in admin and excluded at checkout');
+        } finally {
+            $setAccount->execute(['19-2000145399/0800', $fixture->methodId]);
+        }
         $initial = fetchUrl($url . 'checkout.php', $guest['cookie'], 0);
+        $check(str_contains($initial['body'], '>' . $fixture->prefix . '</option>'), 'Restored payment method must return to checkout');
         $check(httpIntegrationStatusCode($initial) === 200 && shopHttpPrivateHeaders($initial), 'Shop checkout must render with private/noindex headers');
         $issues = array_merge($issues, shopHttpFormIssues($initial['body'], false));
         $details = array_map(static fn (mixed $value): string => (string)$value, $fixture->customer($country));

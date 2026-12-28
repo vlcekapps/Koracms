@@ -133,7 +133,7 @@ Poznámka k `3.3.4` z 2026-07-06: administrativní Koš je posílený jako revie
 
 Poznámka k `3.3.4` z 2026-07-06: detail rezervace má pro změny stavu `approve`, `reject`, `cancel`, `complete` a `no_show` samostatný review text, potvrzovací checkbox a field-level chybu. `admin/res_booking_save.php` odmítne přímý POST bez odpovídajícího `confirm_reservation_status_*` dřív, než změní stav, zapíše historii nebo odešle notifikaci. Runtime `admin_field_error_guardrails` hlídá zdrojový kontrakt a HTTP `reservations_http` ověřuje render potvrzení, odmítnutí nepotvrzeného schválení bez změny stavu/historie a potvrzený průchod.
 
-Poznámka k `3.3.4` z 2026-07-06: hlavní JSON export CMS už není přímý GET download. `admin/export.php` nejdřív zobrazí review citlivosti exportu, včetně upozornění na chatové zprávy, komentáře, odběratele a tokeny odběru, a stažení povolí až po serverově ověřeném checkboxu `confirm_json_export`. Nepotvrzený POST zůstane na HTML stránce s `role="alert"`, field-level chybou u checkboxu a bez audit logu `export_json`; potvrzený POST vrátí attachment přes sdílené no-store/noindex/nosniff hlavičky. Runtime guardrail hlídá zdrojový kontrakt a HTTP `json_export_error_prevention_http` ověřuje review, odmítnutí i potvrzený download.
+Poznámka k `3.3.4` z 2026-07-06: hlavní JSON export CMS už není přímý GET download. `admin/export.php` nejdřív zobrazí review citlivosti exportu, včetně upozornění na chatové zprávy, komentáře, volitelně přenášené potvrzené odběratele bez tokenů, a stažení povolí až po serverově ověřeném checkboxu `confirm_json_export`. Nepotvrzený POST zůstane na HTML stránce s `role="alert"`, field-level chybou u checkboxu a bez audit logu `export_json`; potvrzený POST vrátí attachment přes sdílené no-store/noindex/nosniff hlavičky. Runtime guardrail hlídá zdrojový kontrakt a HTTP `json_export_error_prevention_http` ověřuje review, odmítnutí i potvrzený download.
 
 Poznámka k `3.3.4` z 2026-07-06: CSV export odpovědí Form Builderu už není přímý `?export=csv` download. `admin/form_submissions.php` nejdřív zobrazí review citlivosti odpovědí, počet exportovaných odpovědí a aktuální filtr; stažení povolí až po serverově ověřeném checkboxu `confirm_form_submissions_csv_export`. Nepotvrzený POST zůstane na HTML stránce s `role="alert"`, field-level chybou u checkboxu a bez audit logu `form_submissions_export_csv`; potvrzený POST vrátí CSV attachment přes sdílené no-store/noindex/nosniff hlavičky. Runtime guardrail hlídá zdrojový kontrakt a HTTP `form_submissions_csv_error_prevention_http` ověřuje review, odmítnutí i potvrzený download.
 
@@ -222,6 +222,8 @@ RC2-167 (2.4.1, 2.4.3, 2.4.7): ve výchozí šabloně, administraci, přihláše
 ## Kontakt a zpracování zpráv (2026-12-22)
 
 RC2-273: [Odpojení typu události](modules/events.md), 3.3.2, 3.3.4 a 4.1.2. Uložení a opětovné vykreslení prázdné volby pokrývají automatické testy; poslech při změně výběru je v ručním protokolu.
+
+RC2-393 až RC2-406: [newsletter](modules/newsletter.md), [správa odběratelů](modules/newsletter-admin.md), [JSON a obchod](modules/json-transfer.md). Dílčí doklady pro 1.3.1, 2.4.4, 2.4.6, 3.3.1 až 3.3.4, 3.3.7 a 4.1.2. U 4.1.3 zbývá ověřit oznámení výsledků se čtečkou.
 
 RC2-376 až RC2-392: [Galerie](modules/gallery.md), [Appmarket](modules/appmarket.md). Dílčí doklady pro 1.1.1, 1.3.1, 2.4.4, 2.4.6, 3.3.1 až 3.3.4 a 4.1.2. Pro 4.1.3 ověřit ohlášení výsledku importu a stavu uložení s asistivní technologií.
 

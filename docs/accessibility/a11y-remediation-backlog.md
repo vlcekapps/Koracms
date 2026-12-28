@@ -23,6 +23,8 @@ Audit 2026-09-05 opravil potvrzené P1 problémy: autosave mohl zaměnit perex a
 
 ## Kontakt a zpracování zpráv, 2026-12-22
 
+RC2-393 až RC2-406: [newsletter](modules/newsletter.md), [správa odběratelů](modules/newsletter-admin.md), [JSON a obchod](modules/json-transfer.md). **P2, ručně ověřit:** fokus po chybě potvrzení aktivace, neúspěšné adresy po částečném odeslání, čtení výsledků importu, opravu čísla účtu a dlouhá data při zvětšení.
+
 RC2-376 až RC2-392: [Galerie](modules/gallery.md), [Appmarket](modules/appmarket.md). **P2, ručně ověřit:** návrat z fotografie při dvou filtrech, konflikt editorů alba, přečtení výsledku importu a rozlišení chyb odkazů aplikace i po zvětšení.
 
 RC2-364 až RC2-375: [Média](modules/media.md). **P2, ručně ověřit:** s NVDA zkontrolovat názvy opakovaných akcí v kartách, vazbu chyby na potvrzení, čitelnost návrhu při konfliktu a návrat k výběru bez opětovného udělení souhlasu.

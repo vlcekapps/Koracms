@@ -1,16 +1,17 @@
 <?php
 require_once __DIR__ . '/layout.php';
 requireCapability('newsletter_manage', 'Přístup odepřen. Pro správu odběratelů newsletteru nemáte potřebné oprávnění.');
+requireModuleEnabled('newsletter');
 
-$pdo = db_connect();
 $subscriberId = inputInt('get', 'id');
 $redirect = internalRedirectTarget((is_string($_GET['redirect'] ?? null) ? trim($_GET['redirect']) : ''), BASE_URL . '/admin/newsletter.php');
 
 if ($subscriberId === null) {
-    header('Location: ' . $redirect);
+    header('Location: ' . appendUrlQuery($redirect, ['error' => 'selection_changed']));
     exit;
 }
 
+$pdo = db_connect();
 $stmt = $pdo->prepare(
     "SELECT id, email, confirmed, token, created_at
      FROM cms_subscribers
@@ -28,15 +29,24 @@ $isConfirmed = (int)$subscriber['confirmed'] === 1;
 $selfRedirect = BASE_URL . '/admin/newsletter_subscriber.php?id=' . (int)$subscriber['id'] . '&redirect=' . rawurlencode($redirect);
 $successMessages = [
     'confirmed' => 'Odběratel byl potvrzen.',
-    'resent' => 'Potvrzovací e-mail byl znovu odeslán.',
+    'resent' => 'Potvrzovací e-mail byl znovu předán k odeslání.',
 ];
 $errorMessages = [
     'selection_changed' => 'Výběr už neodpovídá aktuálním odběrům. Nic se nezměnilo. Zkontrolujte odběratele znovu.',
     'activation_required' => 'Před ruční aktivací potvrďte, že jste ověřili zájem odběratele.',
     'resend_failed' => 'Potvrzovací e-mail se nepodařilo odeslat. Zkuste to prosím znovu.',
 ];
-$ok = (is_string($_GET['ok'] ?? null) ? trim($_GET['ok']) : '');
+$feedback = $_SESSION['newsletter_subscriber_result'] ?? [];
+$ok = '';
+if (($feedback['target'] ?? null) === $selfRedirect) {
+    unset($_SESSION['newsletter_subscriber_result']);
+    $ok = $feedback['result']['ok'] ?? '';
+}
 $error = (is_string($_GET['error'] ?? null) ? trim($_GET['error']) : '');
+if (($error === 'activation_required' && $isConfirmed)
+    || ($error === 'subscriber_delete_confirm_required' && inputInt('get', 'delete_error_id') !== $subscriberId)) {
+    $error = 'selection_changed';
+}
 $activationErrors = $error === 'activation_required' ? ['confirm_newsletter_activation'] : [];
 $deleteConfirmError = $error === 'subscriber_delete_confirm_required';
 $deleteConfirmField = 'confirm_newsletter_subscriber_delete_' . (int)$subscriber['id'];
@@ -48,19 +58,25 @@ $deleteErrorFields = $deleteConfirmError ? [$deleteConfirmField] : [];
 adminHeader('Detail odběratele');
 ?>
 
-<?php if (isset($successMessages[$ok])): ?>
+<?php if ($error === '' && $ok === ($_GET['ok'] ?? null) && isset($successMessages[$ok])): ?>
   <p class="success" role="status"><?= h($successMessages[$ok]) ?></p>
 <?php endif; ?>
 <?php if (isset($errorMessages[$error]) || $deleteConfirmError): ?>
   <p id="newsletter-subscriber-error" class="error" role="alert" aria-atomic="true">
-    <?= h($deleteConfirmError ? 'Odběratele newsletteru nejde smazat bez potvrzení kontroly dopadu. U pole Potvrzení smazání je konkrétní nápověda.' : $errorMessages[$error]) ?>
+    <?= h($deleteConfirmError ? 'Odběratele newsletteru nejde smazat bez potvrzení kontroly dopadu.' : $errorMessages[$error]) ?>
+    <?php if ($deleteConfirmError): ?>
+      <a href="#<?= h($deleteConfirmId) ?>">Přejít na potvrzení smazání</a>
+    <?php elseif ($activationErrors): ?>
+      <a href="#confirm-newsletter-activation">Přejít na ověření zájmu</a>
+    <?php endif; ?>
   </p>
 <?php endif; ?>
 
 <p><a href="<?= h($redirect) ?>">&larr; Zpět na odběratele newsletteru</a></p>
 
+<div class="table-responsive" role="region" tabindex="0" aria-labelledby="newsletter-detail-caption">
 <table>
-  <caption class="sr-only">Detail odběratele newsletteru</caption>
+  <caption id="newsletter-detail-caption" class="sr-only">Detail odběratele newsletteru</caption>
   <tbody>
     <tr>
       <th scope="row">E-mail</th>
@@ -90,11 +106,12 @@ adminHeader('Detail odběratele');
     </tr>
   </tbody>
 </table>
+</div>
 
 <h2>Co můžete udělat</h2>
 <div class="button-row">
   <?php if (!$isConfirmed): ?>
-    <form method="post" action="<?= BASE_URL ?>/admin/newsletter_subscriber_action.php">
+    <form method="post" action="<?= BASE_URL ?>/admin/newsletter_subscriber_action.php"<?= $activationErrors ? ' aria-describedby="newsletter-subscriber-error"' : '' ?>>
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <input type="hidden" name="id" value="<?= (int)$subscriber['id'] ?>">
       <input type="hidden" name="subscriber_review" value="<?= newsletterSubscriberReview($subscriber) ?>">
@@ -103,7 +120,7 @@ adminHeader('Detail odběratele');
       <fieldset class="admin-inline-fieldset">
         <legend>Ruční potvrzení odběru</legend>
         <label for="confirm-newsletter-activation">
-          <input type="checkbox" id="confirm-newsletter-activation" name="confirm_newsletter_activation" value="1" required<?= adminFieldAttributes('confirm_newsletter_activation', $activationErrors) ?>>
+          <input type="checkbox" id="confirm-newsletter-activation" name="confirm_newsletter_activation" value="1" autocomplete="off" required<?= adminFieldAttributes('confirm_newsletter_activation', $activationErrors) ?>>
           Ověřil(a) jsem, že si odběratel přeje dostávat newsletter.
         </label>
         <?php adminRenderFieldError('confirm_newsletter_activation', $activationErrors, [], $errorMessages['activation_required']); ?>
@@ -112,23 +129,24 @@ adminHeader('Detail odběratele');
     </form>
 
     <form method="post" action="<?= BASE_URL ?>/admin/newsletter_subscriber_action.php"
-          data-confirm="Opravdu znovu poslat potvrzovací e-mail tomuto odběrateli?">
+          data-confirm="Znovu poslat potvrzovací e-mail na adresu <?= h((string)$subscriber['email']) ?>?">
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <input type="hidden" name="id" value="<?= (int)$subscriber['id'] ?>">
       <input type="hidden" name="subscriber_review" value="<?= newsletterSubscriberReview($subscriber) ?>">
       <input type="hidden" name="action" value="resend">
       <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
       <fieldset class="admin-inline-fieldset">
-        <legend class="sr-only">Potvrzení e-mailem</legend>
-        <button type="submit" class="btn">Znovu poslat potvrzení</button>
+        <legend>Potvrzení e-mailem</legend>
+        <p id="newsletter-resend-help" class="field-help">Odběr zůstane nepotvrzený. Původní potvrzovací odkaz zůstane platný.</p>
+        <button type="submit" class="btn" aria-describedby="newsletter-resend-help">Znovu poslat potvrzení<span class="sr-only"> na adresu <?= h((string)$subscriber['email']) ?></span></button>
       </fieldset>
     </form>
   <?php endif; ?>
 
   <form method="post" action="<?= BASE_URL ?>/admin/newsletter_subscriber_action.php"
         class="admin-inline-form"
-        novalidate<?= $deleteConfirmError ? ' aria-describedby="newsletter-subscriber-error"' : '' ?>
-        data-confirm="Smazat tohoto odběratele?">
+        <?= $deleteConfirmError ? ' aria-describedby="newsletter-subscriber-error"' : '' ?>
+        data-confirm="Smazat odběratele <?= h((string)$subscriber['email']) ?>?">
     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
     <input type="hidden" name="id" value="<?= (int)$subscriber['id'] ?>">
     <input type="hidden" name="subscriber_review" value="<?= newsletterSubscriberReview($subscriber) ?>">
@@ -145,6 +163,7 @@ adminHeader('Detail odběratele');
           type="checkbox"
           id="<?= h($deleteConfirmId) ?>"
           name="<?= h($deleteConfirmField) ?>"
+          autocomplete="off"
           value="1"
           required
           aria-required="true"<?= adminFieldAttributes($deleteConfirmField, $deleteErrorFields, [], [$deleteReviewId], $deleteFieldErrorId) ?>>
@@ -155,5 +174,13 @@ adminHeader('Detail odběratele');
     </fieldset>
   </form>
 </div>
+
+<script nonce="<?= cspNonce() ?>">
+window.addEventListener('pageshow', () => {
+    document.querySelectorAll('input[name^="confirm_newsletter_"]').forEach((input) => {
+        input.checked = false;
+    });
+});
+</script>
 
 <?php adminFooter(); ?>

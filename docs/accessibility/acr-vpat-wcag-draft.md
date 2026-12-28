@@ -188,6 +188,8 @@ Process evidence, 2026-07-10: a retrospective found that earlier podcast expansi
 
 ## Doplnění důkazů 2026-12-22: Kontakt
 
+RC2-393 až RC2-406: [newsletter](modules/newsletter.md), [správa odběratelů](modules/newsletter-admin.md), [JSON a obchod](modules/json-transfer.md). Dílčí důkazy k popisům, navigaci, opravě chyb a potvrzení operací. Zkoušky se čtečkou a při zvětšení zůstávají otevřené. Celkové hodnocení se nemění.
+
 RC2-376 až RC2-392: [Galerie](modules/gallery.md) a [Appmarket](modules/appmarket.md). Automatické doklady rozšiřují pokrytí navigace, popisů, ochrany uložených dat a oprav formulářů. Ohlášení čtečkou a práci při zvětšení je třeba ověřit ručně. Celkové hodnocení se nemění.
 
 RC2-364 až RC2-375: [Média](modules/media.md). Automatické důkazy pro názvy akcí, označení chybných polí a prevenci nechtěného zveřejnění či smazání. Nejde o nové celkové hodnocení shody. Ruční ověření pořadí fokusu a hlášení čtečkou zůstává otevřené.

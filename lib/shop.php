@@ -451,7 +451,7 @@ function shopCreateOrder(PDO $pdo, array $customer, array $cart, int $paymentId)
         $methodStmt = $pdo->prepare('SELECT * FROM cms_shop_payment_methods WHERE id = ? AND is_active = 1 FOR UPDATE');
         $methodStmt->execute([$paymentId]);
         $method = $methodStmt->fetch();
-        if (!is_array($rule) || !is_array($method) || shopNormalizeIban((string)$method['iban']) === '') {
+        if (!is_array($rule) || !is_array($method) || !shopPaymentDestinationValid($method)) {
             throw new DomainException('Vyberte podporovanou zemi a dostupný bankovní převod.');
         }
         $items = [];
@@ -1097,81 +1097,102 @@ function shopRetryMail(PDO $pdo, int $orderId): void
     }
 }
 
-/** @param array<string,mixed> $data */
-function shopImportCatalog(PDO $pdo, array $data): bool
+/**
+ * @param array<string,mixed> $data
+ * @return list<string>
+ */
+function shopImportCatalog(PDO $pdo, array $data): array
 {
-    if (!isset($data['shop_categories']) && !isset($data['shop_products']) && !isset($data['shop_tax_rules'])
-        && !isset($data['shop_payment_methods'])) {
-        return false;
+    $total = 0;
+    foreach (['shop_categories', 'shop_products', 'shop_tax_rules', 'shop_payment_methods'] as $key) {
+        if (array_key_exists($key, $data) && !is_array($data[$key])) {
+            throw new InvalidArgumentException('Neplatný formát katalogu obchodu.');
+        }
+        $total += count($data[$key] ?? []);
+    }
+    if ($total === 0) {
+        return [];
     }
     if (!$pdo->inTransaction()) {
         throw new LogicException('Shop import requires the enclosing import transaction.');
     }
+    require_once __DIR__ . '/json_transfer.php';
+    $added = 0;
     $categoryMap = [];
-    foreach (is_array($data['shop_categories'] ?? null) ? $data['shop_categories'] : [] as $row) {
-        if (!is_array($row)) {
+    foreach (jsonTransferRows($data, 'shop_categories') as $sourceId => $row) {
+        if (!jsonTransferRowValid($row, ['name' => 255, 'slug' => 150]) || !is_string($row['name'] ?? null)) {
             continue;
         }
-        $slug = shopSlug((string)($row['slug'] ?? $row['name'] ?? ''));
-        $name = trim((string)($row['name'] ?? ''));
-        if ($slug === '' || $name === '' || mb_strlen($name) > 255) {
+        $slug = shopSlug((string)($row['slug'] ?? $row['name']));
+        $name = trim($row['name']);
+        if ($slug === '' || $name === '') {
             continue;
         }
-        $pdo->prepare('INSERT IGNORE INTO cms_shop_categories (name,slug,description,is_active,sort_order) VALUES (?,?,?,0,?)')
-            ->execute([$name,$slug,mb_substr((string)($row['description'] ?? ''), 0, 20000),(int)($row['sort_order'] ?? 0)]);
-        $stmt = $pdo->prepare('SELECT id FROM cms_shop_categories WHERE slug=?');
-        $stmt->execute([$slug]);
-        $categoryMap[(int)($row['id'] ?? 0)] = (int)$stmt->fetchColumn();
+        $stmt = $pdo->prepare('INSERT IGNORE INTO cms_shop_categories (name,slug,description,is_active,sort_order) VALUES (?,?,?,0,?)');
+        $stmt->execute([$name, $slug, $row['description'] ?? '', (int)($row['sort_order'] ?? 0)]);
+        // A duplicate slug is not evidence that the local category is the intended parent.
+        if ($stmt->rowCount() === 1) {
+            $categoryMap[$sourceId] = (int)$pdo->lastInsertId();
+            $added++;
+        }
     }
-    foreach (is_array($data['shop_products'] ?? null) ? $data['shop_products'] : [] as $row) {
-        if (!is_array($row)) {
+    $integer = static function (mixed $value, int $min, int $max): int|false {
+        return is_int($value) || is_string($value)
+            ? filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => $min, 'max_range' => $max]])
+            : false;
+    };
+    foreach (jsonTransferRows($data, 'shop_products') as $row) {
+        if (!jsonTransferRowValid($row, ['title' => 255, 'slug' => 150]) || !is_string($row['title'] ?? null)) {
             continue;
         }
-        $category = $categoryMap[(int)($row['category_id'] ?? 0)] ?? 0;
-        $slug = shopSlug((string)($row['slug'] ?? $row['title'] ?? ''));
-        $title = trim((string)($row['title'] ?? ''));
-        $price = filter_var($row['price_cents'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1,'max_range' => 99999999999]]);
-        if ($category < 1 || $slug === '' || $title === '' || mb_strlen($title) > 255 || $price === false) {
+        $category = $categoryMap[jsonTransferId($row['category_id'] ?? null)] ?? 0;
+        $slug = shopSlug((string)($row['slug'] ?? $row['title']));
+        $title = trim($row['title']);
+        $price = $integer($row['price_cents'] ?? null, 1, shopMaximumOrderCents());
+        $taxClass = $row['tax_class'] ?? 'general';
+        if ($category < 1 || $slug === '' || $title === '' || $price === false || !in_array($taxClass, ['general', 'publication'], true)) {
             continue;
         }
-        $pdo->prepare('INSERT IGNORE INTO cms_shop_products
+        $stmt = $pdo->prepare('INSERT IGNORE INTO cms_shop_products
             (category_id,title,slug,description,requirements,license_text,update_policy,price_cents,tax_class,is_active)
-            VALUES (?,?,?,?,?,?,?,?,?,0)')->execute([$category,$title,$slug,mb_substr((string)($row['description'] ?? ''), 0, 20000),
-            mb_substr((string)($row['requirements'] ?? ''), 0, 10000),mb_substr((string)($row['license_text'] ?? ''), 0, 10000),
-            mb_substr((string)($row['update_policy'] ?? ''), 0, 10000),$price,
-            ($row['tax_class'] ?? '') === 'publication' ? 'publication' : 'general']);
+            VALUES (?,?,?,?,?,?,?,?,?,0)');
+        $stmt->execute([$category, $title, $slug, $row['description'] ?? '', $row['requirements'] ?? '',
+            $row['license_text'] ?? '', $row['update_policy'] ?? '', $price, $taxClass]);
+        $added += $stmt->rowCount();
     }
-    foreach (is_array($data['shop_tax_rules'] ?? null) ? $data['shop_tax_rules'] : [] as $row) {
-        if (!is_array($row) || !preg_match('/\A[A-Z]{2}\z/', (string)($row['country_code'] ?? ''))) {
+    foreach ($data['shop_tax_rules'] ?? [] as $row) {
+        if (!is_array($row) || !jsonTransferRowValid($row, ['country_name' => 100])
+            || !preg_match('/\A[A-Z]{2}\z/', (string)($row['country_code'] ?? ''))) {
             continue;
         }
-        $general = filter_var($row['general_rate_bp'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 0,'max_range' => 10000]]);
-        $publication = filter_var($row['publication_rate_bp'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 0,'max_range' => 10000]]);
+        $general = $integer($row['general_rate_bp'] ?? null, 0, 10000);
+        $publication = $integer($row['publication_rate_bp'] ?? null, 0, 10000);
         if ($general === false || $publication === false) {
             continue;
         }
-        $pdo->prepare('INSERT IGNORE INTO cms_shop_tax_rules
-            (country_code,country_name,general_rate_bp,publication_rate_bp,tax_note,is_active) VALUES (?,?,?,?,?,0)')
-            ->execute([$row['country_code'],mb_substr((string)($row['country_name'] ?? $row['country_code']), 0, 100),$general,$publication,
-            mb_substr((string)($row['tax_note'] ?? ''), 0, 10000)]);
+        $stmt = $pdo->prepare('INSERT IGNORE INTO cms_shop_tax_rules
+            (country_code,country_name,general_rate_bp,publication_rate_bp,tax_note,is_active) VALUES (?,?,?,?,?,0)');
+        $stmt->execute([$row['country_code'], $row['country_name'] ?? $row['country_code'], $general, $publication, $row['tax_note'] ?? '']);
+        $added += $stmt->rowCount();
     }
-    foreach (is_array($data['shop_payment_methods'] ?? null) ? $data['shop_payment_methods'] : [] as $row) {
-        if (!is_array($row)) {
+    foreach ($data['shop_payment_methods'] ?? [] as $row) {
+        if (!is_array($row) || !jsonTransferRowValid($row, ['name' => 190, 'account_number' => 100, 'iban' => 100])) {
             continue;
         }
+        $name = trim((string)($row['name'] ?? 'Bankovní převod'));
         $iban = shopNormalizeIban((string)($row['iban'] ?? ''));
-        if ($iban === '') {
+        $account = trim((string)($row['account_number'] ?? $iban));
+        if ($name === '' || $iban === '' || !shopAccountLabelMatchesIban($account, $iban)) {
             continue;
         }
-        $stmt = $pdo->prepare('SELECT id FROM cms_shop_payment_methods WHERE iban=?');
+        $stmt = $pdo->prepare('SELECT id FROM cms_shop_payment_methods WHERE iban=? LIMIT 1 FOR UPDATE');
         $stmt->execute([$iban]);
         if ($stmt->fetchColumn() !== false) {
             continue;
         }
         $pdo->prepare('INSERT INTO cms_shop_payment_methods (name,account_number,iban,is_active) VALUES (?,?,?,0)')
-            ->execute([mb_substr((string)($row['name'] ?? 'Bankovní převod'), 0, 255),mb_substr((string)($row['account_number'] ?? $iban), 0, 100),$iban]);
+            ->execute([$name, $account, $iban]);
+        $added++;
     }
-    $pdo->prepare("INSERT INTO cms_settings (`key`,value) VALUES ('shop_ready','0') ON DUPLICATE KEY UPDATE value='0'")->execute();
-    unset($GLOBALS['_CMS_SETTINGS']);
-    return true;
+    return ['Obchod: přidáno neaktivních záznamů ' . $added . ', přeskočeno ' . ($total - $added) . '. Nastavení prodeje se nezměnilo.'];
 }

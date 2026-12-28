@@ -57,6 +57,23 @@ function shopInvoiceMod97(string $digits): int
     return $remainder;
 }
 
+/** A human-readable label is optional; a second account number must match the payment destination. */
+function shopAccountLabelMatchesIban(string $label, string $iban): bool
+{
+    $compact = preg_replace('/\s+/u', '', $label) ?? '';
+    if (!str_contains($compact, '/') && !preg_match('/\A[a-z]{2}\d{2}[a-z0-9]{10,30}\z/i', $compact)) {
+        return true;
+    }
+    return $iban !== '' && shopNormalizeIban($compact) === $iban;
+}
+
+/** @param array<string,mixed> $method */
+function shopPaymentDestinationValid(array $method): bool
+{
+    $iban = shopNormalizeIban((string)($method['iban'] ?? ''));
+    return $iban !== '' && shopAccountLabelMatchesIban((string)($method['account_number'] ?? ''), $iban);
+}
+
 /** Validates/converts an account; invalid input returns '' for core/form validators. */
 function shopNormalizeIban(string $account): string
 {
@@ -141,10 +158,8 @@ function shopPaymentSpayd(array $snapshot): string
     if ($iban === '') {
         throw new DomainException('QR platba vyžaduje platný IBAN nebo české číslo účtu.');
     }
-    if (!empty($payment['iban']) && !empty($payment['account_number']) && str_contains((string) $payment['account_number'], '/')) {
-        if (shopNormalizeIban((string) $payment['account_number']) !== $iban) {
-            throw new DomainException('IBAN neodpovídá českému číslu účtu ve snapshotu.');
-        }
+    if (!shopAccountLabelMatchesIban(shopInvoiceString($payment['account_number'] ?? ''), $iban)) {
+        throw new DomainException('IBAN neodpovídá číslu účtu v objednávce.');
     }
     return 'SPD*1.0*ACC:' . $iban . '*AM:' . shopInvoiceDecimal($amount, false) . '*CC:CZK*X-VS:' . $vs;
 }

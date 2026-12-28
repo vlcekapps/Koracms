@@ -183,12 +183,14 @@ try {
         ['id' => 2, 'board_id' => 2, 'public_path' => '/board/legacy'] + $event,
         ['id' => 3, 'board_id' => 1, 'public_path' => 'https://example.org/'] + $event,
     ], 'board_subscribers' => [
-        ['id' => 1, 'email' => 'valid@example.test', 'token' => str_repeat('a', 64), 'all_categories' => 0],
-        ['id' => 2, 'email' => 'partial@example.test', 'token' => str_repeat('b', 64), 'all_categories' => 0],
-        ['id' => 3, 'email' => 'local@example.test', 'token' => str_repeat('c', 64), 'all_categories' => 0],
-        ['id' => 4, 'email' => 'all@example.test', 'token' => str_repeat('d', 64), 'all_categories' => 1],
-        ['id' => 5, 'email' => 'empty@example.test', 'token' => str_repeat('e', 64), 'all_categories' => 0],
-        ['id' => 9, 'email' => 'collision@example.test', 'token' => str_repeat('f', 64), 'all_categories' => 0],
+        ['id' => 8, 'email' => 'pending@example.test', 'confirmed' => 0, 'all_categories' => 1],
+        ['id' => 7, 'email' => 'invalid@example.test', 'confirmed' => 'yes', 'all_categories' => 1],
+        ['id' => 1, 'email' => 'valid@example.test', 'confirmed' => '1', 'token' => str_repeat('a', 64), 'all_categories' => 0],
+        ['id' => 2, 'email' => 'partial@example.test', 'confirmed' => '1', 'token' => str_repeat('b', 64), 'all_categories' => 0],
+        ['id' => 3, 'email' => 'local@example.test', 'confirmed' => '1', 'token' => str_repeat('c', 64), 'all_categories' => 0],
+        ['id' => 4, 'email' => 'all@example.test', 'confirmed' => '1', 'token' => str_repeat('d', 64), 'all_categories' => 1],
+        ['id' => 5, 'email' => 'empty@example.test', 'confirmed' => '1', 'token' => str_repeat('e', 64), 'all_categories' => 0],
+        ['id' => 9, 'email' => 'collision@example.test', 'confirmed' => '1', 'token' => str_repeat('f', 64), 'all_categories' => 0],
     ], 'board_subscriber_categories' => [
         ['subscriber_id' => 1, 'category_id' => 1], ['subscriber_id' => 2, 'category_id' => 1],
         ['subscriber_id' => 2, 'category_id' => 9], ['subscriber_id' => 3, 'category_id' => 1],
@@ -196,7 +198,7 @@ try {
     ]];
     $summary = [];
     eval('namespace ' . __NAMESPACE__ . '; ' . $importCode);
-    same(str_contains(implode(' ', $summary), 'Přeskočené odběry: 4.'), true, 'Import reports skipped subscriptions');
+    same(str_contains(implode(' ', $summary), 'Přeskočené odběry: 6.'), true, 'Import reports skipped subscriptions');
     eval('namespace ' . __NAMESPACE__ . '; ' . $importCode);
     same((int)$pdo->query('SELECT COUNT(*) FROM cms_board')->fetchColumn(), 4, 'No duplicates or invalid posting dates');
     same($pdo->query('SELECT slug FROM cms_board_categories WHERE id = 1')->fetchColumn(), 'nova-2', 'Existing category redirect stays reserved');
@@ -210,8 +212,13 @@ try {
     $pdo->exec("UPDATE cms_board_publication_events SET public_path='/admin/index.php' WHERE id=2");
     same(boardPublicationEvents($pdo, 2)[0]['public_path'], '', 'Legacy non-board path omitted on read');
     same((int)$pdo->query('SELECT COUNT(*) FROM cms_board_subscribers')->fetchColumn(), 3, 'Only valid and full subscriptions inserted');
-    same($pdo->query("SELECT subscriber_id || ':' || category_id FROM cms_board_subscriber_categories ORDER BY subscriber_id")->fetchAll(PDO::FETCH_COLUMN),
-        ['1:1', '9:9'], 'No partial, collided or expanded subscriptions');
+    $freshToken = (string)$pdo->query('SELECT token FROM cms_board_subscribers WHERE id=1')->fetchColumn();
+    same(strlen($freshToken) === 64 && $freshToken !== str_repeat('a', 64), true, 'Board issues a local token');
+    same(
+        $pdo->query("SELECT subscriber_id || ':' || category_id FROM cms_board_subscriber_categories ORDER BY subscriber_id")->fetchAll(PDO::FETCH_COLUMN),
+        ['1:1', '9:9'],
+        'No partial, collided or expanded subscriptions'
+    );
     $affected = boardCategoryImpacts($pdo);
     same($affected[1]['active'], 1, 'Count active documents without multiplying links');
     same($affected[1]['subscribers'], 1, 'Count affected subscriptions');

@@ -1,5 +1,7 @@
 # Vývěska: rozsah odběru a kategorie
 
+RC2-400 až RC2-403: [volitelný přenos odběrů](json-transfer.md) zachová celý výběr kategorií, nebo odběr přeskočí. Potvrzovací odkazy se nekopírují. Ověřeno v `rc_board_file_boundary_selftest.php` a pokryto v HTTP integraci.
+
 Modulový doplněk ACR, 26. 12. 2026, RC2-253 až RC2-261. Zahrnuje výchozí veřejný formulář odběru, evidenci na detailu, správu kategorií, přehled vývěsky a souhrn přenosu JSON. Nejde o prohlášení o úplné shodě.
 
 | WCAG 2.2 | Změna a automatický důkaz |

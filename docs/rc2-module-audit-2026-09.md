@@ -1,5 +1,13 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Newsletter, přenos dat a obchod, 2026-12-28
+
+- RC2-393 až RC2-395: sjednocená odpověď na žádost o odběr včetně chyby odesílání, kontrola tvaru a délky adresy, náprava neplatných odkazů.
+- RC2-396 až RC2-399: doslovné hledání, součty a návrat do filtru, samostatné potvrzení aktivace, zachování jen neúspěšných nezměněných adres při opakování.
+- RC2-400 až RC2-403: seznam povolených nastavení v obou směrech JSON, oddělené volby odběratelů, nové tokeny, přeskočení kolizí a nejednoznačných vazeb vývěsky.
+- RC2-404 až RC2-406: oprávnění pro přenos Appmarketu a obchodu, zachování místního prodeje a kategorií, shoda platebních údajů od editoru přes pokladnu po QR kód. Neshoda blokuje novou objednávku, ale lze vypnout původní metodu. Bez migrace.
+- Důkazy a otevřené ruční zkoušky: [veřejný odběr](accessibility/modules/newsletter.md), [administrace](accessibility/modules/newsletter-admin.md), [JSON a obchod](accessibility/modules/json-transfer.md).
+
 ## Galerie a Appmarket, 2026-12-28
 
 - RC2-376 až RC2-378: export bez koše, zachování viditelnosti, bezpečné přiřazení rodičů, souborů a obálek při importu včetně starších dat.

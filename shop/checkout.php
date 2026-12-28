@@ -46,8 +46,8 @@ $taxRules = array_values(array_filter(
     && (int)$rule['general_rate_bp'] >= 0 && (int)$rule['general_rate_bp'] <= 10000
     && (int)$rule['publication_rate_bp'] >= 0 && (int)$rule['publication_rate_bp'] <= 10000
 ));
-$paymentMethods = $pdo->query('SELECT id, name, iban FROM cms_shop_payment_methods WHERE is_active = 1 ORDER BY id')->fetchAll();
-$paymentMethods = array_values(array_filter($paymentMethods, static fn (array $method): bool => shopNormalizeIban((string)$method['iban']) !== ''));
+$paymentMethods = $pdo->query('SELECT id, name, iban, account_number FROM cms_shop_payment_methods WHERE is_active = 1 ORDER BY id')->fetchAll();
+$paymentMethods = array_values(array_filter($paymentMethods, 'shopPaymentDestinationValid'));
 $defaults = currentUserContactDefaults($pdo);
 $formData = [
     'customer_name' => $defaults['name'], 'email' => $defaults['email'],

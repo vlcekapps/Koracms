@@ -763,6 +763,8 @@ try {
     httpIntegrationPrintResult('rc2_maintenance_http', rcMaintenanceHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_gallery_file_boundaries_http', rc2GalleryFileHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc_appmarket_transfer_http', rcAppmarketTransferChecks($pdo, $baseUrl, $adminSession), $failures);
+    require_once __DIR__ . '/rc_json_transfer_http.php';
+    httpIntegrationPrintResult('rc_json_transfer_http', rcJsonTransferHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_recipe_integrity_http', rc2RecipeIntegrityHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_reservations_audit_http', rcReservationAuditHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_food_media_usage_http', rcFoodMediaUsageHttpChecks($pdo, $baseUrl, $adminSession), $failures);
@@ -6253,6 +6255,7 @@ try {
         [
             'csrf_token' => $importCsrf,
             'confirm_json_import' => '1',
+            'confirm_import_settings' => '1',
         ],
         [
             'import_file' => [
@@ -6271,7 +6274,7 @@ try {
         $jsonImportIssues[] = 'validní UTF-8 JSON import nezobrazil success zprávu';
     }
     if (!str_contains($validImportResponse['body'], 'Import může přepsat nastavení webu.')
-        || !preg_match('~role="status"[^>]*>[^<]*<strong>[^<]+</strong>\s*[^<]*Blogy, stránky, navigace a vazby: přidáno \d+, přeskočeno [1-9]\d*\.~u', $validImportResponse['body'])) {
+        || !preg_match('~role="status" aria-labelledby="import-result-title">\s*<h2 id="import-result-title">[^<]+</h2>\s*<ul>\s*(?:<li>[^<]*</li>\s*)*<li>Blogy, stránky, navigace a vazby: přidáno \d+, přeskočeno [1-9]\d*\.</li>~u', $validImportResponse['body'])) {
         $jsonImportIssues[] = 'Import musí vysvětlit dopad na nastavení a oznámit přeskočené položky v souhrnu.';
     }
     clearSettingsCache();
@@ -7348,6 +7351,12 @@ try {
     if (httpIntegrationStatusCode($subscribeValidResponse) !== 200) {
         $footerDiscoveryWidgetIssues[] = 'validní subscribe.php submit nevrátil 200';
     }
+    if (!httpIntegrationHeaderContains($subscribeValidResponse, 'Cache-Control', 'no-store')
+        || !httpIntegrationHeaderContains($subscribeValidResponse, 'X-Robots-Tag', 'noindex')
+        || !str_contains($subscribeValidResponse['body'], 'id="newsletter-subscribe-success-message"')
+        || str_contains($subscribeValidResponse['body'], $validSubscribeEmail)) {
+        $footerDiscoveryWidgetIssues[] = 'Odpověď na odběr má být obecná, bez adresy a bez uložení do cache.';
+    }
     $validSubscriberStmt = $pdo->prepare("SELECT confirmed, token FROM cms_subscribers WHERE email = ? LIMIT 1");
     $validSubscriberStmt->execute([$validSubscribeEmail]);
     $validSubscriber = $validSubscriberStmt->fetch();
@@ -7421,6 +7430,35 @@ try {
             || !str_contains($newsletterBulkErrorPage['body'], 'aria-describedby="newsletter-page-error"')) {
             $newsletterBulkIssues[] = 'newsletter bulk delete bez potvrzení nezobrazil text-backed alert a field-level chybu';
         }
+        // Enabling a subscription requires a separate acknowledgement; neither check survives a retry.
+        $pdo->prepare('UPDATE cms_subscribers SET confirmed = 0 WHERE id = ?')->execute([$newsletterBulkSubscriberId]);
+        $activationPage = fetchUrl($baseUrl . BASE_URL . '/admin/newsletter.php?q=' . rawurlencode($newsletterBulkEmail), $newsletterBulkSession['cookie'], 0);
+        $activation = [
+            'csrf_token' => $newsletterBulkSession['csrf'],
+            'redirect' => BASE_URL . '/admin/newsletter.php',
+            'action' => 'confirm',
+            'ids' => [(string)$newsletterBulkSubscriberId],
+            'subscriber_review' => [$newsletterBulkSubscriberId => extractHiddenInputValue($activationPage['body'], 'subscriber_review[' . $newsletterBulkSubscriberId . ']')],
+            'confirm_newsletter_bulk_action' => '1',
+        ];
+        $confirmStatus = $pdo->prepare('SELECT confirmed FROM cms_subscribers WHERE id = ?');
+        $activationDenied = postUrl($baseUrl . BASE_URL . '/admin/newsletter_bulk.php', $activation, $newsletterBulkSession['cookie'], 0);
+        $confirmStatus->execute([$newsletterBulkSubscriberId]);
+        $activationError = fetchUrl($baseUrl . BASE_URL . '/admin/newsletter.php?error=bulk_activation_required', $newsletterBulkSession['cookie'], 0);
+        if (!responseHasLocationHeader($activationDenied['headers'], BASE_URL . '/admin/newsletter.php?error=bulk_activation_required', $baseUrl)
+            || (string)$confirmStatus->fetchColumn() !== '0'
+            || !httpIntegrationInputHasAttributes($activationError['body'], 'confirm_newsletter_bulk_activation', ['aria-invalid' => 'true'])
+            || preg_match('/<input[^>]+name="confirm_newsletter_bulk_(?:activation|action)"[^>]+checked/i', $activationError['body'])) {
+            $newsletterBulkIssues[] = 'Chybějící ověření zájmu musí zastavit aktivaci a vyžádat nový souhlas.';
+        }
+        $activation['confirm_newsletter_bulk_activation'] = '1';
+        $activationResult = postUrl($baseUrl . BASE_URL . '/admin/newsletter_bulk.php', $activation, $newsletterBulkSession['cookie'], 0);
+        $confirmStatus->execute([$newsletterBulkSubscriberId]);
+        if (!responseHasLocationHeader($activationResult['headers'], BASE_URL . '/admin/newsletter.php?ok=bulk_confirmed&count=1', $baseUrl)
+            || (string)$confirmStatus->fetchColumn() !== '1') {
+            $newsletterBulkIssues[] = 'Ověřené potvrzení odběru neproběhlo.';
+        }
+        $newsletterBulkPage = fetchUrl($baseUrl . BASE_URL . '/admin/newsletter.php?q=' . rawurlencode($newsletterBulkEmail), $newsletterBulkSession['cookie'], 0);
         $newsletterBulkConfirmedResponse = postUrl(
             $baseUrl . BASE_URL . '/admin/newsletter_bulk.php',
             [

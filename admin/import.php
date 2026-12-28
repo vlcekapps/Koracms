@@ -51,7 +51,11 @@ function importDecodeJsonUpload(string $path, array &$errors): ?array
         return null;
     }
 
-    return is_array($data) ? $data : null;
+    if (!is_array($data)) {
+        $errors[] = 'Soubor neobsahuje JSON export z Kora CMS.';
+        return null;
+    }
+    return $data;
 }
 
 /**
@@ -170,26 +174,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo = db_connect();
             $pdo->beginTransaction();
             try {
-                // Porovnávat chráněné klíče nezávisle na collation cílové DB.
-                if (!empty($data['settings']) && is_array($data['settings'])) {
+                if (($_POST['confirm_import_settings'] ?? null) !== '1') {
+                    jsonSkipSections($data, ['settings'], $summary, 'Nastavení webu');
+                }
+                if (($_POST['confirm_import_subscriptions'] ?? null) !== '1') {
+                    jsonSkipSections($data, ['subscribers', 'board_subscribers', 'board_subscriber_categories'], $summary, 'Odběry');
+                }
+                if (!currentUserHasCapability('appmarket_manage')) {
+                    jsonSkipSections($data, ['appmarket_apps', 'appmarket_certificates', 'appmarket_releases', 'appmarket_screenshots'], $summary, 'Appmarket');
+                }
+                if (!isSuperAdmin() || ($_POST['confirm_import_shop'] ?? null) !== '1') {
+                    jsonSkipSections($data, ['shop_categories', 'shop_products', 'shop_tax_rules', 'shop_payment_methods'], $summary, 'Obchod');
+                } else {
+                    array_push($summary, ...shopImportCatalog($pdo, $data));
+                }
+                if (!empty($data['settings'])) {
+                    if (!is_array($data['settings'])) {
+                        throw new InvalidArgumentException('Neplatný formát nastavení.');
+                    }
+                    $settings = jsonTransferSettings($data['settings']);
                     $s = $pdo->prepare(
                         "INSERT INTO cms_settings (`key`, value) VALUES (?, ?)
                          ON DUPLICATE KEY UPDATE value = VALUES(value)"
                     );
-                    $skip = ['admin_password', 'shop_ready', 'module_shop'];
-                    foreach ($data['settings'] as $row) {
-                        $key = $row['key'] ?? null;
-                        if (!is_string($key) || !preg_match('/\A[a-zA-Z0-9_.:-]{1,100}\z/', $key)
-                            || in_array(strtolower($key), $skip, true)) {
-                            continue;
-                        }
-                        $s->execute([$row['key'], $row['value']]);
+                    foreach ($settings as $key => $value) {
+                        $s->execute([$key, $value]);
                     }
-                    $summary[] = 'Nastavení importována.';
-                }
-
-                if (shopImportCatalog($pdo, $data)) {
-                    $summary[] = 'Katalog obchodu importován bez souborů, objednávek a API klíčů; produkty, daňová pravidla a prodej jsou vypnuté do kontroly.';
+                    $summary[] = 'Nastavení webu: přeneseno ' . count($settings) . ', přeskočeno ' . (count($data['settings']) - count($settings)) . '.';
                 }
 
                 array_push($summary, ...importBlogContent($pdo, $data));
@@ -660,22 +671,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     );
                     $linkInsert = $pdo->prepare('INSERT INTO cms_board_subscriber_categories (subscriber_id, category_id) VALUES (?, ?)');
                     $boardSkippedSubscriptions = count($data['board_subscribers']);
-                    foreach (jsonTransferRows($data, 'board_subscribers') as $subscriberId => $row) {
-                        $email = is_string($row['email'] ?? null) ? trim($row['email']) : '';
-                        $token = $row['token'] ?? null;
+                    foreach (jsonTransferConfirmedSubscribers($data, 'board_subscribers') as $subscriberId => $row) {
                         $all = $row['all_categories'] ?? null;
-                        $confirmed = $row['confirmed'] ?? 0;
                         $scope = $links[$subscriberId] ?? [];
-                        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 255
-                            || !is_string($token) || !preg_match('/^(?:[a-f0-9]{32}|[a-f0-9]{64})$/iD', $token)
-                            || !in_array($all, [0, '0', 1, '1'], true) || !in_array($confirmed, [0, '0', 1, '1'], true)
+                        if (!in_array($all, [0, '0', 1, '1'], true)
                             || ((int)$all === 1) !== ($scope === [])
                             || array_diff_key($scope, $importedBoardCategories) !== []) {
                             continue;
                         }
                         $ins->execute([
-                            $subscriberId, $email, $token, (int)$confirmed, (int)$all,
-                            $row['created_at'] ?? date('Y-m-d H:i:s'), $row['confirmed_at'] ?? null,
+                            $subscriberId, $row['email'], bin2hex(random_bytes(32)), 1, (int)$all,
+                            $row['created_at'], $row['confirmed_at'],
                         ]);
                         if ($ins->rowCount() !== 1) {
                             continue;
@@ -695,41 +701,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 
                 // Odběratelé newsletteru
-                if (!empty($data['subscribers']) && is_array($data['subscribers'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_subscribers
-                         (id, email, confirmed, token, created_at)
-                         VALUES (?,?,?,?,?)"
-                    );
-                    foreach ($data['subscribers'] as $row) {
-                        $ins->execute([
-                            (int)$row['id'], $row['email'],
-                            (int)($row['confirmed'] ?? 0), $row['token'] ?? '',
-                            $row['created_at'],
-                        ]);
-                    }
-                    $summary[] = 'Odběratelé importováni.';
-                }
-
-                // Newslettery
-                if (!empty($data['newsletters']) && is_array($data['newsletters'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_newsletters
-                         (id, subject, body, recipient_count, sent_at, created_at)
-                         VALUES (?,?,?,?,?,?)"
-                    );
-                    foreach ($data['newsletters'] as $row) {
-                        $ins->execute([
-                            (int)$row['id'],
-                            $row['subject'],
-                            $row['body'],
-                            (int)($row['recipient_count'] ?? 0),
-                            $row['sent_at'] ?? null,
-                            $row['created_at'] ?? date('Y-m-d H:i:s'),
-                        ]);
-                    }
-                    $summary[] = 'Newslettery importovány.';
-                }
+                array_push($summary, ...importNewsletterData($pdo, $data));
 
                 $pdo->commit();
                 clearSettingsCache();
@@ -752,7 +724,7 @@ adminHeader('Import / Export dat');
 <h2>Export dat</h2>
 <p>Stáhne vybraná data (články, novinky, stránky, události, galerie, místa, soubory ke stažení,
    jídelní lístky, konfiguraci rezervací, podcasty, ankety, FAQ, úřední desku, komentáře,
-   odběratele a newslettery, nastavení) jako JSON soubor.
+   historii newsletteru a vybraná nastavení) jako JSON soubor. Potvrzené odběratele lze přidat samostatně.
    Heslo administrátora se neexportuje.
    Osobní rezervace ani jejich historie se z důvodu ochrany soukromí do JSON exportu nepřenášejí.
    Nahrané soubory (obrázky, audio, přílohy) je třeba přenést ručně ze složky <code>uploads/</code>.</p>
@@ -761,7 +733,7 @@ adminHeader('Import / Export dat');
 </p>
 
 <h2>Import dat</h2>
-<p>Import přidává obsah z JSON souboru a může přepsat nastavení webu. Předem zálohujte databázi i soubory.</p>
+<p>Import přidává obsah z JSON souboru. Nastavení webu, seznamy odběratelů a obchod se bez samostatné volby nezmění. Předem zálohujte databázi i soubory.</p>
 <p>Přenos médií zachová čísla souborů a přeskočí obsazená čísla i názvy. Nezamění kolekce podle čísla ani nepřiřadí místního uživatele jako autora. Přeneste zvlášť i soukromé soubory do neveřejného úložiště, nikoli do veřejné složky <code>uploads/</code>.</p>
 <p>Galerie přidá fotografie jen do nově přenesených alb. Při shodě čísla nebo adresy alba přeskočí celou jeho větev. Starší exporty bez stavu zveřejnění ponechá skryté ke kontrole. Obrazové soubory přeneste samostatně.</p>
 <p>Appmarket přeskočí již existující aplikace včetně jejich vydání, certifikátů a obrázků. Přenáší jen koncepty bez instalačních souborů. Před zveřejněním zkontrolujte také vazby na certifikáty.</p>
@@ -772,8 +744,18 @@ adminHeader('Import / Export dat');
 <p>JSON export i import používá UTF-8. Pokud import narazí na soubor s neplatným kódováním, odmítne ho, aby se česká diakritika neuložila poškozeně. Při ručním SQL restore používejte klientské spojení <code>utf8mb4</code>.</p>
 
 <?php if ($success): ?>
-  <p class="success" role="status"><strong>Import proběhl úspěšně.</strong>
-    <?= implode(' ', array_map('h', $summary)) ?></p>
+  <section class="success" role="status" aria-labelledby="import-result-title">
+    <h2 id="import-result-title">Import proběhl úspěšně.</h2>
+    <?php if ($summary): ?>
+      <ul>
+        <?php foreach ($summary as $message): ?>
+          <li><?= h($message) ?></li>
+        <?php endforeach; ?>
+      </ul>
+    <?php else: ?>
+      <p>Soubor neobsahuje žádné položky k přenosu.</p>
+    <?php endif; ?>
+  </section>
 <?php endif; ?>
 
 <?php if (!empty($errors)): ?>
@@ -793,9 +775,29 @@ adminHeader('Import / Export dat');
     <?php adminRenderFieldError('import_file', array_keys($fieldErrors), [], $fieldErrors['import_file'] ?? '', 'import-file-error'); ?>
   </fieldset>
   <fieldset>
+    <legend>Volitelné části importu</legend>
+    <label for="confirm_import_settings" class="admin-checkbox-label">
+      <input type="checkbox" id="confirm_import_settings" name="confirm_import_settings" value="1" aria-describedby="import-settings-help">
+      Přepsat základní nastavení webu
+    </label>
+    <p id="import-settings-help" class="field-help">Import může přepsat nastavení webu. Přenese jen název a popis webu, označení vývěsky a počty položek na stránku. Provozní nastavení zůstanou místní.</p>
+    <label for="confirm_import_subscriptions" class="admin-checkbox-label">
+      <input type="checkbox" id="confirm_import_subscriptions" name="confirm_import_subscriptions" value="1" aria-describedby="import-subscriptions-help">
+      Přidat potvrzené odběratele newsletteru a vývěsky
+    </label>
+    <p id="import-subscriptions-help" class="field-help">Použijte jen aktuální seznam se souhlasem k odběru na tomto webu. Zkontrolujte odhlášení od data exportu. Nové záznamy dostanou nové odkazy. Staré odkazy zde nebudou fungovat. Import neodešle žádný e-mail.</p>
+    <?php if (isSuperAdmin()): ?>
+      <label for="confirm_import_shop" class="admin-checkbox-label">
+        <input type="checkbox" id="confirm_import_shop" name="confirm_import_shop" value="1" aria-describedby="import-shop-help">
+        Přidat katalog digitálního obchodu
+      </label>
+      <p id="import-shop-help" class="field-help">Nové položky, daňová pravidla a účty zůstanou neaktivní. Stávající prodej, údaje prodávajícího ani obchodní podmínky se nezmění.</p>
+    <?php endif; ?>
+  </fieldset>
+  <fieldset>
     <legend>Kontrola před importem</legend>
     <p id="json-import-review-help" class="field-help">
-      Import může přepsat nastavení webu. Starší exporty nemusí rozlišovat obsah koše nebo plánované zveřejnění stránek.
+      Starší exporty nemusí rozlišovat obsah koše nebo plánované zveřejnění stránek.
       Vývěska přeskočí odběry, u nichž nelze bezpečně obnovit celý výběr kategorií. Místní odběry nezmění.
       Chat může obsahovat soukromé dotazy, odpovědi i historii. Vlákno s obsazeným číslem nebo nejasným tématem se přeskočí.
       Před importem zkontrolujte také cílové e-maily nových témat kontaktu.

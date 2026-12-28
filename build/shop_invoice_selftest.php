@@ -108,6 +108,9 @@ foreach ([['total_cents',1000000000],['total_cents',-1],['total_cents',12.5],['c
 $bad = $fixture;
 $bad['payment']['account_number'] = '2000145399/0800';
 shopInvoiceReject(static fn () => shopPaymentSpayd($bad), 'mismatched IBAN/account');
+$bad['payment']['account_number'] = 'DE89 3704 0044 0532 0130 00';
+shopInvoiceReject(static fn () => shopPaymentSpayd($bad), 'mismatched second IBAN');
+shopInvoiceTest(!shopPaymentDestinationValid($bad['payment']) && shopPaymentDestinationValid($fixture['payment']), 'payment methods agree with QR validation');
 $bad = $fixture;
 $bad['items'][0]['tax_cents'] = 1;
 shopInvoiceReject(static fn () => shopInvoiceHtml($bad), 'inconsistent totals');

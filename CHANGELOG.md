@@ -13,6 +13,10 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- **Newsletter:** veřejné potvrzení žádosti neprozrazuje, zda adresa již odebírá zprávy. Při správě odběratelů funguje doslovné hledání, návrat do filtru i výběr k opakování neúspěšných odeslání. Hromadná aktivace navíc vyžaduje ověření zájmu.
+- **Přenos dat (JSON 12):** výchozí export vynechá odběratele a katalog obchodu. Samostatnou volbou lze přenést potvrzené odběry bez původních tokenů. Import nepřepíše provozní nastavení a nevypne místní obchod. Přenos Appmarketu a obchodu respektuje příslušná oprávnění.
+- **Digitální obchod:** kontrola shody čísla účtu a IBAN při uložení, importu, v pokladně a při vystavení QR kódu. Metody s rozpornými údaji se pro nové objednávky nenabídnou. Produkt se při přenosu nepřipojí k cizí kategorii se stejnou adresou.
+
 - Galerie při přenosu JSON zachovává viditelnost alb a snímků, vynechá koš a nepřipojuje fotografie k cizím albům. Záznamy bez údajů o zveřejnění zůstanou skryté ke kontrole.
 - Editor alb chrání novější změny proti přepsání ze staré karty, hlásí neplatnou obálku a zachová rozepsané hodnoty. Veřejná galerie při návratu z fotografie udrží hledání i stránku a bez titulku nabídne čitelný název.
 - Appmarket kontroluje podmínky zveřejnění a vybraná média při uložení. Přehled vysvětluje chybějící veřejný odkaz a formulář po chybě zachovává údaje i zaškrtnuté volby.

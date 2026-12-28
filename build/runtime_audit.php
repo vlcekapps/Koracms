@@ -9465,8 +9465,18 @@ $foundationChecks = [
         && !str_contains($adminExportSource, '$data[$key] = [];')
         && str_contains($adminExportSource, '!$confirmJsonExport')
         && str_contains($adminImportSource, "requireCapability('import_export_manage'")
-        && str_contains($adminImportSource, "['admin_password', 'shop_ready', 'module_shop']")
-        && str_contains($adminImportSource, 'in_array(strtolower($key), $skip, true)')
+        && str_contains($adminExportSource, 'jsonExportSettings($pdo)')
+        && !str_contains($adminExportSource, 'FROM cms_settings')
+        && str_contains($adminImportSource, 'jsonTransferSettings(')
+        && str_contains($adminImportSource, 'confirm_import_settings')
+        && str_contains($adminExportSource, 'confirm_export_subscriptions')
+        && str_contains($adminImportSource, 'confirm_import_subscriptions')
+        && str_contains($adminImportSource, 'importNewsletterData(')
+        && str_contains($adminExportSource, "currentUserHasCapability('appmarket_manage')")
+        && str_contains($adminImportSource, "currentUserHasCapability('appmarket_manage')")
+        && str_contains($adminExportSource, 'confirm_export_shop')
+        && str_contains($adminExportSource, '!isSuperAdmin()')
+        && !str_contains($adminExportSource, 'email, token, confirmed')
         && str_contains($adminImportSource, 'Import může přepsat nastavení webu.')
         && str_contains($adminImportSource, 'Přejít na kontrolu exportu (JSON)'),
     'admin HTML responses send no-store headers' => str_contains($authSource, 'function isAdminRequestPath')
@@ -12965,9 +12975,12 @@ if (!str_contains($blogImportSource, 'logo_alt_text')) {
 if (!str_contains($blogWidgetAdminSource, "-1 => 'Aktuální blog (na blogových stránkách)'")) {
     $blogAdminIssues[] = 'widget editor is missing current-blog context option for latest articles';
 }
-if (!str_contains($blogImportSource, "INSERT IGNORE INTO cms_newsletters\n                         (id, subject, body, recipient_count, sent_at, created_at)\n                         VALUES (?,?,?,?,?,?)")
-    || str_contains($blogImportSource, "INSERT IGNORE INTO cms_newsletters\n                         (id, subject, body, recipient_count, sent_at, created_at)\n                         VALUES (?,?,?,?,?,?,?)")) {
-    $blogAdminIssues[] = 'import newsletter restore has mismatched column/value placeholders';
+$newsletterTransferSource = (string)file_get_contents(dirname(__DIR__) . '/lib/json_transfer.php');
+if (!str_contains($blogImportSource, 'importNewsletterData($pdo, $data)')
+    || !str_contains($newsletterTransferSource, 'jsonTransferConfirmedSubscribers(')
+    || !str_contains($newsletterTransferSource, 'bin2hex(random_bytes(32))')
+    || !preg_match('/INSERT IGNORE INTO cms_newsletters\s*\(id, subject, body, recipient_count, sent_at, created_at\)\s*VALUES\s*\(\?(?:,\s*\?){5}\)/', $newsletterTransferSource)) {
+    $blogAdminIssues[] = 'newsletter import must renew tokens and bind six newsletter history fields';
 }
 if (!str_contains($blogWidgetSaveSource, 'widgetEditInput(') || !str_contains($widgetEditorSource, "\$settings[\$field] = -1;")) {
     $blogAdminIssues[] = 'widget save is missing current-blog context persistence';
@@ -23035,14 +23048,6 @@ foreach ([
         'status' => 'role="status" aria-atomic="true" aria-labelledby="newsletter-subscribe-success-message"',
         'text' => '<p id="newsletter-subscribe-success-message"><strong>Žádost o odběr jsme přijali.</strong></p>',
     ],
-    'newsletter subscribe exists' => [
-        'status' => 'role="status" aria-atomic="true" aria-labelledby="newsletter-subscribe-exists-message"',
-        'text' => '<p id="newsletter-subscribe-exists-message">Tato adresa je již přihlášena k odběru.</p>',
-    ],
-    'newsletter mail error' => [
-        'status' => 'role="alert" aria-atomic="true" aria-labelledby="newsletter-mail-error-message"',
-        'text' => '<p id="newsletter-mail-error-message">Adresa byla zaregistrována, ale potvrzovací e-mail se nepodařilo odeslat. Zkuste to prosím později.</p>',
-    ],
     'newsletter form error' => [
         'status' => 'role="alert" aria-atomic="true" aria-labelledby="newsletter-form-error-message"',
         'text' => '<p id="newsletter-form-error-message"><strong>Přihlášení k odběru se nepodařilo.</strong></p>',
@@ -23055,6 +23060,7 @@ foreach ([
 }
 foreach ([
     "captchaVerify('newsletter')",
+    'sendNoStoreNoIndexHeaders();',
     "\$errorFields[] = 'email';",
     "\$errorFields[] = 'captcha';",
 ] as $newsletterSubscribeControllerFragment) {
@@ -23065,12 +23071,18 @@ foreach ([
 foreach ([
     'id="newsletter-email-error"',
     'id="newsletter-captcha-error"',
+    'aria-describedby="newsletter-email-error"',
+    'aria-describedby="newsletter-captcha-error"',
     'aria-invalid="true"',
     'publicCaptchaErrorMessage()',
 ] as $newsletterSubscribeFieldErrorFragment) {
     if (!str_contains($themeNewsletterSubscribeViewSource, $newsletterSubscribeFieldErrorFragment)) {
         $themeLayoutIssues[] = 'newsletter subscribe view is missing field-level error fragment: ' . $newsletterSubscribeFieldErrorFragment;
     }
+}
+if (str_contains($themeNewsletterSubscribeViewSource, 'newsletter-subscribe-exists-message')
+    || str_contains($themeNewsletterSubscribeViewSource, 'newsletter-mail-error-message')) {
+    $themeLayoutIssues[] = 'Public newsletter response must not disclose subscription or delivery status.';
 }
 foreach ([
     "\$statusMessageId = isset(\$statusMessageId) && \$statusMessageId !== '' ? (string)\$statusMessageId : 'status-message';",
@@ -24676,7 +24688,7 @@ foreach ([
     'docs/accessibility/modules/shop.md' => ['3.3.1', '3.3.4', '3.3.7', 'PDF/UA', 'NVDA'],
     'cron.php' => ['shopCron('],
     'admin/export.php' => ['shop_categories', 'shop_products', 'shop_tax_rules', 'shop_payment_methods'],
-    'admin/import.php' => ['shopImportCatalog(', "'shop_ready'"],
+    'admin/import.php' => ['shopImportCatalog(', 'confirm_import_shop', '!isSuperAdmin()'],
     'build/http_integration.php' => ['shopHttpChecks('],
 ] as $file => $fragments) {
     $source = is_file(__DIR__ . '/../' . $file) ? (string)file_get_contents(__DIR__ . '/../' . $file) : '';

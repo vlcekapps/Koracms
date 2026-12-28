@@ -111,19 +111,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errors['confirm_ready'] = 'Před povolením prodeje znovu výslovně potvrďte kontrolu všech nastavení.';
         }
         if ($values['ready'] === '1') {
-            $methods = $pdo->query('SELECT iban FROM cms_shop_payment_methods WHERE is_active = 1')->fetchAll();
-            $validBank = false;
-            foreach ($methods as $method) {
-                try {
-                    if (shopNormalizeIban((string)$method['iban']) !== '') {
-                        $validBank = true;
-                    }
-                } catch (Throwable $exception) {
-                    $errors['ready'] = 'Opravte IBAN u všech aktivních platebních metod.';
-                }
-            }
-            if (!$validBank) {
-                $errors['ready'] = 'Prodej vyžaduje alespoň jednu aktivní platební metodu s platným IBAN.';
+            $methods = $pdo->query('SELECT iban, account_number FROM cms_shop_payment_methods WHERE is_active = 1')->fetchAll();
+            if (!array_filter($methods, 'shopPaymentDestinationValid')) {
+                $errors['ready'] = 'Prodej vyžaduje alespoň jednu aktivní platební metodu s platným IBAN a odpovídajícím číslem účtu.';
             }
             if ((int)$pdo->query('SELECT COUNT(*) FROM cms_shop_tax_rules WHERE is_active = 1')->fetchColumn() === 0) {
                 $errors['ready'] = 'Prodej vyžaduje alespoň jedno výslovně aktivní daňové pravidlo země.';
@@ -147,13 +137,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (mb_strlen($values['account_number']) > 100) {
             $errors['account_number'] = 'Označení účtu může mít nejvýše 100 znaků.';
         }
-        try {
+        $retiringUnchanged = $values['is_active'] === '0' && $payment !== null
+            && $values['account_number'] === $payment['account_number'] && $values['iban'] === $payment['iban'];
+        if (!$retiringUnchanged) {
             $values['iban'] = shopNormalizeIban($values['iban'] !== '' ? $values['iban'] : $values['account_number']);
             if ($values['iban'] === '') {
                 $errors['iban'] = 'Doplňte platný český nebo zahraniční IBAN.';
+            } elseif (!shopAccountLabelMatchesIban($values['account_number'], $values['iban'])) {
+                $errors['account_number'] = !empty($payment['order_count'])
+                    ? 'Číslo účtu neodpovídá IBAN. Vypněte metodu pro nové objednávky a vytvořte novou.'
+                    : 'Číslo účtu neodpovídá IBAN. Opravte číslo, nebo ponechte označení prázdné.';
             }
-        } catch (Throwable $exception) {
-            $errors['iban'] = 'IBAN nebo české číslo účtu není platné. Zkontrolujte účet včetně kódu banky.';
         }
         $newToken = is_string($_POST['fio_token'] ?? null) ? trim($_POST['fio_token']) : '';
         $removeToken = ($_POST['confirm_remove_token'] ?? '') === '1';
@@ -394,10 +388,10 @@ adminHeader('Nastavení digitálního obchodu');
     <?php if (!empty($payment['order_count'])): ?><p id="locked-bank-help" class="admin-warning-box">Tato metoda už má objednávky. Účet a IBAN jsou neměnné; pro jiný účet vytvořte novou metodu. Fio token lze změnit.</p><?php endif; ?>
     <?php foreach (['name' => 'Název metody (povinné)', 'account_number' => 'Číslo účtu / čitelné označení', 'iban' => 'IBAN (povinné, případně se odvodí z českého čísla účtu)'] as $field => $label): ?>
       <label for="payment-<?= h($field) ?>"><?= h($label) ?></label>
-      <input type="text" id="payment-<?= h($field) ?>" name="<?= h($field) ?>" maxlength="<?= $field === 'name' ? 190 : 100 ?>" value="<?= h($paymentValues[$field]) ?>"<?= $field === 'name' ? ' required' : '' ?><?= !empty($payment['order_count']) && $field !== 'name' ? ' readonly' : '' ?><?= $attributes('payment', $field, array_merge($field === 'iban' ? ['iban-help'] : [], !empty($payment['order_count']) && $field !== 'name' ? ['locked-bank-help'] : [])) ?>>
+      <input type="text" id="payment-<?= h($field) ?>" name="<?= h($field) ?>" maxlength="<?= $field === 'name' ? 190 : 100 ?>" value="<?= h($paymentValues[$field]) ?>"<?= $field === 'name' ? ' required' : '' ?><?= !empty($payment['order_count']) && $field !== 'name' ? ' readonly' : '' ?><?= $attributes('payment', $field, array_merge($field !== 'name' ? ['iban-help'] : [], !empty($payment['order_count']) && $field !== 'name' ? ['locked-bank-help'] : [])) ?>>
       <?php $renderError('payment', $field); ?>
     <?php endforeach; ?>
-    <small class="field-help" id="iban-help">Účet se ověří přes kontrolní součet IBAN. Bankovní údaje přijatých objednávek se pozdější úpravou nepřepisují.</small>
+    <small class="field-help" id="iban-help">Číslo účtu musí odpovídat IBAN. Jako označení lze místo čísla použít i krátký název bez lomítka. Bankovní údaje přijatých objednávek se pozdější úpravou nepřepisují.</small>
     <label for="payment-is_active"><input type="checkbox" id="payment-is_active" name="is_active" value="1"<?= $paymentValues['is_active'] === '1' ? ' checked' : '' ?> aria-describedby="fio-help"> Aktivní pro nové objednávky</label>
     <p>Fio token: <?= !empty($payment['has_fio_token']) ? 'Je uložen šifrovaně; jeho hodnotu nelze zobrazit.' : 'Není uložen.' ?></p>
     <label for="payment-fio_token">Nový read-only Fio token</label>
@@ -415,7 +409,13 @@ adminHeader('Nastavení digitálního obchodu');
   <table>
     <caption id="payment-caption">Platební metody, dostupnost a stav bankovní kontroly</caption>
     <thead><tr><th scope="col">Metoda</th><th scope="col">IBAN</th><th scope="col">Stav</th><th scope="col">Fio</th><th scope="col">Poslední kontrola</th><th scope="col">Akce</th></tr></thead>
-    <tbody><?php foreach ($paymentMethods as $method): ?><tr><th scope="row"><?= h((string)$method['name']) ?></th><td><?= h((string)$method['iban']) ?></td><td><?= (int)$method['is_active'] === 1 ? 'Aktivní' : 'Neaktivní' ?></td><td><?= (int)$method['has_fio_token'] === 1 ? 'Token uložen' : 'Bez tokenu' ?><?= !empty($method['fio_last_error']) ? ' · Chyba bankovní kontroly' : '' ?></td><td><?= h((string)($method['fio_last_polled_at'] ?? 'Dosud neproběhla')) ?></td><td><a href="shop_settings.php?edit_payment=<?= (int)$method['id'] ?>#shop-payment">Upravit<span class="sr-only"> <?= h((string)$method['name']) ?></span></a></td></tr><?php endforeach; ?>
+    <tbody><?php foreach ($paymentMethods as $method): ?><tr><th scope="row"><?= h((string)$method['name']) ?></th><td><?= h((string)$method['iban']) ?></td><td>
+      <?php if (!shopPaymentDestinationValid($method)): ?>
+        Nedostupná pro nové objednávky. Zkontrolujte číslo účtu a IBAN.
+      <?php else: ?>
+        <?= (int)$method['is_active'] === 1 ? 'Aktivní' : 'Neaktivní' ?>
+      <?php endif; ?>
+    </td><td><?= (int)$method['has_fio_token'] === 1 ? 'Token uložen' : 'Bez tokenu' ?><?= !empty($method['fio_last_error']) ? ' · Chyba bankovní kontroly' : '' ?></td><td><?= h((string)($method['fio_last_polled_at'] ?? 'Dosud neproběhla')) ?></td><td><a href="shop_settings.php?edit_payment=<?= (int)$method['id'] ?>#shop-payment">Upravit<span class="sr-only"> <?= h((string)$method['name']) ?></span></a></td></tr><?php endforeach; ?>
       <?php if ($paymentMethods === []): ?><tr><td colspan="6">Žádná platební metoda není nastavena.</td></tr><?php endif; ?>
     </tbody>
   </table>

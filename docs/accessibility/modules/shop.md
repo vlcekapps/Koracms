@@ -1,5 +1,7 @@
 # Digitální obchod: modulový accessibility conformance pass
 
+RC2-404 až RC2-406: [ochrana při importu a kontrola čísla účtu](json-transfer.md). Při neshodě čísla účtu s IBAN odkazuje souhrn na pole čísla účtu, vysvětluje opravu a neprovede zápis. Stav nedostupné metody je uveden textem. HTTP test sleduje chybu v editoru, stav v přehledu, vyloučení z pokladny i návrat po opravě. MySQL test ověřuje odmítnutí objednávky i při přímém zadání čísla metody.
+
 ## Rozsah a stav
 
 Cíl je WCAG 2.2 AA. Příloha pokrývá katalog, detail produktu, košík, dvoukrokovou objednávku, osobní přehled, tokenový detail, chráněné stažení, právní informace, faktury a administraci. Není právní certifikací ani tvrzením PDF/UA. Ruční NVDA/Firefox a mobilní ověření konkrétního hostingu zůstává otevřené.
@@ -31,7 +33,7 @@ Cíl je WCAG 2.2 AA. Příloha pokrývá katalog, detail produktu, košík, dvou
 - Tokenové stránky a přílohy mají `no-store`, `noindex`, `no-referrer`; data hosta se nespojují s účtem jen podle e-mailu.
 - Faktury mají rovnocennou HTML a textovou alternativu. PDF obsahuje český font, textovou mapu a značky, ale shoda PDF/UA ani čitelnost všech čteček se bez ručního testu netvrdí.
 - Omezení písma PDF nesmí ztratit znaky ani zablokovat dodání: úplná HTML/textová příloha zůstává povinná a při nepodporovaných znacích nahrazuje PDF. MySQL self-test ověřuje dodání zákazníkovi s ne-latinkovým jménem.
-- Import nepřenáší objednávky, soukromé soubory, bankovní klíče ani platební historii. Importované produkty a daňová pravidla jsou neaktivní; prodej vyžaduje nové ověření.
+- Import nepřenáší objednávky, soukromé soubory, bankovní klíče ani platební historii. Importované produkty a daňová pravidla jsou neaktivní do kontroly správcem. Import nemění připravenost místního prodeje.
 - Online odstoupení před digitálním dodáním má samostatnou rekapitulaci, čerstvé `confirm_withdrawal` a tlačítko `Potvrdit odstoupení`. Identita a číslo smlouvy se nepřepisují znovu; vlastník účtu nebo držitel soukromého tokenu potvrzuje uložené údaje. Idempotentní zrušení nepředstírá refundaci a zákazník dostane trvalou HTML/textovou kopii prohlášení s UTC časem. Chrání se 3.3.4 i 3.3.7 a práva z vad zůstávají vysvětlená.
 - Před odesláním platebního oznámení se stav objednávky znovu ověří pod databázovým zámkem, který chrání i samotné SMTP odeslání proti souběžnému stornu/refundaci. Čas odesílacího zámku, opakování i autorizace odkazu se posuzuje databázovým časem; odlišné pásmo PHP nezpůsobí dvojí oznámení. MySQL test chrání aktivní zámek a pořadí finančních akcí.
 - Platební volba `Aktivní pro nové objednávky` má vysvětlení navázané přes `aria-describedby`: vypnutí metody neblokuje úhrady dřívějších objednávek. Fio je dál kontroluje, dokud čekají na platbu; odstranění tokenu kontrolu zastaví. MySQL test ověřuje zákaz nového nákupu, výběr účtu pro cron, časový limit, úhradu i deduplikaci pohybu.
