@@ -13686,7 +13686,17 @@ $galleryImageSource = (string)file_get_contents(dirname(__DIR__) . '/gallery/ima
 $gallerySearchSource = (string)file_get_contents(dirname(__DIR__) . '/search.php');
 $galleryWidgetSource = (string)file_get_contents(dirname(__DIR__) . '/lib/widgets.php');
 $galleryExportSource = (string)file_get_contents(dirname(__DIR__) . '/admin/export.php');
-$galleryImportSource = (string)file_get_contents(dirname(__DIR__) . '/admin/import.php');
+$galleryImportSource = (string)file_get_contents(dirname(__DIR__) . '/lib/gallery_transfer.php');
+if (!str_contains((string)file_get_contents(dirname(__DIR__) . '/admin/import.php'), 'importGalleryCatalog($pdo, $data)')
+    || !str_contains($galleryImportSource, 'galleryReachableAlbumIds(')
+    || !str_contains($galleryImportSource, 'galleryTransferVisibility(')
+    || !str_contains($galleryImportSource, 'isset($createdAlbums[$album])')
+    || !str_contains($galleryAlbumFormSource, 'name="album_review"')
+    || !str_contains($galleryAlbumSaveSource, 'galleryAlbumReview(')
+    || !str_contains($galleryAlbumSaveSource, 'FOR UPDATE')
+    || !str_contains($galleryAlbumSaveSource, "requireHttpMethods(['POST'])")) {
+    $gallerySourceIssues[] = 'Gallery transfer, publication or album revision check missing';
+}
 $htaccessSource = (string)file_get_contents(dirname(__DIR__) . '/.htaccess');
 if (!str_contains($galleryAlbumSaveSource, "saveRevision(\$pdo, 'gallery_album'")) {
     $gallerySourceIssues[] = 'gallery album save is missing revision persistence';
@@ -13763,8 +13773,12 @@ if (!str_contains($galleryAlbumControllerSource, 'renderPager(')) {
 if (!str_contains($galleryPhotoControllerSource, "galleryPhotoPublicVisibilitySql('p', 'a')")) {
     $gallerySourceIssues[] = 'gallery photo controller is missing public visibility guard';
 }
-if (!str_contains($galleryPhotoControllerSource, '$relatedPhotos')) {
-    $gallerySourceIssues[] = 'gallery photo controller is missing related photos support';
+if (!str_contains($galleryPhotoControllerSource, "'relatedPhotos' =>")
+    || !str_contains($galleryPhotoControllerSource, "\$navigation['related']")
+    || !str_contains($galleryPhotoViewSource, 'foreach ($relatedPhotos as ')
+    || !str_contains($galleryPhotoViewSource, 'aria-labelledby="gallery-related-title"')
+    || !str_contains($galleryPhotoViewSource, 'id="gallery-related-title"')) {
+    $gallerySourceIssues[] = 'gallery photo detail must render related navigation results in a named section';
 }
 if (!str_contains($galleryPhotoViewSource, 'class="button-secondary js-copy-link"')
     || !str_contains($galleryPhotoViewSource, 'data-url="<?= h($copyUrl) ?>"')
@@ -24104,6 +24118,9 @@ foreach ([
 }
 foreach ([
     'Appmarket – aplikace importovány jako koncepty.',
+    "jsonTransferRows(\$data, 'appmarket_apps')",
+    '$newAppIds[$sourceAppId]',
+    '$appmarketCertificateIdMap[$sourceAppId][$sourceCertificateId]',
     'Appmarket – podpisové certifikáty importovány jako neaktivní.',
     'Appmarket – metadata vydání importována jako koncepty bez souborů.',
     "VALUES (?,?,?,?,?,?,0,?,?,?)",
@@ -24583,7 +24600,7 @@ foreach (['galleryStoredFilename(', 'galleryPhotoStoredPath(', 'galleryArchiveSe
 }
 foreach ([
     'gallery/image.php' => 'galleryPhotoStoredPath(',
-    'admin/import.php' => 'galleryStoredFilename(',
+    'lib/gallery_transfer.php' => 'galleryStoredFilename(',
     'admin/gallery_export_zip.php' => 'galleryArchiveSegment(',
     'admin/bulk.php' => 'galleryTrashAlbumContents(',
     'admin/trash.php' => 'deleteGalleryPhotoFile($purgedGalleryFile)',

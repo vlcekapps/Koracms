@@ -187,6 +187,97 @@ function rc2GalleryZipContents(string $bytes): array
  * @param array{cookie:string,csrf:string} $adminSession
  * @return list<string>
  */
+function rcAppmarketTransferChecks(PDO $pdo, string $baseUrl, array $adminSession): array
+{
+    $prefix = 'rc-app-' . bin2hex(random_bytes(6));
+    $package = 'test.rc.' . str_replace('-', '', $prefix);
+    $local = $prefix . '-local';
+    $first = $prefix . '-first';
+    $second = $prefix . '-second';
+    $fingerprint = str_repeat('1', 64);
+    $temporaryFiles = [];
+    $issues = [];
+    $apps = $pdo->prepare('SELECT id, slug, name, status FROM cms_appmarket_apps WHERE slug IN (?,?,?) ORDER BY slug');
+    $slugs = [$local, $first, $second];
+    try {
+        $pdo->prepare("INSERT INTO cms_appmarket_apps (name,slug,package_id,status) VALUES (?,?,?,'published')")
+            ->execute(['Původní aplikace', $local, $package]);
+        $cert = ['fingerprint_sha256' => $fingerprint, 'is_active' => 1];
+        $release = ['version_name' => '1.0', 'status' => 'published', 'file_storage_name' => 'local.zip',
+            'certificate_id' => 5, 'certificate_fingerprint_sha256' => $fingerprint];
+        $path = httpIntegrationCreateTempFile('rc-app-', (string)json_encode([
+            'site' => 'cms',
+            'appmarket_apps' => [
+                ['id' => 1, 'name' => 'Kolize balíčku', 'package_id' => $package, 'slug' => $local],
+                ['id' => 2, 'name' => 'První', 'slug' => $first, 'package_id' => $package . '.a'],
+                ['id' => 3, 'name' => 'Druhá', 'slug' => $second],
+                ['id' => 4, 'name' => 'Kolize adresy', 'slug' => $second],
+            ],
+            'appmarket_certificates' => [
+                ['id' => 5, 'app_id' => 2] + $cert,
+                ['id' => 6, 'app_id' => 1] + $cert,
+            ],
+            'appmarket_releases' => [
+                ['id' => 1, 'app_id' => 1, 'version_code' => 10] + $release,
+                ['id' => 2, 'app_id' => '2', 'version_code' => 20] + $release,
+                ['id' => 3, 'app_id' => 3, 'version_code' => 30] + $release,
+                ['id' => 4, 'app_id' => 4, 'version_code' => 40] + $release,
+                ['id' => 5, 'app_id' => '2x', 'version_code' => 50] + $release,
+                ['id' => 6, 'app_id' => 2, 'version_code' => 60, 'certificate_fingerprint_sha256' => str_repeat('2', 64)] + $release,
+            ],
+        ], JSON_THROW_ON_ERROR), $temporaryFiles);
+        foreach ([6, 12] as $expectedSkipped) {
+            $response = postMultipartUrl($baseUrl . BASE_URL . '/admin/import.php', [
+                'csrf_token' => $adminSession['csrf'], 'confirm_json_import' => '1',
+            ], ['import_file' => ['path' => $path, 'filename' => 'catalog.json', 'type' => 'application/json']], $adminSession['cookie'], 0);
+            if (httpIntegrationStatusCode($response) !== 200
+                || !str_contains($response['body'], 'kolizi nebo neúplným údajům: ' . $expectedSkipped . '.')
+                || ($expectedSkipped === 6 && !str_contains($response['body'], 'certifikát vlastní aplikace: 2.'))) {
+                $issues[] = 'Appmarket import summary omitted skipped rows or certificate mismatches: ' . $expectedSkipped;
+            }
+        }
+        $apps->execute($slugs);
+        $catalog = array_column($apps->fetchAll(PDO::FETCH_ASSOC), null, 'slug');
+        if (($catalog[$local]['name'] ?? '') !== 'Původní aplikace' || $catalog[$local]['status'] !== 'published'
+            || ($catalog[$first]['status'] ?? '') !== 'draft' || ($catalog[$second]['status'] ?? '') !== 'draft') {
+            $issues[] = 'Appmarket import changed a local app or lost a draft';
+        }
+        $certs = $pdo->prepare('SELECT c.id, c.is_active, a.slug FROM cms_appmarket_certificates c
+            JOIN cms_appmarket_apps a ON a.id=c.app_id WHERE a.slug IN (?,?,?)');
+        $certs->execute($slugs);
+        $rows = $certs->fetchAll(PDO::FETCH_ASSOC);
+        $versions = $pdo->prepare('SELECT a.slug, r.version_code, r.certificate_id, r.status, r.file_storage_name
+            FROM cms_appmarket_releases r JOIN cms_appmarket_apps a ON a.id=r.app_id
+            WHERE a.slug IN (?,?,?) ORDER BY r.version_code');
+        $versions->execute($slugs);
+        $drafts = $versions->fetchAll(PDO::FETCH_ASSOC);
+        if (count($rows) !== 1 || $rows[0]['slug'] !== $first || $rows[0]['is_active']
+            || array_map('intval', array_column($drafts, 'version_code')) !== [20, 30, 60]
+            || array_column($drafts, 'slug') !== [$first, $second, $first]
+            || (int)$drafts[0]['certificate_id'] !== (int)$rows[0]['id']
+            || $drafts[1]['certificate_id'] !== null || $drafts[2]['certificate_id'] !== null
+            || array_column($drafts, 'status') !== ['draft', 'draft', 'draft']
+            || array_column($drafts, 'file_storage_name') !== ['', '', '']) {
+            $issues[] = 'Appmarket import crossed app boundaries, activated data or attached an unrelated certificate';
+        }
+    } finally {
+        $apps->execute($slugs);
+        foreach ($apps->fetchAll(PDO::FETCH_ASSOC) as $app) {
+            $pdo->prepare('DELETE FROM cms_appmarket_releases WHERE app_id=?')->execute([$app['id']]);
+            $pdo->prepare('DELETE FROM cms_appmarket_certificates WHERE app_id=?')->execute([$app['id']]);
+            $pdo->prepare('DELETE FROM cms_appmarket_apps WHERE id=? AND slug=?')->execute([$app['id'], $app['slug']]);
+        }
+        foreach ($temporaryFiles as $path) {
+            unlink($path);
+        }
+    }
+    return $issues;
+}
+
+/**
+ * @param array{cookie:string,csrf:string} $adminSession
+ * @return list<string>
+ */
 function rc2GalleryFileHttpChecks(PDO $pdo, string $baseUrl, array $adminSession): array
 {
     $prefix = 'rc2-gallery-' . bin2hex(random_bytes(8));
@@ -246,37 +337,73 @@ function rc2GalleryFileHttpChecks(PDO $pdo, string $baseUrl, array $adminSession
             || httpIntegrationStatusCode($thumbResponse) !== 200 || $thumbResponse['body'] !== $imageBytes) {
             $issues[] = 'Gallery valid image or safe missing-thumbnail fallback is broken';
         }
+        $importAlbumId = (int)$pdo->query('SELECT MAX(id) FROM cms_gallery_albums')->fetchColumn() + 1;
+        $importPhotoId = (int)$pdo->query('SELECT MAX(id) FROM cms_gallery_photos')->fetchColumn() + 1;
+        $importFilename = $prefix . '-new.jpg';
         $importRows = [];
-        foreach (['valid' => $filename, 'invalid' => '../' . $outsideName, 'windows' => '..\\' . $outsideName] as $suffix => $storedName) {
-            $importRows[] = ['id' => 0, 'album_id' => $albumId, 'filename' => $storedName,
-                'title' => $prefix, 'slug' => $prefix . '-import-' . $suffix, 'sort_order' => 1];
+        foreach (['valid' => $importFilename, 'invalid' => '../' . $outsideName, 'windows' => '..\\' . $outsideName,
+            'collision' => $filename, 'foreign' => $prefix . '-other.jpg'] as $suffix => $storedName) {
+            $importRows[] = ['id' => $importPhotoId + count($importRows), 'album_id' => $suffix === 'foreign' ? $albumId : $importAlbumId,
+                'filename' => $storedName, 'title' => $prefix, 'slug' => $prefix . '-import-' . $suffix, 'sort_order' => 1];
         }
-        $importPath = httpIntegrationCreateTempFile('rc2-gallery-', (string)json_encode(['site' => 'cms', 'gallery_photos' => $importRows], JSON_UNESCAPED_UNICODE), $temporaryFiles);
+        $importPath = httpIntegrationCreateTempFile('rc2-gallery-', (string)json_encode([
+            'site' => 'cms',
+            'gallery_albums' => [
+                ['id' => $albumId, 'name' => 'Kolize', 'slug' => $prefix . '-conflict'],
+                ['id' => $importAlbumId, 'name' => 'Starší album', 'slug' => $prefix . '-new', 'cover_photo_id' => $safeId],
+            ],
+            'gallery_photos' => $importRows,
+        ], JSON_UNESCAPED_UNICODE), $temporaryFiles);
         $response = postMultipartUrl($baseUrl . BASE_URL . '/admin/import.php', [
             'csrf_token' => $adminSession['csrf'], 'confirm_json_import' => '1',
         ], ['import_file' => ['path' => $importPath, 'filename' => 'cms-gallery.json', 'type' => 'application/json']], $adminSession['cookie'], 0);
         if (httpIntegrationStatusCode($response) !== 200
-            || !str_contains($response['body'], 'Přeskočené fotografie s neplatným názvem souboru: 2.')) {
-            $issues[] = 'Gallery import does not report rejected filenames';
+            || !str_contains($response['body'], 'Přeskočené fotografie s neplatným názvem souboru: 2.')
+            || !str_contains($response['body'], 'skryté ke kontrole: 2.')) {
+            $issues[] = 'Gallery import does not report rejected filenames or legacy visibility';
         }
-        $stmt = $pdo->prepare('SELECT id,slug,filename FROM cms_gallery_photos WHERE album_id=? ORDER BY id');
-        $stmt->execute([$albumId]);
-        $imported = false;
-        foreach ($stmt->fetchAll() as $photo) {
-            $photos[(string)$photo['slug']] = (int)$photo['id'];
-            if ($photo['slug'] === $prefix . '-import-valid') {
-                $imported = $photo['filename'] === $filename;
-            } elseif (str_starts_with((string)$photo['slug'], $prefix . '-import-')) {
-                $issues[] = 'Gallery import stored a rejected path reference';
+        $stmt = $pdo->prepare("SELECT p.filename,p.album_id,p.is_published,a.cover_photo_id,a.is_published AS album_visible
+            FROM cms_gallery_photos p JOIN cms_gallery_albums a ON a.id = p.album_id WHERE p.slug LIKE ?");
+        $stmt->execute([$prefix . '-import-%']);
+        $imported = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if (count($imported) !== 1 || $imported[0]['filename'] !== $importFilename
+            || (int)$imported[0]['album_id'] !== $importAlbumId || $imported[0]['cover_photo_id'] !== null
+            || $imported[0]['is_published'] || $imported[0]['album_visible']
+            || httpIntegrationStatusCode(fetchUrl($baseUrl . BASE_URL . '/gallery/album.php?slug=' . $prefix . '-new', '', 0)) !== 404) {
+            $issues[] = 'Gallery import mixed up ownership or published a legacy item';
+        }
+
+        $formUrl = $baseUrl . BASE_URL . '/admin/gallery_album_form.php?id=' . $albumId;
+        $saveUrl = $baseUrl . BASE_URL . '/admin/gallery_album_save.php';
+        $form = fetchUrl($formUrl, $adminSession['cookie'], 0);
+        $review = extractHiddenInputValue($form['body'], 'album_review');
+        $edit = ['id' => $albumId, 'album_review' => $review, 'name' => '..', 'slug' => $prefix, 'description' => 'Rozepsaný popis alba',
+            'parent_id' => '', 'cover_photo_id' => $safeId, 'is_published' => '1'];
+        $submitAlbum = static function (array $fields) use ($formUrl, $saveUrl, $adminSession): array {
+            $token = extractHiddenInputValue(fetchUrl($formUrl, $adminSession['cookie'], 0)['body'], 'csrf_token');
+            return postUrl($saveUrl, ['csrf_token' => $token] + $fields, $adminSession['cookie'], 0);
+        };
+        foreach (['cover_photo_id' => [$importPhotoId, 'cover'], 'parent_id' => [$childId, 'parent'],
+            'default_license_url' => ['invalid', 'license_url'], 'slug' => [$prefix . '-child', 'slug']] as $field => [$value, $error]) {
+            $rejected = $submitAlbum([$field => $value] + $edit);
+            $html = fetchUrl($formUrl . '&err=' . $error, $adminSession['cookie'], 0)['body'];
+            if (httpIntegrationStatusCode($rejected) !== 302 || !str_contains(responseLocationHeaderValue($rejected['headers']), 'err=' . $error)
+                || !str_contains($html, 'id="' . $field . '-error"') || !str_contains($html, 'Rozepsaný popis alba</textarea>')
+                || extractHiddenInputValue($html, 'album_review') !== $review) {
+                $issues[] = 'Gallery album field error or draft recovery missing: ' . $field;
             }
         }
-        if (!$imported) {
-            $issues[] = 'Gallery import lost a valid legacy filename';
-        }
-        // Avoid duplicate archive members from two metadata records sharing one fixture image.
-        $importedId = $photos[$prefix . '-import-valid'] ?? 0;
-        if ($importedId > 0) {
-            $pdo->prepare('DELETE FROM cms_gallery_photos WHERE id=? AND slug=?')->execute([$importedId, $prefix . '-import-valid']);
+        $saved = $submitAlbum($edit);
+        $late = $submitAlbum(['description' => 'Starý návrh'] + $edit);
+        $conflict = fetchUrl($formUrl . '&err=changed', $adminSession['cookie'], 0)['body'];
+        $readAlbum = $pdo->prepare('SELECT * FROM cms_gallery_albums WHERE id=?');
+        $readAlbum->execute([$albumId]);
+        $current = $readAlbum->fetch(PDO::FETCH_ASSOC);
+        if ($review === '' || !str_ends_with(responseLocationHeaderValue($saved['headers']), '/admin/gallery_albums.php')
+            || !str_contains(responseLocationHeaderValue($late['headers']), 'err=changed')
+            || !str_contains($conflict, 'Starý návrh</textarea>') || str_contains($conflict, '>Uložit změny</button>')
+            || !$current || (int)$current['cover_photo_id'] !== $safeId || $current['description'] !== $edit['description']) {
+            $issues[] = 'Gallery album did not protect the newer revision';
         }
         $export = postUrl($baseUrl . BASE_URL . '/admin/gallery_export_zip.php', [
             'csrf_token' => $adminSession['csrf'], 'ids' => [$albumId], 'confirm_gallery_albums_bulk_action' => '1',
@@ -483,6 +610,9 @@ function rc2GalleryFileHttpChecks(PDO $pdo, string $baseUrl, array $adminSession
     } finally {
         saveSetting('module_gallery', $oldModule);
         clearSettingsCache();
+        $pdo->prepare("DELETE FROM cms_gallery_photos WHERE slug LIKE ?")->execute([$prefix . '-import-%']);
+        $pdo->prepare('DELETE FROM cms_gallery_albums WHERE slug=?')->execute([$prefix . '-new']);
+        $pdo->prepare("DELETE FROM cms_revisions WHERE entity_type='gallery_album' AND entity_id=?")->execute([$albumId]);
         foreach ($photos as $slug => $id) {
             $pdo->prepare('DELETE FROM cms_gallery_photos WHERE id=? AND slug=?')->execute([$id, $slug]);
         }

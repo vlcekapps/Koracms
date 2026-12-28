@@ -36,6 +36,17 @@ function galleryAdminPhotosUrl(int $albumId, array $input): string
     return internalRedirectTarget(appendUrlQuery($base, galleryAdminPhotoFilters($input)), $base);
 }
 
+/** @param array<string,mixed> $album */
+function galleryAlbumReview(array $album): string
+{
+    $values = [];
+    foreach (['id', 'parent_id', 'name', 'slug', 'description', 'cover_photo_id', 'default_credit', 'default_license_label',
+        'default_license_url', 'status', 'is_published', 'updated_at'] as $name) {
+        $values[] = (string)($album[$name] ?? '');
+    }
+    return hash('sha256', serialize($values));
+}
+
 /** @param array<string,mixed> $photo */
 function galleryPhotoReview(array $photo): string
 {
@@ -109,8 +120,8 @@ function galleryPhotoSelection(int $albumId, string $search): array
     $sql = 'p.album_id = ? AND ' . galleryPhotoPublicVisibilitySql('p');
     $params = [$albumId];
     if ($search !== '') {
-        $sql .= ' AND (p.title LIKE ? OR p.caption LIKE ? OR p.description LIKE ? OR p.slug LIKE ? OR p.filename LIKE ?)';
-        $params = array_merge($params, array_fill(0, 5, '%' . $search . '%'));
+        $sql .= " AND (p.title LIKE ? ESCAPE '!' OR p.caption LIKE ? ESCAPE '!' OR p.description LIKE ? ESCAPE '!' OR p.slug LIKE ? ESCAPE '!' OR p.filename LIKE ? ESCAPE '!')";
+        $params = array_merge($params, array_fill(0, 5, siteSearchLikePattern($search)));
     }
     return ['sql' => $sql, 'params' => $params];
 }

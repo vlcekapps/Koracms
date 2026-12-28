@@ -217,6 +217,12 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 
 Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
 
+### Galerie a Appmarket (RC2-376 až RC2-392)
+
+1. Klávesnicí s NVDA projděte druhou stranu vyhledaných alb, v albu vyhledejte snímky a po přechodu na další fotografii se vraťte přes drobečkovou navigaci. Ověřte popis odkazu i zachování obou filtrů.
+2. Vyzkoušejte chybnou licenci, souběžné uložení alba a souhrn importu starší galerie na testovacím webu. Ověřte, že konflikt nezpůsobí ztrátu čitelnosti rozepsaných hodnot.
+3. V Appmarketu vyberte obrázky a zadejte dvě chybné adresy. Ověřte názvy odkazů na chyby, návrat k polím, vybrané obrázky a text místo odkazu u nedostupné aplikace. Opakujte při zvětšení 200 a 400 %.
+
 ### Knihovna médií (RC2-364 až RC2-375)
 
 Podle [postupu pro média](modules/media.md) ověřit klávesnicí a v NVDA názvy akcí dvou různých souborů, chybu licence, potvrzení zveřejnění a smazání, změnu média i kolekce ve dvou kartách. Při zvětšení na 200 a 400 % zkontrolovat čitelnost celého názvu a dosažitelnost všech voleb. Zapsat prohlížeč, verzi čtečky a výsledek.

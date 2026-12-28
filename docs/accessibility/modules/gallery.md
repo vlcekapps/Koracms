@@ -1,11 +1,22 @@
 # Galerie: hledání, řazení a úprava fotografií
 
-Rozsah RC2-204 až RC2-208: veřejná výchozí šablona alba a detailu fotografie, administrace snímků jednoho alba, editor a hromadné nahrávání. Toto je dílčí technický podklad pro ACR, nikoli potvrzení shody celé galerie s WCAG.
+## Alba a přenos dat (RC2-376 až RC2-384)
+
+- **3.3.1, 3.3.2, 3.3.3, 3.3.4:** kontrola rodiče, obálky a licenční adresy v editoru alba. Po chybě se vrátí hodnoty, při souběžné úpravě vysvětlení a odkaz na aktuální verzi místo opakovaného uložení. HTTP scénáře v `build/rc2_modules_http.php` ověřují odmítnutí cizí obálky, cyklu a staré karty.
+- **3.3.4, 4.1.3:** import vypíše souhrn přeskočených položek, chybějících obálek a záznamů vyžadujících kontrolu. `build/rc_gallery_transfer_selftest.php` ověřuje stav a vazby v cílové databázi, nikoli oznámení čtečkou. Doslovné hledání v obou výpisech ověřuje `build/rc_gallery_http.php`.
+- **Ručně zbývá:** ve dvou kartách změnit totéž album, ve druhé přečíst varování a rozepsaný text, poté načíst aktuální údaje. V testovací instalaci se čtečkou zkontrolovat souhrn importu staršího JSON.
+
+Rozsah RC2-204 až RC2-208 a navazující kontroly: veřejná výchozí šablona seznamu alb, alba a detailu fotografie, administrace snímků jednoho alba, editor a hromadné nahrávání. Toto je dílčí technický podklad pro ACR, nikoli potvrzení shody celé galerie s WCAG.
+
+**1.1.1, 2.4.4:** výpis, detail, widget, vložená galerie i výběr obálky využívají společný název snímku. Bez titulku se použije popisek, alternativní text nebo číslo snímku. Obrázek upřednostní vlastní alternativní text. Pořadí hlídá `build/unit_tests.php`. Číslo snímku nenahrazuje popis jeho obsahu, který musí doplnit autor.
 
 ## Co ověřujeme
 
 | Workflow | WCAG 2.2 | Chování a automatický důkaz |
 |---|---|---|
+| Seznam alb | 1.3.1, 2.4.6, 4.1.2 | Oblast hledání je pojmenovaná legendou. Při shodě názvu a času rozhoduje ID. HTTP: 13 stejně pojmenovaných alb na dvou stránkách a kontrolní neshoda při doslovném hledání znaků `%` a `_` v seznamu alb. |
+| Návrat z detailu | 2.4.4, 2.4.6 | Hledání alb a hledání v albu jsou nezávislá. Odkaz na album v drobečkové navigaci vede na stejnou stránku jako návrat z fotografie. „Celé album“ ruší jen vnitřní filtr. HTTP ověřuje i parametry formuláře, okolní snímky a čistou adresu ke sdílení. Prázdný výsledek má jiný nadpis než prázdné album. |
+| Názvy fotografií | 1.1.1, 2.4.4 | Není-li titulek, použije se popisek, alternativní text nebo číslo snímku. Odkaz náhledu doplňuje název, pokud se liší od alternativního textu. HTTP kontroluje společný popisek různých snímků, vlastní alternativní text, chybějící údaje a sousední odkazy. Číslo rozliší cíl, ale nenahrazuje popis obsahu. |
 | Hledání a detail | 2.4.4, 2.4.6 | Hledání má název. Předchozí a další odkaz rozliší cílové fotografie. Výběr, okolní snímky a návrat do alba vycházejí ze stejného pořadí. Při ztrátě shody se vysvětlí návrat k celému albu. I samotná adresa licence má viditelný odkaz. HTTP: přechod z 18. na 19. výsledek, starší adresa a ztráta shody. |
 | Tabulka a přesuny | 1.3.1, 2.4.6, 4.1.2 | Řádkové záhlaví, výběr všech fotografií jen na stránce, jmenovité akce. Místo přesunu ve filtrovaném seznamu se nabízí návrat k celému pořadí. HTTP: přesun mezi stranami, odkaz na cílový řádek a odmítnutí opakované staré akce. |
 | Editor | 3.3.1, 3.3.3 | Chyba pořadí je navázána na vstup. Zastaralá editace načte aktuální údaje s vysvětlením místo přepsání novější změny. Test editoru a HTTP kontrolují validaci, návrat, uložení a odmítnutí staré karty. |
@@ -18,6 +29,8 @@ Důkazy: [integrační scénář](../../../build/rc_gallery_http.php) běží v 
 [Test JavaScriptu z administrace](../../../build/rc_editor_autosave_selftest.js) ověřuje, že obnova je dostupná pro stejnou verzi. Pro jinou či neznámou verzi má čtenář místo ní tlačítko **Zobrazit starší texty**. Po aktivaci získá fokus popsané pole pouze pro čtení. Text se do něj vkládá jako hodnota, ne jako HTML. Pořadí a stav zveřejnění zůstanou beze změny. Ručně ověřte přechod klávesnicí z tohoto pole do editoru a přečtení popisku (2.1.1, 2.4.3, 4.1.2).
 
 ## Ruční kontrola a odpovědnost
+
+Na druhé stránce výsledků galerie otevřete album a vyhledejte v něm fotografie. V seznamu odkazů čtečky porovnejte dva snímky se stejným popiskem a různými titulky. Přejděte přes hranici stránky, ověřte oba návraty do alba, zrušte filtr alba a přes „Galerie“ se vraťte k původnímu hledání alb. U staršího alba bez slugu ověřte i hledání přes adresu s ID.
 
 Podle [ručního protokolu](../manual-test-protocol.md) zbývá projít klávesnicí a s NVDA ve Firefoxu pořadí fokusu a čtecího kurzoru po přesunu na další stránku, ohlášení chyb a čitelnost ovládání při zvětšení 200–400 % a šířce 320 CSS px. Odkaz s fragmentem sám není důkazem přesunu fokusu ve všech prohlížečích.
 

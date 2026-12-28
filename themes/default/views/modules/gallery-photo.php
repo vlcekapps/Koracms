@@ -3,6 +3,7 @@ $photo = $photo ?? [];
 $photoSearch = (string)($photoSearch ?? '');
 $album = $album ?? [];
 $trail = $trail ?? [];
+$galleryPath = (string)($galleryPath ?? (BASE_URL . '/gallery/index.php'));
 $photoTitle = (string)($photoTitle ?? ($photo['label'] ?? 'Fotografie'));
 $prevPhoto = $prevPhoto ?? null;
 $nextPhoto = $nextPhoto ?? null;
@@ -17,7 +18,7 @@ $photoCount = (int)($photoCount ?? 0);
     <h2 id="gallery-photo-breadcrumb-heading" class="sr-only">Drobečková navigace</h2>
     <nav aria-labelledby="gallery-photo-breadcrumb-heading">
       <ol class="breadcrumb-list">
-        <li><a href="<?= BASE_URL ?>/gallery/index.php">Galerie</a></li>
+        <li><a href="<?= h($galleryPath) ?>">Galerie</a></li>
         <?php foreach ($trail as $crumb): ?>
           <li><a href="<?= h((string)$crumb['public_path']) ?>"><?= h((string)$crumb['name']) ?></a></li>
         <?php endforeach; ?>
@@ -103,7 +104,7 @@ $photoCount = (int)($photoCount ?? 0);
 
       <a class="button-secondary" href="<?= h($backPath) ?>"><?= $photoSearch !== '' ? 'Zpět na výsledky v albu' : 'Zpět do alba' ?> <span class="sr-only"><?= h((string)$album['name']) ?></span></a>
       <?php if ($photoSearch !== ''): ?>
-        <a class="button-secondary" href="<?= h(galleryAlbumPublicPath($album)) ?>">Celé album</a>
+        <a class="button-secondary" href="<?= h($wholeAlbumPath ?? galleryAlbumPublicPath($album)) ?>">Celé album<span class="sr-only"> <?= h((string)$album['name']) ?></span></a>
       <?php endif; ?>
       <?php if ($copyUrl !== ''): ?>
         <button type="button" class="button-secondary js-copy-link" data-url="<?= h($copyUrl) ?>">Kopírovat odkaz<span class="sr-only"> na fotografii</span></button>
@@ -124,6 +125,9 @@ $photoCount = (int)($photoCount ?? 0);
           <?php $relatedCaptionId = 'gallery-related-photo-caption-' . (int)($relatedPhoto['id'] ?? $relatedIndex); ?>
           <figure class="card gallery-photo-card" aria-labelledby="<?= h($relatedCaptionId) ?>">
             <a class="gallery-card__link" href="<?= h((string)$relatedPhoto['public_path']) ?>">
+              <?php if ($relatedPhoto['label'] !== $relatedPhoto['alt_text_resolved']): ?>
+                <span class="sr-only"><?= h((string)$relatedPhoto['label']) ?>: </span>
+              <?php endif; ?>
               <img class="gallery-card__image" src="<?= h((string)$relatedPhoto['thumb_url']) ?>" alt="<?= h((string)$relatedPhoto['alt_text_resolved']) ?>">
             </a>
             <?php if ($relatedPhoto['caption_text'] !== ''): ?>

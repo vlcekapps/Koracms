@@ -15,9 +15,9 @@ $clearUrl = (string)($clearUrl ?? (BASE_URL . '/gallery/index.php'));
       </div>
     </div>
 
-    <form class="filter-bar filter-bar--stack" action="<?= BASE_URL ?>/gallery/index.php" method="get">
+    <form class="filter-bar filter-bar--stack" action="<?= BASE_URL ?>/gallery/index.php" method="get" role="search" aria-labelledby="gallery-index-search-title">
       <fieldset class="filter-bar__fieldset">
-        <legend class="filter-bar__legend">Hledat v galerii</legend>
+        <legend id="gallery-index-search-title" class="filter-bar__legend">Hledat v galerii</legend>
 
         <div class="filter-grid">
           <div class="form-group">

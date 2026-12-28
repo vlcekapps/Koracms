@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../db.php';
 checkMaintenanceMode();
+requireHttpMethods(['GET', 'HEAD']);
 
 if (!isModuleEnabled('gallery')) {
     header('Location: ' . BASE_URL . '/index.php');
@@ -18,6 +19,9 @@ if ($albumId === null && $albumSlug === '') {
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 $searchQuery = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$galleryQuery = is_string($_GET['galerie_q'] ?? null) ? trim($_GET['galerie_q']) : '';
+$galleryPage = inputInt('get', 'galerie_strana') ?? 1;
+$galleryContext = ['galerie_q' => $galleryQuery, 'galerie_strana' => $galleryPage > 1 ? $galleryPage : null];
 $perPage = GALLERY_ALBUM_PAGE_SIZE;
 
 if ($albumSlug !== '') {
@@ -55,21 +59,32 @@ if ($album === null) {
     ]);
 }
 
+if (trim((string)$album['name']) === '') {
+    $album['name'] = 'Album č. ' . (int)$album['id'];
+}
 $album = hydrateGalleryAlbumPresentation($album);
 $requestedPage = inputInt('get', 'strana') ?? 1;
-$listingQuery = array_filter([
-    'q' => $searchQuery !== '' ? $searchQuery : null,
-    'strana' => $requestedPage > 1 ? $requestedPage : null,
-], static fn ($value): bool => $value !== null);
-
-if ($albumSlug === '') {
-    header('Location: ' . galleryAlbumPublicPath($album, $listingQuery));
+if ($albumSlug === '' && $album['slug'] !== '') {
+    $target = galleryAlbumPublicPath($album, [
+        'q' => $searchQuery,
+        'strana' => $requestedPage > 1 ? $requestedPage : null,
+    ] + $galleryContext);
+    header('Location: ' . internalRedirectTarget($target, BASE_URL . '/gallery/index.php'));
     exit;
 }
 
-trackPageView('gallery_album', (int)$album['id']);
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
+    trackPageView('gallery_album', (int)$album['id']);
+}
 
 $trail = gallery_breadcrumb((int)$album['id']);
+foreach ($trail as &$crumb) {
+    if (trim((string)$crumb['name']) === '') {
+        $crumb['name'] = 'Album č. ' . (int)$crumb['id'];
+    }
+    $crumb['public_path'] = galleryAlbumPublicPath($crumb, $galleryContext);
+}
+unset($crumb);
 
 $subAlbumWhereParts = [
     'a.parent_id = ?',
@@ -77,9 +92,9 @@ $subAlbumWhereParts = [
 ];
 $subAlbumParams = [(int)$album['id']];
 if ($searchQuery !== '') {
-    $subAlbumWhereParts[] = '(a.name LIKE ? OR a.description LIKE ?)';
-    $subAlbumParams[] = '%' . $searchQuery . '%';
-    $subAlbumParams[] = '%' . $searchQuery . '%';
+    $subAlbumWhereParts[] = "(a.name LIKE ? ESCAPE '!' OR a.description LIKE ? ESCAPE '!')";
+    $subAlbumParams[] = siteSearchLikePattern($searchQuery);
+    $subAlbumParams[] = siteSearchLikePattern($searchQuery);
 }
 $subAlbumsStmt = $pdo->prepare(
     "SELECT a.id, a.name, a.slug, a.description, a.parent_id,
@@ -93,13 +108,17 @@ $subAlbumsStmt = $pdo->prepare(
                AND " . galleryAlbumPublicVisibilitySql('s') . ") AS sub_count
      FROM cms_gallery_albums a
      WHERE " . implode(' AND ', $subAlbumWhereParts) . "
-     ORDER BY a.name"
+     ORDER BY a.name, a.id"
 );
 $subAlbumsStmt->execute($subAlbumParams);
 $subAlbums = $subAlbumsStmt->fetchAll();
 
 foreach ($subAlbums as &$subAlbum) {
+    if (trim((string)$subAlbum['name']) === '') {
+        $subAlbum['name'] = 'Album č. ' . (int)$subAlbum['id'];
+    }
     $subAlbum = hydrateGalleryAlbumPresentation($subAlbum);
+    $subAlbum['public_path'] = galleryAlbumPublicPath($subAlbum, $galleryContext);
     $subAlbum['photo_count_label'] = galleryCountLabel((int)$subAlbum['photo_count'], 'fotka', 'fotky', 'fotek');
     $subAlbum['sub_count_label'] = galleryCountLabel((int)$subAlbum['sub_count'], 'podsložka', 'podsložky', 'podsložek');
 }
@@ -136,27 +155,11 @@ $albumListingQuery = array_filter([
 
 foreach ($photos as &$photo) {
     $photo = hydrateGalleryPhotoPresentation($photo);
-    $photo['public_path'] = galleryPhotoPublicPath($photo, $albumListingQuery);
+    $photo['public_path'] = galleryPhotoPublicPath($photo, $albumListingQuery + $galleryContext);
 }
 unset($photo);
 
-$buildAlbumUrl = static function (array $overrides = []) use ($album, $searchQuery): string {
-    $query = [];
-    $merged = array_merge([
-        'q' => $searchQuery,
-    ], $overrides);
-
-    foreach ($merged as $key => $value) {
-        if ($value === null || $value === '') {
-            continue;
-        }
-        $query[$key] = $value;
-    }
-
-    return galleryAlbumPublicPath($album, $query);
-};
-
-$pagerBase = $buildAlbumUrl(['strana' => null]);
+$pagerBase = galleryAlbumPublicPath($album, ['q' => $searchQuery] + $galleryContext);
 $pagerBase .= str_contains($pagerBase, '?') ? '&' : '?';
 $filterSummary = [];
 if ($searchQuery !== '') {
@@ -187,6 +190,8 @@ renderPublicPage([
     'view' => 'modules/gallery-album',
     'view_data' => [
         'album' => $album,
+        'galleryContext' => $galleryContext,
+        'galleryPath' => appendUrlQuery(BASE_URL . '/gallery/index.php', ['q' => $galleryQuery, 'strana' => $galleryContext['galerie_strana']]),
         'trail' => $trail,
         'subAlbums' => $subAlbums,
         'photos' => $photos,
@@ -195,7 +200,7 @@ renderPublicPage([
         'resultCountLabel' => $resultCountLabel,
         'pagerHtml' => renderPager($page, $pages, $pagerBase, 'Stránkování alba galerie', 'Předchozí stránka', 'Další stránka'),
         'hasActiveFilters' => $searchQuery !== '',
-        'clearUrl' => galleryAlbumPublicPath($album),
+        'clearUrl' => galleryAlbumPublicPath($album, $galleryContext),
     ],
     'current_nav' => 'gallery',
     'body_class' => 'page-gallery-album',

@@ -144,11 +144,11 @@ $tables = [
                                FROM cms_places",
     'gallery_albums' => "SELECT id, parent_id, name, slug, description, cover_photo_id,
                                default_credit, default_license_label, default_license_url,
-                               created_at, updated_at
-                               FROM cms_gallery_albums",
+                               status, is_published, deleted_at, created_at, updated_at
+                               FROM cms_gallery_albums WHERE deleted_at IS NULL",
     'gallery_photos' => "SELECT id, album_id, filename, title, slug, alt_text, caption, description,
-                               credit, license_label, license_url, taken_at, location_label, sort_order, created_at
-                               FROM cms_gallery_photos",
+                               credit, license_label, license_url, taken_at, location_label, sort_order, status, is_published, deleted_at, created_at
+                               FROM cms_gallery_photos WHERE deleted_at IS NULL",
     'media_collections' => "SELECT id, name, slug, description, default_visibility, default_credit,
                                    default_license_label, default_license_url, sort_order, created_at, updated_at
                             FROM cms_media_collections",

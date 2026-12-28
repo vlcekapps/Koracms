@@ -8,6 +8,7 @@ $pdo = db_connect();
 $schemaReady = true;
 $apps = [];
 $selectedApp = null;
+$selectedAppVisible = false;
 $releases = [];
 $selectedAppId = inputInt('get', 'app_id');
 
@@ -15,12 +16,19 @@ try {
     $apps = $pdo->query(
         "SELECT a.*,
                 (SELECT COUNT(*) FROM cms_appmarket_releases r WHERE r.app_id = a.id) AS release_count,
-                (SELECT COUNT(*) FROM cms_appmarket_releases r WHERE r.app_id = a.id AND r.status = 'published') AS published_release_count
+                (SELECT COUNT(*) FROM cms_appmarket_releases r WHERE r.app_id = a.id AND "
+                    . appmarketReleasePublicVisibilitySql('r') . ") AS eligible_release_count
          FROM cms_appmarket_apps a
          ORDER BY a.is_featured DESC, a.sort_order, a.name, a.id"
     )->fetchAll();
     if ($selectedAppId !== null) {
-        $selectedApp = appmarketFindApp($pdo, $selectedAppId);
+        foreach ($apps as $candidate) {
+            if ((int)$candidate['id'] === $selectedAppId) {
+                $selectedApp = $candidate;
+                $selectedAppVisible = $candidate['status'] === 'published' && (int)$candidate['eligible_release_count'] > 0;
+                break;
+            }
+        }
         if ($selectedApp !== null) {
             $releaseStmt = $pdo->prepare(
                 "SELECT r.*, c.is_active AS certificate_is_active
@@ -44,8 +52,8 @@ try {
 $notice = trim((string)($_SESSION['appmarket_notice'] ?? ''));
 $noticeError = trim((string)($_SESSION['appmarket_notice_error'] ?? ''));
 unset($_SESSION['appmarket_notice'], $_SESSION['appmarket_notice_error']);
-if ((string)($_GET['ok'] ?? '') === 'saved') {
-    $notice = 'Aplikace byla uložena.';
+if ($schemaReady && isset($_GET['app_id']) && $selectedApp === null) {
+    $noticeError = 'Aplikace nebyla nalezena. Vyberte aplikaci z přehledu.';
 }
 
 adminHeader('Appmarket');
@@ -65,9 +73,7 @@ adminHeader('Appmarket');
 <?php else: ?>
   <div class="admin-actions">
     <a class="button" href="appmarket_form.php">Nová aplikace</a>
-    <?php if (isSuperAdmin()): ?>
-      <a class="button button-secondary" href="<?= h(BASE_URL . '/aplikace') ?>">Veřejný katalog</a>
-    <?php endif; ?>
+    <a class="button button-secondary" href="<?= h(BASE_URL . '/aplikace') ?>">Veřejný katalog</a>
   </div>
 
   <section class="admin-section" aria-labelledby="appmarket-overview-heading">
@@ -90,11 +96,16 @@ adminHeader('Appmarket');
             <?php foreach ($apps as $app): ?>
               <tr>
                 <th scope="row">
-                  <a href="appmarket.php?app_id=<?= (int)$app['id'] ?>"><?= h((string)$app['name']) ?></a>
+                  <a href="appmarket.php?app_id=<?= (int)$app['id'] ?>#appmarket-app-heading"><?= h((string)$app['name']) ?></a>
                 </th>
-                <td><?= h(appmarketAppStatusDefinitions()[appmarketNormalizeAppStatus((string)$app['status'])]) ?></td>
                 <td>
-                  <?= (int)$app['published_release_count'] ?> zveřejněných /
+                  <?= h(appmarketAppStatusDefinitions()[appmarketNormalizeAppStatus((string)$app['status'])]) ?>
+                  <?php if ($app['status'] === 'published' && (int)$app['eligible_release_count'] === 0): ?>
+                    <small>V katalogu se nezobrazuje: chybí dostupné vydání.</small>
+                  <?php endif; ?>
+                </td>
+                <td>
+                  <?= (int)$app['eligible_release_count'] ?> splňuje podmínky katalogu /
                   <?= (int)$app['release_count'] ?> celkem
                 </td>
                 <td>
@@ -112,15 +123,18 @@ adminHeader('Appmarket');
 
   <?php if (is_array($selectedApp)): ?>
     <section class="admin-section" aria-labelledby="appmarket-app-heading">
-      <h2 id="appmarket-app-heading"><?= h((string)$selectedApp['name']) ?></h2>
+      <h2 id="appmarket-app-heading" tabindex="-1"><?= h((string)$selectedApp['name']) ?></h2>
       <div class="admin-actions">
         <a class="button" href="appmarket_release_form.php?app_id=<?= (int)$selectedApp['id'] ?>">Aktualizovat verzi</a>
         <a class="button button-secondary" href="appmarket_form.php?id=<?= (int)$selectedApp['id'] ?>">Upravit aplikaci</a>
-        <?php if ((string)$selectedApp['status'] === 'published'): ?>
+        <?php if ($selectedAppVisible): ?>
           <a class="button button-secondary" href="<?= h(appmarketAppPath($selectedApp)) ?>">Veřejný detail</a>
         <?php endif; ?>
       </div>
 
+      <?php if (!$selectedAppVisible): ?>
+        <p>Aplikace není ve veřejném katalogu. Musí mít stav Zveřejněná a alespoň jedno zveřejněné vydání splňující podmínky katalogu.</p>
+      <?php endif; ?>
       <p>Aktualizace vytvoří nové vydání; poslední verze slouží jako předloha. Odkaz Upravit verzi v historii upravuje pouze vybrané ruční vydání.</p>
 
       <?php if (trim((string)$selectedApp['package_id']) !== ''): ?>

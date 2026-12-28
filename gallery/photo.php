@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../db.php';
 checkMaintenanceMode();
+requireHttpMethods(['GET', 'HEAD']);
 
 if (!isModuleEnabled('gallery')) {
     header('Location: ' . BASE_URL . '/index.php');
@@ -17,6 +18,9 @@ if ($photoId === null && $photoSlug === '') {
 
 $searchQuery = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
 $listingPage = max(1, inputInt('get', 'strana') ?? 1);
+$galleryQuery = is_string($_GET['galerie_q'] ?? null) ? trim($_GET['galerie_q']) : '';
+$galleryPage = inputInt('get', 'galerie_strana') ?? 1;
+$galleryContext = ['galerie_q' => $galleryQuery, 'galerie_strana' => $galleryPage > 1 ? $galleryPage : null];
 
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
@@ -66,37 +70,49 @@ if ($photo === null) {
     ]);
 }
 
+$albumName = trim((string)$photo['album_name']);
 $album = hydrateGalleryAlbumPresentation([
     'id' => $photo['album_id'],
-    'name' => $photo['album_name'],
+    'name' => $albumName !== '' ? $albumName : 'Album č. ' . (int)$photo['album_id'],
     'slug' => $photo['album_slug'],
     'description' => $photo['album_description'],
 ]);
 
-$listingQuery = array_filter([
-    'q' => $searchQuery !== '' ? $searchQuery : null,
-    'strana' => $listingPage > 1 ? (string)$listingPage : null,
-], static fn ($value): bool => $value !== null);
-
-$photo = hydrateGalleryPhotoPresentation($photo);
-if ($photoSlug === '') {
-    header('Location: ' . galleryPhotoPublicPath($photo, $listingQuery));
+if ($photoSlug === '' && galleryPhotoSlug((string)$photo['slug']) !== '') {
+    $target = galleryPhotoPublicPath($photo, [
+        'q' => $searchQuery,
+        'strana' => $listingPage > 1 ? $listingPage : null,
+    ] + $galleryContext);
+    header('Location: ' . internalRedirectTarget($target, BASE_URL . '/gallery/index.php'));
     exit;
 }
 
-trackPageView('gallery_photo', (int)$photo['id']);
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
+    trackPageView('gallery_photo', (int)$photo['id']);
+}
 
 $albumId = (int)$album['id'];
 
+$publicPhoto = static function (array $item) use ($galleryContext): array {
+    $item['public_path'] = appendUrlQuery($item['public_path'], $galleryContext);
+    return $item;
+};
+$photo = $publicPhoto(hydrateGalleryPhotoPresentation($photo));
 $navigation = galleryPhotoNavigation($pdo, $photo, $searchQuery);
 $photoPosition = $navigation['position'];
-$listingQuery = galleryPhotoListingQuery($navigation['search'], $photoPosition ?? 1);
-$relatedPhotos = $navigation['related'];
+$listingQuery = galleryPhotoListingQuery($navigation['search'], $photoPosition ?? 1) + $galleryContext;
+$backPath = galleryAlbumPublicPath($album, $listingQuery);
 
 $trail = gallery_breadcrumb($albumId);
+foreach ($trail as &$crumb) {
+    if (trim((string)$crumb['name']) === '') {
+        $crumb['name'] = 'Album č. ' . (int)$crumb['id'];
+    }
+    $crumb['public_path'] = (int)$crumb['id'] === $albumId ? $backPath : galleryAlbumPublicPath($crumb, $galleryContext);
+}
+unset($crumb);
 $photoTitle = (string)$photo['label'];
 $copyUrl = galleryPhotoPublicUrl($photo);
-$backPath = galleryAlbumPublicPath($album, $listingQuery);
 $metaTitle = $photoTitle . ' – ' . $album['name'] . ' – ' . $siteName;
 $metaDescription = (string)($photo['description'] !== ''
     ? $photo['description']
@@ -114,11 +130,13 @@ renderPublicPage([
     'view_data' => [
         'photo' => $photo,
         'album' => $album,
+        'galleryPath' => appendUrlQuery(BASE_URL . '/gallery/index.php', ['q' => $galleryQuery, 'strana' => $galleryContext['galerie_strana']]),
+        'wholeAlbumPath' => galleryAlbumPublicPath($album, $galleryContext),
         'trail' => $trail,
         'photoTitle' => $photoTitle,
-        'prevPhoto' => $navigation['previous'],
-        'nextPhoto' => $navigation['next'],
-        'relatedPhotos' => $relatedPhotos,
+        'prevPhoto' => $navigation['previous'] !== null ? $publicPhoto($navigation['previous']) : null,
+        'nextPhoto' => $navigation['next'] !== null ? $publicPhoto($navigation['next']) : null,
+        'relatedPhotos' => array_map($publicPhoto, $navigation['related']),
         'copyUrl' => $copyUrl,
         'backPath' => $backPath,
         'photoPosition' => $photoPosition,

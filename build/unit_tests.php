@@ -2036,6 +2036,11 @@ $galleryPhotoWithoutAlt = hydrateGalleryPhotoPresentation([
     'caption' => 'Letadlo při průletu nad letištěm.',
 ]);
 assert_equals('Letadlo při průletu nad letištěm.', $galleryPhotoWithoutAlt['alt_text_resolved'], 'gallery photo alt falls back to caption');
+assert_equals('Letadlo při průletu nad letištěm.', $galleryPhotoWithoutAlt['label'], 'gallery label uses caption before filename');
+$unnamedPhoto = ['id' => 12, 'filename' => 'technical_123.png', 'title' => ' '];
+assert_equals('Fotografie č. 12', galleryPhotoAltText($unnamedPhoto), 'unnamed photo never reads a storage filename');
+assert_equals('Most', galleryPhotoLabel($unnamedPhoto + ['alt_text' => 'Most']), 'gallery label uses available alternative');
+assert_equals('Pohled', galleryPhotoLabel($unnamedPhoto + ['caption' => 'Pohled', 'alt_text' => 'Most']), 'caption takes precedence in link title');
 
 $galleryPhotoStructuredData = galleryPhotoStructuredData($hydratedGalleryPhoto, [
     'id' => 2,

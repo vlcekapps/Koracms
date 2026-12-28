@@ -143,6 +143,7 @@ if (!is_file($releaseSmokePath)) {
         "'lib/reservation_transfer.php',",
         "'lib/message_transfer.php',",
         "'lib/media_transfer.php',",
+        "'lib/gallery_transfer.php',",
         "'.htaccess',",
         "'LICENSE',",
         "'NOTICE.md',",

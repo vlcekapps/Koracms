@@ -7,6 +7,11 @@ requireModuleEnabled('appmarket');
 
 $pdo = db_connect();
 $id = inputInt('get', 'id');
+if (array_key_exists('id', $_GET) && $id === null) {
+    $_SESSION['appmarket_notice_error'] = 'Neplatné číslo aplikace. Vyberte aplikaci z přehledu.';
+    header('Location: appmarket.php');
+    exit;
+}
 $app = [
     'id' => null,
     'name' => '',
@@ -28,6 +33,7 @@ $hasLegacyReleases = false;
 if ($id !== null) {
     $existing = appmarketFindApp($pdo, $id);
     if ($existing === null) {
+        $_SESSION['appmarket_notice_error'] = 'Aplikace již neexistuje. Vyberte aplikaci z přehledu.';
         header('Location: appmarket.php');
         exit;
     }
@@ -40,9 +46,10 @@ if ($id !== null) {
 }
 
 $flash = is_array($_SESSION['appmarket_form_flash'] ?? null) ? $_SESSION['appmarket_form_flash'] : [];
-unset($_SESSION['appmarket_form_flash']);
 if (($flash['app_id'] ?? null) !== $id) {
     $flash = [];
+} else {
+    unset($_SESSION['appmarket_form_flash']);
 }
 if (isset($flash['form']) && is_array($flash['form'])) {
     $app = array_merge($app, $flash['form']);
@@ -110,12 +117,23 @@ foreach ($selectedScreenshots as $mediaId) {
     ];
 }
 $mediaRows = array_values($orderedMedia + $mediaById);
-$errorFieldTargets = array_fill_keys([
-    'name', 'slug', 'package_id', 'short_description', 'website_url', 'support_url',
-    'privacy_url', 'icon_media_id', 'screenshots',
-], true);
+$errorFieldTargets = [
+    'name' => 'Název',
+    'slug' => 'Slug veřejné stránky',
+    'short_description' => 'Krátký popis',
+    'description' => 'Podrobný popis',
+    'website_url' => 'Web aplikace',
+    'support_url' => 'Podpora',
+    'privacy_url' => 'Ochrana soukromí',
+    'license_label' => 'Licence aplikace',
+    'icon_media_id' => 'Ikona aplikace',
+    'screenshots' => 'Snímky obrazovky',
+    'package_id' => 'Android applicationId',
+    'sort_order' => 'Pořadí',
+    'is_featured' => 'Doporučená aplikace',
+];
 if ($id !== null && isSuperAdmin()) {
-    $errorFieldTargets['status'] = true;
+    $errorFieldTargets['status'] = 'Stav aplikace';
 }
 
 $fieldMessage = static function (string $fieldName) use ($errors): string {
@@ -129,7 +147,7 @@ $fieldMessage = static function (string $fieldName) use ($errors): string {
 
 adminHeader($id !== null ? 'Upravit aplikaci' : 'Nová aplikace');
 ?>
-<p><a href="appmarket.php"><span aria-hidden="true">←</span> Zpět na Appmarket</a></p>
+<p><a href="appmarket.php<?= $id !== null ? '?app_id=' . $id . '#appmarket-app-heading' : '' ?>"><span aria-hidden="true">←</span> Zpět na Appmarket</a></p>
 <p class="admin-description">Společné údaje softwaru pro všechny platformy. Verzi, platformu, systémové požadavky, soubor a seznam změn zadáte samostatně při aktualizaci verze.</p>
 
 <?php if ($errors !== []): ?>
@@ -140,7 +158,7 @@ adminHeader($id !== null ? 'Upravit aplikaci' : 'Nová aplikace');
         <?php $errorField = is_array($error) ? (string)($error['field'] ?? '') : ''; ?>
         <li>
           <?php if (isset($errorFieldTargets[$errorField])): ?>
-            <a href="#<?= h($errorField) ?>"><?= h((string)($error['message'] ?? '')) ?></a>
+            <a href="#<?= h($errorField) ?>"><?= h($errorFieldTargets[$errorField]) ?>: <?= h((string)($error['message'] ?? '')) ?></a>
           <?php else: ?>
             <?= h(is_array($error) ? (string)($error['message'] ?? '') : (string)$error) ?>
           <?php endif; ?>
@@ -166,9 +184,9 @@ adminHeader($id !== null ? 'Upravit aplikaci' : 'Nová aplikace');
 
     <label for="slug">Slug veřejné stránky, volitelné</label>
     <input type="text" id="slug" name="slug" maxlength="150"
-           pattern="[a-z0-9\-]+" value="<?= h((string)$app['slug']) ?>"
+           pattern="[a-z0-9]+(-[a-z0-9]+)*" value="<?= h((string)$app['slug']) ?>"
            <?= adminFieldAttributes('slug', $fieldErrors, $fieldErrorMap, ['appmarket-slug-help']) ?>>
-    <small id="appmarket-slug-help" class="field-help">Prázdný slug se vytvoří z názvu. Použijte malá písmena, číslice a pomlčky.</small>
+    <small id="appmarket-slug-help" class="field-help">Prázdný slug se vytvoří z názvu. Použijte nejvýše 150 znaků: malá písmena bez diakritiky a číslice, slova oddělte jednou pomlčkou. Změnou slugu se změní veřejná adresa aplikace.</small>
     <?php adminRenderFieldError('slug', $fieldErrors, $fieldErrorMap, $fieldMessage('slug')); ?>
 
     <label for="short_description">Krátký popis (povinné)</label>
@@ -178,34 +196,40 @@ adminHeader($id !== null ? 'Upravit aplikaci' : 'Nová aplikace');
     <?php adminRenderFieldError('short_description', $fieldErrors, $fieldErrorMap, $fieldMessage('short_description')); ?>
 
     <label for="description">Podrobný popis</label>
-    <textarea id="description" name="description" rows="12" aria-describedby="appmarket-description-help"><?= h((string)$app['description']) ?></textarea>
+    <textarea id="description" name="description" rows="12"<?= in_array('description', $fieldErrors, true)
+        ? adminFieldAttributes('description', $fieldErrors, $fieldErrorMap, ['appmarket-description-help'])
+        : ' aria-describedby="appmarket-description-help"' ?>><?= h((string)$app['description']) ?></textarea>
     <small id="appmarket-description-help" class="field-help"><?= adminHtmlSnippetSupportMarkup() ?></small>
+    <?php adminRenderFieldError('description', $fieldErrors, $fieldErrorMap, $fieldMessage('description')); ?>
   </fieldset>
 
   <fieldset>
     <legend>Odkazy a licence</legend>
+    <p id="appmarket-url-help" class="field-help">Zadejte úplné adresy s http:// nebo https:// bez přihlašovacích údajů, nejvýše 500 znaků. Nepoužité odkazy nechte prázdné.</p>
 
     <label for="website_url">Web aplikace</label>
     <input type="url" id="website_url" name="website_url" maxlength="500"
            value="<?= h((string)$app['website_url']) ?>" placeholder="https://example.cz"
-           <?= adminFieldAttributes('website_url', $fieldErrors, $fieldErrorMap) ?>>
+           <?= adminFieldAttributes('website_url', $fieldErrors, $fieldErrorMap, ['appmarket-url-help']) ?>>
     <?php adminRenderFieldError('website_url', $fieldErrors, $fieldErrorMap, $fieldMessage('website_url')); ?>
 
     <label for="support_url">Podpora</label>
     <input type="url" id="support_url" name="support_url" maxlength="500"
            value="<?= h((string)$app['support_url']) ?>" placeholder="https://example.cz/podpora"
-           <?= adminFieldAttributes('support_url', $fieldErrors, $fieldErrorMap) ?>>
+           <?= adminFieldAttributes('support_url', $fieldErrors, $fieldErrorMap, ['appmarket-url-help']) ?>>
     <?php adminRenderFieldError('support_url', $fieldErrors, $fieldErrorMap, $fieldMessage('support_url')); ?>
 
     <label for="privacy_url">Ochrana soukromí</label>
     <input type="url" id="privacy_url" name="privacy_url" maxlength="500"
            value="<?= h((string)$app['privacy_url']) ?>" placeholder="https://example.cz/soukromi"
-           <?= adminFieldAttributes('privacy_url', $fieldErrors, $fieldErrorMap) ?>>
+           <?= adminFieldAttributes('privacy_url', $fieldErrors, $fieldErrorMap, ['appmarket-url-help']) ?>>
     <?php adminRenderFieldError('privacy_url', $fieldErrors, $fieldErrorMap, $fieldMessage('privacy_url')); ?>
 
     <label for="license_label">Licence aplikace</label>
     <input type="text" id="license_label" name="license_label" maxlength="100"
-           value="<?= h((string)$app['license_label']) ?>" placeholder="například Proprietární nebo GPL-3.0">
+           value="<?= h((string)$app['license_label']) ?>" placeholder="například Proprietární nebo GPL-3.0"
+           <?= adminFieldAttributes('license_label', $fieldErrors, $fieldErrorMap) ?>>
+    <?php adminRenderFieldError('license_label', $fieldErrors, $fieldErrorMap, $fieldMessage('license_label')); ?>
   </fieldset>
 
   <fieldset>
@@ -227,7 +251,7 @@ adminHeader($id !== null ? 'Upravit aplikaci' : 'Nová aplikace');
         </option>
       <?php endforeach; ?>
     </select>
-    <small id="appmarket-icon-help" class="field-help">Nabízejí se jen veřejné obrázky. Alt text se převezme z knihovny médií.</small>
+    <small id="appmarket-icon-help" class="field-help">Nabízí se 300 nejnovějších veřejných obrázků a dříve vybrané obrázky.</small>
     <?php adminRenderFieldError('icon_media_id', $fieldErrors, $fieldErrorMap, $fieldMessage('icon_media_id')); ?>
 
     <fieldset id="screenshots" tabindex="-1"<?= adminFieldAttributes('screenshots', $fieldErrors, $fieldErrorMap, ['appmarket-screenshots-help']) ?>>
@@ -273,13 +297,18 @@ adminHeader($id !== null ? 'Upravit aplikaci' : 'Nová aplikace');
     <legend>Zobrazení</legend>
 
     <label for="sort_order">Pořadí</label>
-    <input type="number" id="sort_order" name="sort_order" min="0" max="100000"
-           value="<?= (int)$app['sort_order'] ?>">
+    <input type="text" inputmode="numeric" id="sort_order" name="sort_order"
+           value="<?= h((string)$app['sort_order']) ?>"
+           <?= adminFieldAttributes('sort_order', $fieldErrors, $fieldErrorMap, ['appmarket-order-help']) ?>>
+    <small id="appmarket-order-help" class="field-help">Celé číslo od 0 do 100000. Nižší číslo řadí aplikaci výše. Prázdné pole znamená 0.</small>
+    <?php adminRenderFieldError('sort_order', $fieldErrors, $fieldErrorMap, $fieldMessage('sort_order')); ?>
 
     <label class="admin-checkbox-label" for="is_featured">
-      <input type="checkbox" id="is_featured" name="is_featured" value="1"<?= (int)$app['is_featured'] === 1 ? ' checked' : '' ?>>
+      <input type="checkbox" id="is_featured" name="is_featured" value="1"<?= (int)$app['is_featured'] === 1 ? ' checked' : '' ?>
+             <?= adminFieldAttributes('is_featured', $fieldErrors, $fieldErrorMap) ?>>
       Doporučená aplikace
     </label>
+    <?php adminRenderFieldError('is_featured', $fieldErrors, $fieldErrorMap, $fieldMessage('is_featured')); ?>
 
     <?php if ($id !== null && isSuperAdmin()): ?>
       <label for="status">Stav aplikace</label>
@@ -289,8 +318,12 @@ adminHeader($id !== null ? 'Upravit aplikaci' : 'Nová aplikace');
           <option value="<?= h($statusKey) ?>"<?= (string)$app['status'] === $statusKey ? ' selected' : '' ?>><?= h($statusLabel) ?></option>
         <?php endforeach; ?>
       </select>
-      <small id="appmarket-status-help" class="field-help">Zveřejnit lze jen aplikaci, která má alespoň jedno zveřejněné vydání.</small>
+      <small id="appmarket-status-help" class="field-help">Pro zveřejnění je nutné alespoň jedno zveřejněné vydání splňující podmínky katalogu. Koncept i archivovaná aplikace jsou včetně vydání před veřejností skryté.</small>
       <?php adminRenderFieldError('status', $fieldErrors, $fieldErrorMap, $fieldMessage('status')); ?>
+    <?php elseif ($id === null): ?>
+      <p>Nová aplikace se uloží jako koncept. První vydání poté přidáte přes Aktualizovat verzi.</p>
+    <?php else: ?>
+      <p>Stav aplikace: <?= h(appmarketAppStatusDefinitions()[appmarketNormalizeAppStatus((string)$existing['status'])]) ?>. Stav může změnit pouze superadmin.</p>
     <?php endif; ?>
   </fieldset>
 

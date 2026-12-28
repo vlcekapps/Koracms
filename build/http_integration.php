@@ -762,6 +762,7 @@ try {
     httpIntegrationPrintResult('rc2_trash_integrity_http', rc2TrashHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_maintenance_http', rcMaintenanceHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_gallery_file_boundaries_http', rc2GalleryFileHttpChecks($pdo, $baseUrl, $adminSession), $failures);
+    httpIntegrationPrintResult('rc_appmarket_transfer_http', rcAppmarketTransferChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_recipe_integrity_http', rc2RecipeIntegrityHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_reservations_audit_http', rcReservationAuditHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_food_media_usage_http', rcFoodMediaUsageHttpChecks($pdo, $baseUrl, $adminSession), $failures);

@@ -11,6 +11,7 @@ require_once dirname(__DIR__) . '/lib/food_transfer.php';
 require_once dirname(__DIR__) . '/lib/reservation_transfer.php';
 require_once dirname(__DIR__) . '/lib/message_transfer.php';
 require_once dirname(__DIR__) . '/lib/media_transfer.php';
+require_once dirname(__DIR__) . '/lib/gallery_transfer.php';
 requireCapability('import_export_manage', 'Přístup odepřen. Pro import a export dat nemáte potřebné oprávnění.');
 requireHttpMethods(['GET', 'HEAD', 'POST']);
 
@@ -199,103 +200,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 array_push($summary, ...importEventContent($pdo, $data));
 
-                // Galerie – alba (nejdřív, fotky odkazují na album_id)
-                if (!empty($data['gallery_albums']) && is_array($data['gallery_albums'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_gallery_albums
-                         (id, parent_id, name, slug, description, cover_photo_id,
-                          default_credit, default_license_label, default_license_url, created_at, updated_at)
-                         VALUES (?,?,?,?,?,?,?,?,?,?,?)"
-                    );
-                    foreach ($data['gallery_albums'] as $row) {
-                        $albumName = trim((string)($row['name'] ?? ''));
-                        if ($albumName === '') {
-                            $albumName = 'Album';
-                        }
-                        $albumSlug = galleryAlbumSlug((string)($row['slug'] ?? ''));
-                        if ($albumSlug === '') {
-                            $albumSlug = uniqueGalleryAlbumSlug($pdo, $albumName);
-                        } else {
-                            $albumSlug = uniqueGalleryAlbumSlug($pdo, $albumSlug, (int)$row['id']);
-                        }
-                        $createdAt = !empty($row['created_at']) ? (string)$row['created_at'] : date('Y-m-d H:i:s');
-                        $updatedAt = !empty($row['updated_at']) ? (string)$row['updated_at'] : $createdAt;
-                        $ins->execute([
-                            (int)$row['id'],
-                            ($row['parent_id'] ?? null) ?: null,
-                            $albumName,
-                            $albumSlug,
-                            $row['description'] ?? '',
-                            ($row['cover_photo_id'] ?? null) ?: null,
-                            (string)($row['default_credit'] ?? ''),
-                            (string)($row['default_license_label'] ?? ''),
-                            normalizeGalleryLicenseUrl((string)($row['default_license_url'] ?? '')),
-                            $createdAt,
-                            $updatedAt,
-                        ]);
-                    }
-                    $summary[] = 'Galerie – alba importována.';
-                }
-
-                // Galerie – fotografie
-                if (!empty($data['gallery_photos']) && is_array($data['gallery_photos'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_gallery_photos
-                         (id, album_id, filename, title, slug, alt_text, caption, description,
-                          credit, license_label, license_url, taken_at, location_label, sort_order, created_at)
-                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
-                    );
-                    $skippedGalleryPhotos = 0;
-                    foreach ($data['gallery_photos'] as $row) {
-                        $photoFilename = galleryStoredFilename((string)($row['filename'] ?? ''));
-                        if ($photoFilename === '') {
-                            $skippedGalleryPhotos++;
-                            continue;
-                        }
-                        $photoTitle = (string)($row['title'] ?? '');
-                        $photoSlugCandidate = trim((string)($row['slug'] ?? ''));
-                        if ($photoSlugCandidate === '') {
-                            $photoSlugCandidate = $photoTitle !== ''
-                                ? $photoTitle
-                                : pathinfo((string)($row['filename'] ?? ''), PATHINFO_FILENAME);
-                        }
-                        $photoSlug = uniqueGalleryPhotoSlug($pdo, $photoSlugCandidate, (int)$row['id']);
-                        $ins->execute([
-                            (int)$row['id'],
-                            (int)$row['album_id'],
-                            $photoFilename,
-                            $photoTitle,
-                            $photoSlug,
-                            (string)($row['alt_text'] ?? ''),
-                            (string)($row['caption'] ?? ''),
-                            (string)($row['description'] ?? ''),
-                            (string)($row['credit'] ?? ''),
-                            (string)($row['license_label'] ?? ''),
-                            normalizeGalleryLicenseUrl((string)($row['license_url'] ?? '')),
-                            !empty($row['taken_at']) ? (string)$row['taken_at'] : null,
-                            (string)($row['location_label'] ?? ''),
-                            (int)$row['sort_order'],
-                            $row['created_at'] ?? date('Y-m-d H:i:s'),
-                        ]);
-                    }
-                    if ($skippedGalleryPhotos > 0) {
-                        $summary[] = 'Přeskočené fotografie s neplatným názvem souboru: ' . $skippedGalleryPhotos . '.';
-                    }
-                    $summary[] = 'Galerie – fotografie importovány.';
-                }
+                array_push($summary, ...importGalleryCatalog($pdo, $data));
 
                 array_push($summary, ...importMediaCatalog($pdo, $data));
                 $sourceMedia = jsonTransferRows($data, 'media');
 
                 // Appmarket – katalogová metadata bez souborů, tokenů a automatické důvěry certifikátům
-                $appmarketAppIdMap = [];
                 $newAppIds = [];
-                if (!empty($data['appmarket_apps']) && is_array($data['appmarket_apps'])) {
+                $appmarketSkipped = 0;
+                $unlinkedCertificates = 0;
+                foreach (['appmarket_apps', 'appmarket_certificates', 'appmarket_releases', 'appmarket_screenshots'] as $key) {
+                    if (array_key_exists($key, $data) && !is_array($data[$key])) {
+                        throw new InvalidArgumentException('Neplatný formát katalogu aplikací.');
+                    }
+                    $appmarketSkipped += count($data[$key] ?? []);
+                }
+                if (!empty($data['appmarket_apps'])) {
                     $findAppmarketAppStmt = $pdo->prepare(
-                        'SELECT id FROM cms_appmarket_apps WHERE package_id = ? LIMIT 1'
-                    );
-                    $findAppmarketGenericAppStmt = $pdo->prepare(
-                        'SELECT id FROM cms_appmarket_apps WHERE slug = ? AND package_id IS NULL LIMIT 1'
+                        'SELECT id FROM cms_appmarket_apps WHERE slug = ? OR package_id = ? LIMIT 1'
                     );
                     $insertAppmarketAppStmt = $pdo->prepare(
                         "INSERT INTO cms_appmarket_apps
@@ -305,8 +227,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                          VALUES (?,?,?,?,?,?,?,?,?,?,'draft',?,?,?,?)"
                     );
 
-                    foreach ($data['appmarket_apps'] as $row) {
-                        $sourceId = max(0, (int)($row['id'] ?? 0));
+                    foreach (jsonTransferRows($data, 'appmarket_apps') as $sourceId => $row) {
                         $name = trim((string)($row['name'] ?? ''));
                         $rawPackageId = trim((string)($row['package_id'] ?? ''));
                         $packageId = $rawPackageId !== '' ? appmarketNormalizePackageId($rawPackageId) : null;
@@ -316,20 +237,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                         $slugCandidate = trim((string)($row['slug'] ?? ''));
                         $slugCandidate = appmarketAppSlug($slugCandidate !== '' ? $slugCandidate : $name);
-                        if ($slugCandidate === '') {
-                            $slugCandidate = 'aplikace';
-                        }
-                        if ($packageId === null) {
-                            $findAppmarketGenericAppStmt->execute([$slugCandidate]);
-                            $existingAppId = $findAppmarketGenericAppStmt->fetchColumn();
-                        } else {
-                            $findAppmarketAppStmt->execute([$packageId]);
-                            $existingAppId = $findAppmarketAppStmt->fetchColumn();
-                        }
-                        if ($existingAppId !== false) {
-                            if ($sourceId > 0) {
-                                $appmarketAppIdMap[$sourceId] = (int)$existingAppId;
-                            }
+                        $slug = $slugCandidate === '' ? 'aplikace' : rtrim(substr($slugCandidate, 0, 150), '-');
+                        $findAppmarketAppStmt->execute([$slug, $packageId]);
+                        if ($findAppmarketAppStmt->fetchColumn() !== false) {
                             continue;
                         }
 
@@ -339,7 +249,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             ?? date('Y-m-d H:i:s');
                         $updatedAt = appmarketNormalizeDateTime((string)($row['updated_at'] ?? ''))
                             ?? $createdAt;
-                        $slug = uniqueAppmarketAppSlug($pdo, $slugCandidate);
 
                         $insertAppmarketAppStmt->execute([
                             mb_substr($name, 0, 255, 'UTF-8'),
@@ -357,16 +266,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $createdAt,
                             $updatedAt,
                         ]);
-                        if ($sourceId > 0) {
-                            $appmarketAppIdMap[$sourceId] = (int)$pdo->lastInsertId();
-                            $newAppIds[$sourceId] = $appmarketAppIdMap[$sourceId];
-                        }
+                        $newAppIds[$sourceId] = (int)$pdo->lastInsertId();
+                        --$appmarketSkipped;
                     }
                     $summary[] = 'Appmarket – aplikace importovány jako koncepty.';
                 }
 
                 $appmarketCertificateIdMap = [];
-                if (!empty($data['appmarket_certificates']) && is_array($data['appmarket_certificates'])) {
+                if (!empty($data['appmarket_certificates'])) {
                     $findAppmarketCertificateStmt = $pdo->prepare(
                         'SELECT id FROM cms_appmarket_certificates WHERE app_id = ? AND fingerprint_sha256 = ? LIMIT 1'
                     );
@@ -377,10 +284,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                          VALUES (?,?,?,?,?,?,0,?,?,?)"
                     );
 
-                    foreach ($data['appmarket_certificates'] as $row) {
-                        $sourceId = max(0, (int)($row['id'] ?? 0));
-                        $sourceAppId = max(0, (int)($row['app_id'] ?? 0));
-                        $appId = $appmarketAppIdMap[$sourceAppId] ?? null;
+                    foreach (jsonTransferRows($data, 'appmarket_certificates') as $sourceId => $row) {
+                        $sourceAppId = jsonTransferId($row['app_id'] ?? null);
+                        $appId = $newAppIds[$sourceAppId] ?? null;
                         $fingerprint = appmarketNormalizeCertificateFingerprint(
                             (string)($row['fingerprint_sha256'] ?? '')
                         );
@@ -391,9 +297,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $findAppmarketCertificateStmt->execute([$appId, $fingerprint]);
                         $existingCertificateId = $findAppmarketCertificateStmt->fetchColumn();
                         if ($existingCertificateId !== false) {
-                            if ($sourceId > 0) {
-                                $appmarketCertificateIdMap[$sourceId] = (int)$existingCertificateId;
-                            }
                             continue;
                         }
 
@@ -412,14 +315,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $createdAt,
                             $updatedAt,
                         ]);
-                        if ($sourceId > 0) {
-                            $appmarketCertificateIdMap[$sourceId] = (int)$pdo->lastInsertId();
-                        }
+                        $appmarketCertificateIdMap[$sourceAppId][$sourceId] = [
+                            'id' => (int)$pdo->lastInsertId(), 'fingerprint' => $fingerprint,
+                        ];
+                        --$appmarketSkipped;
                     }
                     $summary[] = 'Appmarket – podpisové certifikáty importovány jako neaktivní.';
                 }
 
-                if (!empty($data['appmarket_releases']) && is_array($data['appmarket_releases'])) {
+                if (!empty($data['appmarket_releases'])) {
                     $findAppmarketReleaseStmt = $pdo->prepare(
                         'SELECT id FROM cms_appmarket_releases WHERE app_id = ? AND version_code = ? LIMIT 1'
                     );
@@ -440,9 +344,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                          VALUES (?,?,?,?,?,?,?,?,'',?,?,?,?,?,'',?,0,?,?,?,?,?,?,?,?,?,?,?,'draft',0,?,?)"
                     );
 
-                    foreach ($data['appmarket_releases'] as $row) {
-                        $sourceAppId = max(0, (int)($row['app_id'] ?? 0));
-                        $appId = $appmarketAppIdMap[$sourceAppId] ?? null;
+                    foreach (jsonTransferRows($data, 'appmarket_releases') as $row) {
+                        $sourceAppId = jsonTransferId($row['app_id'] ?? null);
+                        $appId = $newAppIds[$sourceAppId] ?? null;
                         $versionName = appmarketNormalizeVersionName((string)($row['version_name'] ?? ''));
                         $versionCode = appmarketNormalizeVersionCode($row['version_code'] ?? null);
                         $platform = appmarketNormalizePlatform((string)($row['platform'] ?? 'android'));
@@ -462,11 +366,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         }
                         $packageId = appmarketNormalizePackageId((string)($importApp['package_id'] ?? ''));
 
-                        $sourceCertificateId = max(0, (int)($row['certificate_id'] ?? 0));
-                        $certificateId = $appmarketCertificateIdMap[$sourceCertificateId] ?? null;
+                        $sourceCertificateId = jsonTransferId($row['certificate_id'] ?? null);
+                        $certificate = $appmarketCertificateIdMap[$sourceAppId][$sourceCertificateId] ?? null;
                         $fingerprint = appmarketNormalizeCertificateFingerprint(
                             (string)($row['certificate_fingerprint_sha256'] ?? '')
                         );
+                        $certificateId = $certificate !== null && $fingerprint === $certificate['fingerprint']
+                            ? $certificate['id'] : null;
+                        if ($certificateId === null && !empty($row['certificate_id'])) {
+                            ++$unlinkedCertificates;
+                        }
                         $createdAt = appmarketNormalizeDateTime((string)($row['created_at'] ?? ''))
                             ?? date('Y-m-d H:i:s');
                         $updatedAt = appmarketNormalizeDateTime((string)($row['updated_at'] ?? ''))
@@ -528,17 +437,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $createdAt,
                             $updatedAt,
                         ]);
+                        --$appmarketSkipped;
                     }
                     $summary[] = 'Appmarket – metadata vydání importována jako koncepty bez souborů.';
                 }
 
-                if (!empty($data['appmarket_screenshots']) && is_array($data['appmarket_screenshots'])) {
+                if (!empty($data['appmarket_screenshots'])) {
                     $insertAppmarketScreenshotStmt = $pdo->prepare(
                         "INSERT IGNORE INTO cms_appmarket_screenshots
                          (app_id, media_id, alt_text, caption, sort_order, created_at, updated_at)
                          VALUES (?,?,?,?,?,?,?)"
                     );
-                    foreach ($data['appmarket_screenshots'] as $row) {
+                    foreach (jsonTransferRows($data, 'appmarket_screenshots') as $row) {
                         $sourceAppId = jsonTransferId($row['app_id'] ?? null);
                         $appId = $newAppIds[$sourceAppId] ?? null;
                         $mediaId = jsonTransferPublicImage($pdo, $sourceMedia, $row['media_id'] ?? null);
@@ -559,8 +469,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $createdAt,
                             $updatedAt,
                         ]);
+                        $appmarketSkipped -= $insertAppmarketScreenshotStmt->rowCount();
                     }
                     $summary[] = 'Appmarket – screenshoty importovány.';
+                }
+                if ($appmarketSkipped > 0) {
+                    $summary[] = 'Appmarket: přeskočené záznamy kvůli kolizi nebo neúplným údajům: ' . $appmarketSkipped . '.';
+                }
+                if ($unlinkedCertificates > 0) {
+                    $summary[] = 'Vydání bez ověřitelné vazby na certifikát vlastní aplikace: ' . $unlinkedCertificates . '.';
                 }
 
                 array_push($summary, ...importDownloadCatalog($pdo, $data));
@@ -846,6 +763,8 @@ adminHeader('Import / Export dat');
 <h2>Import dat</h2>
 <p>Import přidává obsah z JSON souboru a může přepsat nastavení webu. Předem zálohujte databázi i soubory.</p>
 <p>Přenos médií zachová čísla souborů a přeskočí obsazená čísla i názvy. Nezamění kolekce podle čísla ani nepřiřadí místního uživatele jako autora. Přeneste zvlášť i soukromé soubory do neveřejného úložiště, nikoli do veřejné složky <code>uploads/</code>.</p>
+<p>Galerie přidá fotografie jen do nově přenesených alb. Při shodě čísla nebo adresy alba přeskočí celou jeho větev. Starší exporty bez stavu zveřejnění ponechá skryté ke kontrole. Obrazové soubory přeneste samostatně.</p>
+<p>Appmarket přeskočí již existující aplikace včetně jejich vydání, certifikátů a obrázků. Přenáší jen koncepty bez instalačních souborů. Před zveřejněním zkontrolujte také vazby na certifikáty.</p>
 <p>Existující blog přijme nový obsah jen při shodě čísla i adresy a zachování omezení zápisu.
    Komentáře a vazby se přidají jen k nově vloženým článkům. Stránky ani odkazy neznámého blogu se do hlavního webu nepřesunou.
    Nové blogy si zachovají omezení zápisu. Tým a zakladatele přiřaďte ručně, protože uživatelské účty se nepřenášejí.</p>

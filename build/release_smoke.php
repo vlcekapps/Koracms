@@ -533,6 +533,7 @@ try {
         'lib/reservation_transfer.php',
         'lib/message_transfer.php',
         'lib/media_transfer.php',
+        'lib/gallery_transfer.php',
         'admin/assets/navigation.js',
         'admin/redirects.php',
         'admin/login.php',

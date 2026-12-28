@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../db.php';
 checkMaintenanceMode();
+requireHttpMethods(['GET', 'HEAD']);
 
 if (!isModuleEnabled('gallery')) {
     header('Location: ' . BASE_URL . '/index.php');
@@ -30,12 +31,8 @@ $params = [];
 if ($searchQuery === '') {
     $whereParts[] = 'a.parent_id IS NULL';
 } else {
-    $whereParts[] = '(a.name LIKE ? OR a.slug LIKE ? OR a.description LIKE ?)';
-    $params = [
-        '%' . $searchQuery . '%',
-        '%' . $searchQuery . '%',
-        '%' . $searchQuery . '%',
-    ];
+    $whereParts[] = "(a.name LIKE ? ESCAPE '!' OR a.slug LIKE ? ESCAPE '!' OR a.description LIKE ? ESCAPE '!')";
+    $params = array_fill(0, 3, siteSearchLikePattern($searchQuery));
 }
 
 $whereSql = 'WHERE ' . implode(' AND ', $whereParts);
@@ -50,8 +47,8 @@ $pagination = paginate(
 ['total' => $totalAlbums, 'totalPages' => $pages, 'page' => $page, 'offset' => $offset] = $pagination;
 
 $orderSql = $searchQuery === ''
-    ? 'ORDER BY a.name'
-    : 'ORDER BY COALESCE(a.updated_at, a.created_at) DESC, a.name';
+    ? 'ORDER BY a.name, a.id'
+    : 'ORDER BY COALESCE(a.updated_at, a.created_at) DESC, a.name, a.id';
 
 $stmt = $pdo->prepare(
     "SELECT a.id, a.name, a.slug, a.description, a.parent_id,
@@ -72,30 +69,20 @@ $stmt = $pdo->prepare(
 $stmt->execute(array_merge($params, [$perPage, $offset]));
 $albums = $stmt->fetchAll();
 
+// Hledání alb nesmí po otevření alba filtrovat i jeho fotografie.
+$galleryContext = ['galerie_q' => $searchQuery, 'galerie_strana' => $page > 1 ? $page : null];
 foreach ($albums as &$album) {
+    if (trim((string)$album['name']) === '') {
+        $album['name'] = 'Album č. ' . (int)$album['id'];
+    }
     $album = hydrateGalleryAlbumPresentation($album);
+    $album['public_path'] = galleryAlbumPublicPath($album, $galleryContext);
     $album['photo_count_label'] = galleryCountLabel((int)$album['photo_count'], 'fotka', 'fotky', 'fotek');
     $album['sub_count_label'] = galleryCountLabel((int)$album['sub_count'], 'podsložka', 'podsložky', 'podsložek');
 }
 unset($album);
 
-$buildGalleryIndexUrl = static function (array $overrides = []) use ($searchQuery): string {
-    $query = [];
-    $merged = array_merge([
-        'q' => $searchQuery,
-    ], $overrides);
-
-    foreach ($merged as $key => $value) {
-        if ($value === null || $value === '') {
-            continue;
-        }
-        $query[$key] = $value;
-    }
-
-    return BASE_URL . '/gallery/index.php' . ($query !== [] ? '?' . http_build_query($query) : '');
-};
-
-$pagerBase = $buildGalleryIndexUrl(['strana' => null]);
+$pagerBase = BASE_URL . appendUrlQuery('/gallery/index.php', ['q' => $searchQuery]);
 $pagerBase .= str_contains($pagerBase, '?') ? '&' : '?';
 
 $metaTitle = $searchQuery !== ''
@@ -106,7 +93,7 @@ renderPublicPage([
     'title' => $metaTitle,
     'meta' => [
         'title' => $metaTitle,
-        'url' => siteUrl(str_replace(BASE_URL, '', $buildGalleryIndexUrl(['strana' => null]))),
+        'url' => siteUrl(appendUrlQuery('/gallery/index.php', ['q' => $searchQuery, 'strana' => $page > 1 ? $page : null])),
     ],
     'view' => 'modules/gallery-index',
     'view_data' => [

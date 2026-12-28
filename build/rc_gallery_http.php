@@ -55,6 +55,31 @@ function rcGalleryNavigationChecks(PDO $pdo, string $baseUrl, string $cookie, st
             || !str_contains($albumHtml, 'href="' . h($next) . '"')) {
             $issues[] = 'Starší URL alba a výpis musí zachovat dotaz a číslo stránky.';
         }
+        $context = ['galerie_q' => $prefix, 'galerie_strana' => 2];
+        $contextQuery = http_build_query($context);
+        $albumReturn = appendUrlQuery($albumPath . '?q=Vltava&strana=2', $context);
+        $galleryReturn = BASE_URL . '/gallery/index.php?q=' . $prefix . '&strana=2';
+        $contextAlbum = fetchUrl($baseUrl . $albumReturn, '', 0)['body'];
+        $contextPhoto = $public(20, '?q=Vltava&strana=1&' . $contextQuery);
+        $previous = galleryPhotoPublicPath(['slug' => $prefix . '-18'], ['q' => 'Vltava'] + $context);
+        if (!str_contains($contextAlbum, 'name="galerie_q" value="' . $prefix . '"')
+            || !str_contains($contextAlbum, 'name="galerie_strana" value="2"')
+            || !str_contains($contextAlbum, 'href="' . h(appendUrlQuery($next, $context)) . '"')
+            || !str_contains($contextAlbum, 'href="' . h($galleryReturn) . '">Galerie</a>')
+            || !str_contains($contextPhoto, 'href="' . h($galleryReturn) . '">Galerie</a>')
+            || !str_contains($contextPhoto, 'href="' . h($albumReturn) . '">' . $prefix . '</a>')
+            || !str_contains($contextPhoto, 'href="' . h($albumReturn) . '">Zpět na výsledky v albu')
+            || !str_contains($contextPhoto, 'href="' . h(appendUrlQuery($albumPath, $context)) . '">Celé album')
+            || substr_count($contextPhoto, 'href="' . h($previous) . '"') < 2
+            || !preg_match('~class="[^"]*js-copy-link[^"]*" data-url="[^"]*/gallery/photo/' . preg_quote($prefix, '~') . '-20"~', $contextPhoto)) {
+            $issues[] = 'Hledání alb a snímků musí zůstat oddělená v navigaci, formuláři i náhledech, ne v odkazu ke sdílení.';
+        }
+        if (!str_contains($albumHtml, '<span class="sr-only">Obrázek 20: </span>')
+            || !str_contains($detail, '<span class="sr-only">Obrázek 20: </span>')
+            || !str_contains($albumHtml, 'alt="Vltava"')
+            || !str_contains(fetchUrl($baseUrl . $albumPath . '?q=' . $prefix . '-none', '', 0)['body'], 'Hledání bez výsledků')) {
+            $issues[] = 'Shodný popisek náhledů nesmí potlačit název cíle a prázdný filtr neznamená prázdné album.';
+        }
 
         $filtered = $get($list . '&metadata=missing_alt&strana=2');
         $first = $get($list);
@@ -117,6 +142,28 @@ function rcGalleryNavigationChecks(PDO $pdo, string $baseUrl, string $cookie, st
         if (!$dimensions || $dimensions[0] !== 1 || $dimensions[1] !== 300) {
             $issues[] = 'Miniatura úzkého snímku 1 × 1200 musí mít nenulové rozměry 1 × 300.';
         }
+
+        $unnamed = $pdo->prepare("UPDATE cms_gallery_photos SET title='', caption=?, alt_text=? WHERE album_id=? AND id=?");
+        // Po přesunu je před snímkem 27 snímek 25.
+        $unnamed->execute(['Most & řeka', 'Oblouk mostu', $albumId, $ids[25]]);
+        $unnamed->execute(['', 'Pohled na řeku', $albumId, $ids[27]]);
+        $unnamed->execute(['', '', $albumId, $ids[28]]);
+        $fallback = $public(27);
+        $fallbackAlbum = fetchUrl($baseUrl . $albumPath . '?strana=2', '', 0)['body'];
+        if (!str_contains($fallback, '>Pohled na řeku</h1>')
+            || !str_contains($fallback, 'Předchozí<span class="sr-only"> fotografie: Most &amp; řeka')
+            || !str_contains($fallback, 'Následující<span class="sr-only"> fotografie: Fotografie č. ' . $ids[28])
+            || !str_contains($fallback, 'alt="Oblouk mostu"')
+            || !str_contains($fallbackAlbum, 'alt="Fotografie č. ' . $ids[28] . '"')
+            || !str_contains($fallbackAlbum, 'alt="Pohled na řeku"')) {
+            $issues[] = 'Bez titulku musí navigace použít popisek, alternativní text nebo číslo snímku, nikoli název souboru.';
+        }
+        $unnamed->execute(['Most 100%_nový', 'Oblouk mostu', $albumId, $ids[25]]);
+        $literal = fetchUrl($baseUrl . $albumPath . '?q=' . rawurlencode('%_'), '', 0)['body'];
+        if (!str_contains($literal, 'alt="Oblouk mostu"') || str_contains($literal, 'alt="Pohled na řeku"')) {
+            $issues[] = 'Vyhledávání fotografií musí hledat znaky % a _ doslova.';
+        }
+        $issues = array_merge($issues, rcGalleryAlbumOrderChecks($pdo, $baseUrl, $prefix));
     } finally {
         $rows = $pdo->prepare('SELECT id, filename FROM cms_gallery_photos WHERE album_id = ?');
         $rows->execute([$albumId]);
@@ -133,4 +180,38 @@ function rcGalleryNavigationChecks(PDO $pdo, string $baseUrl, string $cookie, st
         $pdo->prepare('DELETE FROM cms_gallery_albums WHERE id = ?')->execute([$albumId]);
     }
     return $issues;
+}
+
+/** @return list<string> */
+function rcGalleryAlbumOrderChecks(PDO $pdo, string $baseUrl, string $prefix): array
+{
+    $ids = [];
+    $query = $prefix . '%_';
+    $insert = $pdo->prepare("INSERT INTO cms_gallery_albums (name,slug,updated_at,status,is_published)
+        VALUES (?,?,'2020-01-01 12:00:00','published',1)");
+    try {
+        for ($i = 1; $i <= 14; $i++) {
+            $insert->execute([$i === 14 ? $prefix . 'xx' : $query, $prefix . '-album-' . $i]);
+            $ids[$i] = (int)$pdo->lastInsertId();
+        }
+        $path = BASE_URL . '/gallery/index.php?q=' . rawurlencode($query);
+        $first = fetchUrl($baseUrl . $path, '', 0)['body'];
+        $second = fetchUrl($baseUrl . $path . '&strana=2', '', 0)['body'];
+        $last = galleryAlbumPublicPath(['slug' => $prefix . '-album-13'], ['galerie_q' => $query, 'galerie_strana' => 2]);
+        if (!str_contains($first, 'role="search" aria-labelledby="gallery-index-search-title"')
+            || !str_contains($first, 'id="gallery-index-search-title"')
+            || !str_contains($first, '13 alb')
+            || !str_contains($first, 'id="gallery-album-title-' . $ids[12] . '"')
+            || str_contains($first, 'id="gallery-album-title-' . $ids[13] . '"')
+            || !str_contains($second, 'href="' . h($last) . '"')
+            || str_contains($second, 'id="gallery-album-title-' . $ids[12] . '"')) {
+            return ['Hledání alb musí mít název, chápat % a _ doslova a při shodě času i názvu stránkovat podle ID.'];
+        }
+        return [];
+    } finally {
+        $remove = $pdo->prepare('DELETE FROM cms_gallery_albums WHERE id=? AND slug=?');
+        foreach ($ids as $i => $id) {
+            $remove->execute([$id, $prefix . '-album-' . $i]);
+        }
+    }
 }

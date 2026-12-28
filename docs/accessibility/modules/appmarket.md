@@ -1,5 +1,21 @@
 # Appmarket: Accessibility Conformance Report
 
+## Přenos katalogu (RC2-391 a RC2-392)
+
+**3.3.4, 4.1.3:** před odesláním správce ví, že import nedoplňuje místní aplikace. Souhrn rozlišuje přeskočené záznamy a vydání bez vazby na certifikát. `rc_appmarket_transfer_http` ověřuje dvojí přenos, oddělení dat, koncepty bez souborů, neaktivní certifikát a vazby mezi vydáními a certifikáty. Ručně se čtečkou ověřit přečtení souhrnu po potvrzení na testovací instalaci.
+
+## Správa údajů aplikace (2026-12-28)
+
+Rozsah: přehled aplikací, vytvoření konceptu a úprava společných údajů. Toto doplnění nehodnotí soubory vydání, podpisy ani změny certifikátů.
+
+- **1.3.1, 1.4.1, 2.4.4**: přehled odlišuje uložený stav aplikace od počtu vydání splňujících podmínky katalogu. U zveřejněné aplikace bez takového vydání text vysvětluje, proč chybí odkaz na veřejný detail. Odkaz s názvem aplikace míří na nadpis její správy.
+- **3.3.1, 3.3.2, 3.3.3, 4.1.2**: souhrn chyb uvádí u každého odkazu jméno pole i postup opravy. Rozlišuje tak i stejné chyby webu, podpory a ochrany soukromí. Chybná pole mají `aria-invalid` a přes `aria-describedby` odkazují na svou chybu a případnou nápovědu. Obecná chyba neodkazuje na nepřístupný ovládací prvek. Pole pořadí zachovává i nečíselný vstup k opravě. Běžné volby doporučení a snímků se po chybě obnoví.
+- **3.3.4, 4.1.3**: neplatné číslo upravované aplikace nezaloží nový záznam. Server odmítne neznámý stav, neplatná média, chybné pořadí, příliš dlouhé údaje i neplatný ruční slug místo tiché změny. Prázdný slug se vytvoří z názvu do limitu 150 znaků. Stav může zvolit jen superadmin u existující aplikace. Při požadavku na zveřejnění server v transakci použije stejnou podmínku pro vydání jako veřejný katalog. Hlášení úspěchu pochází z dokončeného zápisu, nikoli z parametru adresy.
+
+**Automatizovaný důkaz:** `php build/rc_appmarket_editor_selftest.php` spouští administrační handlery izolovaně nad SQLite v paměti. Kontroluje zápis, návrat po chybě, popisky a cíle odkazů, obnovu hodnot, chování podle role, neúplné vydání a změnu stavu vydání před zahájením transakce. Neověřuje zámky MySQL, přihlášení, skutečné soubory ani odečítač.
+
+**Zbývá ručně:** v NVDA a Firefoxu projít jen klávesnicí chyby více odkazů a pořadí, opravit je bez ztráty výběru snímků a zkontrolovat oznámení výsledku. Při zvětšení 200–400 % ověřit čitelnost přehledu i návrat na nadpis aplikace.
+
 ## Obecný katalog softwaru (2026-09-05)
 
 Tento blok nahrazuje Android-only předpoklady staršího hodnocení níže pro běžný katalog. Původní certifikáty, offline publisher balíček, podepsaný manifest, OpenSSL a update API V1/V2/V3 zůstávají jen jako kompatibilní rozhraní. Nejde o prohlášení plné shody ani o náhradu ručního ověření čtečkou.

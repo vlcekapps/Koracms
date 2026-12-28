@@ -13,6 +13,11 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- Galerie při přenosu JSON zachovává viditelnost alb a snímků, vynechá koš a nepřipojuje fotografie k cizím albům. Záznamy bez údajů o zveřejnění zůstanou skryté ke kontrole.
+- Editor alb chrání novější změny proti přepsání ze staré karty, hlásí neplatnou obálku a zachová rozepsané hodnoty. Veřejná galerie při návratu z fotografie udrží hledání i stránku a bez titulku nabídne čitelný název.
+- Appmarket kontroluje podmínky zveřejnění a vybraná média při uložení. Přehled vysvětluje chybějící veřejný odkaz a formulář po chybě zachovává údaje i zaškrtnuté volby.
+- Import Appmarketu nepřidá vydání k místní aplikaci podle shodné adresy či identifikátoru balíčku. Propojí jen certifikát stejné aplikace se shodným otiskem.
+
 - **Knihovna médií:** stará karta už nepřepíše novější revizi souboru ani neobnoví smazanou kolekci. Zveřejnění soukromého souboru, náhrada, odebrání kolekce a rizikové hromadné akce vyžadují výslovné potvrzení. Import rozlišuje místní kolekce a soubory. Po aktualizaci spusťte `migrate.php` a znovu načtěte knihovnu.
 
 - Chat: soukromý referenční kód už není v adrese potvrzení. Návrat z vlákna zachová hledání, řazení a stránku. Vypnutá témata nevedou na nefunkční odkazy a chyby odpovědi jsou popsané u polí.

@@ -1000,6 +1000,12 @@ Modulová příloha [accessibility/modules/recipes.md](accessibility/modules/rec
 
 ## Galerie
 
+**Návrat k výsledkům.** Hledání alb a hledání snímků uvnitř alba mají vlastní dotaz a stránkování. Znakům `%` a `_` se nepřisuzuje zvláštní význam. Z detailu se vrátíte na odpovídající stránku alba. Odkaz „Celé album“ zruší jen hledání fotografií.
+
+**Úpravy alba.** Při chybě zkontrolujte označené pole. Obálkou může být jen dostupná fotografie upravovaného alba. Pokud mezitím někdo album změnil, rozepsané hodnoty zůstanou čitelné. Poznamenejte si vlastní úpravy, zvolte „Načíst aktuální údaje“ a porovnejte je s novější verzí. Stará karta změny nepřepíše.
+
+**Přenos galerie.** JSON přenáší údaje a stav zveřejnění, ne soubory ani koš. Při kolizi čísla nebo adresy alba se přeskočí celá dotčená větev. Shodný název souboru se nepoužije pro další fotografii. Chybí-li přenesená obálka, album použije automatický náhled. Po importu zkontrolujte souhrn, přeneste odpovídající soubory bez přepisování místních obrázků a ověřte viditelnost alb i fotografií. U starších exportů bez stavu zveřejnění obsah zůstane skrytý. Zveřejněte jen zkontrolované položky, starý export mohl zahrnovat i koš.
+
 ### Jak projít výsledky a změnit pořadí
 
 Na webu se předchozí a další fotografie i okolní snímky vybírají ze stejného hledání. Návrat do alba otevře stránku s právě prohlíženou fotografií. Pokud se veřejný snímek po úpravě už neshoduje s dotazem ve starém odkazu, detail to vysvětlí a nabídne procházení celého alba. Pro zobrazení odkazu na licenci stačí vyplnit její adresu.
@@ -1416,6 +1422,10 @@ Upload souboru není povinný, pokud je vyplněný bezpečný externí odkaz ve 
 ---
 
 ## Appmarket – katalog softwaru a správa verzí
+
+**Kdy je aplikace na webu?** Uložený stav a počet veřejně dostupných vydání jsou dvě různé informace. Pokud u zveřejněné aplikace chybí odkaz na web, zkontrolujte v její správě dostupnost vydání. Při zveřejňování se podmínky ověřují znovu při zápisu. V případě chyby použijte odkazy v souhrnu nad formulářem. Zůstanou zachované i volby doporučení a snímků. Prázdný slug se doplní z názvu.
+
+**Přenos aplikací.** Import JSON neslouží k doplnění nových verzí místních aplikací. Při shodě adresy nebo identifikátoru balíčku přeskočí aplikaci i její související záznamy. Nové aplikace a vydání se uloží jako koncepty, bez instalačních souborů. Certifikáty budou neaktivní. Vydání bez odpovídajícího certifikátu téže aplikace a shodného otisku zůstane bez vazby. Po importu zkontrolujte počty přeskočených záznamů a nepropojených vydání.
 
 Appmarket nabízí libovolný počet aplikací pro Windows, Linux, macOS, Android a další platformy. Základní ruční publikování nevyžaduje Android SDK, certifikát ani publisher klíč. Licence, podpisy a ověření bezpečnosti souborů jsou odpovědností správce; CMS balíčky neanalyzuje jako antivirus.
 

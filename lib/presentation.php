@@ -9488,7 +9488,7 @@ function uniqueBoardCategorySlug(PDO $pdo, string $candidate, ?int $excludeId = 
 
 function uniqueGalleryAlbumSlug(PDO $pdo, string $candidate, ?int $excludeId = null): string
 {
-    $baseSlug = galleryAlbumSlug($candidate);
+    $baseSlug = rtrim(substr(galleryAlbumSlug($candidate), 0, 255), '-');
     if ($baseSlug === '') {
         $baseSlug = 'album';
     }
@@ -9502,14 +9502,14 @@ function uniqueGalleryAlbumSlug(PDO $pdo, string $candidate, ?int $excludeId = n
         if (!$stmt->fetch()) {
             return $slug;
         }
-        $slug = $baseSlug . '-' . $suffix;
+        $slug = rtrim(substr($baseSlug, 0, 254 - strlen((string)$suffix)), '-') . '-' . $suffix;
         $suffix++;
     }
 }
 
 function uniqueGalleryPhotoSlug(PDO $pdo, string $candidate, ?int $excludeId = null): string
 {
-    $baseSlug = galleryPhotoSlug($candidate);
+    $baseSlug = rtrim(substr(galleryPhotoSlug($candidate), 0, 255), '-');
     if ($baseSlug === '') {
         $baseSlug = 'fotografie';
     }
@@ -9523,7 +9523,7 @@ function uniqueGalleryPhotoSlug(PDO $pdo, string $candidate, ?int $excludeId = n
         if (!$stmt->fetch()) {
             return $slug;
         }
-        $slug = $baseSlug . '-' . $suffix;
+        $slug = rtrim(substr($baseSlug, 0, 254 - strlen((string)$suffix)), '-') . '-' . $suffix;
         $suffix++;
     }
 }
@@ -9953,19 +9953,15 @@ function galleryAlbumExcerpt(array $album, int $limit = 220): string
  */
 function galleryPhotoLabel(array $photo): string
 {
-    $title = trim((string)($photo['title'] ?? ''));
-    if ($title !== '') {
-        return $title;
+    foreach (['title', 'caption', 'alt_text'] as $field) {
+        $text = trim((string)($photo[$field] ?? ''));
+        if ($text !== '') {
+            return $text;
+        }
     }
 
-    $filename = pathinfo((string)($photo['filename'] ?? ''), PATHINFO_FILENAME);
-    $filename = preg_replace('/[_-]+/u', ' ', $filename);
-    $filename = trim((string)$filename);
-    if ($filename !== '') {
-        return $filename;
-    }
-
-    return 'Fotografie';
+    $id = (int)($photo['id'] ?? 0);
+    return $id > 0 ? 'Fotografie č. ' . $id : 'Fotografie';
 }
 
 function normalizeGalleryLicenseUrl(string $value): string

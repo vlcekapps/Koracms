@@ -1,6 +1,8 @@
 <?php
 $album = $album ?? [];
 $trail = $trail ?? [];
+$galleryPath = (string)($galleryPath ?? (BASE_URL . '/gallery/index.php'));
+$galleryContext = $galleryContext ?? [];
 $subAlbums = $subAlbums ?? [];
 $photos = $photos ?? [];
 $searchQuery = (string)($searchQuery ?? '');
@@ -15,7 +17,7 @@ $clearUrl = (string)($clearUrl ?? galleryAlbumPublicPath($album));
     <h2 id="gallery-album-breadcrumb-heading" class="sr-only">Drobečková navigace</h2>
     <nav aria-labelledby="gallery-album-breadcrumb-heading">
       <ol class="breadcrumb-list">
-        <li><a href="<?= BASE_URL ?>/gallery/index.php">Galerie</a></li>
+        <li><a href="<?= h($galleryPath) ?>">Galerie</a></li>
         <?php foreach ($trail as $index => $crumb): ?>
           <?php $isLast = $index === count($trail) - 1; ?>
           <li<?= $isLast ? ' aria-current="page"' : '' ?>>
@@ -36,6 +38,15 @@ $clearUrl = (string)($clearUrl ?? galleryAlbumPublicPath($album));
     <?php endif; ?>
 
     <form class="filter-bar filter-bar--stack" action="<?= h(galleryAlbumPublicPath($album)) ?>" method="get" role="search" aria-labelledby="gallery-album-search-title">
+      <?php if (($album['slug'] ?? '') === ''): ?>
+        <input type="hidden" name="id" value="<?= (int)$album['id'] ?>">
+      <?php endif; ?>
+      <?php if (($galleryContext['galerie_q'] ?? '') !== ''): ?>
+        <input type="hidden" name="galerie_q" value="<?= h($galleryContext['galerie_q']) ?>">
+      <?php endif; ?>
+      <?php if (isset($galleryContext['galerie_strana'])): ?>
+        <input type="hidden" name="galerie_strana" value="<?= (int)$galleryContext['galerie_strana'] ?>">
+      <?php endif; ?>
       <fieldset class="filter-bar__fieldset">
         <legend id="gallery-album-search-title" class="filter-bar__legend">Hledat v albu</legend>
 
@@ -126,6 +137,9 @@ $clearUrl = (string)($clearUrl ?? galleryAlbumPublicPath($album));
           <?php $photoCaptionId = 'gallery-photo-caption-' . (int)($photo['id'] ?? $photoIndex); ?>
           <figure class="card gallery-photo-card" aria-labelledby="<?= h($photoCaptionId) ?>">
             <a class="gallery-card__link" href="<?= h((string)$photo['public_path']) ?>">
+              <?php if ($photo['label'] !== $photo['alt_text_resolved']): ?>
+                <span class="sr-only"><?= h((string)$photo['label']) ?>: </span>
+              <?php endif; ?>
               <img class="gallery-card__image" src="<?= h((string)$photo['thumb_url']) ?>" alt="<?= h((string)$photo['alt_text_resolved']) ?>">
             </a>
             <?php if ($photo['caption_text'] !== ''): ?>
@@ -147,7 +161,7 @@ $clearUrl = (string)($clearUrl ?? galleryAlbumPublicPath($album));
 
   <?php if (empty($subAlbums) && empty($photos)): ?>
     <section class="surface" aria-labelledby="gallery-empty-title">
-      <h2 id="gallery-empty-title" class="sr-only">Prázdné album</h2>
+      <h2 id="gallery-empty-title" class="sr-only"><?= $hasActiveFilters ? 'Hledání bez výsledků' : 'Prázdné album' ?></h2>
       <p class="empty-state"><?= h($hasActiveFilters ? 'Pro zadaný filtr se v tomto albu nic nenašlo.' : 'Toto album je zatím prázdné.') ?></p>
     </section>
   <?php endif; ?>

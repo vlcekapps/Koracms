@@ -1,5 +1,14 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Galerie a Appmarket, 2026-12-28
+
+- RC2-376 až RC2-378: export bez koše, zachování viditelnosti, bezpečné přiřazení rodičů, souborů a obálek při importu včetně starších dat.
+- RC2-379 až RC2-381: kontrola verze alba a rodičovské větve pod zámkem, ověření obálky a návrat rozepsaných hodnot s chybami u polí. Uložení, revize a přesměrování sdílejí transakci.
+- RC2-382 až RC2-384: doslovné hledání, stabilní stránkování, kontextový návrat z fotografie, popisky a oprava přesměrování starších adres bez slugu. Důkazy: [Galerie](accessibility/modules/gallery.md).
+- RC2-385 až RC2-387: přehled aplikací rozlišuje stav aplikace od dostupných vydání, kontrola stavu a výběru médií při zápisu, platná identita upravované aplikace.
+- RC2-388 až RC2-390: chyby editoru s odkazy k polím, zachování voleb a potvrzení pouze po úspěšném zápisu. Důkazy: [Appmarket](accessibility/modules/appmarket.md). Tento blok nevyžaduje změnu schématu.
+- RC2-391 a RC2-392: při shodě aplikace se do místního katalogu nic nepřidá. Vazba na certifikát vyžaduje shodnou aplikaci i otisk. Ověřuje opakovaný import `rc_appmarket_transfer_http`.
+
 ## Knihovna médií, 2026-12-28
 
 - RC2-364 až RC2-366: kontrola verze kolekce při úpravě, odstranění, převzetí výchozích údajů a uploadu. Stará karta nezaloží znovu smazanou kolekci.

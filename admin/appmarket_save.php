@@ -8,39 +8,18 @@ verifyCsrf();
 
 $pdo = db_connect();
 $id = inputInt('post', 'id');
+if (array_key_exists('id', $_POST) && $id === null) {
+    $_SESSION['appmarket_notice_error'] = 'Neplatné číslo aplikace. Nic se neuložilo. Otevřete editor z přehledu.';
+    header('Location: appmarket.php');
+    exit;
+}
 $existing = $id !== null ? appmarketFindApp($pdo, $id) : null;
 if ($id !== null && $existing === null) {
-    http_response_code(404);
-    exit('Aplikace nebyla nalezena.');
+    $_SESSION['appmarket_notice_error'] = 'Aplikace již neexistuje. Nic se neuložilo.';
+    header('Location: appmarket.php');
+    exit;
 }
 
-$form = [
-    'name' => mb_substr(trim((string)($_POST['name'] ?? '')), 0, 255),
-    'slug' => appmarketAppSlug((string)($_POST['slug'] ?? '')),
-    'package_id' => appmarketNormalizePackageId((string)($_POST['package_id'] ?? '')),
-    'short_description' => mb_substr(trim((string)($_POST['short_description'] ?? '')), 0, 500),
-    'description' => (string)($_POST['description'] ?? ''),
-    'icon_media_id' => inputInt('post', 'icon_media_id'),
-    'website_url' => appmarketNormalizeHttpUrl((string)($_POST['website_url'] ?? '')),
-    'support_url' => appmarketNormalizeHttpUrl((string)($_POST['support_url'] ?? '')),
-    'privacy_url' => appmarketNormalizeHttpUrl((string)($_POST['privacy_url'] ?? '')),
-    'license_label' => mb_substr(trim((string)($_POST['license_label'] ?? '')), 0, 100),
-    'is_featured' => isset($_POST['is_featured']) ? 1 : 0,
-    'sort_order' => max(0, min(100000, (int)($_POST['sort_order'] ?? 0))),
-    'status' => $existing !== null ? (string)$existing['status'] : 'draft',
-];
-if ($form['slug'] === '' && $form['name'] !== '') {
-    $form['slug'] = appmarketAppSlug($form['name']);
-}
-$submittedForm = $form;
-foreach ([
-    'name', 'slug', 'package_id', 'short_description', 'description',
-    'website_url', 'support_url', 'privacy_url', 'license_label',
-] as $fieldName) {
-    $submittedForm[$fieldName] = (string)($_POST[$fieldName] ?? '');
-}
-$packageId = $form['package_id'];
-$form['package_id'] = $packageId !== '' ? $packageId : null;
 $formTarget = internalRedirectTarget(
     BASE_URL . '/admin/appmarket_form.php' . ($id !== null ? '?id=' . $id : ''),
     BASE_URL . '/admin/appmarket_form.php'
@@ -48,39 +27,88 @@ $formTarget = internalRedirectTarget(
 
 $errors = [];
 $addError = static function (string $field, string $message) use (&$errors): void {
-    $errors[] = ['field' => $field, 'message' => $message];
+    $errors[$field] ??= ['field' => $field, 'message' => $message];
 };
+$submittedForm = [];
+$form = [];
+foreach ([
+    'name', 'slug', 'package_id', 'short_description', 'description', 'website_url',
+    'support_url', 'privacy_url', 'license_label', 'sort_order', 'icon_media_id',
+] as $fieldName) {
+    $raw = $_POST[$fieldName] ?? '';
+    if (!is_string($raw) || !mb_check_encoding($raw, 'UTF-8') || str_contains($raw, "\0")) {
+        $addError($fieldName, 'Neplatný formát hodnoty. Zkontrolujte pole a zadejte údaj znovu.');
+        $raw = (string)($existing[$fieldName] ?? '');
+    }
+    $submittedForm[$fieldName] = $raw;
+    $form[$fieldName] = $fieldName === 'description' ? $raw : trim($raw);
+}
+$form['short_description'] = str_replace(["\r\n", "\r"], "\n", $form['short_description']);
 if ($form['name'] === '') {
     $addError('name', 'Doplňte název aplikace.');
+} elseif (mb_strlen($form['name']) > 255) {
+    $addError('name', 'Zkraťte název aplikace na nejvýše 255 znaků.');
 }
-if ($form['slug'] === '') {
-    $addError('slug', 'Doplňte použitelný slug z malých písmen, číslic a pomlček.');
+$automaticSlug = $form['slug'] === '';
+if ($automaticSlug) {
+    $form['slug'] = rtrim(substr(appmarketAppSlug($form['name']), 0, 150), '-');
 }
-if (trim($submittedForm['package_id']) !== '' && $packageId === '') {
+if ((!$automaticSlug || $form['name'] !== '') && !preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/D', $form['slug'])) {
+    $addError('slug', 'Použijte malá písmena bez diakritiky a číslice. Slova oddělte jednou pomlčkou.');
+} elseif (strlen($form['slug']) > 150) {
+    $addError('slug', 'Zkraťte slug na nejvýše 150 znaků.');
+}
+$packageId = appmarketNormalizePackageId($form['package_id']);
+if ($form['package_id'] !== '' && $packageId === '') {
     $addError('package_id', 'Zadejte platné Android applicationId, například cz.example.aplikace, nebo ponechte pole prázdné.');
 }
+$form['package_id'] = $packageId !== '' ? $packageId : null;
 if ($form['short_description'] === '') {
     $addError('short_description', 'Doplňte krátký popis aplikace.');
+} elseif (mb_strlen($form['short_description']) > 500) {
+    $addError('short_description', 'Zkraťte krátký popis na nejvýše 500 znaků.');
+}
+if (mb_strlen($form['license_label']) > 100) {
+    $addError('license_label', 'Zkraťte označení licence na nejvýše 100 znaků.');
+}
+if (strlen($form['description']) > 16777215) {
+    $addError('description', 'Zkraťte podrobný popis na méně než 16 MiB.');
 }
 foreach (['website_url', 'support_url', 'privacy_url'] as $urlField) {
-    $submitted = trim((string)($_POST[$urlField] ?? ''));
-    if ($submitted !== '' && $form[$urlField] === '') {
-        $addError($urlField, 'Použijte úplnou adresu začínající http:// nebo https://.');
+    $submitted = $form[$urlField];
+    if (mb_strlen($submitted) > 500) {
+        $addError($urlField, 'Zkraťte adresu na nejvýše 500 znaků.');
+    } elseif ($submitted !== '' && (appmarketNormalizeHttpUrl($submitted) === ''
+        || preg_match('/[\s\p{Cc}\\\\]/u', $submitted))) {
+        $addError($urlField, 'Použijte úplnou adresu začínající http:// nebo https:// bez mezer a přihlašovacích údajů.');
     }
 }
 
-$slugStmt = $pdo->prepare(
-    'SELECT id FROM cms_appmarket_apps WHERE slug = ?' . ($id !== null ? ' AND id <> ?' : '') . ' LIMIT 1'
-);
-$slugParams = [$form['slug']];
-if ($id !== null) {
-    $slugParams[] = $id;
+$form['icon_media_id'] = inputInt('post', 'icon_media_id');
+if ($submittedForm['icon_media_id'] !== '' && $form['icon_media_id'] === null) {
+    $addError('icon_media_id', 'Vyberte platnou ikonu nebo možnost Bez ikony.');
+    $submittedForm['icon_media_id'] = $existing['icon_media_id'] ?? null;
 }
-$slugStmt->execute($slugParams);
-if ($form['slug'] !== '' && $slugStmt->fetch()) {
-    $addError('slug', 'Tento slug už používá jiná aplikace.');
+if ($form['sort_order'] !== '' && (!ctype_digit($form['sort_order']) || (int)$form['sort_order'] > 100000)) {
+    $addError('sort_order', 'Pořadí musí být celé číslo od 0 do 100000.');
 }
+$form['sort_order'] = (int)$form['sort_order'];
+$form['is_featured'] = ($_POST['is_featured'] ?? '') === '1' ? 1 : 0;
+if (isset($_POST['is_featured']) && $_POST['is_featured'] !== '1') {
+    $addError('is_featured', 'Zkontrolujte volbu Doporučená aplikace.');
+    $form['is_featured'] = (int)($existing['is_featured'] ?? 0);
+}
+$submittedForm['is_featured'] = $form['is_featured'];
 
+if ($form['slug'] !== '' && !isset($errors['slug'])) {
+    $slugStmt = $pdo->prepare(
+        'SELECT id FROM cms_appmarket_apps WHERE slug = ?' . ($id !== null ? ' AND id <> ?' : '') . ' LIMIT 1'
+    );
+    $slugStmt->execute($id !== null ? [$form['slug'], $id] : [$form['slug']]);
+    if ($slugStmt->fetch()) {
+        $addError('slug', 'Tento slug už používá jiná aplikace. Zadejte jiný slug.');
+    }
+}
 if ($packageId !== '') {
     $packageStmt = $pdo->prepare(
         'SELECT id FROM cms_appmarket_apps WHERE package_id = ?' . ($id !== null ? ' AND id <> ?' : '') . ' LIMIT 1'
@@ -94,100 +122,35 @@ if ($packageId !== '') {
         $addError('package_id', 'Toto applicationId už používá jiná aplikace.');
     }
 }
-if ($existing !== null
-    && $packageId !== (string)$existing['package_id']
-) {
-    $releaseCountStmt = $pdo->prepare(
-        "SELECT COUNT(*) FROM cms_appmarket_releases WHERE app_id = ? AND COALESCE(metadata_source, '') <> 'manual'"
-    );
-    $releaseCountStmt->execute([(int)$existing['id']]);
-    if ((int)$releaseCountStmt->fetchColumn() > 0) {
-        $addError(
-            'package_id',
-            'ApplicationId nelze změnit ani odstranit, protože aplikace má původní Android vydání. Založte samostatnou aplikaci.'
-        );
-    }
-}
-
-if ($form['icon_media_id'] !== null) {
-    $mediaStmt = $pdo->prepare(
-        "SELECT id FROM cms_media WHERE id = ? AND visibility = 'public' AND mime_type LIKE 'image/%' LIMIT 1"
-    );
-    $mediaStmt->execute([$form['icon_media_id']]);
-    if (!$mediaStmt->fetch()) {
-        $addError('icon_media_id', 'Vybraná ikona není veřejný obrázek z knihovny médií.');
-    }
-}
-
 $screenshotIds = [];
-foreach (is_array($_POST['screenshot_ids'] ?? null) ? $_POST['screenshot_ids'] : [] as $rawScreenshotId) {
+$rawScreenshots = $_POST['screenshot_ids'] ?? [];
+if (!is_array($rawScreenshots)) {
+    $addError('screenshots', 'Neplatný seznam snímků. Zkontrolujte výběr.');
+    $rawScreenshots = [];
+}
+foreach ($rawScreenshots as $rawScreenshotId) {
     $screenshotId = filter_var($rawScreenshotId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-    if ($screenshotId !== false && !in_array((int)$screenshotId, $screenshotIds, true)) {
-        $screenshotIds[] = (int)$screenshotId;
-    }
-}
-if (count($screenshotIds) > 12) {
-    $errors[] = ['field' => 'screenshots', 'message' => 'Vyberte nejvýše 12 snímků obrazovky.'];
-}
-if ($screenshotIds !== []) {
-    $placeholders = implode(',', array_fill(0, count($screenshotIds), '?'));
-    $mediaStmt = $pdo->prepare(
-        "SELECT id, alt_text FROM cms_media
-         WHERE id IN ({$placeholders})
-           AND visibility = 'public'
-           AND mime_type LIKE 'image/%'"
-    );
-    $mediaStmt->execute($screenshotIds);
-    $validScreenshotRows = $mediaStmt->fetchAll();
-    $validScreenshotIds = array_map(
-        static fn (array $media): int => (int)$media['id'],
-        $validScreenshotRows
-    );
-    if (count($validScreenshotIds) !== count($screenshotIds)) {
-        $errors[] = ['field' => 'screenshots', 'message' => 'Jeden nebo více snímků není veřejný obrázek.'];
-    }
-    foreach ($validScreenshotRows as $media) {
-        if (trim((string)$media['alt_text']) === '') {
-            $errors[] = [
-                'field' => 'screenshots',
-                'message' => 'Každý vybraný snímek musí mít v knihovně médií výstižný alt text.',
-            ];
-            break;
-        }
-    }
-}
-
-if ($id !== null && isSuperAdmin()) {
-    $requestedStatus = appmarketNormalizeAppStatus((string)($_POST['status'] ?? $form['status']));
-    $submittedForm['status'] = $requestedStatus;
-    if ($requestedStatus === 'published') {
-        $publishedStmt = $pdo->prepare(
-            "SELECT COUNT(*) FROM cms_appmarket_releases WHERE app_id = ? AND status = 'published'"
-        );
-        $publishedStmt->execute([$id]);
-        if ((int)$publishedStmt->fetchColumn() === 0) {
-            $errors[] = ['field' => 'status', 'message' => 'Aplikaci lze zveřejnit až po zveřejnění alespoň jednoho vydání.'];
-        } else {
-            $form['status'] = 'published';
-        }
+    if ($screenshotId === false) {
+        $addError('screenshots', 'Neplatné číslo snímku. Zkontrolujte výběr.');
     } else {
-        $form['status'] = $requestedStatus;
+        $screenshotIds[$screenshotId] = $screenshotId;
     }
 }
+$screenshotIds = array_values($screenshotIds);
+if (count($screenshotIds) > 12) {
+    $addError('screenshots', 'Vyberte nejvýše 12 snímků obrazovky.');
+}
 
-if ($errors !== []) {
-    $_SESSION['appmarket_form_flash'] = [
-        'app_id' => $id,
-        'form' => $submittedForm,
-        'errors' => $errors,
-        'field_errors' => array_values(array_unique(array_map(
-            static fn (array $error): string => (string)$error['field'],
-            $errors
-        ))),
-        'screenshots' => $screenshotIds,
-    ];
-    header('Location: ' . $formTarget);
-    exit;
+$requestedStatus = null;
+if (array_key_exists('status', $_POST)) {
+    if ($id === null || !isSuperAdmin()) {
+        $addError('form', 'Stav může změnit pouze superadmin u již uložené aplikace.');
+    } elseif (!is_string($_POST['status']) || !isset(appmarketAppStatusDefinitions()[$_POST['status']])) {
+        $addError('status', 'Vyberte platný stav aplikace ze seznamu.');
+    } else {
+        $requestedStatus = $_POST['status'];
+        $submittedForm['status'] = $requestedStatus;
+    }
 }
 
 try {
@@ -207,12 +170,49 @@ try {
             );
             $legacyStmt->execute([$id]);
             if ($legacyStmt->fetch()) {
-                throw new DomainException('ApplicationId nelze změnit ani odstranit, protože aplikace má původní Android vydání.');
+                $addError('package_id', 'ApplicationId nelze změnit ani odstranit, protože aplikace má původní Android vydání.');
             }
         }
-        if (!isSuperAdmin()) {
-            $form['status'] = (string)$lockedApp['status'];
+        $form['status'] = $requestedStatus ?? (string)$lockedApp['status'];
+        if ($requestedStatus === 'published') {
+            $publishedStmt = $pdo->prepare(
+                'SELECT r.id FROM cms_appmarket_releases r WHERE r.app_id = ? AND '
+                . appmarketReleasePublicVisibilitySql('r') . ' LIMIT 1 FOR UPDATE'
+            );
+            $publishedStmt->execute([$id]);
+            if (!$publishedStmt->fetch()) {
+                $addError('status', 'Nejdříve zveřejněte alespoň jedno vydání splňující podmínky katalogu, nebo vyberte neveřejný stav.');
+            }
         }
+    }
+
+    // Lock both retained and new media until all references have been written.
+    $mediaIds = count($screenshotIds) <= 12 ? $screenshotIds : [];
+    if ($form['icon_media_id'] !== null) {
+        $mediaIds[] = $form['icon_media_id'];
+    }
+    if ($mediaIds !== []) {
+        $placeholders = implode(',', array_fill(0, count($mediaIds), '?'));
+        $mediaStmt = $pdo->prepare(
+            "SELECT id, alt_text FROM cms_media
+             WHERE id IN ({$placeholders}) AND visibility = 'public' AND mime_type LIKE 'image/%'
+             ORDER BY id FOR UPDATE"
+        );
+        $mediaStmt->execute($mediaIds);
+        $publicImages = $mediaStmt->fetchAll(PDO::FETCH_KEY_PAIR);
+        if ($form['icon_media_id'] !== null && !array_key_exists($form['icon_media_id'], $publicImages)) {
+            $addError('icon_media_id', 'Vybraná ikona není veřejný obrázek z knihovny médií.');
+        }
+        foreach ($screenshotIds as $screenshotId) {
+            if (!array_key_exists($screenshotId, $publicImages)) {
+                $addError('screenshots', 'Jeden nebo více snímků není veřejný obrázek. Zrušte výběr nedostupných snímků.');
+            } elseif (trim((string)$publicImages[$screenshotId]) === '') {
+                $addError('screenshots', 'Každý vybraný snímek musí mít v knihovně médií výstižný alt text.');
+            }
+        }
+    }
+    if ($errors !== []) {
+        throw new DomainException('Neplatné údaje aplikace.');
     }
     if ($id === null) {
         $pdo->prepare(
@@ -298,21 +298,26 @@ try {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
-    koraLog('error', 'appmarket app save failed', ['app_id' => $id, 'exception' => $e]);
-    $errorField = $e instanceof DomainException ? 'package_id' : 'form';
+    if (!$e instanceof DomainException || $errors === []) {
+        koraLog('error', 'appmarket app save failed', ['app_id' => $id, 'exception' => $e]);
+        $addError('form', 'Zadané údaje zůstaly ve formuláři. Zkuste uložení znovu.');
+    }
     $_SESSION['appmarket_form_flash'] = [
         'app_id' => $id,
         'form' => $submittedForm,
-        'errors' => [[
-            'field' => $errorField,
-            'message' => $e instanceof DomainException ? $e->getMessage() : 'Aplikaci se nepodařilo uložit. Zadané údaje zůstaly zachované; zkuste uložení znovu.',
-        ]],
-        'field_errors' => $errorField !== 'form' ? [$errorField] : [],
-        'screenshots' => $screenshotIds,
+        'errors' => array_values($errors),
+        'field_errors' => array_keys($errors),
+        'screenshots' => is_array($_POST['screenshot_ids'] ?? []) ? $screenshotIds : null,
     ];
     header('Location: ' . $formTarget);
     exit;
 }
 
-header('Location: appmarket.php?ok=saved');
+$_SESSION['appmarket_notice'] = $id === null
+    ? 'Aplikace byla uložena jako koncept. První vydání přidáte přes Aktualizovat verzi.'
+    : 'Aplikace byla uložena.';
+header('Location: ' . internalRedirectTarget(
+    BASE_URL . '/admin/appmarket.php?app_id=' . $savedAppId,
+    BASE_URL . '/admin/appmarket.php'
+));
 exit;

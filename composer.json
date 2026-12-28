@@ -107,6 +107,8 @@
       "php build/rc_reservation_transfer_selftest.php",
       "php build/rc_message_transfer_selftest.php",
       "php build/rc_media_transfer_selftest.php",
+      "php build/rc_gallery_transfer_selftest.php",
+      "php build/rc_appmarket_editor_selftest.php",
       "php build/rc_board_newsletter_integrity_selftest.php",
       "php build/rc_board_file_boundary_selftest.php",
       "php build/rc_place_integrity_selftest.php",
