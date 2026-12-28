@@ -674,6 +674,8 @@ Změna role existujícího uživatelského účtu má samostatný review krok. F
 
 Mazání uživatelského účtu používá stejný review-and-confirm princip přímo v přehledu uživatelů. Řádkový formulář popíše dopad na přístup do CMS a osobní administrační zkratky, vyžaduje checkbox `confirm_user_delete_<id>` a server nepotvrzené smazání odmítne bez změny účtu, zkratek nebo audit logu. Potvrzené smazání uklidí osobní zkratky účtu a zapíše audit log `user_delete`.
 
+Knihovna médií kontroluje před změnou revizi souboru i aktuálnost nastavení kolekce. V otevřených kartách po spuštění `migrate.php` obnovte formuláře. Zveřejnění soukromého média, náhrada souboru, odstranění kolekce a hromadné zveřejnění nebo smazání vyžadují nové potvrzení. JSON přenáší metadata, nikoli soubory ani místní revize. [Postup při konfliktu a importu](docs/admin-guide.md#souběžné-úpravy-a-import-médií).
+
 Mazání nepoužitého média používá stejný error-prevention princip v knihovně médií. Karta souboru popíše odstranění souboru, metadat a odvozených miniatur, vyžaduje checkbox `confirm_media_delete_<id>` a server nepotvrzený požadavek odmítne před smazáním DB záznamu, fyzického souboru nebo audit logu; HTTP integrace hlídá i potvrzený cleanup souboru.
 
 Newsletter composer používá stejný error-prevention princip před rozesláním e-mailu odběratelům. Formulář ukazuje počet potvrzených a čekajících odběratelů, vyžaduje potvrzovací checkbox a server validní rozesílku bez potvrzení odmítne, aniž ji zapíše do historie; HTTP integrace hlídá odmítnutí pro WCAG `3.3.4`.

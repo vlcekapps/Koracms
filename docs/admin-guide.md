@@ -2265,6 +2265,15 @@ Nepřenáší se:
 
 ## Knihovna médií – veřejné a soukromé soubory
 
+### Souběžné úpravy a import médií
+
+Po aktualizaci spusťte `migrate.php`. Přidá místní číslo revize média. Před obnovením staré karty si poznamenejte rozpracované úpravy.
+
+- Když systém odmítne uložení kvůli novější revizi, ponechte otevřenou kartu s rozepsanými údaji. V nové kartě otevřete aktuální záznam, porovnejte hodnoty a přeneste jen zamýšlené změny. Smazanou kolekci úprava staré verze neobnoví.
+- U kolekce před nahráním zkontrolujte výchozí viditelnost. Když se nastavení mezitím změní, vyberte znovu kolekci i soubory. Změna kolekce existujícího média sama o sobě nezmění viditelnost.
+- Při náhradě souboru, zveřejnění soukromého média nebo odebrání kolekce potvrďte konkrétní akci. Pro hromadné zveřejnění a smazání jsou potvrzení oddělená. Před zahájením se kontroluje celý výběr na aktuální stránce. Po dokončení zkontrolujte počet přeskočených souborů, například médií používaných v obsahu.
+- Při přenosu přes JSON se kolekce propojují podle slugu a shody nastavení, nikoli podle místního čísla. Knihovna zachová čísla médií kvůli odkazům v obsahu. Obsazené číslo, kolize názvu včetně odvozených obrázků nebo nejednoznačná kolekce znamenají přeskočení záznamu. Zkontrolujte souhrn importu i odkazy v přeneseném obsahu. Soubory přeneste samostatně se zachováním veřejného a soukromého úložiště.
+
 Knihovna médií už není jen jednoduchý seznam uploadů. Nově funguje jako bezpečnější centrální správa souborů pro editor, content picker i interní staff workflow.
 
 ### Co se u média nově spravuje

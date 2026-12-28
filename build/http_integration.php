@@ -20893,7 +20893,7 @@ try {
             'csrf_token' => $adminSession['csrf'],
             'action' => 'upload',
             'upload_visibility' => 'public',
-            'upload_collection_id' => (string)$mediaCollectionId,
+            'upload_collection_id' => is_array($mediaCollection) ? mediaCollectionChoice($mediaCollection) : '',
             'return_to' => $mediaReturnPath,
         ],
         [
@@ -21069,6 +21069,7 @@ try {
             [
                 'csrf_token' => $adminSession['csrf'],
                 'action' => 'update_meta',
+                'media_revision' => (string)($uploadedMedia['media_revision'] ?? ''),
                 'media_id' => (string)$uploadedMediaId,
                 'collection_id' => (string)$mediaCollectionId,
                 'alt_text' => 'HTTP alt text média',
@@ -21126,6 +21127,7 @@ try {
             [
                 'csrf_token' => $adminSession['csrf'],
                 'action' => 'update_meta',
+                'media_revision' => (string)($uploadedMediaAfterMeta['media_revision'] ?? ''),
                 'media_id' => (string)$uploadedMediaId,
                 'collection_id' => (string)$mediaCollectionId,
                 'alt_text' => 'HTTP alt text média',
@@ -21144,7 +21146,11 @@ try {
             $mediaIssues[] = 'neplatná licenční URL média nevrátila redirect';
         }
         $invalidLicensePage = fetchUrl($baseUrl . $uploadedEditPath, $adminSession['cookie'], 0);
-        if (!str_contains($invalidLicensePage['body'], 'Licenční URL musí začínat http:// nebo https://.')) {
+        if (!str_contains($invalidLicensePage['body'], 'Licenční URL musí začínat http:// nebo https://.')
+            || !httpIntegrationInputHasAttributes($invalidLicensePage['body'], 'license_url', [
+                'aria-invalid' => 'true', 'aria-describedby' => 'license-url-help license_url-error',
+            ]) || !str_contains($invalidLicensePage['body'], 'id="license_url-error"')
+            || !str_contains($invalidLicensePage['body'], 'HTTP delší popis média pro picker.')) {
             $mediaIssues[] = 'neplatná licenční URL média nezobrazila validační chybu';
         }
         $uploadedMediaAfterInvalidLicense = httpIntegrationFetchMediaById($pdo, $uploadedMediaId);
@@ -21160,6 +21166,8 @@ try {
             [
                 'csrf_token' => $adminSession['csrf'],
                 'action' => 'replace',
+                'media_revision' => (string)($uploadedMediaAfterInvalidLicense['media_revision'] ?? ''),
+                'confirm_media_replace' => '1',
                 'media_id' => (string)$uploadedMediaId,
                 'return_to' => $uploadedEditPath,
             ],
@@ -21210,6 +21218,8 @@ try {
             [
                 'csrf_token' => $adminSession['csrf'],
                 'action' => 'replace',
+                'media_revision' => (string)($beforeInvalidReplace['media_revision'] ?? ''),
+                'confirm_media_replace' => '1',
                 'media_id' => (string)$uploadedMediaId,
                 'return_to' => $uploadedEditPath,
             ],
@@ -21326,6 +21336,7 @@ try {
             [
                 'csrf_token' => $adminSession['csrf'],
                 'action' => 'update_meta',
+                'media_revision' => (string)($usedMedia['media_revision'] ?? ''),
                 'media_id' => (string)$usedMedia['id'],
                 'alt_text' => '',
                 'caption' => '',
@@ -21340,6 +21351,12 @@ try {
             $mediaIssues[] = 'used -> private nevrátil 302 redirect';
         }
         $usedToPrivatePage = fetchUrl($baseUrl . $usedMediaEditPath, $adminSession['cookie'], 0);
+        $usedLabel = h(mediaOriginalName($usedMedia)) . ', číslo ' . (int)$usedMedia['id'];
+        foreach (['Vybrat', 'Upravit', 'Otevřít', 'Kopírovat URL</span>', 'Smazat'] as $label) {
+            if (!str_contains($usedToPrivatePage['body'], $label . '<span class="sr-only"> ' . $usedLabel . '</span>')) {
+                $mediaIssues[] = 'Chybí konkrétní název souboru u akce ' . strip_tags($label);
+            }
+        }
         if (!str_contains($usedToPrivatePage['body'], 'Použité médium nelze přepnout do soukromého režimu, dokud je vložené v obsahu.')) {
             $mediaIssues[] = 'used -> private nezobrazil validační chybu';
         }
@@ -21353,6 +21370,7 @@ try {
             [
                 'csrf_token' => $adminSession['csrf'],
                 'action' => 'delete',
+                'media_revision' => (string)($usedMedia['media_revision'] ?? ''),
                 'media_id' => (string)$usedMedia['id'],
                 'return_to' => $mediaReturnPath,
             ],
@@ -21399,6 +21417,7 @@ try {
             [
                 'csrf_token' => $deleteUnusedCsrf,
                 'action' => 'delete',
+                'media_revision' => (string)($deleteUnusedMedia['media_revision'] ?? ''),
                 'media_id' => (string)$deleteUnusedMediaId,
                 'return_to' => $deleteUnusedListPath,
             ],
@@ -21431,6 +21450,7 @@ try {
             [
                 'csrf_token' => $mediaDeleteConfirmedCsrf,
                 'action' => 'delete',
+                'media_revision' => (string)($deleteUnusedMedia['media_revision'] ?? ''),
                 'media_id' => (string)$deleteUnusedMediaId,
                 $deleteUnusedConfirmField => '1',
                 'return_to' => $deleteUnusedListPath,
@@ -21472,13 +21492,25 @@ try {
                 . ', log=' . ($mediaDeleteConfirmedLogOk ? 'ok' : ($mediaDeleteLogCountAfterConfirmed . '/' . ($mediaDeleteLogCountBefore + 1))) . ')';
         }
 
+        $mediaPost = static function (array $values, string $path) use ($mediaAdminUrl, $adminSession, $baseUrl): string {
+            $page = fetchUrl($baseUrl . $path, $adminSession['cookie'], 0);
+            $result = postUrl($mediaAdminUrl, [
+                'csrf_token' => extractHiddenInputValue($page['body'], 'csrf_token'),
+                'return_to' => $path,
+            ] + $values, $adminSession['cookie'], 0);
+            return httpIntegrationStatusCode($result) === 302
+                ? fetchUrl($baseUrl . responseLocationHeaderValue($result['headers']), $adminSession['cookie'], 0)['body'] : '';
+        };
+        $bulkId = (int)$bulkUnusedMedia['id'];
+        $bulkReview = [(int)$usedMedia['id'] => (string)$usedMedia['media_revision'], $bulkId => (string)$bulkUnusedMedia['media_revision']];
         $bulkPrivateResponse = postUrl(
             $mediaAdminUrl,
             [
-                'csrf_token' => $adminSession['csrf'],
+                'csrf_token' => extractHiddenInputValue(fetchUrl($mediaAdminUrl, $adminSession['cookie'], 0)['body'], 'csrf_token'),
                 'action' => 'bulk',
                 'bulk_action' => 'make_private',
                 'media_ids' => [(string)$usedMedia['id'], (string)$bulkUnusedMedia['id']],
+                'media_versions' => $bulkReview,
                 'return_to' => $mediaReturnPath,
             ],
             $adminSession['cookie'],
@@ -21491,7 +21523,7 @@ try {
         if (!str_contains($bulkPrivatePage['body'], 'Soukromě označeno 1 médií.')) {
             $mediaIssues[] = 'bulk make_private nezobrazil success flash zprávu';
         }
-        if (!str_contains($bulkPrivatePage['body'], 'U 1 médií byla akce zablokována kvůli použití nebo chybě přesunu.')) {
+        if (!str_contains($bulkPrivatePage['body'], 'U 1 médií byla akce zablokována kvůli použití, souběžné změně nebo chybě souboru.')) {
             $mediaIssues[] = 'bulk make_private nezobrazil blokaci použitého média';
         }
         $usedMediaAfterBulkPrivate = httpIntegrationFetchMediaById($pdo, (int)$usedMedia['id']);
@@ -21505,14 +21537,53 @@ try {
             $mediaIssues[] = 'bulk make_private nepřepnul canonical URL nepoužitého média na chráněný endpoint';
         }
 
+        if ($bulkUnusedMediaAfterPrivate !== null) {
+            $fileEdit = $mediaReturnPath . '?edit=' . $bulkId;
+            $review = (string)$bulkUnusedMediaAfterPrivate['media_revision'];
+            $bulkReview[$bulkId] = $review;
+            $privateForm = [
+                'media_id' => $bulkId, 'action' => 'update_meta', 'media_revision' => $review, 'collection_id' => '',
+                'visibility' => 'public', 'alt_text' => 'Rozepsaný popis', 'description' => 'Pracovní verze',
+                'license_url' => '', 'caption' => '', 'credit' => '', 'license_label' => '',
+            ];
+            $noConsent = $mediaPost($privateForm, $fileEdit);
+            $badVisibility = $mediaPost(['visibility' => 'unknown', 'confirm_media_publish' => '1'] + $privateForm, $fileEdit);
+            $staleForm = $mediaPost(['media_revision' => (string)$bulkUnusedMedia['media_revision'], 'confirm_media_publish' => '1'] + $privateForm, $fileEdit);
+            if (!str_contains($noConsent, 'id="confirm_media_publish-error"')
+                || !str_contains($badVisibility, 'id="visibility-error"')
+                || !str_contains($badVisibility, 'value="Rozepsaný popis"')
+                || !str_contains($staleForm, 'Médium se mezitím změnilo')
+                || !str_contains($staleForm, 'Pracovní verze</textarea>')
+                || str_contains($staleForm, '>Uložit metadata</button>')) {
+                $mediaIssues[] = 'Chybí ochrana soukromí, chyby u polí nebo obnova rozepsaných metadat.';
+            }
+            $selection = ['action' => 'bulk', 'media_ids' => [$bulkId], 'media_versions' => [$bulkId => $review]];
+            foreach (['delete_unused', 'make_public'] as $risk) {
+                $blocked = $mediaPost(['bulk_action' => $risk] + $selection, $mediaReturnPath);
+                if (!str_contains($blocked, 'id="confirm_media_bulk_' . $risk . '-error"')) {
+                    $mediaIssues[] = 'Bez potvrzení chybí přístupná chyba: ' . $risk;
+                }
+            }
+            $staleSelection = $mediaPost([
+                'bulk_action' => 'make_public', 'confirm_media_bulk_make_public' => '1',
+                'media_ids' => array_keys($bulkReview), 'media_versions' => [(int)$usedMedia['id'] => '0'] + $bulkReview,
+            ] + $selection, $mediaReturnPath);
+            if (!str_contains($staleSelection, 'Vyberte média z aktuální stránky')
+                || httpIntegrationFetchMediaById($pdo, $bulkId) !== $bulkUnusedMediaAfterPrivate
+                || !is_file(mediaOriginalPath($bulkUnusedMediaAfterPrivate)) || is_file(mediaOriginalPath($bulkUnusedMediaAfterPrivate, 'public'))) {
+                $mediaIssues[] = 'Neplatný výběr nebo neúplný formulář změnil soukromé médium.';
+            }
+        }
+
         if ($mediaCollectionId > 0) {
             $bulkCollectionDefaultsResponse = postUrl(
                 $mediaAdminUrl,
                 [
-                    'csrf_token' => $adminSession['csrf'],
+                    'csrf_token' => extractHiddenInputValue(fetchUrl($mediaAdminUrl, $adminSession['cookie'], 0)['body'], 'csrf_token'),
                     'action' => 'bulk',
                     'bulk_action' => 'apply_collection_defaults',
-                    'bulk_collection_id' => (string)$mediaCollectionId,
+                    'bulk_collection_id' => mediaCollectionChoice($mediaCollection),
+                    'media_versions' => $bulkReview,
                     'media_ids' => [(string)$bulkUnusedMedia['id']],
                     'return_to' => $mediaReturnPath,
                 ],
@@ -21535,13 +21606,25 @@ try {
             }
         }
 
+        if (isset($bulkUnusedAfterDefaults)) {
+            $stale = $mediaPost([
+                'action' => 'bulk', 'bulk_action' => 'delete_unused', 'confirm_media_bulk_delete_unused' => '1',
+                'media_ids' => array_keys($bulkReview), 'media_versions' => $bulkReview,
+            ], $mediaReturnPath);
+            if (!str_contains($stale, 'Výběr se mezitím změnil') || httpIntegrationFetchMediaById($pdo, $bulkId) !== $bulkUnusedAfterDefaults) {
+                $mediaIssues[] = 'Starý hromadný výběr neochránil upravené médium.';
+            }
+            $bulkReview[$bulkId] = (string)$bulkUnusedAfterDefaults['media_revision'];
+        }
         $bulkDeleteResponse = postUrl(
             $mediaAdminUrl,
             [
-                'csrf_token' => $adminSession['csrf'],
+                'csrf_token' => extractHiddenInputValue(fetchUrl($mediaAdminUrl, $adminSession['cookie'], 0)['body'], 'csrf_token'),
                 'action' => 'bulk',
                 'bulk_action' => 'delete_unused',
                 'media_ids' => [(string)$usedMedia['id'], (string)$bulkUnusedMedia['id']],
+                'media_versions' => $bulkReview,
+                'confirm_media_bulk_delete_unused' => '1',
                 'return_to' => $mediaReturnPath,
             ],
             $adminSession['cookie'],
@@ -21554,7 +21637,7 @@ try {
         if (!str_contains($bulkDeletePage['body'], 'Smazáno 1 nepoužitých médií.')) {
             $mediaIssues[] = 'bulk delete_unused nezobrazil success flash zprávu';
         }
-        if (!str_contains($bulkDeletePage['body'], 'U 1 médií byla akce zablokována kvůli použití nebo chybě přesunu.')) {
+        if (!str_contains($bulkDeletePage['body'], 'U 1 médií byla akce zablokována kvůli použití, souběžné změně nebo chybě souboru.')) {
             $mediaIssues[] = 'bulk delete_unused nezobrazil blokaci použitého média';
         }
         if (httpIntegrationFetchMediaById($pdo, (int)$bulkUnusedMedia['id']) !== null) {
@@ -21562,6 +21645,42 @@ try {
         }
         if (httpIntegrationFetchMediaById($pdo, (int)$usedMedia['id']) === null) {
             $mediaIssues[] = 'bulk delete_unused smazal použité médium';
+        }
+        if ($mediaCollectionId > 0 && $uploadedMedia !== null) {
+            $path = $mediaReturnPath . '?collection_edit=' . $mediaCollectionId;
+            $initial = fetchUrl($baseUrl . $path, $adminSession['cookie'], 0)['body'];
+            $idFields = ['collection_id' => $mediaCollectionId, 'collection_review' => extractHiddenInputValue($initial, 'collection_review')];
+            $editor = $idFields + [
+                'action' => 'save_collection', 'collection_name' => $mediaCollectionName, 'collection_slug' => $mediaCollectionSlug,
+                'collection_description' => 'Nový popis kolekce', 'collection_default_visibility' => 'private',
+                'collection_default_credit' => '', 'collection_default_license_label' => '',
+                'collection_default_license_url' => '', 'collection_sort_order' => '1',
+            ];
+            $saved = $mediaPost($editor, $path);
+            $stale = $mediaPost(['collection_description' => 'Původní návrh'] + $editor, $path);
+            $delete = ['action' => 'delete_collection', 'collection_id' => $mediaCollectionId];
+            $confirm = 'confirm_media_collection_delete_' . $mediaCollectionId;
+            $mediaPost($delete + $idFields + [$confirm => '1'], $path);
+            $current = mediaCollectionById($pdo, $mediaCollectionId);
+            if (!str_contains($saved, 'Kolekce médií byla uložena.') || !str_contains($stale, 'Původní návrh</textarea>')
+                || !str_contains($stale, 'Nic jsme nepřepsali.') || ($current['default_visibility'] ?? '') !== 'private') {
+                $mediaIssues[] = 'Souběžná změna kolekce neochránila nové nastavení nebo rozepsaný popis.';
+            }
+            if ($current) {
+                $delete['collection_review'] = mediaCollectionReview($current);
+                $missing = $mediaPost($delete, $path);
+                if (!str_contains($missing, 'id="' . $confirm . '-error"') || !mediaCollectionById($pdo, $mediaCollectionId)) {
+                    $mediaIssues[] = 'Chybí povinné potvrzení odebrání kolekce.';
+                }
+                $mediaPost($delete + [$confirm => '1'], $path);
+                $mediaPost($editor, $path);
+                $mediaCollectionStmt->execute([$mediaCollectionSlug]);
+                $detached = httpIntegrationFetchMediaById($pdo, $uploadedMediaId);
+                if ($mediaCollectionStmt->fetch() || !$detached || $detached['collection_id'] !== null
+                    || !is_file(mediaOriginalPath($detached)) || $detached['visibility'] !== 'public') {
+                    $mediaIssues[] = 'Smazání kolekce poškodilo soubor nebo ji starý formulář obnovil.';
+                }
+            }
         }
     }
 

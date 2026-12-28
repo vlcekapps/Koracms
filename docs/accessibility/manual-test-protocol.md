@@ -217,6 +217,10 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 
 Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
 
+### Knihovna médií (RC2-364 až RC2-375)
+
+Podle [postupu pro média](modules/media.md) ověřit klávesnicí a v NVDA názvy akcí dvou různých souborů, chybu licence, potvrzení zveřejnění a smazání, změnu média i kolekce ve dvou kartách. Při zvětšení na 200 a 400 % zkontrolovat čitelnost celého názvu a dosažitelnost všech voleb. Zapsat prohlížeč, verzi čtečky a výsledek.
+
 ### Chat a Kontakt (RC2-352 až RC2-363)
 
 1. Klávesnicí a s NVDA ve Firefoxu vyhledejte v tématu dvě zprávy, změňte řazení a otevřete vlákno ze druhé stránky. Rozlište odkazy podle názvu. Při návratu ověřte stránku, hledání, řazení, místo ve výpisu a další krok klávesou Tab.

@@ -52,12 +52,12 @@ function mediaCollectionSlugExists(PDO $pdo, string $slug, int $ignoreId = 0): b
 
 function uniqueMediaCollectionSlug(PDO $pdo, string $base, int $ignoreId = 0): string
 {
-    $baseSlug = normalizeMediaCollectionSlug($base);
+    $baseSlug = rtrim(substr(normalizeMediaCollectionSlug($base), 0, 180), '-');
     $slug = $baseSlug;
     $suffix = 2;
     while (mediaCollectionSlugExists($pdo, $slug, $ignoreId)) {
-        $slug = $baseSlug . '-' . $suffix;
-        $suffix++;
+        $tail = '-' . $suffix++;
+        $slug = rtrim(substr($baseSlug, 0, 180 - strlen($tail)), '-') . $tail;
     }
 
     return $slug;
@@ -1156,7 +1156,7 @@ function mediaUsageNeedles(array $media): array
 function mediaContentReferences(array $media, string $content): bool
 {
     foreach (mediaUsageNeedles($media) as $needle) {
-        if (str_contains($content, $needle)) {
+        if (str_contains($content, $needle) && preg_match('~' . preg_quote($needle, '~') . '(?![0-9])~', $content)) {
             return true;
         }
     }
@@ -1293,6 +1293,168 @@ function mediaFindUsages(array $media, int $limit = 25): array
 function mediaHasUsage(array $media): bool
 {
     return mediaFindUsages($media, 1) !== [];
+}
+
+/** @param array<string,mixed> $collection */
+function mediaCollectionReview(array $collection): string
+{
+    return hash('sha256', serialize([
+        (int)$collection['id'], (string)$collection['name'], (string)$collection['slug'],
+        (string)($collection['description'] ?? ''), (string)$collection['default_visibility'],
+        (string)$collection['default_credit'], (string)$collection['default_license_label'],
+        (string)$collection['default_license_url'], (int)$collection['sort_order'], (string)$collection['updated_at'],
+    ]));
+}
+
+/** @param array<string,mixed> $collection */
+function mediaCollectionChoice(array $collection): string
+{
+    return (int)$collection['id'] . ':' . mediaCollectionReview($collection);
+}
+
+/** @return array<string,mixed>|null */
+function mediaReviewedCollection(PDO $pdo, mixed $choice): ?array
+{
+    if (!is_string($choice) || !preg_match('/^([1-9][0-9]{0,9}):[a-f0-9]{64}$/D', $choice, $match)) {
+        return null;
+    }
+    $collection = mediaCollectionById($pdo, (int)$match[1]);
+    return $collection && hash_equals(mediaCollectionChoice($collection), $choice) ? $collection : null;
+}
+
+// Serialize association changes with deletion, and recheck defaults at the actual write.
+function mediaCollectionWrite(PDO $pdo, int $id, ?string $review, callable $write): bool
+{
+    if ($id === 0) {
+        return $write();
+    }
+    $pdo->beginTransaction();
+    try {
+        $lock = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+        $stmt = $pdo->prepare('SELECT * FROM cms_media_collections WHERE id = ?' . $lock);
+        $stmt->execute([$id]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row || ($review !== null && !hash_equals(mediaCollectionReview($row), $review)) || !$write()) {
+            $pdo->rollBack();
+            return false;
+        }
+        $pdo->commit();
+        return true;
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+}
+
+/** @param array<string,mixed> $media */
+function mediaRevisionMatches(array $media, mixed $revision): bool
+{
+    return (is_string($revision) || is_int($revision)) && (int)($media['media_revision'] ?? 0) > 0
+        && (string)$revision === (string)$media['media_revision'];
+}
+
+/**
+ * The file mutation callback must fail on a stale row so the original files are restored.
+ * @param array<string,mixed> $media
+ * @param list<mixed> $values
+ */
+function mediaPersistChange(PDO $pdo, array $media, string $assignments, array $values = []): bool
+{
+    $sql = $assignments === '' ? 'DELETE FROM cms_media'
+        : 'UPDATE cms_media SET ' . $assignments . ', media_revision = media_revision + 1';
+    $stmt = $pdo->prepare($sql . ' WHERE id = ? AND media_revision = ?');
+    $stmt->execute([...$values, $media['id'], $media['media_revision']]);
+    return $stmt->rowCount() === 1;
+}
+
+/** @return array<int,string> */
+function mediaBulkSelection(mixed $ids, mixed $versions): array
+{
+    if (!is_array($ids) || !is_array($versions) || count($ids) > 24) {
+        return [];
+    }
+    $selected = [];
+    foreach ($ids as $raw) {
+        if ((!is_string($raw) && !is_int($raw)) || !preg_match('/^[1-9][0-9]{0,9}$/D', (string)$raw)) {
+            return [];
+        }
+        $id = (int)$raw;
+        $version = $versions[$id] ?? null;
+        if (isset($selected[$id]) || !is_string($version) || !preg_match('/^[1-9][0-9]{0,9}$/D', $version)) {
+            return [];
+        }
+        $selected[$id] = $version;
+    }
+    return $selected;
+}
+
+/**
+ * @param array<string,mixed> $post
+ * @param array<string,string> $errors
+ * @return array<string,string>
+ */
+function mediaEditorValues(array $post, bool $collection, array &$errors): array
+{
+    $prefix = $collection ? 'collection_' : '';
+    $limits = $collection
+        ? ['name' => 160, 'slug' => 180, 'description' => 0, 'default_credit' => 255, 'default_license_label' => 120,
+            'default_license_url' => 255, 'default_visibility' => 10, 'sort_order' => 10]
+        : ['alt_text' => 500, 'caption' => 0, 'description' => 0, 'credit' => 255, 'license_label' => 120,
+            'license_url' => 255, 'visibility' => 10, 'collection_id' => 10];
+    $values = [];
+    foreach ($limits as $key => $limit) {
+        $field = $prefix . $key;
+        $raw = $post[$field] ?? null;
+        if (!is_string($raw) || str_contains($raw, "\0") || !mb_check_encoding($raw, 'UTF-8')) {
+            $errors[$field] = 'Údaj nebyl správně odeslán. Zkontrolujte pole a zkuste to znovu.';
+            $raw = '';
+        }
+        $value = trim($raw);
+        if ($limit > 0 && mb_strlen($value) > $limit) {
+            $errors[$field] = 'Zkraťte údaj na nejvýše ' . $limit . ' znaků.';
+        } elseif (strlen($value) > 65535) {
+            $errors[$field] = 'Zkraťte text na nejvýše 65 535 bajtů.';
+        }
+        $values[$key] = mb_substr($value, 0, 65535);
+    }
+    $visibility = $collection ? 'default_visibility' : 'visibility';
+    if (!isset(mediaVisibilityOptions()[$values[$visibility]])) {
+        $errors[$prefix . $visibility] = 'Zvolte veřejnou nebo soukromou viditelnost.';
+    }
+    $url = $collection ? 'default_license_url' : 'license_url';
+    if ($values[$url] !== '' && normalizeMediaLicenseUrl($values[$url]) === '') {
+        $errors[$prefix . $url] = 'Licenční URL musí začínat http:// nebo https://.';
+    }
+    if ($collection) {
+        if ($values['name'] === '') {
+            $errors['collection_name'] = 'Zadejte název kolekce.';
+        }
+        if ($values['slug'] !== '' && (slugify($values['slug']) === '' || strlen(slugify($values['slug'])) > 180)) {
+            $errors['collection_slug'] = 'Zadejte slug s písmeny nebo číslicemi do 180 znaků, nebo jej ponechte prázdný.';
+        }
+        if (filter_var($values['sort_order'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 2147483647]]) === false) {
+            $errors['collection_sort_order'] = 'Zadejte celé číslo od 0 do 2 147 483 647.';
+        }
+    } elseif ($values['collection_id'] !== '' && !preg_match('/^[1-9][0-9]{0,9}$/D', $values['collection_id'])) {
+        $errors['collection_id'] = 'Vyberte existující kolekci nebo možnost Bez kolekce.';
+    }
+    return $values;
+}
+
+/**
+ * @param array<string,string> $values
+ * @param array<string,string> $errors
+ */
+function mediaEditorFailure(string $editor, int $id, string $review, array $values, array $errors, string $message): void
+{
+    foreach ($errors as $field => $detail) {
+        mediaFlashSetFieldError($field, $detail);
+    }
+    // Never carry confirmations, files or CSRF tokens into a later request.
+    $_SESSION['media_editor_retry'] = compact('editor', 'id', 'review', 'values');
+    mediaFlashSet('error', $message);
 }
 
 function mediaFlashSet(string $type, string $message): void

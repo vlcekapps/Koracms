@@ -10032,6 +10032,7 @@ $installSchemaChecks = [
     'cms_media contains license_url' => $installTableContains('cms_media', 'license_url'),
     'cms_media contains visibility' => $installTableContains('cms_media', 'visibility'),
     'cms_media contains updated_at' => $installTableContains('cms_media', 'updated_at'),
+    'cms_media contains media_revision' => $installTableContains('cms_media', 'media_revision'),
     'cms_media_collections contains slug' => $installTableContains('cms_media_collections', 'slug'),
     'cms_media_collections contains default_license_url' => $installTableContains('cms_media_collections', 'default_license_url'),
     'cms_faq_categories contains parent_id' => $installTableContains('cms_faq_categories', 'parent_id'),
@@ -10104,6 +10105,7 @@ $migrateSchemaChecks = [
     'cms_media.license_url' => str_contains($migrateSource, 'cms_media.license_url'),
     'cms_media.visibility' => str_contains($migrateSource, 'cms_media.visibility'),
     'cms_media.updated_at' => str_contains($migrateSource, 'cms_media.updated_at'),
+    'cms_media.media_revision' => str_contains($migrateSource, 'cms_media.media_revision'),
     'cms_media_collections' => str_contains($migrateSource, 'cms_media_collections'),
     'uq_media_collections_slug' => str_contains($migrateSource, 'uq_media_collections_slug'),
     'idx_media_visibility' => str_contains($migrateSource, 'idx_media_visibility'),
@@ -14062,6 +14064,12 @@ $presentationUploadSource = (string)file_get_contents(dirname(__DIR__) . '/lib/p
 $mediaSearchSource = (string)file_get_contents(dirname(__DIR__) . '/admin/content_reference_search.php');
 $mediaExportSource = (string)file_get_contents(dirname(__DIR__) . '/admin/export.php');
 $mediaImportSource = (string)file_get_contents(dirname(__DIR__) . '/admin/import.php');
+if (!str_contains($mediaImportSource, 'importMediaCatalog($pdo, $data)')
+    || !str_contains($mediaImportSource, "jsonTransferPublicImage(\$pdo, \$sourceMedia, \$row['icon_media_id']")
+    || !str_contains($mediaImportSource, "jsonTransferPublicImage(\$pdo, \$sourceMedia, \$row['media_id']")) {
+    $mediaLibraryIssues[] = 'Media transfer or public Appmarket image identity guard missing';
+}
+$mediaImportSource = (string)file_get_contents(dirname(__DIR__) . '/lib/media_transfer.php');
 $boardSaveSourceForUploads = (string)file_get_contents(dirname(__DIR__) . '/admin/board_save.php');
 $downloadSaveSourceForUploads = (string)file_get_contents(dirname(__DIR__) . '/admin/download_save.php');
 $galleryPhotoSaveSourceForUploads = (string)file_get_contents(dirname(__DIR__) . '/admin/gallery_photo_save.php');
@@ -14157,6 +14165,10 @@ foreach ([
     'normalizeMediaLicenseUrl(',
     'mediaMetadataStatusLabel(',
     'collection_default_license_url',
+    'mediaRevisionMatches(', 'mediaPersistChange(', 'mediaEditorFailure(', 'mediaCollectionWrite(',
+    'confirm_media_collection_delete_', 'confirm_media_bulk_delete_unused', 'confirm_media_bulk_make_public',
+    'confirm_media_replace', 'confirm_media_publish', 'media_versions[', 'aria-labelledby="media-title-',
+    'data-copy-text', 'window.clearTimeout(resetTimer)', 'caption.textContent = originalText;',
     'metadata',
 ] as $mediaCollectionAdminFragment) {
     if (!str_contains($mediaAdminSource, $mediaCollectionAdminFragment)) {
@@ -14220,7 +14232,7 @@ if ($mediaDeleteConfirmPosition === false
     || !str_contains($mediaAdminSource, "adminFieldAttributes(\$mediaDeleteConfirmField, \$mediaFieldErrorNames, [], [\$mediaDeleteReviewId], \$mediaDeleteErrorId)")
     || !str_contains($mediaAdminSource, "adminRenderFieldError(\$mediaDeleteConfirmField, \$mediaFieldErrorNames, [], \$mediaFieldErrors[\$mediaDeleteConfirmField] ?? '', \$mediaDeleteErrorId)")
     || !str_contains($mediaAdminSource, 'method="post" hidden novalidate')
-    || !str_contains($mediaAdminSource, '<legend>Smazání média <?= h((string)$item[\'original_name\']) ?></legend>')) {
+    || !str_contains($mediaAdminSource, '<legend>Smazání média <?= h(mediaOriginalName($item)) ?></legend>')) {
     $mediaLibraryIssues[] = 'media admin individual delete is missing server-side confirm checkbox, review text or field-level error wiring';
 }
 if (!str_contains($mediaHttpIntegrationSource, 'individuální delete média bez potvrzení')

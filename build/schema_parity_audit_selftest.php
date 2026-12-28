@@ -139,6 +139,7 @@ CREATE TABLE IF NOT EXISTS cms_media_collections (
 ) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS cms_media (
   id INT,
+  media_revision INT UNSIGNED NOT NULL DEFAULT 1,
   collection_id INT,
   caption VARCHAR(255),
   description TEXT,
@@ -654,6 +655,7 @@ $pdo->exec('UPDATE cms_blogs SET team_restricted = 1, updated_at = updated_at
 // cms_media.license_url
 // cms_media.visibility
 // cms_media.updated_at
+// cms_media.media_revision
 // idx_media_visibility
 // idx_media_collection
 // cms_podcasts.transcript

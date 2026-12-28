@@ -223,6 +223,8 @@ RC2-167 (2.4.1, 2.4.3, 2.4.7): ve výchozí šabloně, administraci, přihláše
 
 RC2-273: [Odpojení typu události](modules/events.md), 3.3.2, 3.3.4 a 4.1.2. Uložení a opětovné vykreslení prázdné volby pokrývají automatické testy; poslech při změně výběru je v ručním protokolu.
 
+RC2-364 až RC2-375: [Média](modules/media.md). Dílčí důkaz pro 1.3.1, 2.4.6, 3.3.1 až 3.3.4 a 4.1.2: chyby polí, rozlišení souborů, potvrzení a ochrana uložených dat. Klávesnice, reflow a výstup čtečky vyžadují ruční průchod.
+
 RC2-352 až RC2-363: [Chat](modules/chat.md) a [Kontakt](modules/contact.md). Dílčí důkaz pro 1.3.1, 2.4.4, 3.3.1, 3.3.3, 3.3.4 a 3.3.7: rozlišení odkazů, popisy chyb u polí, zachování rozepsaných hodnot a opětovná kontrola před přepsáním či smazáním tématu. Ruční scénáře zůstávají otevřené.
 
 RC2-340 až RC2-351: [Rezervace](modules/reservations.md). Dílčí důkaz pro 1.3.1, 1.4.1, 2.4.3, 2.4.4, 3.3.1 až 3.3.4, 3.3.7 a 4.1.3: čitelné stavy, návaznost výběrů a chyb, ochrana rozvrhu a obnova údajů. Ruční ověření fokusu, zoomu a odečítače zůstává otevřené.

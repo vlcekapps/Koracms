@@ -40,5 +40,35 @@ const button = () => ({textContent: 'Copy', innerHTML: 'Copy', hasAttribute() { 
   assert.equal(btn.textContent, 'Zkopírováno!');
   assert.equal(nodes, 0);
   assert.equal(focusRestored, 4);
-  console.log('RC clipboard: success, denial, fallback failure, exception and focus verified.');
+  const media = fs.readFileSync(path.join(__dirname, '../admin/media.php'), 'utf8');
+  const start = media.lastIndexOf('(() => {', media.indexOf("const liveRegion = document.getElementById('a11y-live')"));
+  assert.notEqual(start, -1);
+  const caption = {textContent: 'Kopírovat URL'};
+  let copy;
+  const timers = new Map();
+  const control = {
+    querySelector(selector) { return selector === '[data-copy-text]' ? caption : null; },
+    getAttribute(name) { return name === 'data-copy' ? '/photo.jpg' : 'Obrázek'; },
+    addEventListener(name, handler) { if (name === 'click') copy = handler; },
+    set textContent(value) { assert.fail('Copy action must preserve the file name: ' + value); }
+  };
+  vm.runInNewContext(media.slice(start, media.indexOf('</script>', start)), {
+    navigator, document: {getElementById: () => live, querySelectorAll: () => [control]},
+    window: {
+      setTimeout(fn, delay) {
+        if (delay < 100) fn();
+        else timers.set(fn, delay);
+        return fn;
+      },
+      clearTimeout(fn) { timers.delete(fn); }
+    }
+  });
+  await copy();
+  await copy();
+  assert.match(live.textContent, /Obrázek/);
+  assert.equal(caption.textContent, 'Zkopírováno');
+  assert.equal(timers.size, 1);
+  for (const reset of timers.keys()) reset();
+  assert.equal(caption.textContent, 'Kopírovat URL');
+  console.log('RC clipboard: success, denial, fallback, focus and repeated media copy verified.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -41,6 +41,12 @@ function rcFoodMediaUsageHttpChecks(PDO $pdo, string $baseUrl, array $adminSessi
         return $token;
     };
     $post = static function (array $fields) use ($csrf, $mediaUrl, $mediaPath, $adminSession): array {
+        $id = $fields['media_id'] ?? $fields['media_ids'][0];
+        $fields += [
+            'media_revision' => '1', 'media_versions' => [$id => '1'], 'confirm_media_bulk_delete_unused' => '1',
+            'collection_id' => '', 'alt_text' => '', 'caption' => '', 'description' => '', 'credit' => '',
+            'license_label' => '', 'license_url' => '',
+        ];
         return postUrl($mediaUrl, ['csrf_token' => $csrf(), 'return_to' => $mediaPath] + $fields, $adminSession['cookie'], 0);
     };
     $snapshot = static function () use ($pdo, &$cards): array {

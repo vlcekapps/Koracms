@@ -13,6 +13,8 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- **Knihovna médií:** stará karta už nepřepíše novější revizi souboru ani neobnoví smazanou kolekci. Zveřejnění soukromého souboru, náhrada, odebrání kolekce a rizikové hromadné akce vyžadují výslovné potvrzení. Import rozlišuje místní kolekce a soubory. Po aktualizaci spusťte `migrate.php` a znovu načtěte knihovnu.
+
 - Chat: soukromý referenční kód už není v adrese potvrzení. Návrat z vlákna zachová hledání, řazení a stránku. Vypnutá témata nevedou na nefunkční odkazy a chyby odpovědi jsou popsané u polí.
 - Chat a Kontakt: stará karta správce nepřepíše ani nesmaže změněné téma. Přenos JSON rozlišuje místní témata, účty a veřejná čísla vláken, takže nespojí cizí odpovědi ani nezmění příjemce existujícího tématu.
 

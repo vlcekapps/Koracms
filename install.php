@@ -1612,6 +1612,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             uploaded_by INT          NULL DEFAULT NULL,
             created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
             updated_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            media_revision INT UNSIGNED NOT NULL DEFAULT 1,
             INDEX idx_media_folder (folder),
             INDEX idx_media_mime (mime_type),
             INDEX idx_media_visibility (visibility),

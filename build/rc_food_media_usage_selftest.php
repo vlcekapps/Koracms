@@ -134,7 +134,12 @@ function runMediaAction(PDO $pdo, array $fields): void
     if ($start === false || $end === false) {
         throw new RuntimeException('Cannot locate the actual media POST branch: ' . $action);
     }
-    $_POST = $fields;
+    $mediaId = $fields['media_id'] ?? $fields['media_ids'][0];
+    $_POST = $fields + [
+        'media_revision' => '1', 'media_versions' => [$mediaId => '1'], 'confirm_media_bulk_delete_unused' => '1',
+        'collection_id' => '', 'alt_text' => '', 'caption' => '', 'description' => '', 'credit' => '',
+        'license_label' => '', 'license_url' => '',
+    ];
     $_SESSION = [];
     $GLOBALS['foodMediaActions'] = [];
     $GLOBALS['foodMediaLogs'] = [];
@@ -142,7 +147,7 @@ function runMediaAction(PDO $pdo, array $fields): void
     $mediaDeleteConfirmErrorMessage = 'Fixture confirmation required';
     $mediaDeleteFilesystemErrorMessage = 'Fixture filesystem failure';
     try {
-        eval('namespace ' . $namespace . '; ' . substr($source, $start, $end - $start));
+        eval('namespace ' . $namespace . '; use \\PDO; ' . substr($source, $start, $end - $start));
         throw new RuntimeException('The actual POST branch did not redirect');
     } catch (Redirect $response) {
         same($response->target, $target, 'Actual branch redirects to its supplied internal target');
@@ -192,7 +197,7 @@ try {
     ]);
     $GLOBALS['foodMediaDb'] = $pdo;
     $pdo->createFunction('CONCAT', static fn (mixed ...$values): string => implode('', $values));
-    $pdo->exec('CREATE TABLE cms_media (id INTEGER PRIMARY KEY, filename TEXT, original_name TEXT, mime_type TEXT, visibility TEXT)');
+    $pdo->exec('CREATE TABLE cms_media (id INTEGER PRIMARY KEY, filename TEXT, original_name TEXT, mime_type TEXT, visibility TEXT, media_revision INT DEFAULT 1)');
     $pdo->exec('CREATE TABLE cms_food_cards (id INTEGER PRIMARY KEY, title TEXT, description TEXT, content TEXT, status TEXT, is_published INT, deleted_at TEXT)');
     $pdo->exec('CREATE TABLE cms_food_items (id INTEGER PRIMARY KEY, card_id INT, title TEXT, media_id INT, is_available INT)');
     $pdo->exec('CREATE TABLE cms_appmarket_apps (id INTEGER PRIMARY KEY, name TEXT, icon_media_id INT)');
@@ -205,7 +210,7 @@ try {
         $filename = 'food-' . $mediaId . '.png';
         $pdo->prepare('INSERT INTO cms_food_cards VALUES (?,?,?,?,?,?,?)')->execute([$cardId, $index, '', '', ...$state]);
         $pdo->prepare('INSERT INTO cms_food_items VALUES (?,?,?,?,?)')->execute([$itemId, $cardId, 'Food item ' . $index, $mediaId, 0]);
-        $pdo->prepare('INSERT INTO cms_media VALUES (?,?,?,?,?)')->execute([$mediaId, $filename, $filename, 'image/png', 'public']);
+        $pdo->prepare('INSERT INTO cms_media VALUES (?,?,?,?,?,1)')->execute([$mediaId, $filename, $filename, 'image/png', 'public']);
         foreach (['uploads/media/' . $filename, 'uploads/media/thumbs/' . $filename,
             'uploads/media/' . str_replace('.png', '.webp', $filename), 'uploads/media/thumbs/' . str_replace('.png', '.webp', $filename)] as $relative) {
             $path = fixturePath($relative);

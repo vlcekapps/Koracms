@@ -23,6 +23,8 @@ Audit 2026-09-05 opravil potvrzené P1 problémy: autosave mohl zaměnit perex a
 
 ## Kontakt a zpracování zpráv, 2026-12-22
 
+RC2-364 až RC2-375: [Média](modules/media.md). **P2, ručně ověřit:** s NVDA zkontrolovat názvy opakovaných akcí v kartách, vazbu chyby na potvrzení, čitelnost návrhu při konfliktu a návrat k výběru bez opětovného udělení souhlasu.
+
 RC2-352 až RC2-363: [Chat](modules/chat.md) a [Kontakt](modules/contact.md). **P2, ručně ověřit:** návrat z vlákna na odkaz ve filtrovaném seznamu, oznámení chyb odpovědi a opravu konfliktu tématu bez ztráty rozepsaného textu. Zaznamenat prohlížeč, odečítač a pořadí fokusu.
 
 RC2-340 až RC2-351: [Rezervace](modules/reservations.md). **P2, ručně ověřit:** čtení dne po uzávěrce, výběr souvislého termínu a oprava chyby s NVDA, fokus po odebrání posledního řádku a hlášení limitu při velkém rozvrhu.

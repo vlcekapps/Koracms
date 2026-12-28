@@ -10,6 +10,7 @@ require_once dirname(__DIR__) . '/lib/recipe_transfer.php';
 require_once dirname(__DIR__) . '/lib/food_transfer.php';
 require_once dirname(__DIR__) . '/lib/reservation_transfer.php';
 require_once dirname(__DIR__) . '/lib/message_transfer.php';
+require_once dirname(__DIR__) . '/lib/media_transfer.php';
 requireCapability('import_export_manage', 'Přístup odepřen. Pro import a export dat nemáte potřebné oprávnění.');
 requireHttpMethods(['GET', 'HEAD', 'POST']);
 
@@ -283,92 +284,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $summary[] = 'Galerie – fotografie importovány.';
                 }
 
-                // Knihovna médií – kolekce
-                if (!empty($data['media_collections']) && is_array($data['media_collections'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_media_collections
-                         (id, name, slug, description, default_visibility, default_credit,
-                          default_license_label, default_license_url, sort_order, created_at, updated_at)
-                         VALUES (?,?,?,?,?,?,?,?,?,?,?)"
-                    );
-                    foreach ($data['media_collections'] as $row) {
-                        $name = trim((string)($row['name'] ?? 'Kolekce médií'));
-                        if ($name === '') {
-                            $name = 'Kolekce médií';
-                        }
-                        $createdAt = !empty($row['created_at']) ? (string)$row['created_at'] : date('Y-m-d H:i:s');
-                        $updatedAt = !empty($row['updated_at']) ? (string)$row['updated_at'] : $createdAt;
-                        $slug = uniqueMediaCollectionSlug(
-                            $pdo,
-                            trim((string)($row['slug'] ?? '')) !== '' ? (string)$row['slug'] : $name,
-                            (int)($row['id'] ?? 0)
-                        );
-                        $ins->execute([
-                            (int)($row['id'] ?? 0),
-                            $name,
-                            $slug,
-                            (string)($row['description'] ?? ''),
-                            normalizeMediaVisibility((string)($row['default_visibility'] ?? 'public')),
-                            trim((string)($row['default_credit'] ?? '')),
-                            trim((string)($row['default_license_label'] ?? '')),
-                            normalizeMediaLicenseUrl((string)($row['default_license_url'] ?? '')),
-                            max(0, (int)($row['sort_order'] ?? 0)),
-                            $createdAt,
-                            $updatedAt,
-                        ]);
-                    }
-                    $summary[] = 'Knihovna médií – kolekce importovány.';
-                }
-
-                // Knihovna médií
-                if (!empty($data['media']) && is_array($data['media'])) {
-                    $ins = $pdo->prepare(
-                        "INSERT IGNORE INTO cms_media
-                         (id, filename, original_name, mime_type, file_size, folder, collection_id,
-                          alt_text, caption, description, credit, license_label, license_url, visibility,
-                          uploaded_by, created_at, updated_at)
-                         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
-                    );
-                    $collectionExistsStmt = $pdo->prepare("SELECT id FROM cms_media_collections WHERE id = ?");
-                    foreach ($data['media'] as $row) {
-                        $filename = basename((string)($row['filename'] ?? ''));
-                        if ($filename === '') {
-                            continue;
-                        }
-                        $collectionId = !empty($row['collection_id']) ? (int)$row['collection_id'] : 0;
-                        if ($collectionId > 0) {
-                            $collectionExistsStmt->execute([$collectionId]);
-                            if (!$collectionExistsStmt->fetch()) {
-                                $collectionId = 0;
-                            }
-                        }
-                        $createdAt = $row['created_at'] ?? date('Y-m-d H:i:s');
-                        $updatedAt = $row['updated_at'] ?? $createdAt;
-                        $ins->execute([
-                            (int)($row['id'] ?? 0),
-                            $filename,
-                            trim((string)($row['original_name'] ?? '')),
-                            trim((string)($row['mime_type'] ?? 'application/octet-stream')),
-                            max(0, (int)($row['file_size'] ?? 0)),
-                            trim((string)($row['folder'] ?? 'media')) !== '' ? trim((string)$row['folder']) : 'media',
-                            $collectionId > 0 ? $collectionId : null,
-                            (string)($row['alt_text'] ?? ''),
-                            (string)($row['caption'] ?? ''),
-                            (string)($row['description'] ?? ''),
-                            trim((string)($row['credit'] ?? '')),
-                            trim((string)($row['license_label'] ?? '')),
-                            normalizeMediaLicenseUrl((string)($row['license_url'] ?? '')),
-                            normalizeMediaVisibility((string)($row['visibility'] ?? 'public')),
-                            !empty($row['uploaded_by']) ? (int)$row['uploaded_by'] : null,
-                            $createdAt,
-                            $updatedAt,
-                        ]);
-                    }
-                    $summary[] = 'Knihovna médií importována.';
-                }
+                array_push($summary, ...importMediaCatalog($pdo, $data));
+                $sourceMedia = jsonTransferRows($data, 'media');
 
                 // Appmarket – katalogová metadata bez souborů, tokenů a automatické důvěry certifikátům
                 $appmarketAppIdMap = [];
+                $newAppIds = [];
                 if (!empty($data['appmarket_apps']) && is_array($data['appmarket_apps'])) {
                     $findAppmarketAppStmt = $pdo->prepare(
                         'SELECT id FROM cms_appmarket_apps WHERE package_id = ? LIMIT 1'
@@ -376,7 +297,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $findAppmarketGenericAppStmt = $pdo->prepare(
                         'SELECT id FROM cms_appmarket_apps WHERE slug = ? AND package_id IS NULL LIMIT 1'
                     );
-                    $mediaExistsStmt = $pdo->prepare('SELECT id FROM cms_media WHERE id = ? LIMIT 1');
                     $insertAppmarketAppStmt = $pdo->prepare(
                         "INSERT INTO cms_appmarket_apps
                          (name, slug, package_id, short_description, description, icon_media_id,
@@ -413,13 +333,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             continue;
                         }
 
-                        $iconMediaId = !empty($row['icon_media_id']) ? (int)$row['icon_media_id'] : 0;
-                        if ($iconMediaId > 0) {
-                            $mediaExistsStmt->execute([$iconMediaId]);
-                            if (!$mediaExistsStmt->fetch()) {
-                                $iconMediaId = 0;
-                            }
-                        }
+                        $iconMediaId = jsonTransferPublicImage($pdo, $sourceMedia, $row['icon_media_id'] ?? null);
 
                         $createdAt = appmarketNormalizeDateTime((string)($row['created_at'] ?? ''))
                             ?? date('Y-m-d H:i:s');
@@ -433,7 +347,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $packageId,
                             mb_substr(trim((string)($row['short_description'] ?? '')), 0, 500, 'UTF-8'),
                             (string)($row['description'] ?? ''),
-                            $iconMediaId > 0 ? $iconMediaId : null,
+                            $iconMediaId,
                             normalizeHttpExternalUrl((string)($row['website_url'] ?? '')),
                             normalizeHttpExternalUrl((string)($row['support_url'] ?? '')),
                             normalizeHttpExternalUrl((string)($row['privacy_url'] ?? '')),
@@ -445,6 +359,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         ]);
                         if ($sourceId > 0) {
                             $appmarketAppIdMap[$sourceId] = (int)$pdo->lastInsertId();
+                            $newAppIds[$sourceId] = $appmarketAppIdMap[$sourceId];
                         }
                     }
                     $summary[] = 'Appmarket – aplikace importovány jako koncepty.';
@@ -618,23 +533,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 if (!empty($data['appmarket_screenshots']) && is_array($data['appmarket_screenshots'])) {
-                    $mediaExistsStmt = $pdo->prepare(
-                        "SELECT id FROM cms_media WHERE id = ? AND visibility = 'public' LIMIT 1"
-                    );
                     $insertAppmarketScreenshotStmt = $pdo->prepare(
                         "INSERT IGNORE INTO cms_appmarket_screenshots
                          (app_id, media_id, alt_text, caption, sort_order, created_at, updated_at)
                          VALUES (?,?,?,?,?,?,?)"
                     );
                     foreach ($data['appmarket_screenshots'] as $row) {
-                        $sourceAppId = max(0, (int)($row['app_id'] ?? 0));
-                        $appId = $appmarketAppIdMap[$sourceAppId] ?? null;
-                        $mediaId = max(0, (int)($row['media_id'] ?? 0));
-                        if ($appId === null || $mediaId < 1) {
-                            continue;
-                        }
-                        $mediaExistsStmt->execute([$mediaId]);
-                        if (!$mediaExistsStmt->fetch()) {
+                        $sourceAppId = jsonTransferId($row['app_id'] ?? null);
+                        $appId = $newAppIds[$sourceAppId] ?? null;
+                        $mediaId = jsonTransferPublicImage($pdo, $sourceMedia, $row['media_id'] ?? null);
+                        if ($appId === null || $mediaId === null) {
                             continue;
                         }
 
@@ -937,6 +845,7 @@ adminHeader('Import / Export dat');
 
 <h2>Import dat</h2>
 <p>Import přidává obsah z JSON souboru a může přepsat nastavení webu. Předem zálohujte databázi i soubory.</p>
+<p>Přenos médií zachová čísla souborů a přeskočí obsazená čísla i názvy. Nezamění kolekce podle čísla ani nepřiřadí místního uživatele jako autora. Přeneste zvlášť i soukromé soubory do neveřejného úložiště, nikoli do veřejné složky <code>uploads/</code>.</p>
 <p>Existující blog přijme nový obsah jen při shodě čísla i adresy a zachování omezení zápisu.
    Komentáře a vazby se přidají jen k nově vloženým článkům. Stránky ani odkazy neznámého blogu se do hlavního webu nepřesunou.
    Nové blogy si zachovají omezení zápisu. Tým a zakladatele přiřaďte ručně, protože uživatelské účty se nepřenášejí.</p>

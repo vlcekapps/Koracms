@@ -1,5 +1,12 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Knihovna médií, 2026-12-28
+
+- RC2-364 až RC2-366: kontrola verze kolekce při úpravě, odstranění, převzetí výchozích údajů a uploadu. Stará karta nezaloží znovu smazanou kolekci.
+- RC2-367 až RC2-369: revize média pro zápis, přesun, náhradu a smazání, kontrola celé hromadné volby před první změnou a přesná hranice čísla média v odkazech. Vyžaduje `migrate.php` (`cms_media.media_revision`).
+- RC2-370 až RC2-372: odmítnutí neznámé viditelnosti, samostatná potvrzení rizikových akcí, pojmenování ovládacích prvků a čitelné rozepsané hodnoty při konfliktu.
+- RC2-373 až RC2-375: přiřazení kolekcí při importu, odmítnutí kolizí souborů, kontrola identity obrázků Appmarketu. Důkazy a ruční postup: [Média](accessibility/modules/media.md).
+
 ## Chat a Kontakt, 2026-12-28
 
 - RC2-352 až RC2-354: potvrzení podpory vázané na relaci s omezenou platností, žádné zobrazení podvrženého kódu z URL, soukromé stránky bez ukládání do cache.

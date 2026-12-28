@@ -466,10 +466,13 @@ try {
         same(mediaContentReferences(['id' => 73, 'filename' => '73.pdf'], $content), true, 'PDF reference syntax: ' . $content);
     }
     same(mediaContentReferences(['id' => 73, 'filename' => '73.pdf'], '[pdf media_id=730][/pdf]'), false, 'PDF ID is matched exactly');
+    same(mediaContentReferences(['id' => 73], '/media/file.php?id=730'), false, 'File ID is not a prefix');
+    same(mediaContentReferences(['id' => 73], '/media/file.php?id=73&download=1'), true, 'File ID followed by query parameters');
 
     $pdf = mediaStoreUploadedFile(uploaded('private.pdf', "%PDF-1.4\nfixture\n%%EOF"), 'private');
     $privateMedia = array_merge($pdf, ['id' => 80, 'visibility' => 'private']);
     $pdo->prepare('INSERT INTO cms_media VALUES (?,?,?,?,?,?)')->execute([80, $pdf['filename'], 'private.pdf', $pdf['mime_type'], 'private', $pdf['file_size']]);
+    $pdo->exec('ALTER TABLE cms_media ADD COLUMN media_revision INTEGER DEFAULT 1');
     $adminSource = (string)file_get_contents($projectRoot . '/admin/media.php');
     $start = strpos($adminSource, "if (\$action === 'update_meta') {");
     $end = strpos($adminSource, "if (\$action === 'replace') {", $start ?: 0);
@@ -477,7 +480,8 @@ try {
         throw new RuntimeException('Cannot locate actual media metadata controller block.');
     }
     foreach (['license', 'collection'] as $invalid) {
-        $_POST = ['media_id' => 80, 'visibility' => 'public', 'collection_id' => $invalid === 'collection' ? 999 : 0, 'license_url' => $invalid === 'license' ? 'javascript:alert(1)' : ''];
+        $_POST = ['media_id' => 80, 'visibility' => 'public', 'collection_id' => $invalid === 'collection' ? '999' : '', 'license_url' => $invalid === 'license' ? 'javascript:alert(1)' : ''];
+        $_POST += ['media_revision' => '1', 'confirm_media_publish' => '1', 'alt_text' => '', 'caption' => '', 'description' => '', 'credit' => '', 'license_label' => ''];
         $action = 'update_meta';
         $target = '/admin/media.php';
         try {
