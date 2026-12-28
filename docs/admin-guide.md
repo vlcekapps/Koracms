@@ -1565,6 +1565,13 @@ Celá opakovaná série se uloží atomicky. Pokud zápis některého termínu s
 
 Modul **Rezervace** kromě zdrojů, kategorií, lokalit, veřejného booking flow a storna přes token umí kalendářové `.ics` pozvánky, e-mailové připomínky a provozní historii změn rezervace.
 
+### Dostupnost a správa rozvrhu
+
+- V kalendáři znamená „Po uzávěrce“, že na rezervaci už nezbývá potřebný předstih. „Plno“ označuje vyčerpanou kapacitu. Pro volný rozsah vyberte začátek i konec ve stejném volném intervalu. Krok je 30 minut od otevření, i když se otevírá například v 9:15. Konec se může shodovat se začátkem další rezervace.
+- Generátor v editoru zdroje doplní časy pro každý den, ale nesmaže ruční úpravy ani nezmění limit u shodného času. Zavřené dny zůstávají zavřené. Zrušení již přidaného času proveďte samostatným tlačítkem Odebrat.
+- U běžné validační chyby se po návratu obnoví hodnoty formuláře. Pokud se mezitím změnila sada blokovaných dnů, zkontrolujte aktuální seznam. Při překročení limitu počtu polí zkraťte rozsah generování, zvyšte délku slotu nebo požádejte poskytovatele o zvýšení PHP `max_input_vars`. Z neúplného požadavku se rozvrh neukládá ani neobnovuje.
+- JSON přenáší kategorie, lokality, zdroje včetně nastavení připomínek, otevírací dobu, časy a blokované dny. Nepřenáší rezervace, zákazníky, jejich odkazy ani historii. Kategorie se párují podle názvu, lokality podle názvu a adresy, ne podle čísla ve zdrojové databázi. Při nejednoznačné vazbě, vadném rozvrhu nebo shodném slugu se zdroj přeskočí včetně jeho časů a blokací. Po importu zkontrolujte souhrn, předstih a dostupnost přidaných zdrojů.
+
 ### Nastavení zdroje
 
 V editoru zdroje rezervací je část **Připomínky a kalendář**. Správce zde může zapnout kalendářovou pozvánku, připomínky před termínem, určit počet hodin před začátkem rezervace a doplnit vlastní text připomínky. Nastavení platí vždy pro konkrétní zdroj, takže různé provozy mohou mít jiné chování.

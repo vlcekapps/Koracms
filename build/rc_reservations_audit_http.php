@@ -105,10 +105,39 @@ function rcReservationAuditHttpChecks(PDO $pdo, string $baseUrl, array $adminSes
             }
         }
 
-        $resourceFields = ['id' => (string)$resourceId, 'name' => $prefix, 'slug' => $prefix, 'slot_mode' => 'range',
+        $resourceFields = ['schedule_complete' => '1', 'id' => (string)$resourceId, 'name' => $prefix, 'slug' => $prefix, 'slot_mode' => 'range',
             'capacity' => '5', 'max_concurrent' => '1', 'min_advance_hours' => '0', 'max_advance_days' => '30',
             'hours' => $hours, 'reminder_hours_before' => '24', 'blocked_dates' => [$blockedDate],
             'blocked_reasons' => [''], 'blocked_ids' => ['0']];
+        $incomplete = $resourceFields;
+        unset($incomplete['schedule_complete']);
+        $incomplete['name'] = 'Truncated';
+        $response = $post('/admin/res_resource_save.php', $incomplete);
+        $check(str_contains(httpIntegrationHeaderValue($response, 'Location'), 'err=incomplete'), 'incomplete schedule not rejected');
+        $badLimit = $resourceFields;
+        $badLimit['max_advance_days'] = '2.5';
+        $response = $post('/admin/res_resource_save.php', $badLimit);
+        $check(str_contains(httpIntegrationHeaderValue($response, 'Location'), 'err=max_advance_days'), 'fractional days accepted');
+        $limits = $dom($get('/admin/res_resource_form.php?id=' . $resourceId . '&err=max_advance_days')['body']);
+        $check($limits->query('//input[@name="max_advance_days" and @value="2.5" and @aria-invalid="true"
+            and contains(@aria-describedby,"max_advance_days-error")]')->length === 1
+            && $limits->query('//*[@id="max_advance_days-error" and contains(.,"celé číslo")]')->length === 1,
+            'invalid advance limit not preserved or missing accessible guidance');
+        $invalid = $resourceFields;
+        $invalid['name'] = $prefix . ' draft';
+        $invalid['location_ids'] = ['2147483647'];
+        $invalid['allow_guests'] = '1';
+        $response = $post('/admin/res_resource_save.php', $invalid);
+        $check(str_contains(httpIntegrationHeaderValue($response, 'Location'), 'err=locations'), 'nonexistent location accepted');
+        $formPath = '/admin/res_resource_form.php?id=' . $resourceId . '&err=locations';
+        $draft = $dom($get($formPath)['body']);
+        $check($draft->query('//input[@name="name" and @value="' . $prefix . ' draft"]')->length === 1
+            && $draft->query('//input[@name="allow_guests" and @checked]')->length === 1
+            && $draft->query('//input[@name="blocked_dates[]" and @value="' . $blockedDate . '"]')->length === 1
+            && $draft->query('//*[@id="location_ids-error"]')->length === 1, 'draft fields or accessible location error missing');
+        $fresh = $dom($get($formPath)['body']);
+        $check($fresh->query('//input[@name="name" and @value="' . $prefix . '"]')->length === 1,
+            'failed edit changed the resource or draft was not consumed');
         $response = $post('/admin/res_resource_save.php', $resourceFields);
         $stmt = $pdo->prepare('SELECT id, reason FROM cms_res_blocked WHERE resource_id = ? AND blocked_date = ?');
         $stmt->execute([$resourceId, $blockedDate]);
@@ -123,6 +152,17 @@ function rcReservationAuditHttpChecks(PDO $pdo, string $baseUrl, array $adminSes
             $check(httpIntegrationStatusCode($response) === 302 && is_array($updated) && $updated['reason'] === '', 'existing blocked-day reason could not be cleared');
         }
 
+        $calendarUrl = '/reservations/resource.php?slug=' . rawurlencode($prefix) . '&month=' . substr($tomorrow, 0, 7);
+        $pdo->prepare('UPDATE cms_res_resources SET min_advance_hours = 72 WHERE id = ?')->execute([$resourceId]);
+        $calendar = $dom($get($calendarUrl)['body']);
+        $check($calendar->query('//a[contains(@href,"date=' . $tomorrow . '")]')->length === 0
+            && $calendar->query('//td[contains(@class,"calendar-day--late") and span[text()="Po uzávěrce"]]')->length > 0,
+            'calendar offered a date after the advance deadline');
+        $closed = $dom($get('/reservations/book.php?slug=' . rawurlencode($prefix) . '&date=' . $tomorrow)['body']);
+        $check($closed->query('//select[@name="start_time"]')->length === 0
+            && $closed->query('//a[contains(@href,"month=' . substr($tomorrow, 0, 7) . '#reservation-calendar-title")]')->length > 0,
+            'late form offers bookings or loses the calendar month');
+        $pdo->prepare('UPDATE cms_res_resources SET min_advance_hours = 0 WHERE id = ?')->execute([$resourceId]);
         $insertBooking($tomorrow, 'confirmed', '09:30:00', '11:00:00');
         $response = $get('/reservations/book.php?slug=' . rawurlencode($prefix) . '&date=' . $tomorrow);
         $check(httpIntegrationStatusCode($response) === 200, 'public range form did not render');
@@ -130,6 +170,9 @@ function rcReservationAuditHttpChecks(PDO $pdo, string $baseUrl, array $adminSes
         $check($xpath->query('//select[@name="start_time"]/option[@value="09:00"]')->length === 1
             && $xpath->query('//select[@name="start_time"]/option[@value="09:30"]')->length === 0
             && $xpath->query('//select[@name="end_time"]/option[@value="09:30"]')->length === 1, 'public form lost a valid adjacent end boundary');
+        $check($xpath->query('//*[@id="reservation-range-help" and contains(.,"09:00 až 09:30")]')->length === 1
+            && $xpath->query('//select[@name="end_time"]/option[@value="11:00"]')->length === 0,
+            'occupied range ends still offered or missing readable interval');
         $stmt = $pdo->prepare('SELECT COUNT(*) FROM cms_res_bookings WHERE resource_id = ? AND booking_date = ?');
         $stmt->execute([$resourceId, $tomorrow]);
         $beforeCount = (int)$stmt->fetchColumn();

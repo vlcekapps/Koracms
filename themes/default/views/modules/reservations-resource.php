@@ -93,6 +93,7 @@
           <li><span class="legend-swatch legend-swatch--full"></span> Obsazeno</li>
           <li><span class="legend-swatch legend-swatch--blocked"></span> Blokováno správcem</li>
           <li><span class="legend-swatch legend-swatch--closed"></span> Zavřeno</li>
+          <li>Po uzávěrce: na rezervaci už nezbývá potřebný předstih.</li>
           <li><span class="legend-swatch legend-swatch--beyond"></span> Mimo rezervační horizont</li>
         </ul>
       </div>

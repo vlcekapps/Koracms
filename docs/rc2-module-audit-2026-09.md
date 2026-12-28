@@ -1,5 +1,13 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Rezervace a přenos rozvrhů, 2026-12-28
+
+- RC2-340 až RC2-342: kalendář a výběr času používají pravidla uložení včetně předstihu a otevírací doby. Započítává se i souběh uvnitř půlhodiny. Neplatná délka nezacyklí generování.
+- RC2-343 až RC2-345: místo zavádějícího denního součtu volné intervaly, návrat do původního měsíce, odmítnutí neplatného počtu osob a chybných kontaktních údajů s popisem chyby u pole.
+- RC2-346 až RC2-348: kontrola úplnosti rozvrhu a vazeb, jednorázová obnova údajů při validaci, doplňující generátor a návrat fokusu po odebrání řádku.
+- RC2-349 až RC2-351: import podle nových ID nenapojí cizí rozvrh na místní zdroj, zachovává blokace a odmítá neplatné vazby. Bez změny schématu a bez přenosu zákaznických rezervací.
+- Důkazy a otevřené ruční scénáře: [ACR Rezervace](accessibility/modules/reservations.md).
+
 ## Jídelní lístky a poptávky, 2026-12-26
 
 - RC2-328 až RC2-330: archiv nepřijímá poptávky, budoucí nabídka potřebuje termín a výběr respektuje konkrétní dny a časy sekcí.

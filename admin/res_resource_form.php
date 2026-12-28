@@ -3,6 +3,7 @@ require_once __DIR__ . '/layout.php';
 require_once __DIR__ . '/content_reference_picker.php';
 requireCapability('bookings_manage', 'Přístup odepřen. Pro správu zdrojů rezervací nemáte potřebné oprávnění.');
 
+requireModuleEnabled('reservations');
 $pdo = db_connect();
 $id  = inputInt('get', 'id');
 $resource = null;
@@ -43,6 +44,32 @@ if ($id !== null) {
     $selectedLocations = array_column($selectedLocations->fetchAll(), 'location_id');
 }
 
+$err = is_string($_GET['err'] ?? null) ? trim($_GET['err']) : '';
+$flash = $_SESSION['res_resource_draft'] ?? null;
+$deletedBlocks = '';
+if ($err !== '' && is_array($flash) && $flash['id'] === $id && $flash['error'] === $err) {
+    unset($_SESSION['res_resource_draft']);
+    $draft = $flash['data'];
+    $resource = array_replace($resource ?: [], $draft['values']);
+    $deletedBlocks = $draft['values']['deleted_blocked_ids'] ?? '';
+    $selectedLocations = array_map('intval', $draft['locationIds']);
+    $hours = $slots = $blocked = [];
+    foreach ($draft['hoursData'] as $day => $row) {
+        $hours[] = ['day_of_week' => $day, 'open_time' => $row['open_time'], 'close_time' => $row['close_time'],
+            'is_closed' => isset($row['is_closed']) ? 1 : 0];
+    }
+    foreach ($draft['slotsData'] as $day => $rows) {
+        foreach ($rows['start_time'] as $position => $start) {
+            $slots[] = ['day_of_week' => $day, 'start_time' => $start,
+                'end_time' => $rows['end_time'][$position], 'max_bookings' => $rows['max_bookings'][$position]];
+        }
+    }
+    foreach ($draft['blockedDates'] as $position => $date) {
+        $blocked[] = ['id' => (int)$draft['blockedIds'][$position], 'blocked_date' => $date,
+            'reason' => $draft['blockedReasons'][$position]];
+    }
+}
+
 // Index hours by day_of_week
 $hoursByDay = [];
 foreach ($hours as $h) {
@@ -59,23 +86,40 @@ $dayNames = ['Pondělí', 'Úterý', 'Středa', 'Čtvrtek', 'Pátek', 'Sobota', 
 
 adminHeader($id ? 'Upravit zdroj rezervací' : 'Nový zdroj rezervací');
 
-$err = trim($_GET['err'] ?? '');
 $fieldErrorMap = [
     'name' => ['name'],
     'slug' => ['slug'],
+    'category' => ['category_id'],
+    'locations' => ['location_ids'],
     'capacity' => ['capacity'],
+    'slot_duration_min' => ['slot_duration_min'],
+    'min_advance_hours' => ['min_advance_hours'],
+    'max_advance_days' => ['max_advance_days'],
+    'cancellation_hours' => ['cancellation_hours'],
+    'max_concurrent' => ['max_concurrent'],
+    'description' => ['description'],
+    'reminder_message' => ['reminder_message'],
     'hours' => ['hours'],
     'slots' => ['slots'],
     'blocked_date' => ['blocked_dates'],
     'reminder_hours' => ['reminder_hours_before'],
 ];
 $resourceHoursErrorMessage = 'Časy dostupnosti musí mít platný začátek i konec. Vyberte čas v příslušných polích a nastavte konec později než začátek.';
-$resourceSlotsErrorMessage = 'Předdefinované sloty musí mít platný čas začátku i konce. Vyberte čas v příslušných polích, nastavte konec později než začátek nebo prázdný slot odstraňte.';
-$resourceBlockedDateErrorMessage = 'Blokované datum musí být platné kalendářní datum. Vyberte datum v poli blokace nebo prázdný řádek odstraňte.';
+$resourceSlotsErrorMessage = 'Předdefinované sloty musí mít platný čas začátku i konce. Vyberte čas v příslušných polích, nastavte konec později než začátek nebo prázdný slot odstraňte. Časy ve stejném dni nesmějí být duplicitní a počet rezervací musí být celé číslo alespoň 1.';
+$resourceBlockedDateErrorMessage = 'Blokované datum musí být platné kalendářní datum. Vyberte datum v poli blokace nebo prázdný řádek odstraňte. Každé datum lze uvést jen jednou, důvod smí mít nejvýše 255 znaků.';
 $fieldErrorMessages = [
+    'category' => 'Vyberte existující kategorii nebo ponechte zdroj bez kategorie.',
+    'locations' => 'Některá lokalita už není dostupná. Zkontrolujte výběr lokalit.',
     'name' => 'Doplňte krátký název zdroje, například Konzultační místnost.',
     'slug' => 'Použijte jedinečný slug z malých písmen, číslic a pomlček, například konzultacni-mistnost.',
     'capacity' => 'Zadejte celé číslo 1 nebo vyšší podle maximálního počtu osob v jedné rezervaci.',
+    'slot_duration_min' => 'Délka slotu musí být celé číslo alespoň 1 minuta.',
+    'min_advance_hours' => 'Nejpozdější objednání zadejte jako celé číslo hodin od 0.',
+    'max_advance_days' => 'Počet dní dopředu musí být celé číslo alespoň 1.',
+    'cancellation_hours' => 'Lhůtu pro bezplatné zrušení zadejte jako celé číslo hodin od 0.',
+    'max_concurrent' => 'Počet souběžných rezervací musí být celé číslo alespoň 1.',
+    'description' => 'Zkraťte popis zdroje na nejvýše 65 535 bajtů.',
+    'reminder_message' => 'Zkraťte text připomínky na nejvýše 65 535 bajtů.',
     'hours' => $resourceHoursErrorMessage,
     'slots' => $resourceSlotsErrorMessage,
     'blocked_date' => $resourceBlockedDateErrorMessage,
@@ -89,8 +133,12 @@ $formError = match ($err) {
     'slots' => $resourceSlotsErrorMessage,
     'blocked_date' => $resourceBlockedDateErrorMessage,
     'reminder_hours' => 'Předstih připomínky není použitelný. U pole Předstih připomínky je konkrétní nápověda.',
+    'category' => $fieldErrorMessages['category'],
+    'locations' => $fieldErrorMessages['locations'],
+    'incomplete' => 'Formulář nedorazil celý. Rozvrh se nezměnil. Zkontrolujte počet časů a limit max_input_vars na serveru.',
+    'conflict' => 'Blokované dny se mezitím změnily. Zkontrolujte aktuální rozvrh a změny zadejte znovu.',
     'save' => 'Zdroj se nepodařilo uložit. Zkontrolujte zadané údaje a zkuste to prosím znovu.',
-    default => '',
+    default => $fieldErrorMessages[$err] ?? '',
 };
 ?>
 
@@ -105,7 +153,7 @@ $formError = match ($err) {
 <p><a href="res_resources.php"><span aria-hidden="true">←</span> Zpět na zdroje rezervací</a></p>
 
 <form method="post" action="res_resource_save.php" novalidate
-      <?= $err ? 'aria-describedby="form-error"' : '' ?>>
+      <?= $formError !== '' ? 'aria-describedby="form-error"' : '' ?>>
   <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
   <?php if ($id): ?>
     <input type="hidden" name="id" value="<?= (int)$id ?>">
@@ -122,19 +170,20 @@ $formError = match ($err) {
     <?php adminRenderFieldError('name', $err, $fieldErrorMap, $fieldErrorMessages['name']); ?>
 
     <label for="slug">Slug (URL identifikátor) <span aria-hidden="true">*</span></label>
-    <input type="text" id="slug" name="slug" required aria-required="true" maxlength="100" pattern="[a-z0-9\-]+"
+    <input type="text" id="slug" name="slug" required aria-required="true" maxlength="255" pattern="[a-z0-9\-]+"
            <?= adminFieldAttributes('slug', $err, $fieldErrorMap, ['resource-slug-help']) ?>
            value="<?= h($resource['slug'] ?? '') ?>">
     <small id="resource-slug-help" class="field-help">Adresa se vyplní automaticky podle názvu. Pokud ji upravíte ručně, použijte malá písmena, číslice a pomlčky.</small>
     <?php adminRenderFieldError('slug', $err, $fieldErrorMap, $fieldErrorMessages['slug']); ?>
 
     <label for="description">Popis</label>
-    <textarea id="description" name="description" rows="4" aria-describedby="resource-description-help"><?= h($resource['description'] ?? '') ?></textarea>
+    <textarea id="description" name="description" rows="4"<?= adminFieldAttributes('description', $err, $fieldErrorMap, ['resource-description-help']) ?>><?= h($resource['description'] ?? '') ?></textarea>
     <small id="resource-description-help" class="field-help"><?= adminHtmlSnippetSupportMarkup() ?></small>
+    <?php adminRenderFieldError('description', $err, $fieldErrorMap, $fieldErrorMessages['description']); ?>
     <?php renderAdminContentReferencePicker('description'); ?>
 
     <label for="category_id">Kategorie</label>
-    <select id="category_id" name="category_id">
+    <select id="category_id" name="category_id"<?= adminFieldAttributes('category_id', $err, $fieldErrorMap) ?>>
       <option value="">-- bez kategorie --</option>
       <?php foreach ($categories as $cat): ?>
         <option value="<?= (int)$cat['id'] ?>"
@@ -142,15 +191,18 @@ $formError = match ($err) {
       <?php endforeach; ?>
     </select>
 
+    <?php adminRenderFieldError('category_id', $err, $fieldErrorMap, $fieldErrorMessages['category']); ?>
+
     <label for="capacity">Max. osob na jednu rezervaci <span aria-hidden="true">*</span><span class="sr-only">(povinné)</span></label>
     <input type="number" id="capacity" name="capacity" min="1" required aria-required="true" class="admin-input-compact"
            <?= adminFieldAttributes('capacity', $err, $fieldErrorMap, ['resource-capacity-help']) ?>
-           value="<?= (int)($resource['capacity'] ?? 1) ?>">
+           value="<?= h((string)($resource['capacity'] ?? 1)) ?>">
     <small id="resource-capacity-help" class="field-help">Kolik lidí může přijít v rámci jedné rezervace, například rodina nebo skupina.</small>
     <?php adminRenderFieldError('capacity', $err, $fieldErrorMap, $fieldErrorMessages['capacity']); ?>
 
-    <fieldset class="res-resource-location-fieldset">
+    <fieldset class="res-resource-location-fieldset"<?= adminFieldAttributes('location_ids', $err, $fieldErrorMap) ?>>
       <legend>Lokality rezervací</legend>
+      <?php adminRenderFieldError('location_ids', $err, $fieldErrorMap, $fieldErrorMessages['locations']); ?>
       <?php if (empty($locations)): ?>
         <p class="res-resource-empty-copy">Zatím tu nejsou žádné lokality rezervací. <a href="res_locations.php">Přidat lokalitu</a></p>
       <?php else: ?>
@@ -194,29 +246,34 @@ $formError = match ($err) {
       </div>
     </fieldset>
 
-    <div id="duration-field"<?= ($resource['slot_mode'] ?? 'slots') !== 'duration' ? ' hidden' : '' ?>>
+    <div id="duration-field"<?= ($resource['slot_mode'] ?? 'slots') !== 'duration' && $err !== 'slot_duration_min' ? ' hidden' : '' ?>>
       <label for="slot_duration_min">Délka slotu (minuty)</label>
       <input type="number" id="slot_duration_min" name="slot_duration_min" min="1" class="admin-input-compact"
-             value="<?= (int)($resource['slot_duration_min'] ?? 60) ?>">
+             <?= adminFieldAttributes('slot_duration_min', $err, $fieldErrorMap) ?>
+             value="<?= h((string)($resource['slot_duration_min'] ?? 60)) ?>">
+      <?php adminRenderFieldError('slot_duration_min', $err, $fieldErrorMap, $fieldErrorMessages['slot_duration_min']); ?>
     </div>
 
     <label for="min_advance_hours">Nejpozději rezervovat (hodin předem)</label>
     <input type="number" id="min_advance_hours" name="min_advance_hours" min="0" class="admin-input-compact"
-           aria-describedby="resource-min-advance-help"
-           value="<?= (int)($resource['min_advance_hours'] ?? 1) ?>">
+          <?= adminFieldAttributes('min_advance_hours', $err, $fieldErrorMap, ['resource-min-advance-help']) ?>
+           value="<?= h((string)($resource['min_advance_hours'] ?? 1)) ?>">
     <small id="resource-min-advance-help" class="field-help">Například 24 znamená, že rezervaci je nutné vytvořit nejpozději den předem.</small>
+    <?php adminRenderFieldError('min_advance_hours', $err, $fieldErrorMap, $fieldErrorMessages['min_advance_hours']); ?>
 
     <label for="max_advance_days">Nejdříve rezervovat (dní dopředu)</label>
     <input type="number" id="max_advance_days" name="max_advance_days" min="1" class="admin-input-compact"
-           aria-describedby="resource-max-advance-help"
-           value="<?= (int)($resource['max_advance_days'] ?? 30) ?>">
+          <?= adminFieldAttributes('max_advance_days', $err, $fieldErrorMap, ['resource-max-advance-help']) ?>
+           value="<?= h((string)($resource['max_advance_days'] ?? 30)) ?>">
     <small id="resource-max-advance-help" class="field-help">Například 30 znamená, že rezervaci lze vytvořit nejvýš 30 dní dopředu.</small>
+    <?php adminRenderFieldError('max_advance_days', $err, $fieldErrorMap, $fieldErrorMessages['max_advance_days']); ?>
 
     <label for="cancellation_hours">Bezplatné zrušení do (hodin předem)</label>
     <input type="number" id="cancellation_hours" name="cancellation_hours" min="0" class="admin-input-compact"
-           aria-describedby="resource-cancellation-help"
-           value="<?= (int)($resource['cancellation_hours'] ?? 24) ?>">
+          <?= adminFieldAttributes('cancellation_hours', $err, $fieldErrorMap, ['resource-cancellation-help']) ?>
+           value="<?= h((string)($resource['cancellation_hours'] ?? 24)) ?>">
     <small id="resource-cancellation-help" class="field-help">Hodnota 0 znamená, že rezervaci lze zrušit kdykoli před začátkem.</small>
+    <?php adminRenderFieldError('cancellation_hours', $err, $fieldErrorMap, $fieldErrorMessages['cancellation_hours']); ?>
 
     <div class="res-resource-check-row">
       <input type="checkbox" id="requires_approval" name="requires_approval" value="1" aria-describedby="resource-requires-approval-help"
@@ -234,9 +291,10 @@ $formError = match ($err) {
 
     <label for="max_concurrent">Max. rezervací ve stejném čase</label>
     <input type="number" id="max_concurrent" name="max_concurrent" min="1" class="admin-input-compact"
-           aria-describedby="resource-max-concurrent-help"
-           value="<?= (int)($resource['max_concurrent'] ?? 1) ?>">
+          <?= adminFieldAttributes('max_concurrent', $err, $fieldErrorMap, ['resource-max-concurrent-help']) ?>
+           value="<?= h((string)($resource['max_concurrent'] ?? 1)) ?>">
     <small id="resource-max-concurrent-help" class="field-help">Kolik nezávislých skupin nebo osob si může rezervovat stejný slot, například masáž = 1 a prohlídka = 10.</small>
+    <?php adminRenderFieldError('max_concurrent', $err, $fieldErrorMap, $fieldErrorMessages['max_concurrent']); ?>
   </fieldset>
 
   <fieldset class="res-resource-fieldset">
@@ -261,13 +319,14 @@ $formError = match ($err) {
     <label for="reminder_hours_before">Kolik hodin předem připomenout</label>
     <input type="number" id="reminder_hours_before" name="reminder_hours_before" min="1" class="admin-input-compact"
            <?= adminFieldAttributes('reminder_hours_before', $err, $fieldErrorMap, ['resource-reminder-hours-help']) ?>
-           value="<?= max(1, (int)($resource['reminder_hours_before'] ?? 24)) ?>">
+           value="<?= h((string)($resource['reminder_hours_before'] ?? 24)) ?>">
     <small id="resource-reminder-hours-help" class="field-help">Například 24 znamená připomínku den před termínem.</small>
     <?php adminRenderFieldError('reminder_hours_before', $err, $fieldErrorMap, $fieldErrorMessages['reminder_hours']); ?>
 
     <label for="reminder_message">Vlastní text připomínky</label>
-    <textarea id="reminder_message" name="reminder_message" rows="3" aria-describedby="resource-reminder-message-help"><?= h((string)($resource['reminder_message'] ?? '')) ?></textarea>
+    <textarea id="reminder_message" name="reminder_message" rows="3"<?= adminFieldAttributes('reminder_message', $err, $fieldErrorMap, ['resource-reminder-message-help']) ?>><?= h((string)($resource['reminder_message'] ?? '')) ?></textarea>
     <small id="resource-reminder-message-help" class="field-help">Nepovinné. Text se přidá do e-mailu s připomínkou.</small>
+    <?php adminRenderFieldError('reminder_message', $err, $fieldErrorMap, $fieldErrorMessages['reminder_message']); ?>
   </fieldset>
 
   <!-- C) Opening hours -->
@@ -327,6 +386,7 @@ $formError = match ($err) {
 
     <fieldset class="res-resource-generator" aria-describedby="res-resource-generator-error">
       <legend>Hromadné přidání slotů</legend>
+      <p class="field-help">Doplní chybějící časy pro každý den. Již zadané časy a jejich limity zůstanou zachované.</p>
       <div class="res-resource-inline-grid">
         <div>
           <label for="gen_from">První slot od</label>
@@ -364,7 +424,7 @@ $formError = match ($err) {
                      value="<?= h(substr($sl['end_time'], 0, 5)) ?>">
               <label for="slot_max_<?= $d ?>_<?= $si ?>" class="sr-only">Max. rezervací</label>
               <input type="number" id="slot_max_<?= $d ?>_<?= $si ?>" name="slots[<?= $d ?>][max_bookings][]" min="1" class="res-resource-input-xxs"
-                     value="<?= (int)$sl['max_bookings'] ?>">
+                     value="<?= h((string)$sl['max_bookings']) ?>">
               <button type="button" class="btn btn-danger btn-remove-slot" data-remove-slot>Odebrat<span class="sr-only"> slot</span></button>
             </div>
           <?php endforeach; ?>
@@ -393,7 +453,7 @@ $formError = match ($err) {
       <button type="button" id="btn-add-blocked" class="btn res-resource-inline-button">Přidat</button>
     </div>
     <p id="res-resource-block-date-error" class="field-help field-error" role="alert" aria-atomic="true" hidden></p>
-    <input type="hidden" name="deleted_blocked_ids" id="deleted_blocked_ids" value="">
+    <input type="hidden" name="deleted_blocked_ids" id="deleted_blocked_ids" value="<?= h($deletedBlocks) ?>">
     <div id="blocked-list">
       <?php foreach ($blocked as $bi => $bl): ?>
         <?php
@@ -412,6 +472,8 @@ $formError = match ($err) {
     </div>
   </fieldset>
 
+  <input type="hidden" name="schedule_complete" value="1">
+  <p id="resource-limit-error" role="alert" class="field-error" aria-atomic="true" tabindex="-1" hidden></p>
   <div class="button-row res-resource-actions">
     <button type="submit" class="btn"><?= $id ? 'Uložit změny' : 'Vytvořit zdroj rezervací' ?></button>
     <a href="res_resources.php">Zrušit</a>
@@ -443,10 +505,26 @@ $formError = match ($err) {
     errorNode.hidden = true;
   }
 
+  var resourceForm = document.getElementById('name').form;
+  var maxInputs = <?= (int)ini_get('max_input_vars') ?>;
+  var limitError = document.getElementById('resource-limit-error');
+  function overLimit(extra) {
+    if (maxInputs <= 0) return false;
+    var size = extra;
+    new FormData(resourceForm).forEach(function () { size++; });
+    return size > maxInputs;
+  }
+  resourceForm.addEventListener('submit', function (event) {
+    if (overLimit(0)) {
+      event.preventDefault();
+      showClientError(limitError, 'Překročen limit polí na serveru (' + maxInputs + '). Zmenšete počet časů nebo navyšte max_input_vars. Rozvrh se neodeslal.', limitError);
+    }
+  });
+
   // ── Slug auto-generation ──
   var nameInput = document.getElementById('name');
   var slugInput = document.getElementById('slug');
-  var slugManual = <?= $id ? 'true' : 'false' ?>;
+  var slugManual = slugInput.value !== '';
 
   slugInput.addEventListener('input', function () { slugManual = true; });
 
@@ -509,6 +587,9 @@ $formError = match ($err) {
     row.remove();
     if (prev) { var inp = prev.querySelector('input[type="time"]'); if (inp) inp.focus(); }
     else { var first = container.querySelector('input[type="time"]'); if (first) first.focus(); }
+    if (!container.querySelector('input[type="time"]')) {
+      container.closest('fieldset').querySelector('[data-add-slot]').focus();
+    }
     if (live) live.textContent = 'Slot odebrán';
   }
 
@@ -568,19 +649,33 @@ $formError = match ($err) {
       return;
     }
 
+    var missing = [];
+    var count = 0;
+    for (var day = 0; day < 7; day++) {
+      var existing = new Set();
+      document.querySelectorAll('#day-slots-' + day + ' .slot-row').forEach(function (row) {
+        var times = row.querySelectorAll('input[type="time"]');
+        existing.add(times[0].value + '-' + times[1].value);
+      });
+      missing[day] = generated.filter(function (slot) { return !existing.has(slot.start + '-' + slot.end); });
+      count += missing[day].length;
+    }
+    if (overLimit(count * 3)) {
+      showClientError(generatorError, 'Tolik časů překročí limit polí na serveru. Prodlužte slot nebo zkraťte rozsah generování.', lengthInput);
+      return;
+    }
     clearClientError(generatorError);
     for (var d = 0; d < 7; d++) {
       var container = document.getElementById('day-slots-' + d);
-      container.innerHTML = '';
-      for (var g = 0; g < generated.length; g++) {
+      for (var g = 0; g < missing[d].length; g++) {
         var idx = slotCounter++;
         var div = document.createElement('div');
         div.className = 'slot-row res-resource-slot-row';
         div.innerHTML =
           '<label for="slot_start_' + d + '_' + idx + '" class="sr-only">Začátek</label>' +
-          '<input type="time" id="slot_start_' + d + '_' + idx + '" name="slots[' + d + '][start_time][]" class="admin-input-auto" value="' + generated[g].start + '">' +
+          '<input type="time" id="slot_start_' + d + '_' + idx + '" name="slots[' + d + '][start_time][]" class="admin-input-auto" value="' + missing[d][g].start + '">' +
           '<label for="slot_end_' + d + '_' + idx + '" class="sr-only">Konec</label>' +
-          '<input type="time" id="slot_end_' + d + '_' + idx + '" name="slots[' + d + '][end_time][]" class="admin-input-auto" value="' + generated[g].end + '">' +
+          '<input type="time" id="slot_end_' + d + '_' + idx + '" name="slots[' + d + '][end_time][]" class="admin-input-auto" value="' + missing[d][g].end + '">' +
           '<label for="slot_max_' + d + '_' + idx + '" class="sr-only">Max. rezervací</label>' +
           '<input type="number" id="slot_max_' + d + '_' + idx + '" name="slots[' + d + '][max_bookings][]" min="1" class="res-resource-input-xxs" value="1">' +
           '<button type="button" class="btn btn-danger btn-remove-slot" data-remove-slot>Odebrat<span class="sr-only"> slot</span></button>';
@@ -588,13 +683,13 @@ $formError = match ($err) {
       }
     }
 
-    if (live) live.textContent = 'Vygenerováno ' + generated.length + ' slotů pro každý den';
+    if (live) live.textContent = 'Počet nově přidaných časů: ' + count;
   });
 
   // ── Blocked dates ──
   var blockedList = document.getElementById('blocked-list');
   var blockedCounter = <?= count($blocked) ?>;
-  var deletedBlockedIds = [];
+  var deletedBlockedIds = document.getElementById('deleted_blocked_ids').value.split(',').filter(Boolean);
 
   document.getElementById('btn-add-blocked').addEventListener('click', function () {
     var blockDateInput = document.getElementById('block_date');
@@ -617,8 +712,9 @@ $formError = match ($err) {
       '<label for="' + dateFieldId + '" class="sr-only">Datum blokování</label>' +
       '<input type="date" id="' + dateFieldId + '" name="blocked_dates[]" value="' + dateVal + '" class="admin-input-auto">' +
       '<label for="' + reasonFieldId + '" class="sr-only">Důvod blokování</label>' +
-      '<input type="text" id="' + reasonFieldId + '" name="blocked_reasons[]" value="' + reasonVal.replace(/"/g, '&quot;') + '" maxlength="255" class="admin-input-auto">' +
+      '<input type="text" id="' + reasonFieldId + '" name="blocked_reasons[]" maxlength="255" class="admin-input-auto">' +
       '<button type="button" class="btn btn-danger" data-remove-blocked>Odebrat<span class="sr-only"> blokovaný den</span></button>';
+    div.querySelector('input[type="text"]').value = reasonVal;
     blockedList.appendChild(div);
 
     blockDateInput.value = '';
@@ -637,7 +733,9 @@ $formError = match ($err) {
       deletedBlockedIds.push(bid);
       document.getElementById('deleted_blocked_ids').value = deletedBlockedIds.join(',');
     }
+    var next = row.nextElementSibling || row.previousElementSibling;
     row.remove();
+    (next ? next.querySelector('input[type="date"]') : document.getElementById('block_date')).focus();
     if (live) live.textContent = 'Blokovaný den odebrán';
   }
 

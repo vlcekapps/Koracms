@@ -188,6 +188,8 @@ Process evidence, 2026-07-10: a retrospective found that earlier podcast expansi
 
 ## Doplnění důkazů 2026-12-22: Kontakt
 
+RC2-340 až RC2-351: [Rezervace](modules/reservations.md). Dílčí důkaz k navigaci, chybám a ochraně rozvrhů: stav dne v textu, dostupné intervaly spojené s oběma výběry, odmítnutí neúplného zápisu. Čtení a fokus ve skutečném prohlížeči čekají na ověření. Hodnocení celého produktu se nemění.
+
 RC2-328 až RC2-339: [Jídelní lístky](modules/food.md). Dílčí důkaz k formulářům a prevenci chyb: odlišení položek i detailů, kontrola termínu, změny cen a původního stavu poptávky. Ruční průchod s asistivní technologií zůstává otevřený; nemění hodnocení celého produktu.
 
 RC2-316 až RC2-327: [Recepty](modules/recipes.md). Dílčí důkaz k formulářům a navigaci: zachování filtrů, popisky akcí s názvem receptu, chyby s vazbou na pole, ochrana před přepsáním při importu. Bez změny celkového hodnocení, ruční test čtečkou čeká.

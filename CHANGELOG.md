@@ -13,6 +13,7 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- Rezervace: kalendář i formulář respektují předstih, celou délku termínu a souběžnou kapacitu. Editor zdrojů odmítá neúplný rozvrh a po validační chybě obnoví rozepsané hodnoty. Import odděluje místní a přenášené rozvrhy.
 - Jídelní lístky: poptávka kontroluje platnost, den a čas podávání i změnu nabídky před uložením. Přehled je stránkovaný a starší formulář nepřepíše mezitím změněný stav. Přenos JSON vynechává koš, přemapuje vazby a nepřepisuje místní lístky.
 - Recepty: opraven přepočet velkých receptů, návrat do filtrovaného katalogu a hlášení nákupního seznamu. Administrace rozlišuje vypnuté kategorie a plánované vydání, chrání rozepsané změny a řadí i kategorie se stejnou pozicí.
 - Přenos receptů: koš se neexportuje ani po částech. Import nepřidává ingredience a postup k existujícímu receptu se shodnou adresou. Neúplný recept určený k publikaci zůstane konceptem ke kontrole.

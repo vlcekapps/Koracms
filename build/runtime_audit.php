@@ -14933,9 +14933,10 @@ foreach ([
     '$guestName = $contactDefaults[\'name\'];',
     '$guestEmail = $contactDefaults[\'email\'];',
     '$guestPhone = $contactDefaults[\'phone\'];',
-    '\'guest_name\' => $isPostRequest ? trim((string)($_POST[\'guest_name\'] ?? \'\')) : $contactDefaults[\'name\'],',
-    '\'guest_email\' => $isPostRequest ? trim((string)($_POST[\'guest_email\'] ?? \'\')) : $contactDefaults[\'email\'],',
-    '\'guest_phone\' => $isPostRequest ? trim((string)($_POST[\'guest_phone\'] ?? \'\')) : $contactDefaults[\'phone\'],',
+    '$postText = static fn (string $key): string => is_string($_POST[$key] ?? null) ? trim($_POST[$key]) : \'\';',
+    '\'guest_name\' => $isPostRequest ? $postText(\'guest_name\') : $contactDefaults[\'name\'],',
+    '\'guest_email\' => $isPostRequest ? $postText(\'guest_email\') : $contactDefaults[\'email\'],',
+    '\'guest_phone\' => $isPostRequest ? $postText(\'guest_phone\') : $contactDefaults[\'phone\'],',
 ] as $redundantEntryReservationFragment) {
     if (!str_contains($reservationBookSource, $redundantEntryReservationFragment)) {
         $redundantEntryIssues[] = 'reservation booking controller is missing redundant-entry fragment: ' . $redundantEntryReservationFragment;
@@ -15254,6 +15255,15 @@ foreach ([
         $editorialValidationIssues[] = 'food export is missing variants or order settings fragment: ' . $foodExportFragment;
     }
 }
+$reservationTransferSource = (string)file_get_contents(__DIR__ . '/../lib/reservation_transfer.php');
+if (!str_contains($adminImportSource, 'importReservationCatalog($pdo, $data)')
+    || !str_contains($reservationTransferSource, 'reservationTransferSchedule(')
+    || !str_contains($reservationTransferSource, '$pdo->lastInsertId()')
+    || str_contains($adminImportSource, 'INSERT IGNORE INTO cms_res_')
+    || str_contains($adminExportSource, 'FROM cms_res_bookings')
+    || str_contains($adminExportSource, 'FROM cms_res_booking_events')) {
+    $editorialValidationIssues[] = 'Reservation transfers must remap schedules without transferring customers and booking history';
+}
 $foodTransferSource = (string)file_get_contents(__DIR__ . '/../lib/food_transfer.php');
 if (!str_contains($adminImportSource, 'importFoodCatalog($pdo, $data)')
     || substr_count($adminExportSource, 'card_id IN (SELECT id FROM cms_food_cards WHERE deleted_at IS NULL)') !== 3) {
@@ -15389,12 +15399,16 @@ if (!str_contains($reservationBookingSource, 'DateTime::getLastErrors()')) {
     $editorialValidationIssues[] = 'reservation booking is missing invalid calendar date rejection';
 }
 foreach ([
-    "redirectToForm(\$id, 'name')",
-    "redirectToForm(\$id, 'slug')",
-    "redirectToForm(\$id, 'hours')",
-    "redirectToForm(\$id, 'slots')",
-    "redirectToForm(\$id, 'blocked_date')",
-    "redirectToForm(\$id, 'save')",
+    "\$reject('name')",
+    "\$reject('slug')",
+    "\$reject('hours')",
+    "\$reject('slots')",
+    "\$reject('blocked_date')",
+    "\$reject('save')",
+    "\$reject('locations')",
+    "\$reject('category')",
+    'schedule_complete',
+    'res_resource_draft',
 ] as $reservationRedirectFragment) {
     if (!str_contains($reservationSaveSource, $reservationRedirectFragment)) {
         $editorialValidationIssues[] = 'reservation resource save is missing validation redirect: ' . $reservationRedirectFragment;
@@ -23079,7 +23093,8 @@ foreach ([
     'reservation field error id helper' => [$themeReservationsBookViewSource, "'reservation-book-' . str_replace('_', '-', \$key) . '-error'"],
     'reservation slot field attributes' => [$themeReservationsBookViewSource, 'role="radiogroup" aria-labelledby="reservation-time-legend"<?= $fieldAttributes(\'slot\') ?>'],
     'reservation start time field attributes' => [$themeReservationsBookViewSource, 'name="start_time" class="form-control" required aria-required="true"<?= $fieldAttributes(\'start_time\') ?>'],
-    'reservation end time field attributes' => [$themeReservationsBookViewSource, 'name="end_time" class="form-control" required aria-required="true"<?= $fieldAttributes(\'end_time\') ?>'],
+    'reservation end time field attributes' => [$themeReservationsBookViewSource, 'name="end_time" class="form-control" required aria-required="true"<?= $fieldAttributes(\'end_time\', [\'reservation-range-help\']) ?>'],
+    'reservation range start field attributes' => [$themeReservationsBookViewSource, 'name="start_time" class="form-control" required aria-required="true"<?= $fieldAttributes(\'start_time\', [\'reservation-range-help\']) ?>'],
     'reservation guest name field attributes' => [$themeReservationsBookViewSource, 'autocomplete="name"<?= $fieldAttributes(\'guest_name\') ?>'],
     'reservation guest email field attributes' => [$themeReservationsBookViewSource, 'autocomplete="email"<?= $fieldAttributes(\'guest_email\') ?>'],
     'reservation guest phone field attributes' => [$themeReservationsBookViewSource, 'autocomplete="tel"<?= $fieldAttributes(\'guest_phone\') ?>'],
@@ -24658,7 +24673,10 @@ foreach ([
     'cron.php' => ['SELECT id FROM cms_res_resources WHERE id = ?', 'reservationBookingForNotification($pdo, $bookingId, true)', '$pdo->beginTransaction()', '$pdo->commit()'],
     'admin/res_booking_save.php' => ["\$action === 'no_show'", "\$booking['booking_date'] >= date('Y-m-d')", 'confirm_reservation_status_'],
     'admin/res_bookings.php' => ['Zkontrolovat a rozhodnout'],
-    'reservations/book.php' => ['$endSlots[]', "'endSlots' => \$endSlots"],
+    'reservations/book.php' => ['reservationDayOptions(', "'endSlots' => \$endSlots", 'reservationValidateBookingInsert('],
+    'reservations/resource.php' => ['reservationDayOptions(', 'Po uzávěrce'],
+    'lib/reservation_booking_validation.php' => ['function reservationDayOptions(', 'reservationValidateBookingTime(', 'reservationBookingPeakOverlap('],
+    'admin/res_resource_form.php' => ['name="schedule_complete"', 'overLimit(count * 3)', 'res_resource_draft', 'missing[day] = generated.filter', 'next.querySelector('],
     'themes/default/views/modules/reservations-book.php' => ['foreach ($endSlots as $timeOption)'],
     'lib/media_library.php' => ["'table' => 'cms_food_items'", "'reference_column' => 'media_id'", '/admin/food_items.php?card='],
     'build/http_integration.php' => ['rcReservationAuditHttpChecks(', 'rcFoodMediaUsageHttpChecks(', 'boardFailureTrigger'],

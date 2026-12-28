@@ -24,7 +24,7 @@ $fieldAttributes = static function (string $key, array $extraDescriptions = []) 
 <div class="listing-shell">
   <section class="surface surface--accent" aria-labelledby="reservation-book-title">
     <div class="button-row button-row--start">
-      <a class="button-secondary" href="<?= BASE_URL ?>/reservations/resource.php?slug=<?= rawurlencode($slug) ?>"><span aria-hidden="true">←</span> Zpět na <?= h($resource['name']) ?></a>
+      <a class="button-secondary" href="<?= BASE_URL ?>/reservations/resource.php?slug=<?= rawurlencode($slug) ?>&amp;month=<?= h(substr($dateStr, 0, 7)) ?>#reservation-calendar-title"><span aria-hidden="true">←</span> Zpět na <?= h($resource['name']) ?></a>
     </div>
 
     <p class="section-kicker">Rezervace</p>
@@ -53,10 +53,13 @@ $fieldAttributes = static function (string $key, array $extraDescriptions = []) 
     <section class="surface surface--narrow" aria-labelledby="reservation-book-empty-slots-message">
       <div class="status-message status-message--warning" role="alert" aria-atomic="true" aria-labelledby="reservation-book-empty-slots-message">
         <h2 id="reservation-book-empty-slots-message" class="section-title section-title--compact">Na tento den nejsou k dispozici žádné volné časy.</h2>
+        <?php if (($dayStatus ?? '') === 'late'): ?>
+          <p>Na rezervaci už nezbývá potřebný předstih.</p>
+        <?php endif; ?>
         <p>Zkuste prosím jiný termín v kalendáři rezervací.</p>
       </div>
       <div class="button-row button-row--start">
-        <a class="button-secondary" href="<?= BASE_URL ?>/reservations/resource.php?slug=<?= rawurlencode($slug) ?>">Vybrat jiný den</a>
+        <a class="button-secondary" href="<?= BASE_URL ?>/reservations/resource.php?slug=<?= rawurlencode($slug) ?>&amp;month=<?= h(substr($dateStr, 0, 7)) ?>#reservation-calendar-title">Vybrat jiný den</a>
       </div>
     </section>
   <?php else: ?>
@@ -88,9 +91,10 @@ $fieldAttributes = static function (string $key, array $extraDescriptions = []) 
               <?php endforeach; ?>
             </div>
           <?php elseif ($slotMode === 'range'): ?>
+            <p class="help-text" id="reservation-range-help">Volné intervaly: <?= h(implode(', ', $availableRanges)) ?>. Vyberte začátek a pozdější konec ve stejném intervalu.</p>
             <div class="field">
               <label for="reservation-start-time-range">Začátek <span aria-hidden="true">*</span></label>
-              <select id="reservation-start-time-range" name="start_time" class="form-control" required aria-required="true"<?= $fieldAttributes('start_time') ?>>
+              <select id="reservation-start-time-range" name="start_time" class="form-control" required aria-required="true"<?= $fieldAttributes('start_time', ['reservation-range-help']) ?>>
                 <option value="">-- vyberte --</option>
                 <?php foreach ($slots as $timeOption): ?>
                   <option value="<?= h($timeOption) ?>"<?= $formData['start_time'] === $timeOption ? ' selected' : '' ?>><?= h($timeOption) ?></option>
@@ -100,15 +104,17 @@ $fieldAttributes = static function (string $key, array $extraDescriptions = []) 
             </div>
             <div class="field">
               <label for="end_time">Konec <span aria-hidden="true">*</span></label>
-              <select id="end_time" name="end_time" class="form-control" required aria-required="true"<?= $fieldAttributes('end_time') ?>>
+              <select id="end_time" name="end_time" class="form-control" required aria-required="true"<?= $fieldAttributes('end_time', ['reservation-range-help']) ?>>
                 <option value="">-- vyberte --</option>
+                <?php if (isset($fieldErrors['end_time']) && $formData['end_time'] !== '' && !in_array($formData['end_time'], $endSlots, true)): ?>
+                  <option value="<?= h($formData['end_time']) ?>" selected disabled><?= h($formData['end_time']) ?> (nedostupné)</option>
+                <?php endif; ?>
                 <?php foreach ($endSlots as $timeOption): ?>
                   <option value="<?= h($timeOption) ?>"<?= $formData['end_time'] === $timeOption ? ' selected' : '' ?>><?= h($timeOption) ?></option>
                 <?php endforeach; ?>
               </select>
               <?php if (isset($fieldErrors['end_time'])): ?><small id="<?= h($fieldErrorId('end_time')) ?>" class="field-help field-error"><?= h((string)$fieldErrors['end_time']) ?></small><?php endif; ?>
             </div>
-            <p class="help-text">Aktuální vytížení: <?= count($existingBookings) ?>/<?= (int)$resource['max_concurrent'] ?> souběžných rezervací.</p>
           <?php elseif ($slotMode === 'duration'): ?>
             <p class="help-text">Délka rezervace: <?= (int)$resource['slot_duration_min'] ?> minut.</p>
             <div class="field">
@@ -157,13 +163,14 @@ $fieldAttributes = static function (string $key, array $extraDescriptions = []) 
           <div class="field">
             <label for="party_size">Počet osob <span aria-hidden="true">*</span></label>
             <input type="number" id="party_size" name="party_size" class="form-control form-control--compact"
-                   value="<?= (int)$formData['party_size'] ?>" min="1" max="<?= $maxPartySize ?>" required aria-required="true"<?= $fieldAttributes('party_size') ?>>
+                   value="<?= h((string)$formData['party_size']) ?>" min="1" max="<?= $maxPartySize ?>" required aria-required="true"<?= $fieldAttributes('party_size') ?>>
             <?php if (isset($fieldErrors['party_size'])): ?><small id="<?= h($fieldErrorId('party_size')) ?>" class="field-help field-error"><?= h((string)$fieldErrors['party_size']) ?></small><?php endif; ?>
           </div>
 
           <div class="field">
             <label for="notes">Poznámka</label>
-            <textarea id="notes" name="notes" class="form-control" aria-describedby="reservation-notes-help"><?= h($formData['notes']) ?></textarea>
+            <textarea id="notes" name="notes" class="form-control" <?= $fieldAttributes('notes', ['reservation-notes-help']) ?>><?= h($formData['notes']) ?></textarea>
+            <?php if (isset($fieldErrors['notes'])): ?><small id="<?= h($fieldErrorId('notes')) ?>" class="field-help field-error"><?= h((string)$fieldErrors['notes']) ?></small><?php endif; ?>
             <small id="reservation-notes-help" class="help-text">Nepovinné pole.</small>
           </div>
         </fieldset>

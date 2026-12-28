@@ -416,9 +416,33 @@ function resourcePost(): array
     for ($day = 0; $day < 7; $day++) {
         $hours[$day] = ['open_time' => '09:00', 'close_time' => '11:00'];
     }
-    return ['csrf_token' => csrfToken(), 'id' => '1', 'name' => 'Edited room', 'slug' => 'room-1', 'slot_mode' => 'range',
+    return ['csrf_token' => csrfToken(), 'schedule_complete' => '1', 'id' => '1', 'name' => 'Edited room', 'slug' => 'room-1', 'slot_mode' => 'range',
         'capacity' => '5', 'max_concurrent' => '1', 'hours' => $hours, 'allow_guests' => '1', 'reminder_hours_before' => '24',
         'blocked_dates' => [tomorrow()], 'blocked_reasons' => [''], 'blocked_ids' => ['0']];
+}
+foreach (['hours', 'slots', 'capacity', 'blocked_date', 'conflict', 'max_advance_days', 'min_advance_hours',
+    'cancellation_hours', 'max_concurrent', 'slot_duration_min', 'description', 'reminder_message'] as $problem) {
+    $pdo = fixture();
+    $before = snapshot($pdo);
+    $_POST = resourcePost();
+    if ($problem === 'hours') {
+        unset($_POST['hours'][2]);
+    } elseif ($problem === 'slots') {
+        $_POST['slot_mode'] = 'slots';
+        $_POST['slots'] = [['start_time' => ['09:00', '09:00'], 'end_time' => ['10:00', '10:00'], 'max_bookings' => ['1', '2']]];
+    } elseif ($problem === 'blocked_date') {
+        $_POST['blocked_dates'][0] = "2026-04-0\x001";
+    } elseif ($problem === 'conflict') {
+        $_POST['blocked_ids'] = ['9'];
+    } elseif (in_array($problem, ['description', 'reminder_message'], true)) {
+        $_POST[$problem] = str_repeat('a', 65536);
+    } else {
+        $_POST[$problem] = '1.5';
+    }
+    $error = $problem === 'hours' ? 'incomplete' : $problem;
+    same(runFile('admin/res_resource_save.php'), '/admin/res_resource_form.php?id=1&err=' . $error, 'resource validation: ' . $problem);
+    same(snapshot($pdo), $before, 'rejected schedule preserves original: ' . $problem);
+    same($pdo->inTransaction(), false, 'no open transaction: ' . $problem);
 }
 foreach ([false, true] as $existing) {
     $pdo = fixture();
@@ -459,7 +483,7 @@ foreach (['09:00' => '09:30', '09:15' => '09:45'] as $open => $boundary) {
     same($xpath->query('//select[@name="start_time"]/option[@value="' . $boundary . '"]')->length, 0, 'occupied boundary is not offered as a start');
     same($xpath->query('//select[@name="start_time"]/option[@value="' . $close . '"]')->length, 0, 'closing boundary is not a start');
     same($xpath->query('//select[@name="end_time"]/option[@value="' . $boundary . '"]')->length, 1, 'adjacent booking start remains a valid end');
-    same($xpath->query('//select[@name="end_time"]/option[@value="' . $close . '"]')->length, 1, 'closing boundary remains an end');
+    same($xpath->query('//select[@name="end_time"]/option[@value="' . $close . '"]')->length, 0, 'occupied closing boundary is not offered as an end');
     same($xpath->query('//label[@for="end_time"]')->length, 1, 'range end has a label');
     same($xpath->query('//fieldset/legend[@id="reservation-time-legend"]')->length, 1, 'range controls retain their legend');
 
@@ -472,7 +496,7 @@ foreach (['09:00' => '09:30', '09:15' => '09:45'] as $open => $boundary) {
     same($xpath->query('//*[@role="alert"]')->length, 1, 'overlap rejection has an alert');
     same($xpath->query('//select[@name="end_time" and @aria-invalid="true"]')->length, 1, 'overlap error is attached to the end control');
     same($xpath->query('//select[@name="end_time"]/option[@value="' . $boundary . '"]')->length, 1, 'adjacent end survives error regeneration');
-    same($xpath->query('//select[@name="end_time"]/option[@value="' . $close . '" and @selected]')->length, 1, 'submitted end selection is preserved');
+    same($xpath->query('//select[@name="end_time"]/option[@value="' . $close . '" and @selected and @disabled]')->length, 1, 'submitted unavailable end remains visible without being selectable');
     same($xpath->query('//textarea[@name="notes"]')->item(0)->textContent, 'Preserved note', 'range rejection preserves typed notes');
     same($pdo->inTransaction(), false, 'overlap rejection rolls back');
 
@@ -493,6 +517,14 @@ $_SERVER['REQUEST_METHOD'] = 'GET';
 $xpath = dom(runFile('reservations/book.php'));
 same($GLOBALS['renderedPage']['view_data']['slotsEmpty'], true, 'fully occupied range has no artificial closing-time start');
 same($xpath->query('//form')->length, 0, 'fully occupied range does not offer an unusable form');
+
+$pdo = fixture();
+$_GET = ['slug' => 'room-1', 'date' => tomorrow()];
+$_POST += ['start_time' => '09:00', 'end_time' => '10:00', 'party_size' => '1.5', 'notes' => ['invalid']];
+$xpath = dom(runFile('reservations/book.php'));
+same($xpath->query('//*[@name="party_size" and @aria-invalid="true"]')->length, 1, 'noninteger headcount cannot silently become one');
+same($xpath->query('//*[@name="notes" and @aria-invalid="true"]')->length, 1, 'malformed notes rejected without warnings');
+same((int)$pdo->query('SELECT COUNT(*) FROM cms_res_bookings')->fetchColumn(), 0, 'malformed form creates no booking');
 
 // No-show follows the detail UI's existing previous-date rule and named consent.
 foreach (['confirmed', 'completed'] as $status) {

@@ -2,6 +2,9 @@
 
 function reservationBookingDate(string $value): ?DateTimeImmutable
 {
+    if (!preg_match('/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/D', $value)) {
+        return null;
+    }
     $date = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
     return $date !== false && $date->format('Y-m-d') === $value ? $date : null;
 }
@@ -144,6 +147,94 @@ function reservationValidateBookingTime(
         }
     }
     return ['error' => '', 'start_time' => $startTime, 'end_time' => $endTime, 'limit' => $limit];
+}
+
+/**
+ * Generate in wall-clock minutes on the same grid the locked write validates.
+ * A range needs at least one complete, unoccupied half-hour.
+ *
+ * @param array<string,mixed> $resource
+ * @param array<string,mixed> $hours
+ * @param list<array<string,mixed>> $slots
+ * @param list<array<string,mixed>> $bookings
+ * @return array{status:string,choices:list<string|array{start:string,end:string,free:int,max:int}>,ends:list<string>,ranges:list<string>}
+ */
+function reservationDayOptions(
+    array $resource,
+    string $date,
+    array $hours,
+    array $slots,
+    array $bookings,
+    DateTimeImmutable $now,
+    bool $firstOnly = false
+): array {
+    $result = ['status' => 'closed', 'choices' => [], 'ends' => [], 'ranges' => []];
+    $open = reservationBookingMinutes((string)($hours['open_time'] ?? ''));
+    $close = reservationBookingMinutes((string)($hours['close_time'] ?? ''));
+    if ($open === null || $close === null || $open >= $close || !empty($hours['is_closed'])) {
+        return $result;
+    }
+    $mode = $resource['slot_mode'];
+    $candidates = [];
+    if ($mode === 'slots') {
+        foreach ($slots as $slot) {
+            $start = (string)$slot['start_time'];
+            $end = (string)$slot['end_time'];
+            $candidates[$start . '-' . $end] ??= $slot;
+        }
+    } else {
+        $step = $mode === 'range' ? 30 : (int)$resource['slot_duration_min'];
+        if ($step < 1 || $step > $close - $open) {
+            return $result;
+        }
+        for ($minute = $open; $minute + $step <= $close; $minute += $step) {
+            $candidates[] = ['start_time' => reservationBookingTime($minute), 'end_time' => reservationBookingTime($minute + $step)];
+        }
+    }
+
+    $rangeStart = $rangeEnd = '';
+    foreach ($candidates as $candidate) {
+        $term = reservationValidateBookingTime(
+            $resource, $hours, [$candidate], false, $date,
+            (string)$candidate['start_time'], (string)$candidate['end_time'], 1, true, $now
+        );
+        if ($term['error'] !== '') {
+            if ($term['error'] === 'advance' && $result['status'] === 'closed') {
+                $result['status'] = 'late';
+            }
+            continue;
+        }
+        $free = $term['limit'] - reservationBookingPeakOverlap($bookings, $term['start_time'], $term['end_time']);
+        if ($free < 1) {
+            if (!$result['choices']) {
+                $result['status'] = 'full';
+            }
+            continue;
+        }
+        $result['status'] = 'available';
+        $start = substr($term['start_time'], 0, 5);
+        $end = substr($term['end_time'], 0, 5);
+        $result['choices'][] = $mode === 'slots'
+            ? ['start' => $start, 'end' => $end, 'free' => $free, 'max' => $term['limit']]
+            : $start;
+        if ($firstOnly) {
+            break;
+        }
+        if ($mode === 'range') {
+            $result['ends'][] = $end;
+            if ($rangeEnd !== $start) {
+                if ($rangeStart !== '') {
+                    $result['ranges'][] = $rangeStart . ' až ' . $rangeEnd;
+                }
+                $rangeStart = $start;
+            }
+            $rangeEnd = $end;
+        }
+    }
+    if ($rangeStart !== '') {
+        $result['ranges'][] = $rangeStart . ' až ' . $rangeEnd;
+    }
+    return $result;
 }
 
 function reservationBookingValidationMessage(string $error): string

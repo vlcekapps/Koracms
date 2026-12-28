@@ -104,6 +104,7 @@
       "php build/rc_news_transfer_selftest.php",
       "php build/rc_recipe_transfer_selftest.php",
       "php build/rc_food_transfer_selftest.php",
+      "php build/rc_reservation_transfer_selftest.php",
       "php build/rc_board_newsletter_integrity_selftest.php",
       "php build/rc_board_file_boundary_selftest.php",
       "php build/rc_place_integrity_selftest.php",
@@ -119,6 +120,7 @@
       "node build/rc_command_selftest.js",
       "node build/rc_comment_selection_selftest.js",
       "node build/rc_navigation_selftest.js",
+      "node build/rc_reservation_schedule_selftest.js",
       "php build/rc_pdo_fetch_selftest.php"
     ],
     "test:rc-runtime": [

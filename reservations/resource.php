@@ -25,7 +25,8 @@ function dayAvailability(
     array $bookingsByDate,
     array $slotsByDow,
     DateTime $today,
-    DateTime $maxDate
+    DateTime $maxDate,
+    DateTimeImmutable $now
 ): string {
     $date = new DateTime($dateStr);
     $dayOfWeek = ((int)$date->format('N')) - 1;
@@ -46,69 +47,20 @@ function dayAvailability(
         return 'closed';
     }
 
-    $dayBookings = $bookingsByDate[$dateStr] ?? [];
-
-    if ($resource['slot_mode'] === 'slots') {
-        $slots = $slotsByDow[$dayOfWeek] ?? [];
-        if (empty($slots)) {
-            return 'closed';
-        }
-
-        foreach ($slots as $slot) {
-            $booked = reservationBookingPeakOverlap($dayBookings, $slot['start_time'], $slot['end_time']);
-            if ($booked < (int)$slot['max_bookings']) {
-                return 'available';
-            }
-        }
-
-        return 'full';
-    }
-
-    $maxConcurrent = (int)$resource['max_concurrent'];
-    $dayHours = $hours[$dayOfWeek];
-
-    $openAt = new DateTime($dateStr . ' ' . substr($dayHours['open_time'], 0, 5));
-    $closeAt = new DateTime($dateStr . ' ' . substr($dayHours['close_time'], 0, 5));
-
-    if ($resource['slot_mode'] === 'duration') {
-        $duration = (int)$resource['slot_duration_min'];
-        $current = clone $openAt;
-        while (true) {
-            $slotEnd = (clone $current)->modify("+{$duration} minutes");
-            if ($slotEnd > $closeAt) {
-                break;
-            }
-
-            $currentStr = $current->format('H:i:s');
-            $endStr = $slotEnd->format('H:i:s');
-            $overlap = reservationBookingPeakOverlap($dayBookings, $currentStr, $endStr);
-            if ($overlap < $maxConcurrent) {
-                return 'available';
-            }
-            $current->modify("+{$duration} minutes");
-        }
-
-        return 'full';
-    }
-
-    $current = clone $openAt;
-    while ($current < $closeAt) {
-        $windowEnd = (clone $current)->modify('+30 minutes');
-        $currentStr = $current->format('H:i:s');
-        $endStr = $windowEnd->format('H:i:s');
-        $overlap = reservationBookingPeakOverlap($dayBookings, $currentStr, $endStr);
-        if ($overlap < $maxConcurrent) {
-            return 'available';
-        }
-        $current->modify('+30 minutes');
-    }
-
-    return 'full';
+    return reservationDayOptions(
+        $resource,
+        $dateStr,
+        $hours[$dayOfWeek],
+        $slotsByDow[$dayOfWeek] ?? [],
+        $bookingsByDate[$dateStr] ?? [],
+        $now,
+        true
+    )['status'];
 }
 
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
-$slug = trim($_GET['slug'] ?? '');
+$slug = is_string($_GET['slug'] ?? null) ? trim($_GET['slug']) : '';
 
 if ($slug === '') {
     header('Location: ' . BASE_URL . '/reservations/index.php');
@@ -124,7 +76,7 @@ if (!$resource) {
 }
 $resourceId = (int)$resource['id'];
 
-$monthParam = $_GET['month'] ?? '';
+$monthParam = is_string($_GET['month'] ?? null) ? $_GET['month'] : '';
 if (preg_match('/^\d{4}-\d{2}$/', $monthParam)) {
     $year = (int)substr($monthParam, 0, 4);
     $month = (int)substr($monthParam, 5, 2);
@@ -140,7 +92,8 @@ if ($month < 1 || $month > 12 || $year < 2020 || $year > 2100) {
 $firstDay = new DateTime("{$year}-{$month}-01");
 $lastDay = (clone $firstDay)->modify('last day of this month');
 $daysInMonth = (int)$lastDay->format('j');
-$today = new DateTime('today');
+$now = new DateTimeImmutable();
+$today = DateTime::createFromImmutable($now)->setTime(0, 0);
 
 $maxAdvanceDays = (int)$resource['max_advance_days'];
 $maxDate = (clone $today)->modify("+{$maxAdvanceDays} days");
@@ -170,7 +123,7 @@ foreach ($bookingsStmt->fetchAll() as $booking) {
 
 $slotsByDow = [];
 if ($resource['slot_mode'] === 'slots') {
-    $slotsStmt = $pdo->prepare("SELECT * FROM cms_res_slots WHERE resource_id = ? ORDER BY day_of_week, start_time");
+    $slotsStmt = $pdo->prepare("SELECT * FROM cms_res_slots WHERE resource_id = ? ORDER BY day_of_week, start_time, id");
     $slotsStmt->execute([$resourceId]);
     foreach ($slotsStmt->fetchAll() as $slotRow) {
         $slotsByDow[(int)$slotRow['day_of_week']][] = $slotRow;
@@ -255,6 +208,7 @@ $statusNotes = [
     'beyond' => 'Později',
     'available' => 'Volno',
     'full' => 'Plno',
+    'late' => 'Po uzávěrce',
 ];
 
 $calendarWeeks = [];
@@ -265,7 +219,7 @@ for ($cell = 0; $cell < $startDow; $cell++) {
 
 for ($day = 1; $day <= $daysInMonth; $day++) {
     $dateStr = sprintf('%04d-%02d-%02d', $year, $month, $day);
-    $status = dayAvailability($dateStr, $resource, $hours, $blockedDates, $bookingsByDate, $slotsByDow, $today, $maxDate);
+    $status = dayAvailability($dateStr, $resource, $hours, $blockedDates, $bookingsByDate, $slotsByDow, $today, $maxDate, $now);
     $currentWeek[] = [
         'empty' => false,
         'day' => $day,
@@ -273,7 +227,7 @@ for ($day = 1; $day <= $daysInMonth; $day++) {
         'note' => $statusNotes[$status],
         'url' => BASE_URL . '/reservations/book.php?slug=' . rawurlencode($slug) . '&date=' . $dateStr,
         'aria_label' => $day . '. ' . $monthNames[$month] . ' ' . $year . ' – ' . (
-            $status === 'available' ? 'volné, rezervovat' : mb_strtolower($statusNotes[$status], 'UTF-8')
+            $status === 'available' ? 'Volno, rezervovat' : mb_strtolower($statusNotes[$status], 'UTF-8')
         ),
     ];
     if (count($currentWeek) === 7) {

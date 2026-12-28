@@ -217,6 +217,13 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 
 Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
 
+### Rezervace (RC2-340 až RC2-351)
+
+1. Projděte kalendář klávesnicí a v NVDA s Firefoxem. Rozlište plný den, uzávěrku a volný den. Otevřete budoucí měsíc a z formuláře se vraťte na nadpis téhož kalendáře.
+2. U služby s přestávkou zkontrolujte, že oba výběry času odkazují na volné intervaly. Vyzkoušejte rezervaci končící na začátku jiné rezervace a chybu v počtu osob. Ověřte zachování poznámky.
+3. V administraci vygenerujte časy dvakrát, odeberte poslední čas a blokaci. Ověřte návrat fokusu, čtení změny bez přerušování při psaní a při zvětšení 200 a 400 % dosažitelnost všech akcí.
+4. Na testovací kopii překročte limit polí a ověřte, že zůstal původní rozvrh. Při importu zdroje se shodným slugem ověřte čitelnost souhrnu a nedotčené místní časy.
+
 ### Jídelní lístky (RC2-328 až RC2-339)
 
 1. Jen klávesnicí a s NVDA ve Firefoxu rozlište dvě stejnojmenná jídla v různých dnech. Zkontrolujte u množství cenu, variantu a čas.

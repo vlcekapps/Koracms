@@ -13,8 +13,8 @@ if (!isModuleEnabled('reservations')) {
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 
-$slug = trim($_GET['slug'] ?? '');
-$dateStr = trim($_GET['date'] ?? '');
+$slug = is_string($_GET['slug'] ?? null) ? trim($_GET['slug']) : '';
+$dateStr = is_string($_GET['date'] ?? null) ? trim($_GET['date']) : '';
 
 if ($slug === '' || $dateStr === '') {
     header('Location: ' . BASE_URL . '/reservations/index.php');
@@ -57,7 +57,6 @@ if (!empty($resource['allow_guests'])) {
 $contactDefaults = currentUserContactDefaults($pdo);
 
 $today = new DateTime('today');
-$now = new DateTime();
 
 if ($bookingDate < $today) {
     header('Location: ' . BASE_URL . '/reservations/resource.php?slug=' . rawurlencode($slug));
@@ -89,80 +88,8 @@ if (!$dayHours || $dayHours['is_closed']) {
 $openTime = substr($dayHours['open_time'], 0, 5);
 $closeTime = substr($dayHours['close_time'], 0, 5);
 
-$existingStmt = $pdo->prepare(
-    "SELECT start_time, end_time FROM cms_res_bookings
-     WHERE resource_id = ? AND booking_date = ? AND status IN ('pending', 'confirmed')"
-);
-$existingStmt->execute([$resId, $dateStr]);
-$existingBookings = $existingStmt->fetchAll();
-
 $slotMode = $resource['slot_mode'];
-$slots = [];
-$endSlots = [];
-$predefinedSlots = [];
-
-if ($slotMode === 'slots') {
-    $slotsStmt = $pdo->prepare(
-        "SELECT * FROM cms_res_slots WHERE resource_id = ? AND day_of_week = ? ORDER BY start_time"
-    );
-    $slotsStmt->execute([$resId, $dayOfWeek]);
-    $predefinedSlots = $slotsStmt->fetchAll();
-
-    foreach ($predefinedSlots as $slot) {
-        $booked = reservationBookingPeakOverlap($existingBookings, $slot['start_time'], $slot['end_time']);
-        $maxBookings = (int)$slot['max_bookings'];
-        $free = $maxBookings - $booked;
-        if ($free > 0) {
-            $slots[] = [
-                'start' => substr($slot['start_time'], 0, 5),
-                'end' => substr($slot['end_time'], 0, 5),
-                'free' => $free,
-                'max' => $maxBookings,
-            ];
-        }
-    }
-} elseif ($slotMode === 'range') {
-    $maxConcurrent = (int)$resource['max_concurrent'];
-    $startDt = new DateTime($dateStr . ' ' . $openTime);
-    $endDt = new DateTime($dateStr . ' ' . $closeTime);
-    $current = clone $startDt;
-    while ($current <= $endDt) {
-        // An end boundary stays valid when another booking starts there.
-        if ($current > $startDt) {
-            $endSlots[] = $current->format('H:i');
-        }
-        $currentStr = $current->format('H:i:s');
-        $overlap = 0;
-        foreach ($existingBookings as $booking) {
-            if ($booking['start_time'] <= $currentStr && $booking['end_time'] > $currentStr) {
-                $overlap++;
-            }
-        }
-        if ($current < $endDt && $overlap < $maxConcurrent) {
-            $slots[] = $current->format('H:i');
-        }
-        $current->modify('+30 minutes');
-    }
-} elseif ($slotMode === 'duration') {
-    $duration = (int)$resource['slot_duration_min'];
-    $maxConcurrent = (int)$resource['max_concurrent'];
-    $startDt = new DateTime($dateStr . ' ' . $openTime);
-    $endDt = new DateTime($dateStr . ' ' . $closeTime);
-    $current = clone $startDt;
-    while (true) {
-        $slotEnd = (clone $current)->modify("+{$duration} minutes");
-        if ($slotEnd > $endDt) {
-            break;
-        }
-        $currentStr = $current->format('H:i:s');
-        $endStr = $slotEnd->format('H:i:s');
-        $overlap = reservationBookingPeakOverlap($existingBookings, $currentStr, $endStr);
-        if ($overlap < $maxConcurrent) {
-            $slots[] = $current->format('H:i');
-        }
-        $current->modify("+{$duration} minutes");
-    }
-}
+$postText = static fn (string $key): string => is_string($_POST[$key] ?? null) ? trim($_POST[$key]) : '';
 
 $errors = [];
 $fieldErrors = [];
@@ -179,18 +106,20 @@ if ($isPostRequest) {
     }
 
     rateLimit('booking', 5, 300);
-
-    $partySize = max(1, (int)($_POST['party_size'] ?? 1));
-    $notes = trim($_POST['notes'] ?? '');
+    $partySize = (int)filter_var($postText('party_size'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]]);
+    $notes = $postText('notes');
+    if (!is_string($_POST['notes'] ?? '') || strlen($notes) > 65535) {
+        $errors[] = $fieldErrors['notes'] = 'Zkraťte poznámku, aby se vešla do 65 535 bajtů.';
+    }
     $capacity = (int)$resource['capacity'];
 
     $guestNamePost = '';
     $guestEmailPost = '';
     $guestPhonePost = '';
     if ($isGuest) {
-        $guestNamePost = trim($_POST['guest_name'] ?? '');
-        $guestEmailPost = trim($_POST['guest_email'] ?? '');
-        $guestPhonePost = trim($_POST['guest_phone'] ?? '');
+        $guestNamePost = $postText('guest_name');
+        $guestEmailPost = $postText('guest_email');
+        $guestPhonePost = $postText('guest_phone');
         if ($guestNamePost === '') {
             $message = 'Vyplňte prosím jméno a příjmení.';
             $errors[] = $message;
@@ -206,6 +135,12 @@ if ($isPostRequest) {
             $errors[] = $message;
             $fieldErrors['guest_phone'] = $message;
         }
+        foreach (['guest_name' => 255, 'guest_email' => 255, 'guest_phone' => 30] as $field => $limit) {
+            $value = $postText($field);
+            if (!isset($fieldErrors[$field]) && (mb_strlen($value) > $limit || preg_match('/[[:cntrl:]]/', $value))) {
+                $errors[] = $fieldErrors[$field] = "Kontaktní údaj musí mít nejvýše {$limit} znaků na jednom řádku.";
+            }
+        }
         if (!captchaVerify('reservation:' . $resId)) {
             $captchaError = publicCaptchaErrorMessage();
             $errors[] = $captchaError;
@@ -213,7 +148,9 @@ if ($isPostRequest) {
         }
     }
 
-    if ($capacity > 0 && $partySize > $capacity) {
+    if ($partySize < 1) {
+        $errors[] = $fieldErrors['party_size'] = 'Zadejte počet osob jako celé číslo alespoň 1.';
+    } elseif ($capacity > 0 && $partySize > $capacity) {
         $message = 'Počet osob nesmí být vyšší než kapacita zdroje: ' . $capacity . '.';
         $errors[] = $message;
         $fieldErrors['party_size'] = $message;
@@ -349,67 +286,23 @@ if ($isPostRequest) {
     }
 }
 
-if (!empty($errors)) {
-    $existingStmt->execute([$resId, $dateStr]);
-    $existingBookings = $existingStmt->fetchAll();
-    $slots = [];
-    $endSlots = [];
-    $maxConcurrent = (int)$resource['max_concurrent'];
-
-    if ($slotMode === 'slots') {
-        foreach ($predefinedSlots as $slot) {
-            $booked = reservationBookingPeakOverlap($existingBookings, $slot['start_time'], $slot['end_time']);
-            $maxBookings = (int)$slot['max_bookings'];
-            $free = $maxBookings - $booked;
-            if ($free > 0) {
-                $slots[] = [
-                    'start' => substr($slot['start_time'], 0, 5),
-                    'end' => substr($slot['end_time'], 0, 5),
-                    'free' => $free,
-                    'max' => $maxBookings,
-                ];
-            }
-        }
-    } elseif ($slotMode === 'range') {
-        $startDt = new DateTime($dateStr . ' ' . $openTime);
-        $endDt = new DateTime($dateStr . ' ' . $closeTime);
-        $current = clone $startDt;
-        while ($current <= $endDt) {
-            if ($current > $startDt) {
-                $endSlots[] = $current->format('H:i');
-            }
-            $currentStr = $current->format('H:i:s');
-            $overlap = 0;
-            foreach ($existingBookings as $booking) {
-                if ($booking['start_time'] <= $currentStr && $booking['end_time'] > $currentStr) {
-                    $overlap++;
-                }
-            }
-            if ($current < $endDt && $overlap < $maxConcurrent) {
-                $slots[] = $current->format('H:i');
-            }
-            $current->modify('+30 minutes');
-        }
-    } elseif ($slotMode === 'duration') {
-        $duration = (int)$resource['slot_duration_min'];
-        $startDt = new DateTime($dateStr . ' ' . $openTime);
-        $endDt = new DateTime($dateStr . ' ' . $closeTime);
-        $current = clone $startDt;
-        while (true) {
-            $slotEnd = (clone $current)->modify("+{$duration} minutes");
-            if ($slotEnd > $endDt) {
-                break;
-            }
-            $currentStr = $current->format('H:i:s');
-            $endStr = $slotEnd->format('H:i:s');
-            $overlap = reservationBookingPeakOverlap($existingBookings, $currentStr, $endStr);
-            if ($overlap < $maxConcurrent) {
-                $slots[] = $current->format('H:i');
-            }
-            $current->modify("+{$duration} minutes");
-        }
-    }
+$existingStmt = $pdo->prepare(
+    "SELECT start_time, end_time FROM cms_res_bookings
+     WHERE resource_id = ? AND booking_date = ? AND status IN ('pending', 'confirmed')"
+);
+$existingStmt->execute([$resId, $dateStr]);
+$existingBookings = $existingStmt->fetchAll();
+$predefinedSlots = [];
+if ($slotMode === 'slots') {
+    $slotsStmt = $pdo->prepare(
+        "SELECT * FROM cms_res_slots WHERE resource_id = ? AND day_of_week = ? ORDER BY start_time, id"
+    );
+    $slotsStmt->execute([$resId, $dayOfWeek]);
+    $predefinedSlots = $slotsStmt->fetchAll();
 }
+$options = reservationDayOptions($resource, $dateStr, $dayHours, $predefinedSlots, $existingBookings, new DateTimeImmutable());
+$slots = $options['choices'];
+$endSlots = $options['ends'];
 
 $weekdayLabels = ['Pondělí', 'Úterý', 'Středa', 'Čtvrtek', 'Pátek', 'Sobota', 'Neděle'];
 [$captchaExpr, $captchaId] = captchaGenerate('reservation:' . $resId, $isGuest && !empty($slots));
@@ -436,19 +329,20 @@ renderPublicPage([
         'errors' => $errors,
         'fieldErrors' => $fieldErrors,
         'isGuest' => $isGuest,
-        'existingBookings' => $existingBookings,
+        'availableRanges' => $options['ranges'],
+        'dayStatus' => $options['status'],
         'maxPartySize' => (int)$resource['capacity'] ?: 100,
         'captchaId' => $captchaId,
         'captchaExpr' => $captchaExpr,
         'formData' => [
-            'slot' => $_POST['slot'] ?? '',
-            'start_time' => $_POST['start_time'] ?? '',
-            'end_time' => $_POST['end_time'] ?? '',
-            'guest_name' => $isPostRequest ? trim((string)($_POST['guest_name'] ?? '')) : $contactDefaults['name'],
-            'guest_email' => $isPostRequest ? trim((string)($_POST['guest_email'] ?? '')) : $contactDefaults['email'],
-            'guest_phone' => $isPostRequest ? trim((string)($_POST['guest_phone'] ?? '')) : $contactDefaults['phone'],
-            'party_size' => (int)($_POST['party_size'] ?? 1),
-            'notes' => $_POST['notes'] ?? '',
+            'slot' => $postText('slot'),
+            'start_time' => $postText('start_time'),
+            'end_time' => $postText('end_time'),
+            'guest_name' => $isPostRequest ? $postText('guest_name') : $contactDefaults['name'],
+            'guest_email' => $isPostRequest ? $postText('guest_email') : $contactDefaults['email'],
+            'guest_phone' => $isPostRequest ? $postText('guest_phone') : $contactDefaults['phone'],
+            'party_size' => $isPostRequest ? $postText('party_size') : '1',
+            'notes' => $postText('notes'),
         ],
     ],
     'current_nav' => 'reservations',

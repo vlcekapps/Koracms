@@ -24,6 +24,28 @@ $resource = [
 $hours = ['open_time' => '09:00:00', 'close_time' => '17:00:00', 'is_closed' => 0];
 $slots = [['start_time' => '09:00:00', 'end_time' => '10:00:00', 'max_bookings' => 3]];
 $now = new DateTimeImmutable('2030-01-06 12:00:00');
+$late = reservationDayOptions($resource, '2030-01-06', $hours, $slots, [], $now);
+rcReservationCheck($late['status'] === 'late' && !$late['choices'], 'past start is not bookable');
+$range = array_replace($resource, ['slot_mode' => 'range', 'max_concurrent' => 1]);
+$partial = ['open_time' => '09:15:00', 'close_time' => '11:25:00'];
+$day = reservationDayOptions($range, '2030-01-07', $partial, [], [
+    ['start_time' => '10:00:00', 'end_time' => '10:10:00'],
+], $now);
+rcReservationCheck($day['choices'] === ['09:15', '10:15', '10:45'] && $day['ends'] === ['09:45', '10:45', '11:15']
+    && $day['ranges'] === ['09:15 až 09:45', '10:15 až 11:15'], 'whole interval must fit and be free even if the overlap starts mid-slot');
+foreach (['slots', 'duration', 'range'] as $mode) {
+    $dayResource = array_replace($resource, ['slot_mode' => $mode, 'min_advance_hours' => 24]);
+    $list = reservationDayOptions($dayResource, '2030-01-07', $hours, $slots, [], $now);
+    rcReservationCheck($mode === 'slots' ? $list['status'] === 'late' : $list['choices'][0] === '12:00', 'exact lead time for ' . $mode);
+    $first = reservationDayOptions($dayResource, '2030-01-07', $hours, $slots, [], $now, true);
+    rcReservationCheck($first['status'] === $list['status'], 'calendar agrees with form for ' . $mode);
+}
+$invalidDuration = array_replace($resource, ['slot_mode' => 'duration', 'slot_duration_min' => 0]);
+rcReservationCheck(reservationDayOptions($invalidDuration, '2030-01-07', $hours, [], [], $now)['choices'] === [], 'zero duration never loops');
+$dst = reservationDayOptions($range, '2030-03-31', ['open_time' => '01:00', 'close_time' => '04:00'], [], [], new DateTimeImmutable('2030-03-30 10:00'));
+rcReservationCheck($dst['choices'] === ['01:00', '03:00', '03:30'], 'no normalized starts or ends in the spring DST gap');
+rcReservationCheck(reservationBookingDate("2026-03-03\0") === null, 'malformed date has no exception');
+
 $validate = static function (string $mode, string $start, ?string $end, array $overrides = [], bool $public = true) use ($resource, $hours, $slots, $now): array {
     return reservationValidateBookingTime(
         array_replace($resource, ['slot_mode' => $mode], $overrides),

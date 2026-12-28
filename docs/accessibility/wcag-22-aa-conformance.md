@@ -223,6 +223,8 @@ RC2-167 (2.4.1, 2.4.3, 2.4.7): ve výchozí šabloně, administraci, přihláše
 
 RC2-273: [Odpojení typu události](modules/events.md), 3.3.2, 3.3.4 a 4.1.2. Uložení a opětovné vykreslení prázdné volby pokrývají automatické testy; poslech při změně výběru je v ručním protokolu.
 
+RC2-340 až RC2-351: [Rezervace](modules/reservations.md). Dílčí důkaz pro 1.3.1, 1.4.1, 2.4.3, 2.4.4, 3.3.1 až 3.3.4, 3.3.7 a 4.1.3: čitelné stavy, návaznost výběrů a chyb, ochrana rozvrhu a obnova údajů. Ruční ověření fokusu, zoomu a odečítače zůstává otevřené.
+
 RC2-328 až RC2-339: [Jídelní lístky](modules/food.md). Dílčí důkaz pro 1.3.1, 2.4.4, 3.3.1 až 3.3.4 a 4.1.2: popisy množství, názvy odkazů, termín a oprava výběru, ochrana před přepsáním změněných dat. Ruční kontrola čtečkou a při zvětšení čeká.
 
 RC2-316 až RC2-327: [Recepty](modules/recipes.md). 1.3.1, 2.4.4, 2.4.6, 3.3.1–3.3.4, 4.1.2 a 4.1.3: kontrola struktury, chyb, kontextu ovládání a potvrzení operací. HTTP a izolované testy nejsou důkazem skutečného přednesu.
