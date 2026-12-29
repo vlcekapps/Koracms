@@ -13,6 +13,30 @@ $mediaUploadFileErrorMessage = 'Některé soubory se nepodařilo nahrát. Zkontr
 $mediaReplacementFileErrorMessage = 'Náhradní soubor se nepodařilo nahrát. Vyberte podporovaný soubor do ' . $mediaUploadLimitLabel . ' ve stejné MIME rodině jako původní médium; u veřejného souboru zachovejte stejnou příponu. SVG knihovna nepřijímá.';
 
 /**
+ * @param array<string,mixed> $media
+ * @return array{url:string,thumb:string,notice:string}
+ */
+function mediaAdminAvailability(array $media): array
+{
+    $url = mediaAvailableOriginalPath($media) !== '' ? mediaFileUrl($media) : '';
+    $thumb = '';
+    $notice = '';
+    if ($url === '') {
+        $notice = 'Originál není dostupný nebo je neúplný. Před změnou viditelnosti jej obnovte ze zálohy nebo v detailu zvolte Nahradit soubor.';
+    } elseif (mediaCanPreviewImage($media)) {
+        if (mediaAvailableThumbPath($media) !== '') {
+            $thumb = mediaThumbUrl($media);
+        } else {
+            $notice = 'Náhled není dostupný. Originál lze otevřít. Obnovte odpovídající miniaturu ze zálohy.';
+        }
+    }
+    if (mediaHasPublicCopy($media)) {
+        $notice = trim($notice . ' Pozor: ve veřejném úložišti je soubor nebo náhled tohoto soukromého média. Prověřte jeho přístupnost a zabezpečte veřejnou kopii.');
+    }
+    return ['url' => $url, 'thumb' => $thumb, 'notice' => $notice];
+}
+
+/**
  * @return array<string, string>
  */
 function mediaAdminTypeOptions(): array
@@ -1098,8 +1122,9 @@ adminHeader('Knihovna médií');
             $mediaId = (int)$item['id'];
             $mediaName = mediaOriginalName($item);
             $kind = mediaDisplayKind($item);
-            $previewUrl = $kind === 'image' ? mediaThumbUrl($item) : '';
-            $fileUrl = mediaFileUrl($item);
+            $availability = mediaAdminAvailability($item);
+            $previewUrl = $availability['thumb'];
+            $fileUrl = $availability['url'];
             $isUsed = $usageFlags[$mediaId] ?? false;
             $isPublic = mediaIsPublic($item);
             $isSvg = mediaIsSvgMime((string)$item['mime_type']);
@@ -1113,7 +1138,7 @@ adminHeader('Knihovna médií');
             <input type="hidden" name="media_versions[<?= $mediaId ?>]" value="<?= (int)$item['media_revision'] ?>">
             <div class="media-card__header">
               <label class="media-card__checkbox">
-                <input type="checkbox" name="media_ids[]" value="<?= $mediaId ?>">
+                <input type="checkbox" name="media_ids[]" value="<?= $mediaId ?>"<?php if ($availability['notice'] !== ''): ?> aria-describedby="media-availability-<?= $mediaId ?>"<?php endif; ?>>
                 Vybrat<span class="sr-only"> <?= h($mediaName) ?>, číslo <?= $mediaId ?></span>
               </label>
               <span class="status-badge <?= $isUsed ? 'status-badge--published' : 'status-badge--neutral' ?>"><?= $isUsed ? 'Použité' : 'Nepoužité' ?></span>
@@ -1133,6 +1158,9 @@ adminHeader('Knihovna médií');
             <div class="media-card__body">
               <div>
                 <strong class="media-card__title" id="media-title-<?= $mediaId ?>"><?= h($mediaName) ?></strong>
+                <?php if ($availability['notice'] !== ''): ?>
+                  <p class="field-help" id="media-availability-<?= $mediaId ?>"><strong>Dostupnost:</strong> <?= h($availability['notice']) ?></p>
+                <?php endif; ?>
                 <span class="table-meta"><?= h((string)$item['mime_type']) ?> · <?= h(number_format(((int)$item['file_size']) / 1024, 0, ',', ' ')) ?> KB</span>
                 <span class="table-meta">Nahrál: <?= h((string)$item['uploader_name']) ?></span>
                 <?php if (trim((string)($item['collection_name'] ?? '')) !== ''): ?>
@@ -1157,8 +1185,10 @@ adminHeader('Knihovna médií');
 
               <div class="button-row">
                 <a href="<?= h($editUrl) ?>#media-edit-title" class="btn">Upravit<span class="sr-only"> <?= h($mediaName) ?>, číslo <?= $mediaId ?></span></a>
-                <a href="<?= h($fileUrl) ?>" class="btn" target="_blank" rel="noopener noreferrer">Otevřít<span class="sr-only"> <?= h($mediaName) ?>, číslo <?= $mediaId ?></span><?= newWindowLinkSrOnlySuffix() ?></a>
-                <?php if ($isPublic): ?>
+                <?php if ($fileUrl !== ''): ?>
+                  <a href="<?= h($fileUrl) ?>" class="btn" target="_blank" rel="noopener noreferrer">Otevřít<span class="sr-only"> <?= h($mediaName) ?>, číslo <?= $mediaId ?></span><?= newWindowLinkSrOnlySuffix() ?></a>
+                <?php endif; ?>
+                <?php if ($isPublic && $fileUrl !== ''): ?>
                   <button type="button" class="btn" data-copy="<?= h($fileUrl) ?>" data-label="<?= h($mediaName) ?>"><span data-copy-text>Kopírovat URL</span><span class="sr-only"> <?= h($mediaName) ?>, číslo <?= $mediaId ?></span></button>
                 <?php endif; ?>
               </div>
@@ -1209,8 +1239,12 @@ adminHeader('Knihovna médií');
 <?php endif; ?>
 
 <?php if ($editItem !== null): ?>
+  <?php $editAvailability = mediaAdminAvailability($editItem); ?>
   <section class="media-edit-section" aria-labelledby="media-edit-title">
     <h2 class="media-edit-title" id="media-edit-title" tabindex="-1">Úprava média: <?= h(mediaOriginalName($editItem)) ?></h2>
+    <?php if ($editAvailability['notice'] !== ''): ?>
+      <p class="field-help" id="media-edit-availability"><strong>Dostupnost:</strong> <?= h($editAvailability['notice']) ?></p>
+    <?php endif; ?>
     <p class="field-help">Zde upravíte metadata, viditelnost a případně nahradíte soubor bez změny jeho ID a odkazů.</p>
 
     <div class="media-edit-grid">
@@ -1266,13 +1300,13 @@ adminHeader('Knihovna médií');
             <small id="license-url-help" class="field-help">Volitelné. Povolené jsou jen adresy začínající http:// nebo https://.</small>
 
             <label for="visibility_edit">Viditelnost</label>
-            <select id="visibility_edit" name="visibility"<?= $fieldAttributes('visibility', ['visibility-edit-help']) ?>>
+            <select id="visibility_edit" name="visibility"<?= $fieldAttributes('visibility', $editAvailability['notice'] !== '' ? ['visibility-edit-help', 'media-edit-availability'] : ['visibility-edit-help']) ?>>
               <?php foreach (mediaVisibilityOptions() as $visibilityValue => $visibilityLabel): ?>
                 <option value="<?= h($visibilityValue) ?>"<?= normalizeMediaVisibility((string)($mediaDraft['visibility'] ?? $editItem['visibility'])) === $visibilityValue ? ' selected' : '' ?>><?= h($visibilityLabel) ?></option>
               <?php endforeach; ?>
             </select>
             <?php $fieldError('visibility'); ?>
-            <small id="visibility-edit-help" class="field-help">Soukromé médium není dostupné veřejně a nevkládá se do veřejného content pickeru.</small>
+            <small id="visibility-edit-help" class="field-help">Soukromé médium knihovna nabízí jen oprávněným uživatelům a nezobrazuje ho ve veřejném výběru médií.</small>
             <?php if (!mediaIsPublic($editItem)): ?>
               <label>
                 <input type="checkbox" name="confirm_media_publish" value="1" autocomplete="off"<?= $fieldAttributes('confirm_media_publish') ?>>
@@ -1332,8 +1366,10 @@ adminHeader('Knihovna médií');
             <dd><?= h((string)($editItem['collection_id'] ?? '') !== '' && (int)($editItem['collection_id'] ?? 0) > 0 ? (string)(mediaCollectionById($pdo, (int)$editItem['collection_id'])['name'] ?? 'Neznámá kolekce') : 'Bez kolekce') ?></dd>
             <dt><strong>Stav metadat</strong></dt>
             <dd><?= h(mediaMetadataStatusLabel($editItem)) ?></dd>
-            <dt><strong>URL</strong></dt>
-            <dd class="media-info-list__value--url"><a href="<?= h(mediaFileUrl($editItem)) ?>" target="_blank" rel="noopener noreferrer"><?= h(mediaFileUrl($editItem)) ?><?= newWindowLinkSrOnlySuffix() ?></a></dd>
+            <?php if ($editAvailability['url'] !== ''): ?>
+              <dt><strong>URL</strong></dt>
+              <dd class="media-info-list__value--url"><a href="<?= h($editAvailability['url']) ?>" target="_blank" rel="noopener noreferrer"><?= h($editAvailability['url']) ?><?= newWindowLinkSrOnlySuffix() ?></a></dd>
+            <?php endif; ?>
             <dt><strong>Použití</strong></dt>
             <dd><?= $editUsages === [] ? 'Nepoužité' : 'Použité na ' . count($editUsages) . ' místě/místech' ?></dd>
           </dl>

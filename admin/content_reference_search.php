@@ -255,6 +255,10 @@ function contentReferenceTimestamp(array $row): int
  */
 function contentReferenceResult(array $row): array
 {
+    if (($row['type'] ?? '') === 'gallery_photo') {
+        // The detail page, preview and full image can each have different availability.
+        $row = hydratePublicGalleryPhotoPresentation($row);
+    }
     $title = contentReferenceTitle($row);
     if ($title === '') {
         $title = contentReferenceTypeLabel((string)($row['type'] ?? ''));
@@ -378,7 +382,7 @@ function contentReferenceThumbnailUrl(array $row): string
         return (string)(hydrateGalleryAlbumPresentation($row)['cover_url'] ?? '');
     }
     if ($type === 'gallery_photo') {
-        return (string)(hydrateGalleryPhotoPresentation($row)['thumb_url'] ?? '');
+        return (string)($row['thumb_url'] ?? '');
     }
     if ($type === 'podcast_show') {
         return podcastCoverUrl($row);
@@ -388,14 +392,13 @@ function contentReferenceThumbnailUrl(array $row): string
     }
     if ($type === 'recipe') {
         $media = [
+            'id' => $row['media_id'] ?? 0,
             'filename' => $row['media_filename'] ?? '',
-            'folder' => $row['media_folder'] ?? 'media',
-            'original_name' => $row['media_original_name'] ?? '',
-            'alt_text' => $row['media_alt_text'] ?? '',
+            'file_size' => $row['media_file_size'] ?? 0,
             'mime_type' => $row['media_mime_type'] ?? '',
             'visibility' => $row['media_visibility'] ?? '',
         ];
-        return mediaIsPublic($media) && mediaCanPreviewImage($media) ? mediaThumbUrl($media) : '';
+        return mediaIsPublic($media) && mediaAvailableThumbPath($media) !== '' ? mediaThumbUrl($media) : '';
     }
     if ($type === 'place') {
         return placeImageUrl($row);
@@ -404,7 +407,7 @@ function contentReferenceThumbnailUrl(array $row): string
         return boardImageUrl($row);
     }
     if (str_starts_with($type, 'media_') && mediaReferenceKind($row) === 'media_image') {
-        return mediaThumbUrl($row);
+        return mediaIsPublic($row) && mediaAvailableThumbPath($row) !== '' ? mediaThumbUrl($row) : '';
     }
 
     return '';
@@ -611,8 +614,7 @@ function contentReferenceMediaLibraryAction(array $row): ?array
  */
 function contentReferenceGalleryPhotoImageAction(array $row): ?array
 {
-    $photo = hydrateGalleryPhotoPresentation($row);
-    $imageUrl = trim((string)($photo['image_url'] ?? ''));
+    $imageUrl = trim((string)($row['image_url'] ?? ''));
     if ($imageUrl === '') {
         return null;
     }
@@ -996,8 +998,7 @@ if (($requestedType === 'all' || $requestedType === 'recipe') && isModuleEnabled
     try {
         $stmt = $pdo->prepare(
             "SELECT r.id, r.title, r.slug, r.summary, r.created_at,
-                    m.filename AS media_filename, m.folder AS media_folder,
-                    m.original_name AS media_original_name, m.alt_text AS media_alt_text,
+                    m.id AS media_id, m.filename AS media_filename, m.file_size AS media_file_size,
                     m.mime_type AS media_mime_type, m.visibility AS media_visibility,
                     'recipe' AS type
              FROM cms_recipes r
@@ -1052,6 +1053,9 @@ if ($requestedType === 'all' || $requestedType === 'media') {
         );
         $stmt->execute([$like, $like, $like, $like, $like, $like, $like, $like]);
         foreach ($stmt->fetchAll() as $row) {
+            if (mediaAvailableOriginalPath($row) === '') {
+                continue;
+            }
             $row['title'] = trim((string)($row['original_name'] ?? ''));
             $row['type'] = mediaReferenceKind($row);
             $results[] = contentReferenceSearchResult($row);

@@ -168,7 +168,7 @@ function galleryPhotoNavigation(PDO $pdo, array $photo, string $search): array
             continue;
         }
         $number = $offset + $index + 1;
-        $other = hydrateGalleryPhotoPresentation($other);
+        $other = hydratePublicGalleryPhotoPresentation($other);
         $other['public_path'] = galleryPhotoPublicPath($other, galleryPhotoListingQuery($search, $number));
         if ($number === $position - 1) {
             $previous = $other;
@@ -245,6 +245,38 @@ function galleryPhotoStoredPath(string $filename, string $size = 'full', ?string
     }
 
     return $resolved;
+}
+
+// Pouze pro čtení ověřené cesty. I poškozený soubor musí jít při úklidu odstranit.
+function galleryUsableImagePath(string $storedPath): string
+{
+    if ($storedPath === '') {
+        return '';
+    }
+
+    $info = @getimagesize($storedPath);
+    if (!$info || $info[0] <= 0 || $info[1] <= 0
+        || !in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_GIF, IMAGETYPE_WEBP], true)) {
+        return '';
+    }
+
+    return $storedPath;
+}
+
+/**
+ * @param array<string,mixed> $photo
+ * @return array<string,mixed>
+ */
+function hydratePublicGalleryPhotoPresentation(array $photo): array
+{
+    $filename = (string)($photo['filename'] ?? '');
+    $full = galleryUsableImagePath(galleryPhotoStoredPath($filename)) !== '';
+    // Endpoint miniatury umí použít originál. Opačně by náhled vydával za originál.
+    $preview = $full || galleryUsableImagePath(galleryPhotoStoredPath($filename, 'thumb')) !== '';
+    $photo['image_url'] = $full ? galleryPhotoMediaPath($photo) : '';
+    $photo['thumb_url'] = $preview ? galleryPhotoMediaPath($photo, 'thumb') : '';
+
+    return hydrateGalleryPhotoPresentation($photo);
 }
 
 function galleryArchiveSegment(string $name): string
@@ -378,61 +410,81 @@ function gallery_breadcrumb(int $albumId): array
 
 /**
  * Vrátí URL náhledové miniatury alba.
- * Priorita: cover_photo_id → první fotka v albu → první podalbum (rekurze max. 4×).
+ * Při výpadku úložiště neprocházet kvůli jedné obálce celý strom.
  */
 function gallery_cover_url(int $albumId, int $depth = 0): string
 {
-    if ($depth > 4) {
+    $remaining = 2 * GALLERY_ALBUM_PAGE_SIZE;
+    return galleryFindCoverUrl($albumId, $depth, $remaining);
+}
+
+/** @param array<string,mixed> $photo */
+function galleryAvailableCoverUrl(array $photo): string
+{
+    $filename = (string)$photo['filename'];
+    if (galleryUsableImagePath(galleryPhotoStoredPath($filename, 'thumb')) !== ''
+        || galleryUsableImagePath(galleryPhotoStoredPath($filename)) !== '') {
+        return galleryPhotoMediaPath($photo, 'thumb');
+    }
+
+    return '';
+}
+
+function galleryFindCoverUrl(int $albumId, int $depth, int &$remaining): string
+{
+    if ($depth > 4 || $remaining <= 0) {
         return '';
     }
-    $pdo  = db_connect();
+    --$remaining;
+    $pdo = db_connect();
 
     $stmt = $pdo->prepare("SELECT cover_photo_id FROM cms_gallery_albums WHERE id = ? AND " . galleryAlbumPublicVisibilitySql());
     $stmt->execute([$albumId]);
     $album = $stmt->fetch();
-    if (!$album) {
+    if (!$album || $remaining <= 0) {
         return '';
     }
-    if ($album['cover_photo_id']) {
-        $s = $pdo->prepare(
-            "SELECT id
-             FROM cms_gallery_photos
-             WHERE id = ? AND album_id = ?
-               AND " . galleryPhotoPublicVisibilitySql()
-        );
-        $s->execute([$album['cover_photo_id'], $albumId]);
-        $p = $s->fetch();
-        if ($p) {
-            return galleryPhotoMediaPath($p, 'thumb');
+
+    $photoSql = 'SELECT id, filename FROM cms_gallery_photos WHERE album_id = ? AND ' . galleryPhotoPublicVisibilitySql();
+    $coverId = (int)$album['cover_photo_id'];
+    if ($coverId > 0) {
+        --$remaining;
+        $stmt = $pdo->prepare($photoSql . ' AND id = ?');
+        $stmt->execute([$albumId, $coverId]);
+        $photo = $stmt->fetch();
+        $cover = $photo ? galleryAvailableCoverUrl($photo) : '';
+        if ($cover !== '' || $remaining <= 0) {
+            return $cover;
         }
     }
 
-    $stmt = $pdo->prepare(
-        "SELECT id
-         FROM cms_gallery_photos
-         WHERE album_id = ?
-           AND " . galleryPhotoPublicVisibilitySql() . "
-         ORDER BY sort_order, id
-         LIMIT 1"
-    );
-    $stmt->execute([$albumId]);
-    $photo = $stmt->fetch();
-    if ($photo) {
-        return galleryPhotoMediaPath($photo, 'thumb');
+    $stmt = $pdo->prepare($photoSql . " AND id <> ? ORDER BY sort_order, id LIMIT {$remaining}");
+    $stmt->execute([$albumId, $coverId]);
+    while ($photo = $stmt->fetch()) {
+        --$remaining;
+        $cover = galleryAvailableCoverUrl($photo);
+        if ($cover !== '') {
+            return $cover;
+        }
     }
 
+    if ($depth >= 4 || $remaining <= 0) {
+        return '';
+    }
     $stmt = $pdo->prepare(
         "SELECT id
          FROM cms_gallery_albums
          WHERE parent_id = ?
            AND " . galleryAlbumPublicVisibilitySql() . "
-         ORDER BY name
-         LIMIT 1"
+         ORDER BY name, id
+         LIMIT {$remaining}"
     );
     $stmt->execute([$albumId]);
-    $sub = $stmt->fetch();
-    if ($sub) {
-        return gallery_cover_url((int)$sub['id'], $depth + 1);
+    foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $childId) {
+        $cover = galleryFindCoverUrl((int)$childId, $depth + 1, $remaining);
+        if ($cover !== '' || $remaining <= 0) {
+            return $cover;
+        }
     }
 
     return '';

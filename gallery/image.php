@@ -5,14 +5,14 @@ checkMaintenanceMode();
 $isHeadRequest = requireReadOnlyHttpMethod();
 
 if (!isModuleEnabled('gallery')) {
-    sendFileDownloadNotFound();
+    sendFileDownloadNotFound('Soubor nebyl nalezen.', $isHeadRequest);
 }
 
 $photoId = inputInt('get', 'id');
 $size = ($_GET['size'] ?? '') === 'thumb' ? 'thumb' : 'full';
 
 if ($photoId === null) {
-    sendFileDownloadNotFound();
+    sendFileDownloadNotFound('Soubor nebyl nalezen.', $isHeadRequest);
 }
 
 $pdo = db_connect();
@@ -28,23 +28,23 @@ $stmt->execute([$photoId]);
 $photo = $stmt->fetch() ?: null;
 
 if ($photo === null) {
-    sendFileDownloadNotFound();
+    sendFileDownloadNotFound('Soubor nebyl nalezen.', $isHeadRequest);
 }
 
 $isPublic = (bool)$photo['locally_visible']
     && galleryHasPublicAncestors($pdo, $photo['parent_id'] === null ? null : (int)$photo['parent_id']);
 
 if (!$isPublic && !currentUserHasCapability('content_manage_shared')) {
-    sendFileDownloadNotFound();
+    sendFileDownloadNotFound('Soubor nebyl nalezen.', $isHeadRequest);
 }
 
-$filePath = galleryPhotoStoredPath((string)$photo['filename'], $size);
+$filePath = galleryUsableImagePath(galleryPhotoStoredPath((string)$photo['filename'], $size));
 if ($filePath === '' && $size === 'thumb') {
-    $filePath = galleryPhotoStoredPath((string)$photo['filename']);
+    $filePath = galleryUsableImagePath(galleryPhotoStoredPath((string)$photo['filename']));
 }
 
 if ($filePath === '') {
-    sendFileDownloadNotFound();
+    sendFileDownloadNotFound('Soubor nebyl nalezen.', $isHeadRequest);
 }
 
 // Před použitím uložené kopie znovu ověřit i viditelnost nadřazených alb.

@@ -1,5 +1,11 @@
 # Instalace a aktualizace Kora CMS
 
+## Potvrzení zálohy (RC2-472)
+
+WCAG 1.3.1, 2.4.6, 3.3.1 až 3.3.4, 4.1.2: před zápisem jsou čitelné obě verze, důsledky a instrukce. Nové potvrzení zálohy je povinné, není součástí konceptu a při chybě se znovu nezaškrtne. Souhrn odkazuje na označenou volbu, nápověda i chyba mají existující cíle. Zastaralé potvrzení se odmítne. Jednotlivé změny schématu nejsou automaticky vratné.
+
+Důkazy: `build/rc_migration_selftest.php`, `build/rc_restore_mysql_selftest.php --isolated`, `migrate_confirm` a `migrate_login_redirect_http`. Ručně ověřte čtení verze, varování a potvrzení. Opakování po chybě zkoušejte jen na oddělené kopii.
+
 Dílčí příloha WCAG 2.2 A/AA k RC2-432 až RC2-434. Rozsah: webový instalátor, potvrzení superadministrátorem, výsledek migrace a související přenos souborů. Obnova z externího databázového klienta ani přístupnost hostingu nejsou hodnoceny.
 
 - **1.3.1, 2.4.4, 2.4.6, 3.3.1 až 3.3.3, 4.1.2:** skupiny polí mají legendy. Popisy profilů, omezení hesla a zprávy o chybě jsou propojené s poli. Odkaz ze souhrnu vede k příslušnému poli nebo k první doporučené volbě profilu. Správce zkontroluje zachované údaje a obě hesla zadá znovu.

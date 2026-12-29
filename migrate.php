@@ -9,48 +9,125 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/lib/migration.php';
 
 $isCli = PHP_SAPI === 'cli';
-
+$runMigration = $isCli;
 if (!$isCli) {
     sendAdminNoStoreHeaders();
     requireSuperAdmin();
-    requireHttpMethods(['GET', 'HEAD', 'POST']);
+    $runMigration = requireHttpMethods(['GET', 'HEAD', 'POST']) === 'POST';
+    if ($runMigration) {
+        verifyCsrf();
+    }
+}
 
-    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-        ?>
+$pdo = db_connect();
+$migrationTargetVersion = KORA_VERSION;
+$state = null;
+$problem = '';
+$problemStatus = 409;
+$missingConfirmation = false;
+try {
+    if ($runMigration && !migrationAcquireLock($pdo)) {
+        $problem = 'Migraci nyní nelze zamknout. Ověřte, zda už neběží v jiné kartě nebo přes příkazovou řádku.';
+    } else {
+        $state = migrationReadState($pdo);
+    }
+} catch (Throwable) {
+    $problemStatus = 503;
+    $problem = 'Stav migrace nelze ověřit. Zkontrolujte připojení, oprávnění a dostupnost databázového zámku.';
+}
+$assessment = migrationAssessment($migrationTargetVersion, $state);
+if ($problem === '' && !$assessment['can_run']) {
+    $problem = $assessment['message'];
+}
+if ($problem === '' && !$isCli && $runMigration && $state !== null) {
+    $reviewStatus = migrationReviewStatus($migrationTargetVersion, $state, $_POST);
+    if ($reviewStatus === 409) {
+        $problem = 'Stav migrace se změnil nebo potvrzení chybí. Znovu zkontrolujte verze a zálohu.';
+    } elseif ($reviewStatus !== 200) {
+        $missingConfirmation = true;
+        $problemStatus = 422;
+        $problem = 'Potvrďte, že máte ověřenou zálohu databáze i souborů.';
+    }
+}
+
+$migrationAttemptId = null;
+if ($runMigration && $problem === '') {
+    // Keep this marker across implicit DDL commits and interrupted reruns.
+    try {
+        $migrationAttemptId = bin2hex(random_bytes(16));
+        saveSetting('migration_attempt', 'started:' . $migrationTargetVersion . ':' . $migrationAttemptId);
+    } catch (Throwable) {
+        $problemStatus = 503;
+        $problem = 'Začátek migrace nelze zaznamenat. Ověřte oprávnění k zápisu do databáze a volné místo na hostingu.';
+    }
+}
+if (!$runMigration || $problem !== '' || $migrationAttemptId === null) {
+    if ($isCli) {
+        fwrite(STDERR, 'Migrace nebyla spuštěna. ' . $problem . PHP_EOL);
+        exit(1);
+    }
+    if ($problem !== '') {
+        http_response_code($problemStatus);
+    }
+    ?>
 <!DOCTYPE html>
 <html lang="cs">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Potvrzení migrace databáze</title>
+  <title><?= $problem === '' ? 'Potvrzení migrace databáze' : 'Migrace nebyla spuštěna' ?> | Kora CMS</title>
 <?= standaloneStylesheetTag() ?>
 </head>
 <body class="standalone-page standalone-page--migrate">
 <a href="#obsah" class="skip-link">Přeskočit na obsah</a>
 <main id="obsah" tabindex="-1">
   <h1>Migrace databáze</h1>
+  <?php if ($problem !== ''): ?>
+    <p class="standalone-error" role="alert"><strong>Migrace nebyla spuštěna.</strong>
+      <?php if ($missingConfirmation): ?>
+        <a href="#confirm_migration_backup" id="migrate-confirm-error"><?= h($problem) ?></a>
+      <?php else: ?>
+        <?= h($problem) ?>
+      <?php endif; ?>
+    </p>
+  <?php endif; ?>
+  <?php if ($state !== null): ?>
+    <dl>
+      <dt>Verze souborů</dt>
+      <dd><?= h(koraReleaseParts($migrationTargetVersion) !== null ? $migrationTargetVersion : 'Nelze ověřit') ?></dd>
+      <dt>Poslední dokončená verze databáze</dt>
+      <dd><?= h(koraReleaseParts($state['version']) !== null ? $state['version'] : 'Neznámá') ?></dd>
+    </dl>
+  <?php endif; ?>
+  <?php if ($state !== null && $assessment['can_run'] && $problemStatus !== 503): ?>
+  <p><?= h($assessment['message']) ?></p>
   <p class="migrate-warning"><strong>Tato akce upraví databázové schéma a výchozí nastavení.</strong> Spouštějte ji jen po aktualizaci systému a pouze jako superadmin.</p>
   <p>Odstraní také technické záznamy náhledových tokenů z historie stránek. Obsah revizí ani odkazy na náhled se nezmění.</p>
-  <p id="migrate-help">Nejdříve ověřte, že máte zálohu databáze i souborů. Během migrace neprovádějte další změny. Jednotlivé kroky nelze automaticky vrátit.</p>
-  <form method="post" class="migrate-form">
+  <p id="migrate-help">Nejdříve ověřte, že máte zálohu databáze, souborů i soukromého úložiště. Pozastavte cron a další zápisy. Jednotlivé kroky nelze automaticky vrátit.</p>
+  <form method="post" class="migrate-form" autocomplete="off">
     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
+    <input type="hidden" name="migration_review" value="<?= h(migrationReview($migrationTargetVersion, $state)) ?>">
     <fieldset>
       <legend>Aktualizace databáze na <?= h(KORA_VERSION) ?></legend>
+      <label for="confirm_migration_backup">
+        <input type="checkbox" id="confirm_migration_backup" name="confirm_migration_backup" value="1" required
+               <?= $missingConfirmation ? 'aria-invalid="true" aria-describedby="migrate-help migrate-confirm-error"' : 'aria-describedby="migrate-help"' ?>>
+        Mám ověřenou zálohu databáze i souborů.
+      </label>
       <button type="submit" aria-describedby="migrate-help">Spustit migraci</button>
     </fieldset>
   </form>
-  <p><a href="<?= BASE_URL ?>/admin/index.php">Zpět do administrace</a></p>
+  <?php else: ?>
+    <p><a href="<?= h(BASE_URL) ?>/migrate.php">Znovu ověřit stav migrace</a></p>
+  <?php endif; ?>
+  <p><a href="<?= h(BASE_URL) ?>/admin/index.php">Zpět do administrace</a></p>
 </main>
 </body>
 </html>
-        <?php
-        exit;
-    }
-
-    verifyCsrf();
+    <?php
+    exit;
 }
 
-$pdo = db_connect();
 $log = [];
 $migrationErrors = [];
 // Driver messages can contain actual row values. Report the step and stable codes instead.
@@ -62,15 +139,7 @@ $migrationErrorCode = static function (Throwable $e): string {
 };
 
 // Even a database at the target version must pass all consistency checks.
-$migrationTargetVersion = KORA_VERSION;
-$migrationCurrentVersion = '';
-try {
-    $vStmt = $pdo->query("SELECT value FROM cms_settings WHERE `key` = 'migration_version'");
-    $vRow  = $vStmt ? $vStmt->fetch() : false;
-    $migrationCurrentVersion = $vRow ? (string)$vRow['value'] : '';
-} catch (\PDOException $e) {
-    // Tabulka cms_settings ještě neexistuje – první spuštění
-}
+$migrationCurrentVersion = $state['version'] ?? '';
 $rerunForConsistency = $migrationCurrentVersion === $migrationTargetVersion;
 $log[] = '· Aktuální verze migrace: ' . h($migrationCurrentVersion ?: '(žádná)') . ' → cíl: ' . h($migrationTargetVersion);
 if ($rerunForConsistency) {
@@ -4357,9 +4426,15 @@ foreach ($foodModuleIndexes as $tableName => $indexes) {
 // ── Uložení verze migrace ───────────────────────────────────────────────────
 if ($migrationErrors === []) {
     try {
+        $pdo->beginTransaction();
         saveSetting('migration_version', $migrationTargetVersion);
+        saveSetting('migration_attempt', 'done:' . $migrationTargetVersion . ':' . $migrationAttemptId);
+        $pdo->commit();
         $log[] = '✓ Verze migrace nastavena na ' . h($migrationTargetVersion);
     } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         $migrationErrors[] = 'Uložení verze migrace: ' . $migrationErrorCode($e);
     }
 }

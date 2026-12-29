@@ -284,7 +284,13 @@ function mediaCanPreviewPdf(array $media): bool
  */
 function mediaStoredFilename(array $media): string
 {
-    return basename(trim((string)($media['filename'] ?? '')));
+    $name = $media['filename'] ?? '';
+    if (!is_string($name) || strlen($name) > 255 || trim($name, " .\t\r\n") !== $name
+        || preg_match('/[\x00-\x1f\x7f<>:"\/\\\\|?*]/', $name)
+        || preg_match('/\A(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|\z)/i', $name)) {
+        return '';
+    }
+    return $name;
 }
 
 /**
@@ -322,24 +328,18 @@ function mediaPrivateThumbDirectoryPath(): string
 
 function mediaEnsureDirectories(string $visibility): bool
 {
-    if (!koraEnsureDirectory(mediaPublicDirectoryPath())) {
-        return false;
-    }
-
-    if (!koraEnsureDirectory(mediaPublicThumbDirectoryPath())) {
-        return false;
-    }
-
     if (normalizeMediaVisibility($visibility) === 'private') {
-        if (!koraEnsureDirectory(mediaPrivateDirectoryPath())) {
-            return false;
-        }
-        if (!koraEnsureDirectory(mediaPrivateThumbDirectoryPath())) {
-            return false;
-        }
+        $files = mediaPrivateDirectoryPath();
+        $thumbs = mediaPrivateThumbDirectoryPath();
+        return !is_link(dirname($files)) && !is_link($files) && !is_link($thumbs)
+            && koraEnsureDirectory($files) && koraDirectoryOutsideWebRoot($files)
+            && koraEnsureDirectory($thumbs) && koraDirectoryOutsideWebRoot($thumbs);
     }
 
-    return true;
+    $files = mediaPublicDirectoryPath();
+    $thumbs = mediaPublicThumbDirectoryPath();
+    return !is_link(dirname($files)) && !is_link($files) && !is_link($thumbs)
+        && koraEnsureDirectory($files) && koraEnsureDirectory($thumbs);
 }
 
 /**
@@ -348,7 +348,7 @@ function mediaEnsureDirectories(string $visibility): bool
 function mediaOriginalPath(array $media, ?string $visibilityOverride = null, ?string $filenameOverride = null): string
 {
     $visibility = normalizeMediaVisibility($visibilityOverride ?? (string)($media['visibility'] ?? 'public'));
-    $filename = basename($filenameOverride ?? mediaStoredFilename($media));
+    $filename = mediaStoredFilename($filenameOverride === null ? $media : ['filename' => $filenameOverride]);
     if ($filename === '') {
         return '';
     }
@@ -367,13 +367,104 @@ function mediaThumbPath(array $media, ?string $visibilityOverride = null, ?strin
     }
 
     $visibility = normalizeMediaVisibility($visibilityOverride ?? (string)($media['visibility'] ?? 'public'));
-    $filename = basename($filenameOverride ?? mediaStoredFilename($media));
+    $filename = mediaStoredFilename($filenameOverride === null ? $media : ['filename' => $filenameOverride]);
     if ($filename === '') {
         return '';
     }
 
     $directory = $visibility === 'private' ? mediaPrivateThumbDirectoryPath() : mediaPublicThumbDirectoryPath();
     return $directory . DIRECTORY_SEPARATOR . $filename;
+}
+
+/** Only inspect the storage selected by the record, never the other copy. */
+function mediaReadablePath(string $path, bool $public): bool
+{
+    if ($path === '') {
+        return false;
+    }
+    clearstatcache(true, $path);
+    $directory = dirname($path);
+    if (@is_link($directory) || @is_link(dirname($directory)) || @is_link($path)
+        || ($public ? @is_link(dirname(mediaPublicDirectoryPath())) : !koraDirectoryOutsideWebRoot($directory))) {
+        return false;
+    }
+    $resolved = @realpath($path);
+    return $resolved !== false && dirname($resolved) === @realpath($directory)
+        && @is_file($resolved) && @is_readable($resolved);
+}
+
+/** @param array<string,mixed> $media */
+function mediaAvailableOriginalPath(array $media): string
+{
+    if (!in_array($media['visibility'] ?? null, ['public', 'private'], true)) {
+        return '';
+    }
+    $size = $media['file_size'] ?? 0;
+    if (!is_int($size) && !(is_string($size) && ctype_digit($size))) {
+        return '';
+    }
+    $path = mediaOriginalPath($media);
+    if ((int)$size < 0 || !mediaReadablePath($path, mediaIsPublic($media))
+        || downloadUsableFileSize($path, (int)$size) <= 0) {
+        return '';
+    }
+    if (mediaCanPreviewImage($media) && !mediaMatchesImageType($path, $media['mime_type'])) {
+        return '';
+    }
+    return $path;
+}
+
+/** @param array<string,mixed> $media */
+function mediaPublicImageAvailable(array $media): bool
+{
+    return (int)($media['id'] ?? 0) > 0 && ($media['visibility'] ?? '') === 'public'
+        && mediaCanPreviewImage($media) && mediaAvailableOriginalPath($media) !== '';
+}
+
+function mediaMatchesImageType(string $path, string $mimeType): bool
+{
+    $info = @getimagesize($path);
+    return $info !== false && $info['mime'] === $mimeType && $info[0] > 0 && $info[1] > 0;
+}
+
+/** @param array<string,mixed> $media */
+function mediaAvailableThumbPath(array $media): string
+{
+    if (!mediaCanPreviewImage($media) || mediaAvailableOriginalPath($media) === '') {
+        return '';
+    }
+    $path = mediaThumbPath($media);
+    if (!mediaReadablePath($path, mediaIsPublic($media))) {
+        return '';
+    }
+    $size = downloadUsableFileSize($path, 0);
+    if ($size < 12 || !mediaMatchesImageType($path, $media['mime_type'])) {
+        return '';
+    }
+
+    // GD thumbnails have no stored length. Their header alone survives a partial restore.
+    $complete = match ($media['mime_type']) {
+        'image/png' => @file_get_contents($path, false, null, -8) === "IEND\xaeB\x60\x82",
+        'image/jpeg' => @file_get_contents($path, false, null, -2) === "\xff\xd9",
+        'image/gif' => @file_get_contents($path, false, null, -1) === ';',
+        'image/webp' => @file_get_contents($path, false, null, 4, 4) === pack('V', $size - 8),
+        default => false,
+    };
+    return $complete ? $path : '';
+}
+
+/** @param array<string,mixed> $media */
+function mediaHasPublicCopy(array $media): bool
+{
+    if (($media['visibility'] ?? '') !== 'private') {
+        return false;
+    }
+    foreach (mediaPhysicalPaths($media, 'public') as $path) {
+        if (@is_link($path) || @is_file($path)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 function mediaWebpPath(string $path): string
@@ -480,6 +571,9 @@ function mediaDeleteDerivedFiles(array $media, ?string $visibilityOverride = nul
 function mediaPhysicalPaths(array $media, ?string $visibilityOverride = null, ?string $filenameOverride = null): array
 {
     $original = mediaOriginalPath($media, $visibilityOverride, $filenameOverride);
+    if ($original === '') {
+        return [];
+    }
     $paths = [$original];
     if (mediaCanPreviewImage($media)) {
         $thumb = mediaThumbPath($media, $visibilityOverride, $filenameOverride);
@@ -597,8 +691,9 @@ function mediaApplyFileChanges(array $replacements, array $removals = [], ?calla
  */
 function mediaPrepareFileSet(array $media, string $sourcePath): ?array
 {
-    $directory = mediaWorkDirectory();
+    $directory = '';
     try {
+        $directory = mediaWorkDirectory();
         $extension = mediaSanitizeExtension(mediaStoredFilename($media), (string)$media['mime_type']);
         $original = $directory . DIRECTORY_SEPARATOR . 'original.' . $extension;
         if (!mediaCopyFile($sourcePath, $original)) {
@@ -622,7 +717,9 @@ function mediaPrepareFileSet(array $media, string $sourcePath): ?array
         }
         return ['directory' => $directory, 'files' => $files];
     } catch (Throwable $e) {
-        mediaRemoveWorkDirectory($directory);
+        if ($directory !== '') {
+            mediaRemoveWorkDirectory($directory);
+        }
         koraLog('warning', 'media preparation failed', ['exception' => $e]);
         return null;
     }
@@ -645,8 +742,8 @@ function mediaRebuildDerivedFiles(array $media): bool
     if (!mediaCanPreviewImage($media)) {
         return true;
     }
-    $originalPath = mediaOriginalPath($media);
-    if ($originalPath === '' || !is_file($originalPath)) {
+    $originalPath = mediaAvailableOriginalPath($media);
+    if ($originalPath === '' || is_link(dirname(mediaThumbPath($media)))) {
         return false;
     }
     $prepared = mediaPrepareFileSet($media, $originalPath);
@@ -810,19 +907,18 @@ function mediaSwitchVisibility(array $media, string $newVisibility, ?callable $p
         return ['ok' => mediaApplyFileChanges([], [], $persist)];
     }
 
+    $sourcePath = mediaAvailableOriginalPath($media);
+    if ($sourcePath === '') {
+        return [
+            'ok' => false,
+            'error' => 'Originál není dostupný nebo je neúplný. Před změnou viditelnosti jej obnovte ze zálohy nebo nahraďte.',
+        ];
+    }
+
     if (!mediaEnsureDirectories($newVisibility)) {
         return [
             'ok' => false,
             'error' => 'Adresáře pro cílovou viditelnost se nepodařilo připravit.',
-        ];
-    }
-
-    $sourcePath = mediaOriginalPath($media, $currentVisibility);
-    $targetPath = mediaOriginalPath($media, $newVisibility);
-    if ($sourcePath === '' || $targetPath === '' || !is_file($sourcePath)) {
-        return [
-            'ok' => false,
-            'error' => 'Původní soubor knihovny médií chybí, takže ho nelze přesunout.',
         ];
     }
 

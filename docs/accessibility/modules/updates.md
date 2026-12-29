@@ -1,5 +1,9 @@
 # Kontrola aktualizací v administraci
 
+## Shoda s migrací (RC2-473)
+
+Nabídka nové verze a stav databáze jsou odlišná sdělení. Stejné porovnání verzí rozlišuje číslované kandidáty a stabilní vydání. Chybějící VERSION není údaj o dostupné aktualizaci. WCAG 1.3.1 a 3.3.2: ověřit čtení verze souborů a databáze v pojmenovaném bloku. Důkazy: `build/rc_admin_updates_selftest.php` a `build/rc_migration_selftest.php`.
+
 Dílčí příloha ACR pro informační panel přehledu a `lib/admin_updates.php`. Popisuje podmínky zapojení do `admin/index.php`, nikoli ověření celé administrace.
 
 ## Dopad na přístupnost

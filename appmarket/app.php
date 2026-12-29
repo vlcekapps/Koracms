@@ -34,7 +34,7 @@ $releases = array_map(
 $preferredReleases = appmarketPreferredPublicReleasesByPlatform($pdo, (int)$app['id']);
 
 $screenshotStmt = $pdo->prepare(
-    "SELECT s.*, m.filename, m.original_name, m.mime_type, m.visibility,
+    "SELECT s.*, m.filename, m.original_name, m.mime_type, m.visibility, m.file_size,
             COALESCE(NULLIF(s.alt_text, ''), m.alt_text) AS resolved_alt_text
      FROM cms_appmarket_screenshots s
      INNER JOIN cms_media m ON m.id = s.media_id
@@ -50,10 +50,14 @@ foreach ($screenshotStmt->fetchAll() as $screenshot) {
     $media = [
         'id' => (int)$screenshot['media_id'],
         'filename' => (string)$screenshot['filename'],
+        'file_size' => $screenshot['file_size'],
         'original_name' => (string)$screenshot['original_name'],
         'mime_type' => (string)$screenshot['mime_type'],
         'visibility' => (string)$screenshot['visibility'],
     ];
+    if (!mediaPublicImageAvailable($media)) {
+        continue;
+    }
     $screenshot['url'] = mediaFileUrl($media);
     $screenshot['alt'] = trim((string)$screenshot['resolved_alt_text']);
     if ($screenshot['alt'] === '') {

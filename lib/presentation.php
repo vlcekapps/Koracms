@@ -4874,6 +4874,7 @@ function hydrateFoodItemPresentation(array $item): array
         $media = [
             'id' => $item['media_id'],
             'filename' => (string)$item['media_filename'],
+            'file_size' => $item['media_file_size'] ?? 0,
             'original_name' => (string)($item['media_original_name'] ?? ''),
             'mime_type' => (string)$item['media_mime_type'],
             'visibility' => (string)($item['media_visibility'] ?? 'private'),
@@ -4884,18 +4885,15 @@ function hydrateFoodItemPresentation(array $item): array
     }
 
     if (is_array($media)
-        && function_exists('mediaIsPublic')
-        && function_exists('mediaCanPreviewImage')
-        && function_exists('mediaFileUrl')
-        && mediaIsPublic($media)
-        && mediaCanPreviewImage($media)
+        && function_exists('mediaPublicImageAvailable')
+        && mediaPublicImageAvailable($media)
     ) {
         $fallbackAlt = trim((string)($media['alt_text'] ?? ''));
         if ($fallbackAlt === '') {
             $fallbackAlt = trim((string)($item['title'] ?? ''));
         }
         $item['image_url'] = mediaFileUrl($media);
-        $item['image_thumb_url'] = function_exists('mediaThumbUrl') ? mediaThumbUrl($media) : $item['image_url'];
+        $item['image_thumb_url'] = mediaAvailableThumbPath($media) !== '' ? mediaThumbUrl($media) : $item['image_url'];
         $item['image_alt'] = $item['image_alt_text'] !== '' ? $item['image_alt_text'] : $fallbackAlt;
     }
 
@@ -4928,7 +4926,7 @@ function foodLoadCardSections(PDO $pdo, int $cardId, bool $forUpdate = false): a
                 fi.price_note, fi.portion_label, fi.energy_kj, fi.energy_kcal, fi.protein_g, fi.carbs_g, fi.fat_g, fi.salt_g,
                 fi.media_id, fi.image_alt_text, fi.allergens, fi.dietary_flags, fi.is_available, fi.sort_order,
                 m.filename AS media_filename, m.original_name AS media_original_name, m.mime_type AS media_mime_type,
-                m.visibility AS media_visibility, m.alt_text AS media_alt_text
+                m.visibility AS media_visibility, m.alt_text AS media_alt_text, m.file_size AS media_file_size
          FROM cms_food_items fi
          LEFT JOIN cms_media m ON m.id = fi.media_id
          WHERE fi.card_id = ?

@@ -527,8 +527,17 @@ if ($showOperationalOverview && $canManageSettings) {
 }
 
 $latestVersion = null;
+$migrationAssessment = null;
+$migrationState = null;
 if (isSuperAdmin()) {
     require_once dirname(__DIR__) . '/lib/admin_updates.php';
+    require_once dirname(__DIR__) . '/lib/migration.php';
+    try {
+        $migrationState = migrationReadState($pdo);
+    } catch (Throwable $exception) {
+        adminDashboardLogSectionError('migration', $exception);
+    }
+    $migrationAssessment = migrationAssessment(KORA_VERSION, $migrationState);
     $latestVersion = adminAvailableUpdate();
 }
 
@@ -545,12 +554,40 @@ if (!empty($_SESSION['blog_team_access_ended'])) {
 </p>
 
 <?php if ($showOperationalOverview && $canManageSettings):
-    $needsAttention = $operations === [] || in_array(true, array_column($operations, 'attention'), true);
+    $needsAttention = !empty($migrationAssessment['attention']) || $operations === [] || in_array(true, array_column($operations, 'attention'), true);
     ?>
 <section class="admin-panel <?= $needsAttention ? 'admin-panel--warning' : 'admin-panel--info' ?>" aria-labelledby="operational-heading">
   <h2 id="operational-heading" class="admin-panel__heading">Provoz webu</h2>
   <details<?= $needsAttention ? ' open' : '' ?>>
-    <summary><?= $needsAttention ? 'Provoz vyžaduje kontrolu' : 'Zobrazit stav cronu, zálohy a souborů' ?></summary>
+    <summary><?= $needsAttention ? 'Provoz vyžaduje kontrolu' : 'Zobrazit stav aktualizace, cronu, zálohy a souborů' ?></summary>
+    <?php if ($migrationAssessment !== null): ?>
+    <section aria-labelledby="deployment-heading">
+      <h3 id="deployment-heading">Stav aktualizace</h3>
+      <dl>
+        <dt>Verze souborů</dt>
+        <dd><?= h(koraReleaseParts(KORA_VERSION) !== null ? KORA_VERSION : 'Nelze ověřit') ?></dd>
+        <dt>Poslední dokončená verze databáze</dt>
+        <dd><?= h($migrationState !== null && koraReleaseParts($migrationState['version']) !== null ? $migrationState['version'] : 'Neznámá') ?></dd>
+      </dl>
+      <p><?= h($migrationAssessment['message']) ?></p>
+      <?php if ($migrationAssessment['attention'] && $migrationAssessment['can_run']): ?>
+        <?php if (is_file(dirname(__DIR__) . '/migrate.php')): ?>
+          <p><a href="<?= h(BASE_URL) ?>/migrate.php">Zkontrolovat a potvrdit migraci</a></p>
+        <?php else: ?>
+          <p>Nahrajte soubor <code>migrate.php</code> ze stejného vydání systému.</p>
+        <?php endif; ?>
+      <?php endif; ?>
+      <details>
+        <summary>Kontrola po nasazení na hosting</summary>
+        <ol>
+          <li>Uchovejte zálohu před aktualizací. Po úspěšné migraci odstraňte z webu instalační a migrační skripty.</li>
+          <li>V jiném okně ověřte přihlášení, ovládání klávesnicí a čtení chyb formulářů s odečítačem.</li>
+          <li>Zkontrolujte článek, fotografie, stažení souboru a doručení zkušebního e-mailu.</li>
+          <li>Obnovte provoz cronu, ověřte jeho nejbližší běh a projděte nové chyby v logu PHP.</li>
+        </ol>
+      </details>
+    </section>
+    <?php endif; ?>
     <?php if ($operations === []): ?>
       <p>Provozní údaje nelze načíst. Zkuste to později.</p>
     <?php else: ?>

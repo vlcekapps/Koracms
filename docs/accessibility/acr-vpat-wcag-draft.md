@@ -232,6 +232,8 @@ RC2-209 až RC2-213: [Přesměrování](modules/redirects.md). Správa použív�
 
 RC2-204 až RC2-208: [Galerie](modules/gallery.md). Odkazy mezi fotografiemi respektují hledání a stránku alba. Administrace pojmenovává výběr aktuální stránky, chrání pořadí před neaktuální změnou a při částečném nahrání rozlišuje úspěchy a chyby. Dílčí důkaz, nikoli změna celkového hodnocení či ověření kvality autorských popisů.
 
+RC2-472 až RC2-476: automatické kontroly pokrývají označení potvrzení a popis důsledků aktualizace, ochranu před opakováním starého formuláře i textové alternativy při nedostupnosti souborů. Viz [instalace](modules/setup.md), [provoz](modules/operational-health.md), [Galerie](modules/gallery.md) a [Média](modules/media.md). Výsledek ruční zkoušky na hostingu není znám. Hodnocení shody produktu se nemění.
+
 RC2-466 až RC2-471: kontrola označení zdroje zvuku, přístupu k přepisu a jednotlivým přílohám i při neúplné obnově. Automatické důkazy a omezení: [Podcasty](modules/podcasts.md), [Vývěska](modules/board.md), [Formuláře](modules/forms.md), [Ke stažení](modules/downloads.md). Jde o výchozí šablonu a administraci, nikoli posudek kvality jednotlivých přepisů a dokumentů. Hodnocení celého produktu se nemění.
 
 RC2-461 až RC2-465: SQL export a [kontrola místních souborů](modules/backups.md) mají samostatné formuláře. [Katalog](modules/downloads.md) při výpadku místní kopie nabídne jen dostupné akce. Automatizace dokládá text, vazby a serverové chování, nikoli výsledek se čtečkou. Hodnocení celého produktu se nemění.

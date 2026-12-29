@@ -98,7 +98,7 @@ function validVersionMetadataFixture(): array
         'VERSION' => "1.2.3\n",
         'db.php' => <<<'PHP'
 <?php
-define('KORA_VERSION', trim((string)(file_get_contents(__DIR__ . '/VERSION') ?: '0.0.0')));
+define('KORA_VERSION', trim((string)(@file_get_contents(__DIR__ . '/VERSION') ?: '0.0.0')));
 PHP,
         'build/unit_test_bootstrap.php' => <<<'PHP'
 <?php

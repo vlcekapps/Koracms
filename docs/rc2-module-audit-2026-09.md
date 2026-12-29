@@ -1,5 +1,14 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Ověření nasazení, Galerie a knihovna médií, 2026-12-29
+
+- RC2-472: [Instalace](accessibility/modules/setup.md) zapisuje dokončenou verzi. Zámek databáze a kontrola před zápisem brání souběhu a návratu přes novější schéma. Záznam pokusu přežije přerušení DDL. Klíče `migration_version` a `migration_attempt` patří instalaci, ne přenosu JSON.
+- RC2-473: [Provoz](accessibility/modules/operational-health.md) ukazuje superadministrátorovi i nezdařené opakování migrace a ruční kontrolu po nasazení. [Aktualizace](accessibility/modules/updates.md) porovnávají kandidáty podle stejných pravidel.
+- RC2-474: [Galerie](accessibility/modules/gallery.md) odliší originál, náhled a textovou alternativu na detailu, ve výpisu, vloženém obsahu a widgetu.
+- RC2-475: [Média](accessibility/modules/media.md) ověřují odpovídající úložiště a velikost, administrace nabízí cestu k nápravě. Výběr v editoru rozlišuje dostupnost detailu a samotného obrázku.
+- RC2-476: [Recepty](accessibility/modules/recipes.md) předávají ID média generátoru URL i v krocích, vložené kartě a JSON-LD. [Food](accessibility/modules/food.md) a [App Market](accessibility/modules/appmarket.md) vynechají nedostupné obrázky.
+- Důkazy: `rc_migration_selftest.php`, `rc_restore_mysql_selftest.php --isolated`, `rc_gallery_availability_selftest.php`, `rc_media_availability_selftest.php`, `rc_media_security_selftest.php`, HTTP a runtime. Zbývá [ruční ověření](accessibility/manual-test-protocol.md) na cílovém hostingu včetně NVDA, cronu a doručení pošty.
+
 ## Dostupnost nahrávek a příloh, 2026-12-29
 
 - RC2-466: [Podcasty](accessibility/modules/podcasts.md) nevydají prázdnou či zkrácenou místní kopii. RSS při výpadku i po obnově přepočte ETag, epizoda neztratí GUID ani přepis. Obrázky se kontrolují před sestavením odkazu.

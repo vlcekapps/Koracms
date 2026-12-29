@@ -71,7 +71,7 @@ if ($version === '') {
 foreach ([
     'db.php reads runtime KORA_VERSION from VERSION' => [
         $dbSource,
-        "define('KORA_VERSION', trim((string)(file_get_contents(__DIR__ . '/VERSION') ?: '0.0.0')))",
+        "define('KORA_VERSION', trim((string)(@file_get_contents(__DIR__ . '/VERSION') ?: '0.0.0')))",
     ],
     'unit test bootstrap reads KORA_VERSION from VERSION' => [
         $unitBootstrapSource,

@@ -67,6 +67,8 @@ RC2-209 až RC2-213: [Přesměrování](modules/redirects.md). **P2, ručně ov�
 
 RC2-204 až RC2-208: [Galerie](modules/gallery.md). **P2, ručně ověřit:** návrat mezi stránkami přesunutého snímku, rozpoznatelnost jmenovitých akcí v tabulce a čtení výsledku částečného nahrání pomocí NVDA. Testovat i při 400% zvětšení. Automatická kontrola HTML sama neověří místo čtecího kurzoru.
 
+RC2-472 až RC2-476: **P1 před stabilní verzí**, [ověřit nasazení a čtení s NVDA](manual-test-protocol.md) včetně potvrzení, výsledku a dostupnosti souborů. Skutečnou obnovu chybového stavu nacvičit odděleně, ne na živém webu. Zaznamenat prostředí, výsledek a případnou překážku.
+
 RC2-466 až RC2-471: **P2, ručně ověřit** [čtení výpadku souborů a jejich návrat](manual-test-protocol.md). Ověřit název a ovládání přehrávače, přesun na přepis, rozlišení stejně pojmenovaných příloh a opravu volby zdroje při 400 % a s NVDA/Firefox.
 
 RC2-461 až RC2-465: **P2, ručně ověřit** [pokračování kontroly po dávkách](manual-test-protocol.md), návrat k výběru a rozlišení nedostupného souboru od fungujícího externího cíle v katalogu, widgetu a vložené kartě (NVDA/Firefox, klávesnice, 400 %).

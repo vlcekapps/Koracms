@@ -187,6 +187,17 @@ Pro nový web použijte prázdnou databázi. Heslo administrátora má mít ales
 
 Při [aktualizaci](../README.md#aktualizace) nejprve ověřte zálohy databáze i souborů a pozastavte zápisy včetně cronu. Po potvrzení superadministrátorem přečtěte výsledek nad přehledem kroků. Při neúspěchu se číslo migrace nezapíše, ale jednotlivé kroky už mohou být dokončené. Uschovejte označení kroku a případný kód SQL pro podporu. Nezveřejňujte obsah databáze, soubory ani přihlašovací údaje.
 
+V přehledu superadministrátora otevřete **Provoz webu → Stav aktualizace**. Systém porovnává údaj ze souboru `VERSION` s poslední zaznamenanou verzí databáze, nikoli celý obsah souborů nebo tabulek. Starší web bez záznamu verze může migraci spustit. Nezkoušejte měnit čísla ručně.
+
+- **Migrace běží nebo nebyla dokončena:** vyčkejte, ověřte předchozí běh a PHP log. Ani stejné číslo verze nevylučuje přerušení. Před opakováním prověřte příčinu a původní zálohu.
+- **Změna od otevření formuláře:** načtěte aktuální stav a znovu potvrďte zálohu. Web i CLI používají jeden zámek pro databázi. Pokud žádný běh neprobíhá a zámek nelze získat, ověřte s hostingem dostupnost databázových funkcí `GET_LOCK` a `RELEASE_LOCK`.
+- **Novější databáze nebo neplatná verze:** ověřte použitý balíček včetně souboru `VERSION`. Při návratu ke staršímu vydání obnovte společně odpovídající databázi, soubory a soukromé úložiště.
+- **Po úspěchu:** uchovejte původní zálohu a odstraňte instalační a migrační skripty. V jiném okně ověřte přihlášení bez ztráty stávající relace, navigaci s NVDA, chybovou hlášku formuláře, článek, fotky a stažení. Otestujte e-mail na vlastní adresu. Obnovte cron, zkontrolujte první běh a PHP log.
+
+**Fotografie a média po obnově:** SQL záloha samotné soubory neobsahuje. Pokud zůstala jen miniatura, Galerie ji označí jako náhled. Při ztrátě obou souborů zůstane popis a odkaz na detail. Knihovna médií upozorní na nedostupný originál a případnou veřejnou kopii soukromého média. Nejdříve ověřte úložiště a oprávnění. Veřejnou kopii soukromého souboru zabezpečte mimo web; upozornění ji samo neodstraňuje. Obnovte správný originál ze zálohy nebo jej nahraďte v knihovně. Kontrola velikosti a obrazové hlavičky nezaručuje úplnou shodu se zálohou.
+
+Editor nabídne jen dostupné veřejné soubory. U fotografie Galerie bez originálu lze dál vložit odkaz na detail. Recepty, kroky přípravy, jídelní lístky a App Market vynechají nedostupné obrázky, ale zachovají text. U jídelního lístku může chybějící miniaturu zastoupit originál. Vložený PDF dokument s ID média při výpadku zobrazí místo náhledu textové sdělení. Dříve ručně vložené HTML zkontrolujte zvlášť.
+
 Pokud se liší stejnojmenné soubory v původním `uploads/forms` nebo `uploads/backups` a v odpovídající složce pod `KORA_STORAGE_DIR`, migrace je ponechá oba. Zabraňte veřejnému přístupu ke starým složkám. Zajistěte obě kopie mimo web, ověřte jejich obsah a vazbu na konkrétní záznam a ponechte v privátním cíli správný soubor. Teprve potom odstraňte konflikt a migraci zopakujte. Denní SQL zálohu cron do veřejné složky CMS nezapíše. U instalace v podadresáři ověřte i skutečný kořen webu na hostingu.
 
 ### Kontrola souborů po obnově

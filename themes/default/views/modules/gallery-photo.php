@@ -41,7 +41,17 @@ $photoCount = (int)($photoCount ?? 0);
     <?php endif; ?>
 
     <figure class="photo-figure" aria-labelledby="gallery-photo-caption">
-      <img class="photo-figure__image" src="<?= h((string)$photo['image_url']) ?>" alt="<?= h((string)$photo['alt_text_resolved']) ?>">
+      <?php if ($photo['image_url'] !== ''): ?>
+        <img class="photo-figure__image" src="<?= h((string)$photo['image_url']) ?>" alt="<?= h((string)$photo['alt_text_resolved']) ?>">
+      <?php elseif ($photo['thumb_url'] !== ''): ?>
+        <p>Originál není dostupný. Zobrazuje se pouze náhled.</p>
+        <img src="<?= h((string)$photo['thumb_url']) ?>" alt="<?= h((string)$photo['alt_text_resolved']) ?>">
+      <?php else: ?>
+        <p>Fotografie není dostupná.</p>
+        <?php if ($photo['alt_text_resolved'] !== $photoTitle && $photo['alt_text_resolved'] !== $photo['caption_text']): ?>
+          <p><?= h((string)$photo['alt_text_resolved']) ?></p>
+        <?php endif; ?>
+      <?php endif; ?>
       <figcaption id="gallery-photo-caption" class="<?= $photo['caption_text'] !== '' ? 'photo-figure__caption' : 'sr-only' ?>">
         <?= h($photo['caption_text'] !== '' ? (string)$photo['caption_text'] : $photoTitle) ?>
       </figcaption>
@@ -122,20 +132,11 @@ $photoCount = (int)($photoCount ?? 0);
 
       <div class="gallery-grid gallery-grid--photos">
         <?php foreach ($relatedPhotos as $relatedIndex => $relatedPhoto): ?>
-          <?php $relatedCaptionId = 'gallery-related-photo-caption-' . (int)($relatedPhoto['id'] ?? $relatedIndex); ?>
-          <figure class="card gallery-photo-card" aria-labelledby="<?= h($relatedCaptionId) ?>">
-            <a class="gallery-card__link" href="<?= h((string)$relatedPhoto['public_path']) ?>">
-              <?php if ($relatedPhoto['label'] !== $relatedPhoto['alt_text_resolved']): ?>
-                <span class="sr-only"><?= h((string)$relatedPhoto['label']) ?>: </span>
-              <?php endif; ?>
-              <img class="gallery-card__image" src="<?= h((string)$relatedPhoto['thumb_url']) ?>" alt="<?= h((string)$relatedPhoto['alt_text_resolved']) ?>">
-            </a>
-            <?php if ($relatedPhoto['caption_text'] !== ''): ?>
-              <figcaption id="<?= h($relatedCaptionId) ?>" class="gallery-photo-card__caption"><?= h((string)$relatedPhoto['caption_text']) ?></figcaption>
-            <?php else: ?>
-              <figcaption id="<?= h($relatedCaptionId) ?>" class="sr-only"><?= h((string)$relatedPhoto['label']) ?></figcaption>
-            <?php endif; ?>
-          </figure>
+          <?php
+          $cardPhoto = $relatedPhoto;
+          $cardCaptionId = 'gallery-related-photo-caption-' . (int)($cardPhoto['id'] ?? $relatedIndex);
+          require __DIR__ . '/gallery-photo-card.php';
+          ?>
         <?php endforeach; ?>
       </div>
     </section>

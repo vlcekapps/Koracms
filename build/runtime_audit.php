@@ -3601,6 +3601,9 @@ foreach ($pages as $page) {
             'Na čem chcete pracovat',
             'Přehled administrace',
             'aria-labelledby="operational-heading"',
+            'aria-labelledby="deployment-heading"',
+            'id="deployment-heading">Stav aktualizace',
+            'Kontrola po nasazení na hosting',
             'id="operational-heading" class="admin-panel__heading">Provoz webu',
             'Plánované úlohy (cron)',
             'href="integrity.php?action=check"',
@@ -6555,6 +6558,7 @@ if (!str_contains($authorIndexProbe['status'], '200')) {
 }
 
 if (str_contains($authorIndexProbe['body'], 'id="operational-heading"')
+    || str_contains($authorIndexProbe['body'], 'id="deployment-heading"')
     || str_contains($authorIndexProbe['body'], 'id="activity-feed-heading"')) {
     $roleAccessIssues[] = 'author dashboard exposes operational data';
 }
@@ -9349,17 +9353,22 @@ $foundationChecks = [
         && str_contains($fileDownloadHelperSource, 'sendNoSniffHeader();')
         && !str_contains($fileDownloadHelperSource, 'Content-Disposition: inline; filename="')
         && !str_contains($fileDownloadHelperSource, "header('Allow: GET, HEAD')"),
-    'public file endpoints enforce HTTP methods' => str_contains($readOnlyMediaFileSource, 'requireReadOnlyHttpMethod();')
-        && str_contains($readOnlyMediaPreviewSource, 'requireReadOnlyHttpMethod();')
+    'public file endpoints enforce HTTP methods' => str_contains($readOnlyMediaFileSource, '$isHeadRequest = requireReadOnlyHttpMethod();')
+        && str_contains($readOnlyMediaFileSource, 'mediaAvailableOriginalPath($media)')
+        && str_contains($readOnlyMediaFileSource, "sendFileDownloadNotFound('Soubor nebyl nalezen.', \$isHeadRequest);")
+        && str_contains($readOnlyMediaPreviewSource, '$isHeadRequest = requireReadOnlyHttpMethod();')
+        && str_contains($readOnlyMediaPreviewSource, 'mediaAvailableOriginalPath($media)')
+        && str_contains($readOnlyMediaPreviewSource, "sendFileDownloadNotFound('Soubor nebyl nalezen.', \$isHeadRequest);")
         && str_contains($readOnlyMediaThumbSource, '$isHeadRequest = requireReadOnlyHttpMethod();')
         && str_contains($readOnlyMediaThumbSource, 'sendInlineStoredFileResponse(')
-        && str_contains($readOnlyMediaThumbSource, 'sendFileDownloadNotFound();')
+        && str_contains($readOnlyMediaThumbSource, "sendFileDownloadNotFound('Soubor nebyl nalezen.', \$isHeadRequest);")
         && !str_contains($readOnlyMediaThumbSource, 'http_response_code(404)')
         && str_contains($readOnlyDownloadsFileSource, 'requireReadOnlyHttpMethod();')
         && str_contains($readOnlyBoardFileSource, 'requireReadOnlyHttpMethod();')
         && str_contains($readOnlyGalleryImageSource, '$isHeadRequest = requireReadOnlyHttpMethod();')
         && str_contains($readOnlyGalleryImageSource, 'sendInlineStoredFileResponse(')
-        && str_contains($readOnlyGalleryImageSource, 'sendFileDownloadNotFound();')
+        && str_contains($readOnlyGalleryImageSource, "sendFileDownloadNotFound('Soubor nebyl nalezen.', \$isHeadRequest);")
+        && str_contains($readOnlyGalleryImageSource, 'galleryUsableImagePath(galleryPhotoStoredPath(')
         && !str_contains($readOnlyGalleryImageSource, 'http_response_code(404)')
         && str_contains($readOnlyPlacesImageSource, '$isHeadRequest = requireReadOnlyHttpMethod();')
         && str_contains($readOnlyPlacesImageSource, 'sendInlineStoredFileResponse(')
@@ -10615,6 +10624,10 @@ if (!str_contains($migrateConfirm['status'], '200')) {
 } elseif (!str_contains($migrateConfirm['body'], 'Spustit migraci')
     || !str_contains($migrateConfirm['body'], '<legend>Aktualizace databáze')
     || !str_contains($migrateConfirm['body'], 'id="migrate-help"')
+    || !str_contains($migrateConfirm['body'], 'name="migration_review"')
+    || !str_contains($migrateConfirm['body'], 'for="confirm_migration_backup"')
+    || !str_contains($migrateConfirm['body'], 'id="confirm_migration_backup" name="confirm_migration_backup" value="1" required')
+    || !str_contains($migrateConfirm['body'], 'Poslední dokončená verze databáze')
     || !str_contains($migrateConfirm['body'], 'aria-describedby="migrate-help"')
     || str_contains($migrateConfirm['body'], 'Migrace proběhla úspěšně.')) {
     echo "- migrate.php GET does not show confirmation screen safely\n";

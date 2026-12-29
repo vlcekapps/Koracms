@@ -124,6 +124,12 @@
   font-size: 0.95rem;
 }
 
+.migrate-form input[type="checkbox"] {
+  width: 1.5rem;
+  height: 1.5rem;
+  vertical-align: middle;
+}
+
 .migrate-warning {
   padding: 0.9rem 1rem;
   color: #7a4300;

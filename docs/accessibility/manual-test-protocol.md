@@ -349,6 +349,14 @@ Podle [scénářů přesměrování](modules/redirects.md) projít hledání, dr
 2. S NVDA a Firefoxem projděte záhlaví, výběr stránky, názvy akcí a přechod 25. snímku dolů na další stránku. Zkontrolujte cíl a čtecí kurzor. S filtrem má být vysvětleno, jak se k řazení vrátit.
 3. Vraťte starou kartu po souběžné úpravě. Zkuste i chybu pořadí a společné nahrání platného a chybného obrázku. Ověřte srozumitelnost zprávy, vazbu chyby na pole a možnost opravit jen chybný soubor. Opakujte při 200 % a 400 % a šířce 320 CSS px. [Rozsah a důkazy](modules/gallery.md).
 
+### Aktualizace a obrázky po obnově (RC2-472 až RC2-476)
+
+1. Před nasazením ověřte zálohu a možnost návratu. Ponechte si aktivní relaci správce. Zkuste přečíst s NVDA a Firefoxem obě verze, legendu, varování a popis nezaškrtnuté volby. Na živém webu migraci neopakujte jen kvůli testu.
+2. Po nasazení projděte klávesnicí Provoz webu, Stav aktualizace a kontrolu po nasazení. Zvětšete na 200 a 400 %. Ověřte pořadí, viditelný fokus, zalamování hodnot a nezávislost sdělení na barvě.
+3. V samostatném okně vyzkoušejte přihlášení, čtení chyb, galerii, odkazy ve widgetu, obrázky receptu i kroku, jídelní lístek a App Market. Ověřte také doručení zkušebního e-mailu a první běh cronu.
+4. Jen na testovací kopii ověřte odmítnutí starého potvrzení, chybějící miniaturu, samotný náhled a text bez obrázku. V knihovně a výběru ověřte názvy a dostupnost akcí před obnovou a po ní. Nic nemažte na produkci.
+5. Zapište verzi CMS, prostředí, kombinaci odečítače a prohlížeče, výsledek a datum. Nezapisujte osobní data ani obsah soukromých příloh.
+
 ### Nedostupné nahrávky a přílohy (RC2-466 až RC2-471)
 
 Na oddělené instalaci s vlastními testovacími soubory použijte klávesnici, NVDA ve Firefoxu a zvětšení 200–400 %. Zaznamenejte verze, výsledek, případný problém a kroky k zopakování.

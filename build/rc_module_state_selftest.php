@@ -583,7 +583,7 @@ try {
         is_optional INT DEFAULT 0, sort_order INT DEFAULT 0, created_at TEXT, updated_at TEXT)');
     $pdo->exec('CREATE TABLE cms_recipe_steps (id INTEGER PRIMARY KEY, recipe_id INT, title TEXT DEFAULT "", instruction TEXT,
         media_id INT, image_alt_text TEXT DEFAULT "", sort_order INT DEFAULT 0, created_at TEXT, updated_at TEXT)');
-    $pdo->exec('CREATE TABLE cms_media (id INTEGER PRIMARY KEY, filename TEXT, folder TEXT, original_name TEXT, alt_text TEXT, mime_type TEXT, visibility TEXT)');
+    $pdo->exec('CREATE TABLE cms_media (id INTEGER PRIMARY KEY, filename TEXT, folder TEXT, file_size INTEGER, original_name TEXT, alt_text TEXT, mime_type TEXT, visibility TEXT)');
     $pdo->exec('CREATE TABLE cms_recipe_structure_snapshots (id INTEGER PRIMARY KEY, recipe_id INT, action_label TEXT, snapshot_json TEXT,
         ingredient_count INT, step_count INT, user_id INT)');
     foreach (['ingredient', 'step', 'group'] as $offset => $part) {

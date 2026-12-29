@@ -27,7 +27,7 @@ set_exception_handler(function (\Throwable $e): void {
 
 require_once __DIR__ . '/lib/theme.php';
 
-define('KORA_VERSION', trim((string)(file_get_contents(__DIR__ . '/VERSION') ?: '0.0.0')));
+define('KORA_VERSION', trim((string)(@file_get_contents(__DIR__ . '/VERSION') ?: '0.0.0')));
 
 function db_connect(): PDO
 {

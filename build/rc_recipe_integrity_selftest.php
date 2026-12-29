@@ -176,7 +176,7 @@ function fixture(): FixturePdo
             amount TEXT, quantity_min TEXT, quantity_max TEXT, unit TEXT, note TEXT, is_optional INTEGER, sort_order INTEGER, created_at TEXT, updated_at TEXT);
         CREATE TABLE cms_recipe_steps (id INTEGER PRIMARY KEY, recipe_id INTEGER, title TEXT, instruction TEXT, media_id INTEGER,
             image_alt_text TEXT, sort_order INTEGER, created_at TEXT, updated_at TEXT);
-        CREATE TABLE cms_media (id INTEGER PRIMARY KEY, mime_type TEXT, visibility TEXT, original_name TEXT, alt_text TEXT, created_at TEXT, filename TEXT, folder TEXT);
+        CREATE TABLE cms_media (id INTEGER PRIMARY KEY, mime_type TEXT, visibility TEXT, original_name TEXT, alt_text TEXT, created_at TEXT, filename TEXT, folder TEXT, file_size INTEGER);
         CREATE TABLE cms_recipe_structure_snapshots (id INTEGER PRIMARY KEY, recipe_id INTEGER, action_label TEXT, snapshot_json TEXT,
             ingredient_count INTEGER, step_count INTEGER, user_id INTEGER);
         CREATE TABLE cms_revisions (id INTEGER PRIMARY KEY, entity_type TEXT, entity_id INTEGER, field_name TEXT, old_value TEXT, new_value TEXT, user_id INTEGER, created_at TEXT);

@@ -10,13 +10,47 @@ function rcContentPickerHttpChecks(PDO $pdo, string $baseUrl, array $adminSessio
 {
     $prefix = 'rc-picker-' . bin2hex(random_bytes(8));
     $issues = $owned = $settings = $sources = [];
+    $files = $directories = [];
+    $filename = $prefix . '.png';
+    $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAAC0lEQVQImWNgQAYAAA4AAbGa6gYAAAAASUVORK5CYII=');
+    $addImage = static function (string $folder) use (&$files, &$directories, $filename, $png): void {
+        $directory = dirname(__DIR__);
+        if (!in_array($folder, ['media', 'media/thumbs', 'gallery', 'gallery/thumbs'], true)) {
+            throw new RuntimeException('Unexpected picker fixture directory');
+        }
+        foreach (explode('/', 'uploads/' . $folder) as $part) {
+            $directory .= DIRECTORY_SEPARATOR . $part;
+            if (is_link($directory)) {
+                throw new RuntimeException('Linked picker fixture directory');
+            }
+            if (!is_dir($directory) && @mkdir($directory, 0755)) {
+                $directories[] = $directory;
+            }
+            if (realpath($directory) !== $directory || !is_dir($directory)) {
+                throw new RuntimeException('Unavailable picker fixture directory');
+            }
+        }
+        $path = $directory . DIRECTORY_SEPARATOR . $filename;
+        $handle = @fopen($path, 'xb');
+        if (!$handle) {
+            throw new RuntimeException('Cannot create exclusive picker fixture');
+        }
+        $files[] = $path;
+        try {
+            if (fwrite($handle, $png) !== strlen($png)) {
+                throw new RuntimeException('Incomplete picker image fixture');
+            }
+        } finally {
+            fclose($handle);
+        }
+    };
     $queryCookie = $adminSession['cookie'];
     $limitedSessionId = '';
     $originalSessionId = session_id();
     $oldEditor = getSetting('content_editor', 'html');
     $modules = ['blog', 'news', 'events', 'faq', 'gallery', 'podcast', 'downloads', 'recipes', 'forms', 'places', 'board', 'polls'];
     $tables = ['cms_users', 'cms_blogs', 'cms_articles', 'cms_pages', 'cms_news', 'cms_events', 'cms_faqs', 'cms_gallery_albums', 'cms_gallery_photos',
-        'cms_podcast_shows', 'cms_podcasts', 'cms_downloads', 'cms_recipe_categories', 'cms_recipes', 'cms_forms', 'cms_media', 'cms_places', 'cms_board', 'cms_polls'];
+        'cms_podcast_shows', 'cms_podcasts', 'cms_downloads', 'cms_recipe_categories', 'cms_recipes', 'cms_recipe_steps', 'cms_forms', 'cms_media', 'cms_places', 'cms_board', 'cms_polls'];
     $check = static function (bool $ok, string $label) use (&$issues): void {
         if (!$ok) {
             $issues[] = $label;
@@ -92,16 +126,17 @@ function rcContentPickerHttpChecks(PDO $pdo, string $baseUrl, array $adminSessio
                 [['status' => 'draft'], ['is_published' => 0], ['deleted_at' => $past], ['publish_at' => $future], ['unpublish_at' => $past]]],
             'faq' => ['cms_faqs', 'faq', 'faq', ['answer' => 'Veřejná odpověď', 'updated_at' => '2020-01-01 00:00:00'] + $common,
                 [['status' => 'pending'], ['is_published' => 0], ['deleted_at' => $past]]],
-            'gallery_photo' => ['cms_gallery_photos', 'gallery', 'gallery', ['album_id' => $albumId, 'filename' => $prefix . '.png'] + $common,
+            'gallery_photo' => ['cms_gallery_photos', 'gallery', 'gallery', ['album_id' => $albumId, 'filename' => $filename] + $common,
                 [['status' => 'pending'], ['is_published' => 0], ['deleted_at' => $past]]],
             'podcast_episode' => ['cms_podcasts', 'podcast', 'podcast', ['show_id' => $showId, 'audio_url' => 'https://example.invalid/audio.mp3'] + $common,
                 [['status' => 'draft'], ['status' => 'pending'], ['deleted_at' => $past], ['publish_at' => $future]]],
             'download' => ['cms_downloads', 'download', 'downloads', ['external_url' => 'https://example.invalid/software'] + $common,
                 [['status' => 'draft'], ['is_published' => 0], ['deleted_at' => $past]]],
+            'media_image' => ['cms_media', 'media', null, ['filename' => $filename, 'mime_type' => 'image/png', 'file_size' => strlen($png), 'visibility' => 'public', 'created_at' => '2020-01-01 00:00:00'],
+                [['visibility' => 'private'], ['file_size' => strlen($png) + 1], ['filename' => $prefix . '-missing.png']]],
             'recipe' => ['cms_recipes', 'recipe', 'recipes', ['category_id' => $categoryId] + $common,
                 [['status' => 'draft'], ['deleted_at' => $past], ['publish_at' => $future]]],
             'form' => ['cms_forms', 'forms', 'forms', ['created_at' => '2020-01-01 00:00:00', 'updated_at' => '2020-01-01 00:00:00'], [['is_active' => 0]]],
-            'media_image' => ['cms_media', 'media', null, ['filename' => $prefix . '.png', 'mime_type' => 'image/png', 'created_at' => '2020-01-01 00:00:00'], [['visibility' => 'private']]],
             'place' => ['cms_places', 'place', 'places', $common, [['status' => 'draft'], ['is_published' => 0], ['deleted_at' => $past]]],
             'board' => ['cms_board', 'board', 'board', ['posted_date' => '2024-01-01'] + $common,
                 [['status' => 'draft'], ['status' => 'pending'], ['is_published' => 0], ['deleted_at' => $past], ['posted_date' => substr($future, 0, 10)], ['publish_at' => $future], ['unpublish_at' => $past]]],
@@ -117,6 +152,10 @@ function rcContentPickerHttpChecks(PDO $pdo, string $baseUrl, array $adminSessio
             $title = $prefix . '-' . str_replace('_', '-', $type);
             $slug = $type === 'blog_page' ? $prefix . '-page' : $title;
             $data[$titleColumn] = $title;
+            if ($type === 'recipe') {
+                $data['media_id'] = $sources['media_image']['id'];
+                $data['image_alt_text'] = 'Hotové jídlo ' . $prefix;
+            }
             if ($table !== 'cms_media') {
                 $data['slug'] = $slug;
             }
@@ -156,9 +195,66 @@ function rcContentPickerHttpChecks(PDO $pdo, string $baseUrl, array $adminSessio
             session_write_close();
         }
 
+        $lookup = static function (array $source) use ($query): array {
+            $results = $query($source['requestType'], $source['title']);
+            return array_column($results, null, 'title')[$source['title']] ?? [];
+        };
+        $photo = $sources['gallery_photo'];
+        $media = $sources['media_image'];
+        $recipeSource = $sources['recipe'];
+        $insert('cms_recipe_steps', ['recipe_id' => $recipeSource['id'], 'instruction' => 'Promíchejte.',
+            'media_id' => $media['id'], 'image_alt_text' => 'Postup ' . $prefix]);
+        $imageCheck = static function (bool $available) use ($media, $row, $check, $recipeSource, $baseUrl, $prefix): void {
+            $record = $row('cms_media', $media['id']);
+            $image = ['media_id' => $media['id'], 'title' => 'Polévka', 'price_amount' => null];
+            $app = ['name' => 'Test', 'icon_media_id' => $media['id']];
+            foreach (['filename', 'mime_type', 'file_size', 'visibility'] as $key) {
+                $image['media_' . $key] = $app['icon_' . $key] = $record[$key];
+            }
+            $expected = $available ? $media['path'] : '';
+            $item = hydrateFoodItemPresentation($image);
+            $check($item['image_url'] === $expected && $item['image_thumb_url'] === $expected, 'Food media fallback or visibility');
+            $check(appmarketHydrateAppPresentation($app)['icon_url'] === $expected, 'App Market icon visibility');
+            $check(recipePublicImage($image)['url'] === $expected, 'Recipe image URL or visibility');
+            $detail = fetchUrl($baseUrl . BASE_URL . '/recipes/recipe.php?slug=' . rawurlencode($recipeSource['title']), '', 0);
+            $check(httpIntegrationStatusCode($detail) === 200 && str_contains($detail['body'], 'Promíchejte.'), 'Missing public recipe instruction');
+            foreach (['Hotové jídlo ', 'Postup '] as $alt) {
+                $check(str_contains($detail['body'], 'alt="' . $alt . $prefix . '"') === $available, 'Missing or stale recipe alternative: ' . $alt);
+            }
+            $check(substr_count($detail['body'], 'src="' . $media['path'] . '"') === ($available ? 2 : 0), 'Recipe and steps must use the actual image');
+            $embed = renderContentRecipeShortcode($recipeSource['title']);
+            $check(str_contains($embed, $recipeSource['title']) && str_contains($embed, $media['path']) === $available, 'Embedded recipe media fallback');
+        };
+        $thumbUrl = BASE_URL . '/uploads/media/thumbs/' . $filename;
+        $imageCheck(false);
+        $addImage('media');
+        $imageCheck(true);
+        $originalOnly = $lookup($media);
+        $check(($originalOnly['thumbnail_url'] ?? null) === '' && ($originalOnly['path'] ?? '') === $media['path']
+            && in_array('image_html', array_column($originalOnly['insert_actions'] ?? [], 'kind'), true), 'Media without a thumbnail lost its original or advertised a broken preview');
+        $addImage('media/thumbs');
+        $check(($lookup($sources['recipe'])['thumbnail_url'] ?? '') === $thumbUrl, 'Recipe lost its public media preview');
+
+        foreach ([false, true] as $hasThumbnail) {
+            if ($hasThumbnail) {
+                $addImage('gallery/thumbs');
+            }
+            $detail = $lookup($photo);
+            $check(($detail['path'] ?? '') === $photo['path']
+                && ($detail['thumbnail_url'] ?? null) === ($hasThumbnail ? galleryPhotoMediaPath($photo, 'thumb') : '')
+                && !in_array('image_html', array_column($detail['insert_actions'] ?? [], 'kind'), true),
+                'Gallery detail lost its link or offered an unavailable original');
+        }
+        $addImage('gallery');
+        $actions = array_column($lookup($photo)['insert_actions'] ?? [], null, 'kind');
+        $check(($actions['image_html']['url'] ?? '') === galleryPhotoMediaPath($photo), 'Gallery insertion did not use the restored original');
+
         foreach ($sources as $source) {
             $results = $query($source['requestType'], $source['title']);
             $check($contains($results, $source['title'], $source['resultType'], $source['path']), 'Missing public picker result/canonical path: ' . $source['title']);
+            if ($source['resultType'] === 'media_image') {
+                $check((array_column($results, null, 'title')[$source['title']]['thumbnail_url'] ?? '') === $thumbUrl, 'Restored media thumbnail missing');
+            }
             $original = $row($source['table'], $source['id']);
             foreach ($source['states'] as $state) {
                 $restore = array_intersect_key($original, $state);
@@ -167,6 +263,10 @@ function rcContentPickerHttpChecks(PDO $pdo, string $baseUrl, array $adminSessio
                 }
                 try {
                     $update($source['table'], $source['id'], $state);
+                    if ($source['resultType'] === 'media_image') {
+                        $imageCheck(false);
+                        $check(($lookup($sources['recipe'])['thumbnail_url'] ?? null) === '', 'Recipe exposed a private or unavailable media preview');
+                    }
                     foreach (array_unique([$source['requestType'], 'all']) as $requestType) {
                         $check(
                             !$contains($query($requestType, $source['title']), $source['title'], $source['resultType']),
@@ -274,6 +374,14 @@ function rcContentPickerHttpChecks(PDO $pdo, string $baseUrl, array $adminSessio
     } catch (Throwable $exception) {
         $issues[] = $exception->getMessage();
     } finally {
+        foreach ($files as $path) {
+            $check(!is_link($path) && realpath($path) === $path && @unlink($path), 'Cannot clean up picker image fixture');
+        }
+        foreach (array_reverse($directories) as $directory) {
+            if (!is_link($directory) && realpath($directory) === $directory && scandir($directory) === ['.', '..']) {
+                $check(@rmdir($directory), 'Cannot clean up empty picker fixture directory');
+            }
+        }
         if ($limitedSessionId !== '') {
             if (session_status() === PHP_SESSION_ACTIVE) {
                 session_write_close();

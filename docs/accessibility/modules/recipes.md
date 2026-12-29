@@ -1,5 +1,11 @@
 # Recepty: Accessibility Conformance Report
 
+## Obnova obrázků (RC2-476)
+
+WCAG 1.1.1, 1.3.1: výpis, detail, karta a postup používají skutečnou adresu veřejného média a popis obrázku. Chybějící či soukromá fotografie nezpůsobí načtení úvodní stránky jako obrázku. Text postupu zůstává dostupný. Výstižnost alternativ odpovídajících receptu ověřuje redaktor.
+
+Důkaz: `build/rc_content_picker_http.php` ověřuje originál, popisy dvou obrázků, soukromé i neúplné médium a zachování kroku. Ručně ověřte pořadí čtení v NVDA i na mobilu.
+
 ## Stav dokumentu
 
 - Cíl: WCAG 2.2 AA.

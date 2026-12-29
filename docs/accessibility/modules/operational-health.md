@@ -1,5 +1,9 @@
 # Provozní stav instalace
 
+## Stav aktualizace (RC2-473)
+
+WCAG 1.3.1, 1.4.1, 2.4.4, 2.4.6 a 4.1.2: superadministrátor najde v Provozu webu pojmenovanou sekci se dvěma popsanými hodnotami. Stav vyžadující kontrolu rozbalí přehled a sdělí důvod textem, nikoli jen barvou. Seznam pro hosting je dostupný přes nativní rozbalovací ovladač. Důkaz: runtime `admin_index` a kontrola účtu autora, HTTP přehled administrace. Ověřit s NVDA a zvětšením.
+
 Dílčí podklad pro WCAG 2.2 A a AA. Týká se sdílených údajů pro přehled administrace a `health.php`, nikoli potvrzení shody celé stránky.
 
 | Oblast | Kritéria | Očekávané chování |

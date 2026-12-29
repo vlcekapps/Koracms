@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/lib/release_version.php';
 
 sendAdminNoStoreHeaders();
 $method = requireHttpMethods(['GET', 'HEAD', 'POST']);
@@ -28,6 +29,11 @@ try {
 } catch (PDOException $e) {
     http_response_code(503);
     $setupError = 'Databázi nelze zkontrolovat. Ověřte připojení a oprávnění v souboru config.php.';
+}
+
+if ($setupError === '' && koraReleaseParts(KORA_VERSION) === null) {
+    http_response_code(503);
+    $setupError = 'Verzi systému nelze ověřit. Nahrajte celý balíček Kora CMS včetně souboru VERSION.';
 }
 
 if ($setupError === '' && $method === 'POST') {
@@ -1671,6 +1677,7 @@ if ($setupError === '' && $method === 'POST') {
 
         // ── Výchozí nastavení ────────────────────────────────────────────────
         $defaults = array_merge([
+            'migration_version' => KORA_VERSION,
             'site_name'       => $siteName,
             'site_description'=> $siteDesc,
             'site_profile'    => $siteProfile,

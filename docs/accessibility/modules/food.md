@@ -1,5 +1,9 @@
 # Food: Accessibility Conformance Report
 
+## Obnova obrázků (RC2-476)
+
+WCAG 1.1.1, 1.3.1: bez miniatury se použije ověřený veřejný originál, bez něj se obrázek nevkládá. Popis jídla, cena, alergeny a dostupnost nezávisí na fotografii. Důkaz: `build/rc_content_picker_http.php` a skutečný upload pro jídelní lístek v `build/http_integration.php`. Ručně porovnejte čtení údajů s obrázkem i bez něj.
+
 ## Kontrola nabídky, stavů a přenosu (RC2-328 až RC2-339)
 
 - Veřejný formulář: popis množství zahrnuje cenu, rozlišení jídla také sekci a dostupný čas podávání. Při nevyhovujícím termínu nebo změně nabídky se poptávka neuloží, chyba je textová. Kritéria 1.3.1, 3.3.1, 3.3.2, 3.3.3 a 4.1.2.

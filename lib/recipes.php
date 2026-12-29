@@ -500,6 +500,27 @@ function recipeImageAlt(array $recipe, ?array $media = null): string
 }
 
 /**
+ * @param array<string,mixed> $row Recipe or preparation step with a joined media record.
+ * @return array{url:string,alt:string}
+ */
+function recipePublicImage(array $row, string $fallback = 'Recept'): array
+{
+    $media = [
+        'id' => (int)($row['media_id'] ?? 0),
+        'filename' => $row['media_filename'] ?? '',
+        'file_size' => $row['media_file_size'] ?? 0,
+        'mime_type' => $row['media_mime_type'] ?? '',
+        'visibility' => $row['media_visibility'] ?? '',
+        'alt_text' => $row['media_alt_text'] ?? '',
+    ];
+    if (!mediaPublicImageAvailable($media)) {
+        return ['url' => '', 'alt' => ''];
+    }
+    $alt = recipeImageAlt($row + ['title' => ''], $media);
+    return ['url' => mediaFileUrl($media), 'alt' => $alt !== '' ? $alt : $fallback];
+}
+
+/**
  * @return array<string,mixed>|null
  */
 function recipeFindPublicBySlug(PDO $pdo, string $slug): ?array
@@ -507,7 +528,7 @@ function recipeFindPublicBySlug(PDO $pdo, string $slug): ?array
     $stmt = $pdo->prepare(
         'SELECT r.*, c.name AS category_name, c.slug AS category_slug,
                 c.is_active AS category_is_active,
-                m.filename AS media_filename, m.folder AS media_folder,
+                m.filename AS media_filename, m.file_size AS media_file_size,
                 m.original_name AS media_original_name, m.alt_text AS media_alt_text,
                 m.mime_type AS media_mime_type, m.visibility AS media_visibility
          FROM cms_recipes r
@@ -573,7 +594,7 @@ function recipeLoadStructure(PDO $pdo, int $recipeId): array
     unset($group);
 
     $stepStmt = $pdo->prepare(
-        'SELECT s.*, m.filename AS media_filename, m.folder AS media_folder,
+        'SELECT s.*, m.filename AS media_filename, m.file_size AS media_file_size,
                 m.original_name AS media_original_name, m.alt_text AS media_alt_text,
                 m.mime_type AS media_mime_type, m.visibility AS media_visibility
          FROM cms_recipe_steps s
@@ -1128,16 +1149,8 @@ function recipeStructuredData(array $recipe, array $structure): array
         $data['recipeCategory'] = (string)$recipe['category_name'];
     }
 
-    $media = [
-        'filename' => $recipe['media_filename'] ?? '',
-        'folder' => $recipe['media_folder'] ?? 'media',
-        'original_name' => $recipe['media_original_name'] ?? '',
-        'alt_text' => $recipe['media_alt_text'] ?? '',
-        'mime_type' => $recipe['media_mime_type'] ?? '',
-        'visibility' => $recipe['media_visibility'] ?? '',
-    ];
-    if (mediaIsPublic($media) && mediaCanPreviewImage($media)) {
-        $mediaPath = mediaFileUrl($media);
+    $mediaPath = recipePublicImage($recipe)['url'];
+    if ($mediaPath !== '') {
         $requestPath = BASE_URL !== '' && str_starts_with($mediaPath, BASE_URL)
             ? substr($mediaPath, strlen(BASE_URL))
             : $mediaPath;

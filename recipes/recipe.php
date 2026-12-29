@@ -35,18 +35,7 @@ $servingsError = $hasScalableIngredients && isset($_GET['porce'])
 $scalingActive = $hasScalableIngredients
     && $baseServings !== null
     && $requestedServings !== $baseServings;
-$media = [
-    'filename' => $recipe['media_filename'] ?? '',
-    'folder' => $recipe['media_folder'] ?? 'media',
-    'original_name' => $recipe['media_original_name'] ?? '',
-    'alt_text' => $recipe['media_alt_text'] ?? '',
-    'mime_type' => $recipe['media_mime_type'] ?? '',
-    'visibility' => $recipe['media_visibility'] ?? '',
-];
-$recipe['image_url'] = mediaIsPublic($media) && mediaCanPreviewImage($media)
-    ? mediaFileUrl($media)
-    : '';
-$recipe['image_alt'] = recipeImageAlt($recipe, $media);
+['url' => $recipe['image_url'], 'alt' => $recipe['image_alt']] = recipePublicImage($recipe);
 $recipe['dietary_labels'] = array_intersect_key(
     recipeDietaryFlagDefinitions(),
     array_flip(normalizeRecipeSelection($recipe['dietary_flags'] ?? '', recipeDietaryFlagDefinitions()))

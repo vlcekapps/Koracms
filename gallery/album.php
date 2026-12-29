@@ -154,7 +154,7 @@ $albumListingQuery = array_filter([
 ], static fn ($value): bool => $value !== null);
 
 foreach ($photos as &$photo) {
-    $photo = hydrateGalleryPhotoPresentation($photo);
+    $photo = hydratePublicGalleryPhotoPresentation($photo);
     $photo['public_path'] = galleryPhotoPublicPath($photo, $albumListingQuery + $galleryContext);
 }
 unset($photo);

@@ -133,21 +133,11 @@ $clearUrl = (string)($clearUrl ?? galleryAlbumPublicPath($album));
       </div>
 
       <div class="gallery-grid gallery-grid--photos">
-        <?php foreach ($photos as $photoIndex => $photo): ?>
-          <?php $photoCaptionId = 'gallery-photo-caption-' . (int)($photo['id'] ?? $photoIndex); ?>
-          <figure class="card gallery-photo-card" aria-labelledby="<?= h($photoCaptionId) ?>">
-            <a class="gallery-card__link" href="<?= h((string)$photo['public_path']) ?>">
-              <?php if ($photo['label'] !== $photo['alt_text_resolved']): ?>
-                <span class="sr-only"><?= h((string)$photo['label']) ?>: </span>
-              <?php endif; ?>
-              <img class="gallery-card__image" src="<?= h((string)$photo['thumb_url']) ?>" alt="<?= h((string)$photo['alt_text_resolved']) ?>">
-            </a>
-            <?php if ($photo['caption_text'] !== ''): ?>
-              <figcaption id="<?= h($photoCaptionId) ?>" class="gallery-photo-card__caption"><?= h((string)$photo['caption_text']) ?></figcaption>
-            <?php else: ?>
-              <figcaption id="<?= h($photoCaptionId) ?>" class="sr-only"><?= h((string)$photo['label']) ?></figcaption>
-            <?php endif; ?>
-          </figure>
+        <?php foreach ($photos as $photoIndex => $cardPhoto): ?>
+          <?php
+          $cardCaptionId = 'gallery-photo-caption-' . (int)($cardPhoto['id'] ?? $photoIndex);
+          require __DIR__ . '/gallery-photo-card.php';
+          ?>
         <?php endforeach; ?>
       </div>
 

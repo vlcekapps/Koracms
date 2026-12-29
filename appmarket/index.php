@@ -23,6 +23,7 @@ if ($query !== '') {
 $stmt = $pdo->prepare(
     "SELECT a.*,
             m.filename AS icon_filename,
+            m.file_size AS icon_file_size,
             m.original_name AS icon_original_name,
             m.mime_type AS icon_mime_type,
             m.visibility AS icon_visibility,

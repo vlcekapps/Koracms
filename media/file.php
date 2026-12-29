@@ -2,26 +2,26 @@
 
 require_once __DIR__ . '/../db.php';
 checkMaintenanceMode();
-requireReadOnlyHttpMethod();
+$isHeadRequest = requireReadOnlyHttpMethod();
 
 $mediaId = inputInt('get', 'id');
 if ($mediaId === null) {
-    sendFileDownloadNotFound();
+    sendFileDownloadNotFound('Soubor nebyl nalezen.', $isHeadRequest);
 }
 
 $media = mediaGetById($mediaId);
 if ($media === null) {
-    sendFileDownloadNotFound();
+    sendFileDownloadNotFound('Soubor nebyl nalezen.', $isHeadRequest);
 }
 
 $isPublic = mediaIsPublic($media);
 if (!$isPublic && !mediaStaffCanAccessPrivate()) {
-    sendFileDownloadNotFound();
+    sendFileDownloadNotFound('Soubor nebyl nalezen.', $isHeadRequest);
 }
 
-$filePath = mediaOriginalPath($media);
-if ($filePath === '' || !is_file($filePath)) {
-    sendFileDownloadNotFound();
+$filePath = mediaAvailableOriginalPath($media);
+if ($filePath === '') {
+    sendFileDownloadNotFound('Soubor nebyl nalezen.', $isHeadRequest);
 }
 
 sendStoredFileDownload($filePath, mediaDownloadName($media));

@@ -26,6 +26,7 @@ foreach ([
     'rc_place_integrity_selftest.php',
     'rc_recipe_integrity_selftest.php',
     'rc_editor_publication_selftest.php',
+    'rc_gallery_availability_selftest.php',
     'rc_media_security_selftest.php',
     'rc2_modules_selftest.php',
 ] as $filename) {

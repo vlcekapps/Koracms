@@ -1,5 +1,15 @@
 # Galerie: hledání, řazení a úprava fotografií
 
+## Nedostupné fotografie
+
+Výpadek souboru nemění zveřejnění, počet ani pořadí snímků. Při chybějící či nepoužitelné miniatuře může požadavek na náhled zobrazit originál. Pokud zůstal jen náhled, detail jej výslovně označí. Adresa originálu pak vrací 404 a detail ani strukturovaná data alba neuvádějí náhled jako originál.
+
+Bez obou variant zůstává na kartě textový odkaz na detail a zpráva „Fotografie není dostupná.“ Vlastní alternativní text se zobrazí jako text, pokud jej už neobsahuje nadpis nebo popisek. Na detailu zůstává popis, autor, licence, navigace i návrat do filtrovaného alba. U obálky se hledá dostupná veřejná náhrada v omezeném počtu položek, jinak se zobrazí „Bez náhledu“ a název alba.
+
+- **1.1.1, 1.3.1, 1.4.1, 2.4.4:** [Izolovaný CLI test](../../../build/rc_gallery_availability_selftest.php) ověřuje popisky a odkazy, vazby na nadpisy, textové náhrady, oba směry navigace přes hranici stránky, stav po obnově i odpovědi GET a HEAD bez HTTP serveru. Kontrola souboru ověřuje čitelnost, rozměry a rozpoznatelnou hlavičku podporovaného obrázku, nikoli úplné dekódování všech pixelů.
+- **1.1.1, 1.4.1, 2.4.4:** ve vložené galerii i ve widgetu místo nefunkčního obrázku zůstane text o nedostupnosti, pojmenovaný odkaz na detail a odlišný alternativní text. Widget uvádí tyto odkazy pod mřížkou. Stejný CLI test ověřuje všechny tři zóny widgetu, vloženou galerii před obnovou a po ní, doslovné hledání znaků % a _ i zachování položky bez souboru mezi výsledky.
+- **Ručně zbývá:** na klávesnici a s odečítačem otevřít kartu bez obrázku, rozlišit ji od fotografie s dostupným náhledem a vrátit se k původním výsledkům. Při zvětšení ověřit čitelnost delších textových alternativ a viditelný fokus také ve widgetu a vložené galerii.
+
 ## Alba a přenos dat (RC2-376 až RC2-384)
 
 - **3.3.1, 3.3.2, 3.3.3, 3.3.4:** kontrola rodiče, obálky a licenční adresy v editoru alba. Po chybě se vrátí hodnoty, při souběžné úpravě vysvětlení a odkaz na aktuální verzi místo opakovaného uložení. HTTP scénáře v `build/rc2_modules_http.php` ověřují odmítnutí cizí obálky, cyklu a staré karty.

@@ -53,6 +53,13 @@ function koraStoragePath(string $relative): string
     return $GLOBALS['rcRoot'] . '/private/' . str_replace('\\', '/', $relative);
 }
 
+function koraDirectoryOutsideWebRoot(string $directory): bool
+{
+    $private = realpath($GLOBALS['rcRoot'] . '/private');
+    $path = realpath($directory);
+    return $private !== false && $path !== false && str_starts_with($path, $private . DIRECTORY_SEPARATOR);
+}
+
 function koraEnsureDirectory(string $path, int $permissions = 0755): bool
 {
     $normalized = str_replace('\\', '/', $path);
@@ -515,8 +522,9 @@ try {
 
     $pdo->exec("INSERT INTO cms_gallery_albums (id,status,is_published) VALUES (1,'published',1)");
     $pdo->exec("INSERT INTO cms_gallery_photos (id,album_id,filename,status,is_published) VALUES (1,1,'fixture.png','published',1)");
-    writeFixture($GLOBALS['rcRoot'] . '/uploads/gallery/fixture.png', 'PHOTO');
-    writeFixture($GLOBALS['rcRoot'] . '/uploads/gallery/thumbs/fixture.png', 'THUMB');
+    $photoBytes = imageBytes('png');
+    writeFixture($GLOBALS['rcRoot'] . '/uploads/gallery/fixture.png', $photoBytes);
+    writeFixture($GLOBALS['rcRoot'] . '/uploads/gallery/thumbs/fixture.png', imageBytes('png'));
     $pdo->exec("INSERT INTO cms_gallery_albums (id,status,is_published,parent_id) VALUES (10,'published',1,11),(11,'published',1,NULL)");
     $pdo->exec('UPDATE cms_gallery_albums SET parent_id=10 WHERE id=1');
     foreach (['GET', 'HEAD'] as $method) {
@@ -573,11 +581,11 @@ try {
         }
         deleteGalleryPhotoFile($unsafeFilename);
         same(file_get_contents($GLOBALS['rcRoot'] . '/outside.png'), 'OUTSIDE-GALLERY-SENTINEL', 'Invalid deletion leaves outside bytes unchanged');
-        same(file_get_contents($GLOBALS['rcRoot'] . '/uploads/gallery/fixture.png'), 'PHOTO', 'Invalid deletion does not salvage the basename');
+        same(file_get_contents($GLOBALS['rcRoot'] . '/uploads/gallery/fixture.png'), $photoBytes, 'Invalid deletion does not salvage the basename');
     }
     $pdo->prepare('UPDATE cms_gallery_photos SET filename=?')->execute(['fixture.png']);
     $galleryRoot = $GLOBALS['rcRoot'] . '/uploads/gallery/';
-    same(file_get_contents(galleryPhotoStoredPath('fixture.png')), 'PHOTO', 'Gallery safe original path');
+    same(file_get_contents(galleryPhotoStoredPath('fixture.png')), $photoBytes, 'Gallery safe original path');
     same(galleryPhotoStoredPath('missing.png'), '', 'Gallery missing reference has no path');
     $GLOBALS['rcSimulatedLinks'][$galleryRoot . 'fixture.png'] = true;
     same(galleryPhotoStoredPath('fixture.png'), '', 'Gallery rejects a symlink before realpath');
@@ -599,7 +607,7 @@ try {
     $pdo->exec("INSERT INTO cms_gallery_photos (id,album_id,filename,status,is_published) VALUES (2,1,'../../outside.png','published',1)");
     $entries = collectAlbumTree($pdo, 1, '..', $galleryRoot);
     same($entries[0]['zip_path'], 'album/fixture.png', 'ZIP original entry uses safe album name');
-    same(file_get_contents($entries[0]['disk_path']), 'PHOTO', 'ZIP safe original remains readable');
+    same(file_get_contents($entries[0]['disk_path']), $photoBytes, 'ZIP safe original remains readable');
     same($entries[1]['disk_path'], '', 'ZIP outside reference is never readable');
     same($entries[1]['zip_path'], 'album/fotografie-2', 'ZIP invalid filename cannot introduce a parent path');
     same($entries[2]['zip_path'], 'album/C__child/', 'ZIP empty subalbum has safe path');
@@ -623,7 +631,7 @@ try {
         ob_end_clean();
     }
     $fallbackContents = rc2GalleryZipContents($fallbackBytes);
-    same($fallbackContents, ['album/C__child/' => '', 'album/fixture.png' => 'PHOTO'], 'Actual PHP ZIP fallback preserves safe archive paths and bytes');
+    same($fallbackContents, ['album/C__child/' => '', 'album/fixture.png' => $photoBytes], 'Actual PHP ZIP fallback preserves safe archive paths and bytes');
     same(str_contains($fallbackBytes, 'OUTSIDE-GALLERY-SENTINEL'), false, 'PHP ZIP fallback never includes outside bytes');
     writeFixture($galleryRoot . 'cleanup.jpg', 'ORIGINAL');
     writeFixture($galleryRoot . 'thumbs/cleanup.jpg', 'THUMB');
@@ -648,7 +656,7 @@ try {
     try {
         require $GLOBALS['rcRoot'] . '/gallery/image.php';
     } catch (Response $response) {
-        same($response->body, 'PHOTO', 'Missing thumbnail falls back to the safe original');
+        same($response->body, $photoBytes, 'Missing thumbnail falls back to the safe original');
     }
     $pdo->exec("INSERT INTO cms_podcast_shows VALUES (1,'published',1,NULL)");
     $episode = ['show_id' => 1, 'status' => 'published', 'publish_at' => null, 'deleted_at' => null, 'show_status' => 'published', 'show_is_published' => 1];

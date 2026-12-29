@@ -6,26 +6,26 @@ $isHeadRequest = requireReadOnlyHttpMethod();
 
 $mediaId = inputInt('get', 'id');
 if ($mediaId === null) {
-    sendFileDownloadNotFound();
+    sendFileDownloadNotFound('Soubor nebyl nalezen.', $isHeadRequest);
 }
 
 $media = mediaGetById($mediaId);
 if ($media === null || !mediaCanPreviewImage($media)) {
-    sendFileDownloadNotFound();
+    sendFileDownloadNotFound('Soubor nebyl nalezen.', $isHeadRequest);
 }
 
 $isPublic = mediaIsPublic($media);
 if (!$isPublic && !mediaStaffCanAccessPrivate()) {
-    sendFileDownloadNotFound();
+    sendFileDownloadNotFound('Soubor nebyl nalezen.', $isHeadRequest);
 }
 
-$thumbPath = mediaThumbPath($media);
-if (($thumbPath === '' || !is_file($thumbPath)) && !mediaRebuildDerivedFiles($media)) {
-    sendFileDownloadNotFound();
+$thumbPath = mediaAvailableThumbPath($media);
+if ($thumbPath === '' && mediaRebuildDerivedFiles($media)) {
+    $thumbPath = mediaAvailableThumbPath($media);
 }
 
-if ($thumbPath === '' || !is_file($thumbPath)) {
-    sendFileDownloadNotFound();
+if ($thumbPath === '') {
+    sendFileDownloadNotFound('Soubor nebyl nalezen.', $isHeadRequest);
 }
 
 sendInlineStoredFileResponse($thumbPath, basename($thumbPath), $isPublic, $isHeadRequest);

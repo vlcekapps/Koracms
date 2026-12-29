@@ -2,6 +2,46 @@
 
 declare(strict_types=1);
 
+/** @param list<string> $owned */
+function rcGalleryCreateTestPng(string $filename, string $bytes, array &$owned): void
+{
+    $directory = rtrim(galleryPhotoUploadDirectory(), '/\\');
+    $info = @getimagesizefromstring($bytes);
+    if (!$info || $info[2] !== IMAGETYPE_PNG || !preg_match('/\Arc-gallery-[a-f0-9]{12}-[0-9]+\.png\z/', $filename)
+        || is_link(dirname($directory)) || is_link($directory)
+        || (!is_dir($directory) && !mkdir($directory, 0755, true) && !is_dir($directory))) {
+        throw new RuntimeException('Nelze připravit testovací PNG galerie.');
+    }
+
+    $path = $directory . DIRECTORY_SEPARATOR . $filename;
+    $stream = @fopen($path, 'xb');
+    if ($stream === false) {
+        throw new RuntimeException('Testovací PNG galerie nelze vytvořit bez přepsání souboru.');
+    }
+    $owned[] = $path;
+    try {
+        if (fwrite($stream, $bytes) !== strlen($bytes) || !fflush($stream)) {
+            throw new RuntimeException('Testovací PNG galerie se nezapsalo celé.');
+        }
+    } finally {
+        fclose($stream);
+    }
+}
+
+/** @param list<string> $owned */
+function rcGalleryRemoveTestPngs(array $owned): bool
+{
+    $ok = true;
+    foreach ($owned as $path) {
+        clearstatcache(true, $path);
+        if (is_link(dirname(dirname($path))) || is_link(dirname($path)) || is_link($path)
+            || (file_exists($path) && !@unlink($path))) {
+            $ok = false;
+        }
+    }
+    return $ok;
+}
+
 /** @return list<string> */
 function rcGalleryNavigationChecks(PDO $pdo, string $baseUrl, string $cookie, string $png): array
 {
@@ -22,7 +62,16 @@ function rcGalleryNavigationChecks(PDO $pdo, string $baseUrl, string $cookie, st
     );
     $public = static fn (int $i, string $query = ''): string => fetchUrl($baseUrl . BASE_URL . '/gallery/photo/' . $prefix . '-' . $i . $query, '', 0)['body'];
     $ids = [];
+    $ownedPngs = [];
     try {
+        $bytes = file_get_contents($png);
+        if ($bytes === false) {
+            throw new RuntimeException('Chybí zdrojové PNG pro test galerie.');
+        }
+        foreach ([20, 25, 27, 28] as $number) {
+            rcGalleryCreateTestPng($prefix . '-' . $number . '.png', $bytes, $ownedPngs);
+        }
+
         $insert = $pdo->prepare("INSERT INTO cms_gallery_photos
             (album_id,filename,title,slug,caption,sort_order,status,is_published,license_url)
             VALUES (?,?,?,?,?,?,?,?,?)");
@@ -37,6 +86,8 @@ function rcGalleryNavigationChecks(PDO $pdo, string $baseUrl, string $cookie, st
         $detail = $public(18, '?q=Vltava');
         $next = galleryPhotoPublicPath(['slug' => $prefix . '-20'], ['q' => 'Vltava', 'strana' => 2]);
         if (!str_contains($detail, 'Fotografie 18 z 25') || !str_contains($detail, 'href="' . h($next) . '"')
+            || !str_contains($detail, 'Fotografie není dostupná.')
+            || str_contains($detail, 'gallery/image.php?id=' . $ids[18] . '&amp;size=')
             || !str_contains($detail, 'Následující<span class="sr-only"> fotografie: Obrázek 20')
             || str_contains($detail, $prefix . '-19') || str_contains($detail, $prefix . '-21') || str_contains($detail, $prefix . '-22')) {
             $issues[] = 'Sousední fotografie musí respektovat hledání, zveřejnění a druhou stránku.';
@@ -159,12 +210,18 @@ function rcGalleryNavigationChecks(PDO $pdo, string $baseUrl, string $cookie, st
             $issues[] = 'Bez titulku musí navigace použít popisek, alternativní text nebo číslo snímku, nikoli název souboru.';
         }
         $unnamed->execute(['Most 100%_nový', 'Oblouk mostu', $albumId, $ids[25]]);
+        $unnamed->execute(['Břeh 100%_nový', 'Pěšina podél vody', $albumId, $ids[26]]);
         $literal = fetchUrl($baseUrl . $albumPath . '?q=' . rawurlencode('%_'), '', 0)['body'];
-        if (!str_contains($literal, 'alt="Oblouk mostu"') || str_contains($literal, 'alt="Pohled na řeku"')) {
+        if (!str_contains($literal, 'alt="Oblouk mostu"') || str_contains($literal, 'alt="Pohled na řeku"')
+            || !str_contains($literal, 'Pěšina podél vody') || !str_contains($literal, 'Fotografie není dostupná.')
+            || !str_contains($literal, 'href="' . h(galleryPhotoPublicPath(['slug' => $prefix . '-26'], ['q' => '%_'])) . '"')) {
             $issues[] = 'Vyhledávání fotografií musí hledat znaky % a _ doslova.';
         }
         $issues = array_merge($issues, rcGalleryAlbumOrderChecks($pdo, $baseUrl, $prefix));
     } finally {
+        if (!rcGalleryRemoveTestPngs($ownedPngs)) {
+            $issues[] = 'Nepodařilo se odstranit vlastní testovací PNG galerie.';
+        }
         $rows = $pdo->prepare('SELECT id, filename FROM cms_gallery_photos WHERE album_id = ?');
         $rows->execute([$albumId]);
         foreach ($rows->fetchAll(PDO::FETCH_ASSOC) as $row) {

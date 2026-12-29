@@ -1630,25 +1630,29 @@ function renderWidget_gallery_preview(array $widget, array $settings, string $zo
          LIMIT ?"
     );
     $stmt->execute($params);
-    $photos = array_map(
-        static fn (array $photo): array => hydrateGalleryPhotoPresentation($photo),
-        $stmt->fetchAll()
-    );
-
-    if (empty($photos)) {
+    $images = '';
+    $unavailable = '';
+    foreach ($stmt->fetchAll() as $row) {
+        $photo = hydratePublicGalleryPhotoPresentation($row);
+        if ($photo['thumb_url'] === '') {
+            $unavailable .= renderContentUnavailableGalleryPhoto($photo);
+            continue;
+        }
+        $images .= '<img class="widget-gallery-grid__image" src="' . h((string)$photo['thumb_url']) . '" alt="' . h((string)$photo['alt_text_resolved']) . '" loading="lazy">';
+    }
+    if ($images === '' && $unavailable === '') {
         return '';
     }
 
     $title = h($widget['title'] ?: 'Galerie');
-
-    if ($zone === 'sidebar' || $zone === 'footer') {
+    $compact = $zone === 'sidebar' || $zone === 'footer';
+    $grid = $images !== ''
+        ? '<div class="widget-gallery-grid widget-gallery-grid--' . ($compact ? 'compact' : 'wide') . '">' . $images . '</div>'
+        : '';
+    if ($compact) {
         $out = widgetCardStart($widget);
         $out .= widgetCardTitle($widget, $title);
-        $out .= '<div class="widget-gallery-grid widget-gallery-grid--compact">';
-        foreach ($photos as $p) {
-            $out .= '<img class="widget-gallery-grid__image" src="' . h((string)$p['thumb_url']) . '" alt="' . h((string)$p['alt_text_resolved']) . '" loading="lazy">';
-        }
-        $out .= '</div>';
+        $out .= $grid . $unavailable;
         $out .= '<p class="widget-gallery-link"><a href="' . BASE_URL . '/gallery/index.php">Celá galerie</a></p>';
         $out .= '</section>';
         return $out;
@@ -1656,11 +1660,7 @@ function renderWidget_gallery_preview(array $widget, array $settings, string $zo
 
     $out = '<section class="surface home-section" aria-labelledby="w-' . (int)$widget['id'] . '-title">';
     $out .= '<div class="section-heading"><div><h2 id="w-' . (int)$widget['id'] . '-title" class="section-title">' . $title . '</h2></div></div>';
-    $out .= '<div class="widget-gallery-grid widget-gallery-grid--wide">';
-    foreach ($photos as $p) {
-        $out .= '<img class="widget-gallery-grid__image" src="' . h((string)$p['thumb_url']) . '" alt="' . h((string)$p['alt_text_resolved']) . '" loading="lazy">';
-    }
-    $out .= '</div>';
+    $out .= $grid . $unavailable;
     $out .= '<div class="button-row button-row--start widget-gallery-actions"><a class="button-secondary" href="' . BASE_URL . '/gallery/index.php">Celá galerie</a></div>';
     $out .= '</section>';
     return $out;

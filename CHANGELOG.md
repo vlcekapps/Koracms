@@ -8,6 +8,8 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Přidáno
 
+- **Provoz webu:** superadministrátor vidí verzi souborů, poslední dokončenou verzi databáze a stručnou kontrolu po nasazení na hosting.
+
 - **Záloha databáze:** správce může po obnově po dávkách zkontrolovat soubory ve 14 oblastech, včetně soukromých příloh a původních verzí prodaných produktů. Kontrola je oddělená od stažení SQL.
 
 - **Hledání na webu:** návštěvník může omezit výsledky na konkrétní typ obsahu a projít i další stránky po deseti výsledcích. Odkazy rozlišují typ obsahu a podle dostupnosti také blog nebo pořad.
@@ -19,6 +21,10 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 - **Digitální obchod**: nový volitelný katalog virtuálních produktů s kategoriemi, chráněnými soubory mimo webroot, košíkem a nákupem bez registrace nebo se stávajícím účtem. Dvoukroková rekapitulace chrání konečnou cenu a nový souhlas s digitálním dodáním. Bankovní převod používá platební výzvu s QR (alt `qr kód k platbě`); po ověřené úhradě vzniká neměnná faktura a soukromý odkaz ke stažení. Volitelná Fio kontrola páruje přesný účet, částku, měnu, VS a unikátní pohyb, e-maily mají omezené opakování. Online odstoupení před dodáním má dvoukrokové potvrzení a trvalý doklad bez předstírání refundace. Podpora nastavení neplátce/plátce a obou variant OSS a zahraničních zemí v CZK vyžaduje explicitní sazby a daňové ověření; CMS nenahrazuje právní ani účetní kontrolu. Instalace, migrace, bezpečný katalogový import/export, testy a modulový ACR jsou součástí změny; objednávky a bankovní klíče se do JSON exportu nepřenášejí.
 
 ### Opraveno
+
+- **Aktualizace:** instalace zaznamená verzi. Migrace odmítne starší balíček, souběžný běh a zastaralé webové potvrzení. I přerušené opakování stejné verze je vidět v administraci.
+- **Galerie a média:** po neúplné obnově zůstanou popisy, navigace a dostupné náhledy. Knihovna odliší chybějící originál od chybějící miniatury. Výběr v editoru nenabídne nedostupný soubor k vložení. Při výpadku vloženého PDF z knihovny se místo prázdného náhledu zobrazí vysvětlení.
+- **Recepty, jídelní lístky a App Market:** recepty i jednotlivé kroky používají adresu obrázku místo úvodní stránky. Moduly vynechají nedostupnou nebo soukromou fotografii, ikonu či snímek obrazovky.
 
 - **Podcasty:** neúplná místní nahrávka už nenabízí nefunkční přehrávač ani přílohu v RSS. Text a přepis zůstanou dostupné. Editor vysvětlí změnu zdroje a úprava popisu nepřepíše známou velikost souboru. Opraveno přehrávání po částech a vkládání místního audia.
 - **Vývěska a Ke stažení:** při výpadku souboru zůstane dostupný detail dokumentu. Vývěska zobrazí vysvětlení, výběr obsahu nenabídne přímé stažení chybějícího souboru.

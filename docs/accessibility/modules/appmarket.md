@@ -1,5 +1,9 @@
 # Appmarket: Accessibility Conformance Report
 
+## Obnova ikon a snímků (RC2-476)
+
+WCAG 1.1.1: odkaz na ikonu nebo snímek obrazovky má odpovídat čitelnému veřejnému obrázku. Nedostupné soubory se nevkládají. Text aplikace a odkaz na stažení zůstávají samostatné. Důkaz pro ikonu: `build/rc_content_picker_http.php`. Ručně ověřte alternativy snímků a pořadí odkazů na detailu s NVDA.
+
 ## Přenos katalogu (RC2-391 a RC2-392)
 
 **3.3.4, 4.1.3:** před odesláním správce ví, že import nedoplňuje místní aplikace. Souhrn rozlišuje přeskočené záznamy a vydání bez vazby na certifikát. `rc_appmarket_transfer_http` ověřuje dvojí přenos, oddělení dat, koncepty bez souborů, neaktivní certifikát a vazby mezi vydáními a certifikáty. Ručně se čtečkou ověřit přečtení souhrnu po potvrzení na testovací instalaci.

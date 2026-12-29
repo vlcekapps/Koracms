@@ -312,9 +312,7 @@ function contentResolvePdfMedia(int $mediaId, string $url): ?array
 {
     if ($mediaId > 0 && function_exists('mediaGetById') && function_exists('mediaCanPreviewPdf')) {
         $media = mediaGetById($mediaId);
-        if ($media !== null && mediaCanPreviewPdf($media)) {
-            return $media;
-        }
+        return $media !== null && mediaCanPreviewPdf($media) ? $media : null;
     }
 
     if ($url === '') {
@@ -472,6 +470,11 @@ function renderContentPdfShortcode(string $url, string $title = '', string $pref
 {
     $normalizedUrl = normalizeContentEmbedUrl($url);
     $media = contentResolvePdfMedia($mediaId, $normalizedUrl);
+    // An explicit library reference must not fall back to a stale URL after a visibility change.
+    if (($mediaId > 0 && $media === null) || ($media !== null && mediaAvailableOriginalPath($media) === '')) {
+        $label = trim($title);
+        return "\n\n<p>" . ($label !== '' ? h($label) . ': ' : '') . "Dokument PDF nyní není dostupný.</p>\n\n";
+    }
     $mimeType = $media !== null ? 'application/pdf' : contentEmbedPdfMimeType($normalizedUrl, $preferredMimeType);
 
     if (($normalizedUrl === '' && $media === null) || $mimeType !== 'application/pdf') {
@@ -504,6 +507,16 @@ function renderContentPdfShortcode(string $url, string $title = '', string $pref
         . '</div>'
         . '</section>'
         . "\n\n";
+}
+
+/** @param array<string,mixed> $photo */
+function renderContentUnavailableGalleryPhoto(array $photo): string
+{
+    $label = (string)$photo['label'];
+    $alt = (string)$photo['alt_text_resolved'];
+    return '<p><a href="' . h((string)$photo['public_path']) . '">Detail: ' . h($label) . '</a>'
+        . '<br>Fotografie není dostupná.'
+        . ($alt !== '' && $alt !== $label ? '<br>' . h($alt) : '') . '</p>';
 }
 
 function renderContentGalleryShortcode(string $slug): ?string
@@ -545,7 +558,7 @@ function renderContentGalleryShortcode(string $slug): ?string
         $photoStmt->execute([(int)$album['id']]);
         $photos = [];
         foreach ($photoStmt->fetchAll() as $photo) {
-            $photos[] = hydrateGalleryPhotoPresentation($photo);
+            $photos[] = hydratePublicGalleryPhotoPresentation($photo);
         }
     } catch (\PDOException) {
         return '';
@@ -570,6 +583,10 @@ function renderContentGalleryShortcode(string $slug): ?string
     if ($photos !== []) {
         $html .= '<div class="content-gallery-embed__grid">';
         foreach ($photos as $photo) {
+            if ($photo['thumb_url'] === '') {
+                $html .= renderContentUnavailableGalleryPhoto($photo);
+                continue;
+            }
             $html .= '<a class="content-gallery-embed__item" href="' . h((string)$photo['public_path']) . '">'
                 . '<img src="' . h((string)$photo['thumb_url']) . '" alt="' . h((string)$photo['alt_text_resolved']) . '">'
                 . '</a>';
@@ -1180,14 +1197,7 @@ function renderContentRecipeShortcode(string $slug): string
         return '';
     }
 
-    $media = [
-        'filename' => $recipe['media_filename'] ?? '',
-        'folder' => $recipe['media_folder'] ?? 'media',
-        'original_name' => $recipe['media_original_name'] ?? '',
-        'alt_text' => $recipe['media_alt_text'] ?? '',
-        'mime_type' => $recipe['media_mime_type'] ?? '',
-        'visibility' => $recipe['media_visibility'] ?? '',
-    ];
+    $image = recipePublicImage($recipe);
     $metaItems = [];
     if ((int)($recipe['servings'] ?? 0) > 0) {
         $metaItems[] = (int)$recipe['servings'] . ' porcí';
@@ -1206,8 +1216,8 @@ function renderContentRecipeShortcode(string $slug): string
         'title' => (string)$recipe['title'],
         'excerpt' => normalizePlainText((string)($recipe['summary'] ?? '')),
         'url' => recipePublicPath($recipe),
-        'media_url' => mediaIsPublic($media) && mediaCanPreviewImage($media) ? mediaFileUrl($media) : '',
-        'media_alt' => recipeImageAlt($recipe, $media),
+        'media_url' => $image['url'],
+        'media_alt' => $image['alt'],
         'meta_items' => $metaItems,
         'cta_label' => 'Zobrazit recept',
         'modifier' => 'recipe',

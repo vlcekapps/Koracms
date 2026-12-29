@@ -118,25 +118,9 @@ $shoppingUrl = (string)($shoppingUrl ?? recipeShoppingPublicPath());
       <li>
         <?php if (trim((string)$step['title']) !== ''): ?><h3><?= h((string)$step['title']) ?></h3><?php endif; ?>
         <p><?= nl2br(h((string)$step['instruction'])) ?></p>
-        <?php
-        $stepMedia = [
-            'filename' => $step['media_filename'] ?? '',
-            'folder' => $step['media_folder'] ?? 'media',
-            'original_name' => $step['media_original_name'] ?? '',
-            'alt_text' => $step['media_alt_text'] ?? '',
-            'mime_type' => $step['media_mime_type'] ?? '',
-            'visibility' => $step['media_visibility'] ?? '',
-        ];
-        ?>
-        <?php if (mediaIsPublic($stepMedia) && mediaCanPreviewImage($stepMedia)): ?>
-          <?php
-          $stepAlt = trim((string)$step['image_alt_text'])
-              ?: (trim((string)$stepMedia['alt_text'])
-                  ?: (trim((string)$step['title']) !== ''
-                      ? (string)$step['title']
-                      : 'Ilustrační obrázek k postupu receptu ' . (string)$recipe['title']));
-            ?>
-          <img src="<?= h(mediaFileUrl($stepMedia)) ?>" alt="<?= h($stepAlt) ?>" loading="lazy">
+        <?php $stepImage = recipePublicImage($step, 'Ilustrační obrázek k postupu receptu ' . (string)$recipe['title']); ?>
+        <?php if ($stepImage['url'] !== ''): ?>
+          <img src="<?= h($stepImage['url']) ?>" alt="<?= h($stepImage['alt']) ?>" loading="lazy">
         <?php endif; ?>
       </li>
     <?php endforeach; ?>

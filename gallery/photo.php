@@ -97,7 +97,7 @@ $publicPhoto = static function (array $item) use ($galleryContext): array {
     $item['public_path'] = appendUrlQuery($item['public_path'], $galleryContext);
     return $item;
 };
-$photo = $publicPhoto(hydrateGalleryPhotoPresentation($photo));
+$photo = $publicPhoto(hydratePublicGalleryPhotoPresentation($photo));
 $navigation = galleryPhotoNavigation($pdo, $photo, $searchQuery);
 $photoPosition = $navigation['position'];
 $listingQuery = galleryPhotoListingQuery($navigation['search'], $photoPosition ?? 1) + $galleryContext;

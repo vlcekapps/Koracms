@@ -12,6 +12,7 @@ if (($argv[1] ?? '') !== '--isolated') {
 }
 
 require_once dirname(__DIR__) . '/lib/backup.php';
+require_once dirname(__DIR__) . '/lib/migration.php';
 
 function rehearsalCheck(bool $ok, string $step): void
 {
@@ -183,6 +184,12 @@ $_POST['admin_pass'] = 'čččč';
 $_POST['admin_email'] = ['invalid'];
 require 'install.php';
 PHP;
+    $fixtureVersion = $sourceRoot . '/web/VERSION';
+    rehearsalCheck(rename($fixtureVersion, $fixtureVersion . '.hold'), 'Cannot simulate incomplete package');
+    [$code, $html, $errors] = rehearsalRun($sourceRoot, $owned[0], $install . "require 'install.php';");
+    rehearsalCheck($code === 0 && $errors === '' && str_contains($html, 'Verzi systému nelze ověřit')
+        && koraBackupTableNames($source) === [], 'Missing VERSION created data or PHP errors: ' . $errors);
+    rehearsalCheck(rename($fixtureVersion . '.hold', $fixtureVersion), 'Cannot restore test VERSION');
     [$code, $html, $errors] = rehearsalRun($sourceRoot, $owned[0], $install . $invalid);
     rehearsalCheck($code === 0 && $errors === '' && str_contains($html, 'Test &amp; obnova')
         && !str_contains($html, 'TestOnly-1234') && !str_contains($html, 'čččč'), 'Invalid installation request');
@@ -198,6 +205,8 @@ PHP;
     [$code, $html, $errors] = rehearsalRun($sourceRoot, $owned[0], $install . "require 'install.php';");
     rehearsalCheck($code === 0 && $errors === '' && str_contains($html, 'class="standalone-success"'), 'Installation failed: ' . $errors);
     $tables = koraBackupTableNames($source);
+    $release = trim((string)file_get_contents(dirname(__DIR__) . '/VERSION'));
+    rehearsalCheck(migrationReadState($source) === ['version' => $release, 'attempt' => ''], 'Installation did not record its version');
     rehearsalCheck(count($tables) > 80 && in_array('cms_users', $tables, true), 'Incomplete installation');
     rehearsalCheck(!(int)$source->query("SELECT COUNT(*) FROM cms_settings WHERE `key` = 'admin_password'")->fetchColumn(), 'Legacy password copied');
     $source->exec("INSERT INTO cms_blogs (id, name, slug) VALUES (2, 'Druhý', 'druhy')");
@@ -276,12 +285,33 @@ PHP;
     rehearsalCheck(password_verify('TestOnly-1234', $hash), 'Restored administrator not usable');
     $migration = "require 'migrate.php';";
     $version = static fn (): string => (string)$target->query("SELECT value FROM cms_settings WHERE `key` = 'migration_version'")->fetchColumn();
+    $beforeInvalid = migrationReadState($target);
+    rehearsalCheck(file_put_contents($web . '/VERSION', 'bad-package') !== false, 'Cannot simulate invalid package');
+    [$code, $output, $errors] = rehearsalRun($root, $owned[1], $migration);
+    rehearsalCheck($code === 1 && str_contains($errors, 'Verzi systému nelze ověřit')
+        && migrationReadState($target) === $beforeInvalid, 'Invalid VERSION did not prevent migration: ' . $errors);
+    rehearsalCheck(copy($repo . '/VERSION', $web . '/VERSION'), 'Cannot restore test VERSION');
+    $target->exec("UPDATE cms_settings SET value = '99999.0.0' WHERE `key` = 'migration_version'");
+    [$code, $output, $errors] = rehearsalRun($root, $owned[1], $migration);
+    rehearsalCheck($code === 1 && str_contains($errors, 'novější') && $version() === '99999.0.0'
+        && migrationReadState($target)['attempt'] === '', 'Downgrade was not blocked: ' . $errors);
     // A site installed without migration_version may already have deliberately empty zones.
+    $target->exec("DELETE FROM cms_settings WHERE `key` = 'migration_version'");
+    $lockKey = "CONCAT('kora:migrate:', LEFT(SHA2(DATABASE(), 256), 48))";
+    rehearsalCheck((int)$target->query("SELECT GET_LOCK($lockKey, 0)")->fetchColumn() === 1, 'Cannot acquire test lock');
+    try {
+        [$code, $output, $errors] = rehearsalRun($root, $owned[1], $migration);
+        rehearsalCheck($code === 1 && str_contains($errors, 'zamknout')
+            && migrationReadState($target) === ['version' => '', 'attempt' => ''], 'Concurrent migration not blocked: ' . $errors);
+    } finally {
+        $target->query("SELECT RELEASE_LOCK($lockKey)");
+    }
     $target->exec("UPDATE cms_settings SET value = 'Starý úvod' WHERE `key` = 'home_intro'");
     $target->exec("UPDATE cms_settings SET value = '1' WHERE `key` = 'visitor_counter_enabled'");
     $widgetCount = static fn (): int => (int)$target->query("SELECT COUNT(*) FROM cms_widgets")->fetchColumn();
     [$code, $output, $errors] = rehearsalRun($root, $owned[1], $migration);
     rehearsalCheck($code === 0 && $errors === '' && $widgetCount() === 0, 'Unversioned widget configuration changed: ' . $errors);
+    $target->exec("DELETE FROM cms_settings WHERE `key` = 'migration_attempt'");
     $target->exec("UPDATE cms_settings SET value = '3.2.0' WHERE `key` = 'migration_version'");
     $target->exec('DROP TABLE cms_widgets');
     $legacy = $web . '/uploads/backups';
@@ -295,6 +325,9 @@ PHP;
         && file_get_contents($private) === 'different' && file_get_contents($legacy . '/same.sql') === 'earlier',
         'Conflicting file was not preserved: ' . $errors
     );
+    $interrupted = migrationReadState($target);
+    rehearsalCheck(str_starts_with($interrupted['attempt'], 'started:' . $release . ':')
+        && migrationAssessment($release, $interrupted)['attention'], 'Missing interrupted migration marker');
     file_put_contents($private, 'earlier');
     file_put_contents($legacy . '/other.sql', 'new');
     $target->exec('ALTER TABLE cms_tags DROP INDEX uq_tags_blog_slug,
@@ -312,12 +345,19 @@ PHP;
     );
     $target->exec('ALTER TABLE cms_tags DROP INDEX uq_tags_blog_slug');
     $target->exec('DELETE FROM cms_pages WHERE id = ' . $duplicate);
+    $previous = migrationReadState($target);
+    rehearsalCheck($previous['attempt'] !== $interrupted['attempt'], 'Failed retry did not invalidate old confirmation');
     foreach ([1, 2] as $attempt) {
         [$code, $output, $errors] = rehearsalRun($root, $owned[1], $migration);
         rehearsalCheck(
-            $code === 0 && $errors === '' && $version() === trim((string)file_get_contents($web . '/VERSION')),
+            $code === 0 && $errors === '' && $version() === $release,
             'Migration attempt ' . $attempt . ': ' . $errors
         );
+        $completed = migrationReadState($target);
+        rehearsalCheck(str_starts_with($completed['attempt'], 'done:' . $release . ':')
+            && !migrationAssessment($release, $completed)['attention']
+            && migrationReview($release, $previous) !== migrationReview($release, $completed), 'Completion marker not updated');
+        $previous = $completed;
         rehearsalCheck(
             $target->query("SHOW INDEX FROM cms_tags WHERE Key_name = 'slug'")->fetch() === false
             && $target->query("SHOW INDEX FROM cms_tags WHERE Key_name = 'uq_tags_blog_slug' AND Non_unique = 0")->fetch() !== false,

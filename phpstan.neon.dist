@@ -3,6 +3,9 @@ parameters:
     bootstrapFiles:
         - build/phpstan_bootstrap.php
     scanFiles:
+        - lib/release_version.php
+        - lib/migration.php
+        - lib/filedownloads.php
         - lib/blog_teams.php
         - lib/blog_transfer.php
         - lib/event_transfer.php
@@ -120,6 +123,7 @@ parameters:
         - lib/appmarket.php
         - lib/backup.php
         - lib/migration.php
+        - lib/release_version.php
         - lib/comments.php
         - lib/content.php
         - lib/definitions.php

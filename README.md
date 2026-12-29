@@ -260,7 +260,9 @@ Nejdříve nezávisle zálohujte databázi i soubory včetně konfigurace a priv
 https://vas-web.cz/migrate.php
 ```
 
-Přihlaste se jako superadmin a potvrďte migraci. Alternativou je `php migrate.php` v CLI. Čerstvá instalace přes `install.php` má aktuální schéma a `migrate.php` po ní není potřeba.
+Přihlaste se jako superadmin. Porovnejte verzi souborů a poslední dokončenou verzi databáze, znovu potvrďte zálohu a spusťte migraci. Alternativou je `php migrate.php` v CLI bez interaktivního potvrzení. Nová instalace přes `install.php` zaznamená aktuální verzi sama.
+
+Web i CLI vyžadují čitelný soubor `VERSION`, přístup k nastavení a dostupný databázový zámek `GET_LOCK`. Nelze takto přejít na starší vydání. Starší web bez záznamu verze lze aktualizovat po ověření zálohy. Pokud se stav od otevření stránky změnil, zkontrolujte jej znovu. **Provoz webu → Stav aktualizace** zobrazuje i nedokončený pokus. [Postup kontroly po nasazení](docs/admin-guide.md#instalace-a-kontrola-výsledku-migrace) zahrnuje i obnovu obrázků.
 
 Při chybě migrace (HTTP 500 nebo nenulový návratový kód CLI) **nepokračujte v nasazení**. Zaznamenané chyby najdete nad přehledem ostatních kroků, v CLI na standardním chybovém výstupu. Verze se při chybě neposouvá, již provedené změny se ale automaticky nevracejí. Po vyřešení problému migraci spusťte znovu. Zkontrolujte vždy výsledek posledního běhu, nejen číslo verze.
 

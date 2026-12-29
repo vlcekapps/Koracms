@@ -4003,6 +4003,9 @@ try {
     $adminDashboardForHelp = fetchUrl($baseUrl . BASE_URL . '/admin/index.php', $adminSession['cookie'], 0);
     if (!httpIntegrationHeaderContains($adminDashboardForHelp, 'Cache-Control', 'no-store')
         || !str_contains($adminDashboardForHelp['body'], 'aria-labelledby="operational-heading"')
+        || !str_contains($adminDashboardForHelp['body'], 'aria-labelledby="deployment-heading"')
+        || !str_contains($adminDashboardForHelp['body'], 'id="deployment-heading">Stav aktualizace')
+        || !str_contains($adminDashboardForHelp['body'], 'Kontrola po nasazení na hosting')
         || !str_contains($adminDashboardForHelp['body'], 'id="operational-heading" class="admin-panel__heading">Provoz webu')
         || !str_contains($adminDashboardForHelp['body'], '<dt><strong>Záloha databáze</strong></dt>')
         || !str_contains($adminDashboardForHelp['body'], 'href="audit_log.php?action=cron"')) {
@@ -6329,6 +6332,14 @@ try {
     }
     if (!str_contains($migrateConfirmPage['body'], 'Spustit migraci')) {
         $migrateLoginRedirectIssues[] = 'po loginu migrate.php nezobrazilo potvrzovací tlačítko';
+    }
+    if (!preg_match('/^[0-9a-f]{64}$/D', (string)extractHiddenInputValue($migrateConfirmPage['body'], 'migration_review'))
+        || !str_contains($migrateConfirmPage['body'], 'for="confirm_migration_backup"')
+        || !str_contains($migrateConfirmPage['body'], 'name="confirm_migration_backup" value="1" required')
+        || preg_match('/<input[^>]*name="confirm_migration_backup"[^>]*\bchecked\b/i', $migrateConfirmPage['body'])
+        || !str_contains($migrateConfirmPage['body'], 'Poslední dokončená verze databáze')
+        || !httpIntegrationHeaderContains($migrateConfirmPage, 'Cache-Control', 'no-store')) {
+        $migrateLoginRedirectIssues[] = 'Chybí souhrn, kontrola stavu, nové potvrzení zálohy nebo ochrana před uložením do cache.';
     }
     if (str_contains($migrateConfirmPage['body'], 'Hotovo.')) {
         $migrateLoginRedirectIssues[] = 'migrate.php se po loginu spustilo bez potvrzovací obrazovky';
@@ -10802,6 +10813,23 @@ try {
                             if (!str_starts_with((string)($pdfPreviewResponse['body'] ?? ''), '%PDF-')) {
                                 $pdfPickerIssues[] = 'media preview endpoint pro public PDF nevrátil PDF payload';
                             }
+                        }
+                        $pdfId = (int)$pdfMedia['id'];
+                        $setPdfState = $pdo->prepare('UPDATE cms_media SET visibility = ?, file_size = ? WHERE id = ?');
+                        try {
+                            foreach (['private', 'public'] as $visibility) {
+                                $setPdfState->execute([$visibility, (int)$pdfMedia['file_size'] + 1, $pdfId]);
+                                $unavailable = renderContentPdfShortcode('https://example.invalid/old.pdf', 'Rozpis', '', $pdfId);
+                                if ($unavailable === null || !str_contains($unavailable, 'Rozpis: Dokument PDF nyní není dostupný.')
+                                    || str_contains($unavailable, '<iframe') || str_contains($unavailable, 'href=')) {
+                                    $pdfPickerIssues[] = 'Neveřejný či neúplný PDF dokument zůstal ve vloženém náhledu.';
+                                }
+                            }
+                        } finally {
+                            $setPdfState->execute([$pdfMedia['visibility'], $pdfMedia['file_size'], $pdfId]);
+                        }
+                        if (!str_contains(renderContent($pdfSnippet), '/media/preview.php?id=' . $pdfId)) {
+                            $pdfPickerIssues[] = 'Po obnově PDF chybí náhled dokumentu.';
                         }
                     }
                     break;
@@ -17327,17 +17355,32 @@ try {
     $createdFoodIds[] = $foodCardId;
 
     $foodItemsAdminUrl = $baseUrl . BASE_URL . '/admin/food_items.php?card=' . $foodCardId;
-    $pdo->prepare(
-        "INSERT INTO cms_media (filename, original_name, mime_type, file_size, folder, alt_text, visibility, uploaded_by, created_at)
-         VALUES (?, ?, 'image/jpeg', 1234, 'media', ?, 'public', ?, NOW())"
-    )->execute([
-        'http-food-' . bin2hex(random_bytes(4)) . '.jpg',
-        'http-food.jpg',
-        'HTTP obrázek položky',
-        $adminUserId,
-    ]);
-    $foodMediaId = (int)$pdo->lastInsertId();
+    $foodImageName = 'http-food-' . bin2hex(random_bytes(12)) . '.png';
+    $foodUpload = postMultipartUrl(
+        $baseUrl . BASE_URL . '/admin/media.php',
+        [
+            'csrf_token' => $adminSession['csrf'],
+            'action' => 'upload',
+            'upload_visibility' => 'public',
+            'return_to' => BASE_URL . '/admin/media.php',
+        ],
+        ['media_files[0]' => [
+            'path' => httpIntegrationCreatePngFixtureFile('kora-menu-', $createdTempFiles),
+            'filename' => $foodImageName,
+            'type' => 'image/png',
+        ]],
+        $adminSession['cookie'],
+        0
+    );
+    $foodImage = httpIntegrationFetchMediaByOriginalName($pdo, $foodImageName);
+    if ($foodImage === null) {
+        throw new RuntimeException('Nepodařilo se nahrát testovací obrázek jídelního lístku.');
+    }
+    $foodMediaId = (int)$foodImage['id'];
     $createdMediaIds[] = $foodMediaId;
+    if (httpIntegrationStatusCode($foodUpload) !== 302 || !mediaPublicImageAvailable($foodImage)) {
+        $foodStructuredIssues[] = 'Veřejný originál obrázku jídelního lístku po nahrání chybí.';
+    }
 
     $foodItemsAdminPage = fetchUrl($foodItemsAdminUrl, $adminSession['cookie'], 0);
     if (httpIntegrationStatusCode($foodItemsAdminPage) !== 200

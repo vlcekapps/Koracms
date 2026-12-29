@@ -2,8 +2,7 @@
 
 declare(strict_types=1);
 
-// Keep each component within the integer range even on 32-bit PHP.
-const ADMIN_UPDATE_CORE = '(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}';
+require_once __DIR__ . '/release_version.php';
 const ADMIN_UPDATE_MAX_BYTES = 131072;
 
 function adminAvailableUpdate(): ?string
@@ -23,12 +22,7 @@ function adminAvailableUpdate(): ?string
 /** @param callable(string):void $schedule */
 function adminUpdateLookup(string $installed, int $now, callable $schedule): ?string
 {
-    // VERSION can be a prerelease; 0.0.0 is the bootstrap's missing-file fallback.
-    if ($installed === '0.0.0' || strlen($installed) > 128
-        || !preg_match('/\A(' . ADMIN_UPDATE_CORE . ')(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?\z/', $installed, $local)) {
-        return null;
-    }
-    if (isset($local[2]) && preg_match('/(?:^|\.)0[0-9]+(?:\.|$)/', $local[2])) {
+    if (koraReleaseParts($installed) === null) {
         return null;
     }
 
@@ -48,9 +42,7 @@ function adminUpdateLookup(string $installed, int $now, callable $schedule): ?st
     if ($version === null) {
         return null;
     }
-    // A stable release also supersedes any prerelease of the same core.
-    return version_compare($version, $local[1], '>') || ($version === $local[1] && isset($local[2]))
-        ? $version : null;
+    return koraReleaseCompare($version, $installed) === 1 ? $version : null;
 }
 
 /**
@@ -80,7 +72,7 @@ function adminUpdateReadCache(string $file, int $now): ?array
         return null;
     }
     $version = $data['version'] ?? null;
-    return ['version' => is_string($version) && preg_match('/\A' . ADMIN_UPDATE_CORE . '\z/', $version) ? $version : null];
+    return ['version' => is_string($version) && preg_match('/\A' . KORA_RELEASE_CORE . '\z/', $version) ? $version : null];
 }
 
 function adminUpdateWriteCache(string $file, int $now, ?string $version): bool
@@ -163,7 +155,7 @@ function adminUpdateRelease(int $status, string $body): ?string
     $release = json_decode($body, true, 16);
     $tag = $release['tag_name'] ?? null;
     if (!is_string($tag) || ($release['draft'] ?? null) !== false || ($release['prerelease'] ?? null) !== false
-        || !preg_match('/\Av?(' . ADMIN_UPDATE_CORE . ')\z/', $tag, $match)) {
+        || !preg_match('/\Av?(' . KORA_RELEASE_CORE . ')\z/', $tag, $match)) {
         return null;
     }
     return $match[1];

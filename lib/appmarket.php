@@ -1248,12 +1248,13 @@ function appmarketHydrateAppPresentation(array $app): array
         $media = [
             'id' => (int)$app['icon_media_id'],
             'filename' => (string)$app['icon_filename'],
+            'file_size' => $app['icon_file_size'] ?? 0,
             'original_name' => (string)($app['icon_original_name'] ?? ''),
             'mime_type' => (string)$app['icon_mime_type'],
             'visibility' => (string)($app['icon_visibility'] ?? 'private'),
             'alt_text' => (string)($app['icon_alt_text'] ?? ''),
         ];
-        if (mediaIsPublic($media) && mediaCanPreviewImage($media)) {
+        if (mediaPublicImageAvailable($media)) {
             $app['icon_url'] = mediaFileUrl($media);
             if ($app['icon_alt'] === '') {
                 $app['icon_alt'] = 'Ikona aplikace ' . trim((string)($app['name'] ?? ''));
@@ -1414,6 +1415,7 @@ function appmarketFindPublicAppBySlug(PDO $pdo, string $slug): ?array
     $stmt = $pdo->prepare(
         "SELECT a.*,
                 m.filename AS icon_filename,
+                m.file_size AS icon_file_size,
                 m.original_name AS icon_original_name,
                 m.mime_type AS icon_mime_type,
                 m.visibility AS icon_visibility,
