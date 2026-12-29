@@ -59,7 +59,7 @@ $itemsStmt = $pdo->prepare(
 $itemsStmt->execute([(int)$series['id']]);
 $catalogQuery = downloadListingContext($_GET);
 $items = array_map(
-    static fn (array $download): array => hydrateDownloadPresentation($download),
+    static fn (array $download): array => hydratePublicDownloadPresentation($download),
     $itemsStmt->fetchAll()
 );
 

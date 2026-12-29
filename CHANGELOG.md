@@ -8,6 +8,8 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Přidáno
 
+- **Záloha databáze:** správce může po obnově po dávkách zkontrolovat soubory ve 14 oblastech, včetně soukromých příloh a původních verzí prodaných produktů. Kontrola je oddělená od stažení SQL.
+
 - **Hledání na webu:** návštěvník může omezit výsledky na konkrétní typ obsahu a projít i další stránky po deseti výsledcích. Odkazy rozlišují typ obsahu a podle dostupnosti také blog nebo pořad.
 - **Hledání v administraci:** paleta, běžné výsledky a osobní zkratky rozlišují stejnojmenné záznamy typem a číslem. Moderátorům a správcům rezervací přibyly odkazy na dostupné agendy.
 
@@ -17,6 +19,9 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 - **Digitální obchod**: nový volitelný katalog virtuálních produktů s kategoriemi, chráněnými soubory mimo webroot, košíkem a nákupem bez registrace nebo se stávajícím účtem. Dvoukroková rekapitulace chrání konečnou cenu a nový souhlas s digitálním dodáním. Bankovní převod používá platební výzvu s QR (alt `qr kód k platbě`); po ověřené úhradě vzniká neměnná faktura a soukromý odkaz ke stažení. Volitelná Fio kontrola páruje přesný účet, částku, měnu, VS a unikátní pohyb, e-maily mají omezené opakování. Online odstoupení před dodáním má dvoukrokové potvrzení a trvalý doklad bez předstírání refundace. Podpora nastavení neplátce/plátce a obou variant OSS a zahraničních zemí v CZK vyžaduje explicitní sazby a daňové ověření; CMS nenahrazuje právní ani účetní kontrolu. Instalace, migrace, bezpečný katalogový import/export, testy a modulový ACR jsou součástí změny; objednávky a bankovní klíče se do JSON exportu nepřenášejí.
 
 ### Opraveno
+
+- **Ke stažení:** při chybějícím či neúplném místním souboru katalog, detail, série, widget a vložená karta vysvětlí nedostupnost. Externí alternativa zůstane použitelná. Neúspěšný přenos kvůli odlišné velikosti se nepočítá. Údaje ve vložených kartách mají mezery i pro odečítače.
+- **Zálohy:** zákaz funkce `set_time_limit` na hostingu už sám o sobě nezastaví ruční export SQL.
 
 - **Návrat k práci:** po odmítnutí formuláře web poradí, jak si uchovat rozepsaný text. Při překročení limitu pokusů uvádí zbývající čas. Paleta rozliší vypršené přihlášení od výpadku hledání a správci najdou v nápovědě funkční odkazy na dokumentaci svého vydání.
 - **Systémové stránky:** veřejná 404 nabídne úvod, vyhledávání a případně kontakt, aniž by přebírala chybnou URL do metadat nebo zvyšovala návštěvnost. Na PHP 8.0 se při čištění náhledu šablony bez relace nevypíše varování. Při chybě serveru zůstává kód pro podporu, nikoli výpis výjimky. Administrace při chybách volání na pozadí zachovává formát JSON.

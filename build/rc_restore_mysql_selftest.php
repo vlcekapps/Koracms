@@ -23,11 +23,18 @@ function rehearsalCheck(bool $ok, string $step): void
 /** @return array{int,string,string} */
 function rehearsalRun(string $root, string $schema, string $code): array
 {
+    rehearsalCheck($schema === basename(dirname($root)) . '_' . basename($root), 'Mismatched rehearsal site and database');
     $env = getenv();
     $env['KORA_REHEARSAL_DB'] = $schema;
     $env['KORA_DISABLE_OUTBOUND_MAIL'] = '1';
-    $process = proc_open([PHP_BINARY, '-d', 'display_errors=0', '-d', 'log_errors=1', '-d', 'error_log=', '-r', $code],
-        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $root . '/web', $env);
+    $process = proc_open(
+        [PHP_BINARY, '-d', 'display_errors=0', '-d', 'log_errors=1', '-d', 'error_log=',
+        '-d', 'session.save_handler=files', '-d', 'session.save_path=../private/sessions', '-r', $code],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+        $root . '/web',
+        $env
+    );
     if (!is_resource($process)) {
         throw new RuntimeException('Cannot start test process.');
     }
@@ -37,6 +44,63 @@ function rehearsalRun(string $root, string $schema, string $code): array
     $errors = (string)stream_get_contents($pipes[2]);
     fclose($pipes[2]);
     return [proc_close($process), $html, $errors];
+}
+
+function rehearsalWav(string $samples): string
+{
+    // Mono PCM, 8 kHz, 8 bits per sample. Equal sizes must not hide a swapped file.
+    return 'RIFF' . pack('V', 36 + strlen($samples)) . 'WAVEfmt '
+        . pack('VvvVVvv', 16, 1, 1, 8000, 8000, 1, 8) . 'data' . pack('V', strlen($samples)) . $samples;
+}
+
+function rehearsalMediaCheck(string $site, string $schema, int $id, string $filename, string $visibility, ?string $bytes): void
+{
+    // The real endpoint exits. Run it locally and keep the status separate from its binary stdout.
+    $probe = <<<'PHP'
+$_SERVER['REQUEST_METHOD'] = 'GET';
+require 'db.php';
+$_GET = ['id' => (string)$id];
+$_SESSION = $editor ? ['cms_logged_in' => true, 'cms_user_role' => 'editor'] : [];
+$media = mediaGetById($id);
+$public = $visibility === 'public';
+$listed = mediaGetPublicByStoredFilename($filename);
+if ($media === null || (int)$media['id'] !== $id || mediaStoredFilename($media) !== $filename
+    || $media['visibility'] !== $visibility || mediaIsPublic($media) !== $public
+    || ($public ? (int)($listed['id'] ?? 0) !== $id : $listed !== null)
+    || mediaFileUrl($media) !== ($public ? '/uploads/media/' . $filename : '/media/file.php?id=' . $id)) {
+    fwrite(STDERR, 'Wrong media identity, visibility or URL');
+    exit(1);
+}
+require_once 'lib/backup_files.php';
+$inventory = backupFileCheck(db_connect(), 'media', 0);
+if ($inventory['records'] !== 2 || $inventory['files'] !== 2 || count($inventory['issues']) !== ($present ? 0 : 2)) {
+    fwrite(STDERR, 'Unexpected media inventory after restore');
+    exit(1);
+}
+$path = mediaOriginalPath($media);
+if ($path === '' || is_file($path) !== $present || ($present && filesize($path) !== (int)$media['file_size'])
+    || file_exists(mediaOriginalPath($media, $public ? 'private' : 'public'))) {
+    fwrite(STDERR, 'Wrong media location or size');
+    exit(1);
+}
+http_response_code(200);
+register_shutdown_function(static function (): void {
+    fwrite(STDERR, (string)http_response_code());
+});
+require 'media/file.php';
+PHP;
+    foreach ($visibility === 'private' ? [true, false] : [false] as $editor) {
+        $arguments = var_export([$id, $filename, $visibility, $bytes !== null, $editor], true);
+        [$code, $body, $status] = rehearsalRun(
+            $site,
+            $schema,
+            '[$id, $filename, $visibility, $present, $editor] = ' . $arguments . ';' . $probe
+        );
+        $available = $bytes !== null && ($visibility === 'public' || $editor);
+        $step = basename($site) . ' media #' . $id . ($editor ? ' (editor)' : ' (guest)');
+        rehearsalCheck($code === 0 && $status === ($available ? '200' : '404'), $step . ' unexpected response: ' . $status);
+        rehearsalCheck($body === ($available ? $bytes : 'Soubor nebyl nalezen.'), $step . ' unexpected file contents');
+    }
 }
 
 function rehearsalClean(string $root): void
@@ -61,24 +125,20 @@ $login = getenv('KORA_REHEARSAL_USER') ?: 'root';
 $secret = (string)getenv('KORA_REHEARSAL_PASSWORD');
 $connection = new PDO($dsn, $login, $secret, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 $prefix = 'kora_rc_' . bin2hex(random_bytes(10));
-$root = sys_get_temp_dir() . DIRECTORY_SEPARATOR . $prefix;
+$workspace = sys_get_temp_dir() . DIRECTORY_SEPARATOR . $prefix;
+$sourceRoot = $workspace . '/source';
+$root = $workspace . '/target';
 $web = $root . '/web';
 $owned = [];
-rehearsalCheck(mkdir($root, 0700), 'Cannot create private workspace');
+rehearsalCheck(mkdir($workspace, 0700), 'Cannot create private workspace');
 try {
-    foreach (['web/lib/third-party/shop', 'web/themes/default', 'private/backups'] as $folder) {
-        rehearsalCheck(mkdir($root . '/' . $folder, 0700, true), 'Cannot create workspace directories');
-    }
     $repo = dirname(__DIR__);
-    $files = ['VERSION', 'auth.php', 'db.php', 'install.php', 'migrate.php', 'cron.php', 'themes/default/theme.json', 'lib/third-party/shop/QrCode.php'];
+    $files = ['VERSION', 'auth.php', 'db.php', 'install.php', 'migrate.php', 'cron.php', 'media/file.php',
+        'themes/default/theme.json', 'lib/third-party/shop/QrCode.php'];
     foreach (glob($repo . '/lib/*.php') ?: [] as $library) {
         $files[] = 'lib/' . basename($library);
     }
-    foreach ($files as $file) {
-        rehearsalCheck(copy($repo . '/' . $file, $web . '/' . $file), 'Missing fixture ' . $file);
-    }
-
-    // Only the disposable copy has this configuration. No credentials in files or arguments.
+    // Only the disposable copies have this configuration. No credentials in files or arguments.
     $config = <<<'PHP'
 <?php
 $GLOBALS['server'] = '127.0.0.1;port=3306';
@@ -91,7 +151,16 @@ if (!is_string($GLOBALS['database']) || !preg_match('/^kora_rc_[a-f0-9]{20}_(sou
 define('BASE_URL', '');
 define('KORA_STORAGE_DIR', dirname(__DIR__) . '/private');
 PHP;
-    rehearsalCheck(file_put_contents($web . '/config.php', $config) === strlen($config), 'Incomplete test configuration');
+    // mediaOriginalPath() resolves public files relative to the loaded library, not the database.
+    foreach ([$sourceRoot, $root] as $site) {
+        foreach (['web/lib/third-party/shop', 'web/themes/default', 'web/media', 'private/backups', 'private/sessions'] as $folder) {
+            rehearsalCheck(mkdir($site . '/' . $folder, 0700, true), 'Cannot create workspace directories');
+        }
+        foreach ($files as $file) {
+            rehearsalCheck(copy($repo . '/' . $file, $site . '/web/' . $file), 'Missing fixture ' . $file);
+        }
+        rehearsalCheck(file_put_contents($site . '/web/config.php', $config) === strlen($config), 'Incomplete test configuration');
+    }
     $schemas = [];
     foreach (['source', 'target'] as $suffix) {
         $schema = $prefix . '_' . $suffix;
@@ -114,17 +183,19 @@ $_POST['admin_pass'] = 'čččč';
 $_POST['admin_email'] = ['invalid'];
 require 'install.php';
 PHP;
-    [$code, $html, $errors] = rehearsalRun($root, $owned[0], $install . $invalid);
+    [$code, $html, $errors] = rehearsalRun($sourceRoot, $owned[0], $install . $invalid);
     rehearsalCheck($code === 0 && $errors === '' && str_contains($html, 'Test &amp; obnova')
         && !str_contains($html, 'TestOnly-1234') && !str_contains($html, 'čččč'), 'Invalid installation request');
     foreach (['site_profile', 'admin_pass', 'admin_pass2', 'admin_email'] as $key) {
-        rehearsalCheck(str_contains($html, 'id="install-error-' . $key . '"')
+        rehearsalCheck(
+            str_contains($html, 'id="install-error-' . $key . '"')
             && str_contains($html, 'href="#' . $key)
             && preg_match('/<input[^>]*name="' . $key . '"[^>]*aria-invalid="true"[^>]*aria-describedby="[^"]*install-error-' . $key . '"/', $html),
-            'Missing field error ' . $key);
+            'Missing field error ' . $key
+        );
     }
     rehearsalCheck(koraBackupTableNames($source) === ['cms_rate_limit'], 'Invalid setup created application data');
-    [$code, $html, $errors] = rehearsalRun($root, $owned[0], $install . "require 'install.php';");
+    [$code, $html, $errors] = rehearsalRun($sourceRoot, $owned[0], $install . "require 'install.php';");
     rehearsalCheck($code === 0 && $errors === '' && str_contains($html, 'class="standalone-success"'), 'Installation failed: ' . $errors);
     $tables = koraBackupTableNames($source);
     rehearsalCheck(count($tables) > 80 && in_array('cms_users', $tables, true), 'Incomplete installation');
@@ -136,12 +207,29 @@ PHP;
             $insert->execute([$blog, "Blog $blog", "Čtení; O'Brien\nPříloha \\ soubor\0"]);
         }
     }
+    $mediaFiles = [
+        41 => ['public', 'web/uploads/media', 'm_rehearsal_public.wav', rehearsalWav("\x00\x40\x80\xff\x80\x40\x00\x80")],
+        73 => ['private', 'private/media/files', 'm_rehearsal_private.wav', rehearsalWav("\xff\x80\x40\x00\x40\x80\xff\x80")],
+    ];
+    $insertMedia = $source->prepare('INSERT INTO cms_media (id, filename, original_name, mime_type, file_size, visibility)
+        VALUES (?, ?, ?, ?, ?, ?)');
+    foreach ($mediaFiles as $id => [$visibility, $directory, $filename, $bytes]) {
+        $folder = $sourceRoot . '/' . $directory;
+        rehearsalCheck(is_dir($folder) || mkdir($folder, 0700, true), 'Cannot create source media directory');
+        rehearsalCheck(file_put_contents($folder . '/' . $filename, $bytes) === strlen($bytes), 'Incomplete source media');
+        $insertMedia->execute([$id, $filename, $visibility . '.wav', 'audio/wav', strlen($bytes), $visibility]);
+    }
+    foreach ($mediaFiles as $id => [$visibility, $directory, $filename, $bytes]) {
+        rehearsalMediaCheck($sourceRoot, $owned[0], $id, $filename, $visibility, $bytes);
+    }
     $source->exec("CREATE TABLE unrelated (id INT)");
     $target->exec('CREATE TABLE cms_settings (`key` VARCHAR(80) PRIMARY KEY, value TEXT)');
     [$code, $html, $errors] = rehearsalRun($root, $owned[1], $install . "require 'install.php';");
-    rehearsalCheck($code === 0 && $errors === '' && str_contains($html, 'Databáze už obsahuje')
+    rehearsalCheck(
+        $code === 0 && $errors === '' && str_contains($html, 'Databáze už obsahuje')
         && !str_contains($html, 'name="admin_pass"') && koraBackupTableNames($target) === ['cms_settings'],
-        'Partial installation not protected: ' . $errors);
+        'Partial installation not protected: ' . $errors
+    );
     $target->exec('DROP TABLE cms_settings');
     $handle = tmpfile();
     rehearsalCheck(is_resource($handle), 'Cannot open test stream');
@@ -152,8 +240,10 @@ PHP;
     rehearsalCheck(!str_contains($sql, 'unrelated') && str_ends_with($sql, KORA_BACKUP_END), 'Unexpected dump contents');
     // Execute the unmodified output only on the newly created target.
     $target->exec($sql);
-    rehearsalCheck(koraBackupTableNames($target) === $tables && (int)$target->query('SELECT @@FOREIGN_KEY_CHECKS')->fetchColumn() === 1,
-        'Incomplete replay');
+    rehearsalCheck(
+        koraBackupTableNames($target) === $tables && (int)$target->query('SELECT @@FOREIGN_KEY_CHECKS')->fetchColumn() === 1,
+        'Incomplete replay'
+    );
     $rows = 0;
     foreach ($tables as $table) {
         rehearsalCheck(koraSqlCreateTableStatement($source, $table) === koraSqlCreateTableStatement($target, $table), 'Schema changed: ' . $table);
@@ -166,14 +256,30 @@ PHP;
         $rows += count($before);
     }
     echo 'Restore: ' . count($tables) . ' tables, ' . $rows . " rows matched.\n";
+    // SQL restores the catalogue only. Check both missing originals before copying either one.
+    foreach ($mediaFiles as $id => [$visibility, $directory, $filename]) {
+        rehearsalMediaCheck($root, $owned[1], $id, $filename, $visibility, null);
+    }
+    foreach ($mediaFiles as [$visibility, $directory, $filename, $bytes]) {
+        $from = $sourceRoot . '/' . $directory . '/' . $filename;
+        $folder = $root . '/' . $directory;
+        $to = $folder . '/' . $filename;
+        rehearsalCheck(is_dir($folder) || mkdir($folder, 0700, true), 'Cannot create target media directory');
+        rehearsalCheck(!is_link($from) && file_get_contents($from) === $bytes && !file_exists($to) && !is_link($to)
+            && copy($from, $to) && file_get_contents($to) === $bytes, 'Failed to restore ' . $visibility . ' media');
+    }
+    foreach ($mediaFiles as $id => [$visibility, $directory, $filename, $bytes]) {
+        rehearsalMediaCheck($root, $owned[1], $id, $filename, $visibility, $bytes);
+    }
+    echo "Media restore: SQL-only 404, public and private originals, IDs and access OK.\n";
     $hash = (string)$target->query("SELECT password FROM cms_users WHERE is_superadmin = 1")->fetchColumn();
     rehearsalCheck(password_verify('TestOnly-1234', $hash), 'Restored administrator not usable');
     $migration = "require 'migrate.php';";
-    $version = static fn(): string => (string)$target->query("SELECT value FROM cms_settings WHERE `key` = 'migration_version'")->fetchColumn();
+    $version = static fn (): string => (string)$target->query("SELECT value FROM cms_settings WHERE `key` = 'migration_version'")->fetchColumn();
     // A site installed without migration_version may already have deliberately empty zones.
     $target->exec("UPDATE cms_settings SET value = 'Starý úvod' WHERE `key` = 'home_intro'");
     $target->exec("UPDATE cms_settings SET value = '1' WHERE `key` = 'visitor_counter_enabled'");
-    $widgetCount = static fn(): int => (int)$target->query("SELECT COUNT(*) FROM cms_widgets")->fetchColumn();
+    $widgetCount = static fn (): int => (int)$target->query("SELECT COUNT(*) FROM cms_widgets")->fetchColumn();
     [$code, $output, $errors] = rehearsalRun($root, $owned[1], $migration);
     rehearsalCheck($code === 0 && $errors === '' && $widgetCount() === 0, 'Unversioned widget configuration changed: ' . $errors);
     $target->exec("UPDATE cms_settings SET value = '3.2.0' WHERE `key` = 'migration_version'");
@@ -184,9 +290,11 @@ PHP;
     $private = $root . '/private/backups/same.sql';
     file_put_contents($private, 'different');
     [$code, $output, $errors] = rehearsalRun($root, $owned[1], $migration);
-    rehearsalCheck($code === 1 && str_contains($errors, 'uploads/backups') && $version() === '3.2.0'
+    rehearsalCheck(
+        $code === 1 && str_contains($errors, 'uploads/backups') && $version() === '3.2.0'
         && file_get_contents($private) === 'different' && file_get_contents($legacy . '/same.sql') === 'earlier',
-        'Conflicting file was not preserved: ' . $errors);
+        'Conflicting file was not preserved: ' . $errors
+    );
     file_put_contents($private, 'earlier');
     file_put_contents($legacy . '/other.sql', 'new');
     $target->exec('ALTER TABLE cms_tags DROP INDEX uq_tags_blog_slug,
@@ -197,18 +305,24 @@ PHP;
     [$code, $output, $errors] = rehearsalRun($root, $owned[1], $migration);
     rehearsalCheck($code === 1 && str_contains($errors, '1062') && !str_contains($errors, 'stejna-adresa')
         && $version() === '3.2.0' && !str_contains($output, 'úspěšně'), 'Index failure not handled: ' . $errors);
-    rehearsalCheck(str_contains($errors, 'uq_tags_blog_slug')
+    rehearsalCheck(
+        str_contains($errors, 'uq_tags_blog_slug')
         && $target->query("SHOW INDEX FROM cms_tags WHERE Key_name = 'slug'")->fetch() !== false,
-        'Global slug constraint removed before verifying scoped uniqueness');
+        'Global slug constraint removed before verifying scoped uniqueness'
+    );
     $target->exec('ALTER TABLE cms_tags DROP INDEX uq_tags_blog_slug');
     $target->exec('DELETE FROM cms_pages WHERE id = ' . $duplicate);
     foreach ([1, 2] as $attempt) {
         [$code, $output, $errors] = rehearsalRun($root, $owned[1], $migration);
-        rehearsalCheck($code === 0 && $errors === '' && $version() === trim((string)file_get_contents($web . '/VERSION')),
-            'Migration attempt ' . $attempt . ': ' . $errors);
-        rehearsalCheck($target->query("SHOW INDEX FROM cms_tags WHERE Key_name = 'slug'")->fetch() === false
+        rehearsalCheck(
+            $code === 0 && $errors === '' && $version() === trim((string)file_get_contents($web . '/VERSION')),
+            'Migration attempt ' . $attempt . ': ' . $errors
+        );
+        rehearsalCheck(
+            $target->query("SHOW INDEX FROM cms_tags WHERE Key_name = 'slug'")->fetch() === false
             && $target->query("SHOW INDEX FROM cms_tags WHERE Key_name = 'uq_tags_blog_slug' AND Non_unique = 0")->fetch() !== false,
-            'Legacy index not replaced after repair');
+            'Legacy index not replaced after repair'
+        );
         if ($attempt === 1) {
             $types = $target->query("SELECT widget_type FROM cms_widgets")->fetchAll(PDO::FETCH_COLUMN);
             foreach (['intro', 'visitor_stats', 'search'] as $type) {
@@ -245,11 +359,16 @@ PHP;
     file_put_contents($old, "{}\n");
     file_put_contents($new, "{}\n");
     touch($old, time() - 31 * 86400);
-    [$code, $output, $errors] = rehearsalRun($root, $owned[1],
-        "require 'cron.php'; foreach (runKoraCron(db_connect()) as \$message) { echo \$message . PHP_EOL; }");
+    [$code, $output, $errors] = rehearsalRun(
+        $root,
+        $owned[1],
+        "require 'cron.php'; foreach (runKoraCron(db_connect()) as \$message) { echo \$message . PHP_EOL; }"
+    );
     rehearsalCheck($code === 0 && $errors === '' && !str_contains($output, 'Chyba'), 'Cron: ' . $errors . $output);
-    rehearsalCheck($target->query("SELECT id FROM cms_rate_limit WHERE id IN ('expired', 'active')")->fetchAll(PDO::FETCH_COLUMN) === ['active'],
-        'Wrong rate limit cleanup');
+    rehearsalCheck(
+        $target->query("SELECT id FROM cms_rate_limit WHERE id IN ('expired', 'active')")->fetchAll(PDO::FETCH_COLUMN) === ['active'],
+        'Wrong rate limit cleanup'
+    );
     rehearsalCheck($target->query("SELECT message FROM cms_chat")->fetchAll(PDO::FETCH_COLUMN) === ['recent']
         && !(int)$target->query("SELECT COUNT(*) FROM cms_chat_history WHERE chat_id = $chatId")->fetchColumn()
         && !(int)$target->query("SELECT COUNT(*) FROM cms_chat_replies WHERE chat_id = $chatId")->fetchColumn(), 'Wrong chat cleanup');
@@ -260,17 +379,24 @@ PHP;
         && !glob($web . '/uploads/backups/*.sql'), 'Daily backup not complete and private');
     $result = static fn () => json_decode((string)$target->query("SELECT value FROM cms_settings WHERE `key` = 'cron_last_result'")->fetchColumn(), true);
     rehearsalCheck($result() === ['at' => $timestamp, 'issues' => []], 'Wrong result of completed cron');
-    [$code, $output, $errors] = rehearsalRun($root, $owned[1],
-        "require 'cron.php'; runKoraCron(db_connect(), __DIR__ . '/db.php');");
-    rehearsalCheck($code === 0 && $errors === '' && ($result()['issues'] ?? null) === ['backup'],
-        'Cron did not distinguish a failed backup from a missing heartbeat: ' . $errors . $output);
+    [$code, $output, $errors] = rehearsalRun(
+        $root,
+        $owned[1],
+        "require 'cron.php'; runKoraCron(db_connect(), __DIR__ . '/db.php');"
+    );
+    rehearsalCheck(
+        $code === 0 && $errors === '' && ($result()['issues'] ?? null) === ['backup'],
+        'Cron did not distinguish a failed backup from a missing heartbeat: ' . $errors . $output
+    );
     // Neplatná lokální hodnota se odmítne ještě před sestavením síťového požadavku.
     $target->exec("INSERT INTO cms_settings (`key`, value) VALUES ('module_shop', '1') ON DUPLICATE KEY UPDATE value='1'");
     $target->exec("INSERT INTO cms_shop_payment_methods (name,account_number,iban,fio_token_encrypted)
         VALUES ('Test', 'local-only', 'local-only', 'invalid-local-fixture')");
     [$code, $output, $errors] = rehearsalRun($root, $owned[1], "require 'cron.php'; runKoraCron(db_connect());");
-    rehearsalCheck($code === 0 && $errors === '' && ($result()['issues'] ?? null) === ['shop_payments'],
-        'Cron did not report shop payment failure safely: ' . $errors . $output);
+    rehearsalCheck(
+        $code === 0 && $errors === '' && ($result()['issues'] ?? null) === ['shop_payments'],
+        'Cron did not report shop payment failure safely: ' . $errors . $output
+    );
     // Poškozený testovací snapshot zastaví přípravu zprávy ještě před transportem.
     $target->exec("UPDATE cms_shop_payment_methods SET fio_token_encrypted=NULL");
     $target->exec("INSERT INTO cms_shop_orders (order_number,status,customer_name,email,address,city,postal_code,
@@ -279,29 +405,41 @@ PHP;
         VALUES ('1000000001','paid','Test','test@example.invalid','Test','Test','10000','CZ',1,100,0,'{','{}',
             '{}','local-only','local-only',NOW(),NOW())");
     [$code, $output, $errors] = rehearsalRun($root, $owned[1], "require 'cron.php'; runKoraCron(db_connect());");
-    rehearsalCheck($code === 0 && $errors === '' && ($result()['issues'] ?? null) === ['shop_mail'],
-        'Cron did not report shop mail failure safely: ' . $errors . $output);
+    rehearsalCheck(
+        $code === 0 && $errors === '' && ($result()['issues'] ?? null) === ['shop_mail'],
+        'Cron did not report shop mail failure safely: ' . $errors . $output
+    );
     [$code, $output, $errors] = rehearsalRun($root, $owned[1], "require 'cron.php'; runKoraCron(db_connect());");
-    rehearsalCheck($code === 0 && $errors === '' && ($result()['issues'] ?? null) === []
+    rehearsalCheck(
+        $code === 0 && $errors === '' && ($result()['issues'] ?? null) === []
         && (int)$target->query("SELECT COUNT(*) FROM cms_shop_orders WHERE status='paid' AND mail_attempts=1
             AND mail_retry_at>NOW() AND mail_last_error<>''")->fetchColumn() === 1,
-        'Stale failure or premature retry: ' . $errors . $output);
+        'Stale failure or premature retry: ' . $errors . $output
+    );
     $target->exec("ALTER TABLE cms_res_resources DROP COLUMN reminder_message");
     $target->exec("ALTER TABLE cms_board_publication_events DROP COLUMN attachment_checksum");
     foreach (['1', '0'] as $enabled) {
         $target->prepare("INSERT INTO cms_settings (`key`, value) VALUES ('module_board', ?), ('module_reservations', ?)
             ON DUPLICATE KEY UPDATE value=VALUES(value)")->execute([$enabled, $enabled]);
-        [$code, $output, $errors] = rehearsalRun($root, $owned[1],
-            "require 'cron.php'; echo implode(PHP_EOL, runKoraCron(db_connect()));");
+        [$code, $output, $errors] = rehearsalRun(
+            $root,
+            $owned[1],
+            "require 'cron.php'; echo implode(PHP_EOL, runKoraCron(db_connect()));"
+        );
         $expectedIssues = $enabled === '1' ? ['publishing', 'reservations'] : [];
-        rehearsalCheck($code === 0 && $errors === '' && ($result()['issues'] ?? null) === $expectedIssues
+        rehearsalCheck(
+            $code === 0 && $errors === '' && ($result()['issues'] ?? null) === $expectedIssues
             && substr_count($output, 'Ověřte migraci') === count($expectedIssues),
-            'Missing schema did not respect module state: ' . $errors . $output);
+            'Missing schema did not respect module state: ' . $errors . $output
+        );
     }
     echo "Isolated cron, retention, daily backup and failure reporting OK.\n";
 } finally {
-    foreach ($owned as $schema) {
-        $connection->exec('DROP DATABASE ' . koraSqlQuoteIdentifier($schema));
+    try {
+        foreach ($owned as $schema) {
+            $connection->exec('DROP DATABASE ' . koraSqlQuoteIdentifier($schema));
+        }
+    } finally {
+        rehearsalClean($workspace);
     }
-    rehearsalClean($root);
 }

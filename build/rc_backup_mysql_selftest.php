@@ -19,6 +19,10 @@ $check = static function (bool $ok, string $label) use (&$checks): void {
 };
 
 $pdo = db_connect();
+require_once dirname(__DIR__) . '/lib/backup_files.php';
+foreach (BACKUP_FILE_GROUPS as [$label, $sql]) {
+    $check($pdo->query($sql . ' WHERE 1 = 0') !== false, 'Invalid backup inventory query: ' . $label);
+}
 $name = 'cms_rc_backup_' . bin2hex(random_bytes(6));
 $source = koraSqlQuoteIdentifier($name);
 $target = koraSqlQuoteIdentifier($name . '_copy');

@@ -130,30 +130,40 @@ if ($platformFilter !== '') {
     $params[] = $platformFilter;
 }
 
-if ($sourceFilter === 'local') {
-    $whereParts[] = "d.filename <> '' AND d.external_url = ''";
-} elseif ($sourceFilter === 'external') {
-    $whereParts[] = "d.filename = '' AND d.external_url <> ''";
-} elseif ($sourceFilter === 'hybrid') {
-    $whereParts[] = "d.filename <> '' AND d.external_url <> ''";
+if ($sourceFilter === 'local' || $sourceFilter === 'hybrid') {
+    $whereParts[] = "d.filename <> ''";
+}
+if ($sourceFilter === 'external' || $sourceFilter === 'hybrid') {
+    $whereParts[] = "d.external_url <> ''";
 }
 
 if ($featuredOnly) {
     $whereParts[] = 'd.is_featured = 1';
 }
 
-$whereSql = 'WHERE ' . implode(' AND ', $whereParts);
-
-$pagination = paginate(
-    $pdo,
-    "SELECT COUNT(*)
-     FROM cms_downloads d
-     LEFT JOIN cms_dl_categories c ON c.id = d.dl_category_id
-     {$whereSql}",
-    $params,
-    $perPage
-);
-['total' => $totalItems, 'totalPages' => $pages, 'page' => $page, 'offset' => $offset] = $pagination;
+$fromSql = 'FROM cms_downloads d LEFT JOIN cms_dl_categories c ON c.id = d.dl_category_id WHERE ' . implode(' AND ', $whereParts);
+$orderSql = 'ORDER BY d.is_featured DESC, COALESCE(d.release_date, DATE(d.created_at)) DESC, d.created_at DESC, d.id DESC';
+if ($sourceFilter === 'all') {
+    $pagination = paginate($pdo, "SELECT COUNT(*) {$fromSql}", $params, $perPage);
+    $offset = $pagination['offset'];
+} else {
+    // Po obnově může mít položka s oběma zdroji už jen externí odkaz.
+    // Ověřit před stránkováním, ale plné popisy načíst jen pro výslednou stránku.
+    $candidates = $pdo->prepare("SELECT d.id, d.filename, d.file_size, d.external_url {$fromSql} {$orderSql}");
+    $candidates->execute($params);
+    $matchingIds = [];
+    while ($candidate = $candidates->fetch()) {
+        if (downloadPublicSources($candidate)['kind'] === $sourceFilter) {
+            $matchingIds[] = (int)$candidate['id'];
+        }
+    }
+    $pagination = paginateArray(count($matchingIds), $perPage);
+    $pageIds = array_slice($matchingIds, $pagination['offset'], $perPage);
+    $fromSql .= $pageIds === [] ? ' AND 1 = 0' : ' AND d.id IN (' . implode(',', array_fill(0, count($pageIds), '?')) . ')';
+    $params = array_merge($params, $pageIds);
+    $offset = 0;
+}
+['total' => $totalItems, 'totalPages' => $pages, 'page' => $page] = $pagination;
 
 $stmt = $pdo->prepare(
     "SELECT d.id, d.title, d.slug, d.download_type, d.dl_category_id, COALESCE(c.name, '') AS category_name,
@@ -161,15 +171,13 @@ $stmt = $pdo->prepare(
             d.project_url, d.release_date, d.requirements, d.checksum_sha256, d.series_key,
             d.external_url, d.filename, d.original_name, d.file_size, d.download_count, d.external_click_count, d.is_featured,
             d.created_at, d.updated_at
-     FROM cms_downloads d
-     LEFT JOIN cms_dl_categories c ON c.id = d.dl_category_id
-     {$whereSql}
-     ORDER BY d.is_featured DESC, COALESCE(d.release_date, DATE(d.created_at)) DESC, d.created_at DESC, d.id DESC
+     {$fromSql}
+     {$orderSql}
      LIMIT ? OFFSET ?"
 );
 $stmt->execute(array_merge($params, [$perPage, $offset]));
 $items = array_map(
-    static fn (array $download): array => hydrateDownloadPresentation($download),
+    static fn (array $download): array => hydratePublicDownloadPresentation($download),
     $stmt->fetchAll()
 );
 

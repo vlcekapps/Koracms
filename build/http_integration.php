@@ -4232,6 +4232,42 @@ try {
     }
 
     $databaseBackupLogCountBefore = (int)$pdo->query("SELECT COUNT(*) FROM cms_log WHERE action = 'database_backup'")->fetchColumn();
+    $backupFileIssues = [];
+    $backupFileUrl = $baseUrl . BASE_URL . '/admin/backup.php';
+    $missingCsrfCheck = postUrl($backupFileUrl, ['backup_action' => 'check_files', 'file_group' => 'media'], $adminSession['cookie'], 0);
+    if (httpIntegrationStatusCode($missingCsrfCheck) !== 403) {
+        $backupFileIssues[] = 'kontrola souborů bez CSRF nebyla odmítnuta';
+    }
+    foreach ([
+        ['media', '0', 'Výsledek dávky: Knihovna médií'],
+        ['forms', '0', 'Výsledek dávky: Přílohy formulářů'],
+        ['gallery', '-1', 'Neplatná pozice'],
+        ['unexpected-group', '0', 'Vyberte oblast ze seznamu.'],
+    ] as [$fileGroup, $fileCursor, $expectedResult]) {
+        $checkResponse = postUrl($backupFileUrl, [
+            'csrf_token' => $databaseBackupCsrf,
+            'backup_action' => 'check_files',
+            'file_group' => $fileGroup,
+            'after_id' => $fileCursor,
+            'confirm_database_backup' => '1',
+        ], $adminSession['cookie'], 0);
+        $checkHtml = $checkResponse['body'];
+        $databaseBackupCsrf = extractHiddenInputValue($checkHtml, 'csrf_token');
+        if (httpIntegrationStatusCode($checkResponse) !== 200 || $databaseBackupCsrf === ''
+            || !httpIntegrationHeaderContains($checkResponse, 'Cache-Control', 'no-store')
+            || httpIntegrationHeaderContains($checkResponse, 'Content-Disposition', 'attachment')
+            || str_contains($checkHtml, '-- Kora CMS database backup') || str_contains($checkHtml, 'unexpected-group')
+            || !str_contains($checkHtml, 'id="backup-files-result" tabindex="-1"')
+            || !str_contains($checkHtml, 'id="backup-file-help"') || !str_contains($checkHtml, $expectedResult)
+            || ($fileGroup === 'unexpected-group' && !str_contains($checkHtml, 'aria-describedby="backup-file-help backup-files-result" aria-invalid="true"'))) {
+            $backupFileIssues[] = 'chybný výsledek nebo ochrana kontroly souborů: ' . $fileGroup;
+        }
+    }
+    if ((int)$pdo->query("SELECT COUNT(*) FROM cms_log WHERE action = 'database_backup'")->fetchColumn() !== $databaseBackupLogCountBefore) {
+        $backupFileIssues[] = 'kontrola souborů zapsala export databáze';
+    }
+    httpIntegrationPrintResult('backup_file_check_http', $backupFileIssues, $failures);
+
     $databaseBackupMissingConfirmResponse = postUrl(
         $baseUrl . BASE_URL . '/admin/backup.php',
         [
@@ -15400,8 +15436,8 @@ try {
     $missingStoredDownloadSlug = 'http-download-missing-file-' . bin2hex(random_bytes(4));
     $pdo->prepare(
         "INSERT INTO cms_downloads
-            (title, slug, download_type, filename, original_name, download_count, is_published, status)
-         VALUES ('HTTP Chybějící soubor', ?, 'document', ?, 'missing.txt', 4, 1, 'published')"
+            (title, slug, download_type, filename, original_name, download_count, is_published, status, is_featured, release_date)
+         VALUES ('HTTP Chybějící soubor', ?, 'document', ?, 'missing.txt', 4, 1, 'published', 1, '2099-12-31')"
     )->execute([$missingStoredDownloadSlug, 'missing-' . bin2hex(random_bytes(6)) . '.txt']);
     $missingStoredDownloadId = (int)$pdo->lastInsertId();
     $createdDownloadIds[] = $missingStoredDownloadId;
@@ -15416,6 +15452,50 @@ try {
     if (httpIntegrationStatusCode($missingStoredDownloadResponse) !== 404 || $missingStoredDownloadCount !== 4) {
         $downloadIssues[] = 'chybějící lokální soubor zvýšil počet stažení nebo nevrátil bezpečnou 404';
     }
+
+    $missingDetailUrl = $baseUrl . BASE_URL . '/downloads/' . $missingStoredDownloadSlug;
+    if (!str_contains(renderContentDownloadShortcode($missingStoredDownloadSlug), 'Soubor teď není dostupný ke stažení.')) {
+        $downloadIssues[] = 'vložená karta nevysvětluje chybějící soubor';
+    }
+    $missingFileUrl = $baseUrl . BASE_URL . '/downloads/file.php?id=' . $missingStoredDownloadId;
+    $missingDetail = fetchUrl($missingDetailUrl, '', 0);
+    $missingHead = requestRawUrl('HEAD', $missingFileUrl, '', 'text/plain', '', 0);
+    if (httpIntegrationStatusCode($missingHead) !== 404 || httpIntegrationStatusCode($missingDetail) !== 200
+        || !str_contains($missingDetail['body'], 'Soubor teď není dostupný ke stažení.')
+        || str_contains($missingDetail['body'], 'Stáhnout soubor')) {
+        $downloadIssues[] = 'detail nabízí nefunkční soubor nebo HEAD nevrací 404';
+    }
+    $pdo->prepare('UPDATE cms_downloads SET external_url = ? WHERE id = ?')->execute([$downloadExternalOnlyUrl, $missingStoredDownloadId]);
+    foreach (['homepage', 'sidebar', 'footer'] as $downloadZone) {
+        $fallbackWidget = renderWidget_latest_downloads(['id' => 1, 'title' => 'Ke stažení'], ['count' => 10], $downloadZone);
+        if (!str_contains($fallbackWidget, $missingStoredDownloadSlug) || !str_contains($fallbackWidget, 'Místní soubor není dostupný.')) {
+            $downloadIssues[] = 'widget nevysvětluje náhradní zdroj: ' . $downloadZone;
+        }
+    }
+    $fallbackDetail = fetchUrl($missingDetailUrl, '', 0);
+    $fallbackCatalog = fetchUrl($baseUrl . BASE_URL . '/downloads/index.php?source=external&q=' . rawurlencode('HTTP Chybějící soubor'), '', 0);
+    foreach ([$fallbackDetail, $fallbackCatalog] as $partialDownload) {
+        if (httpIntegrationStatusCode($partialDownload) !== 200
+            || !str_contains($partialDownload['body'], 'Místní soubor není dostupný.')
+            || !str_contains($partialDownload['body'], downloadExternalOpenPath(['id' => $missingStoredDownloadId]))
+            || str_contains($partialDownload['body'], '/downloads/file.php?id=' . $missingStoredDownloadId . '"')) {
+            $downloadIssues[] = 'po částečné obnově chybí vysvětlení nebo funkční externí alternativa';
+        }
+    }
+    $pdo->prepare('UPDATE cms_downloads SET filename = ?, file_size = ? WHERE id = ?')
+        ->execute([$downloadStoredName, filesize($downloadStoredPath) + 1, $missingStoredDownloadId]);
+    $truncatedFile = fetchUrl($missingFileUrl, '', 0);
+    if (httpIntegrationStatusCode($truncatedFile) !== 404
+        || (int)$pdo->query('SELECT download_count FROM cms_downloads WHERE id = ' . $missingStoredDownloadId)->fetchColumn() !== 4) {
+        $downloadIssues[] = 'neúplně obnovený soubor se počítá nebo vydává návštěvníkovi';
+    }
+    $pdo->prepare('UPDATE cms_downloads SET file_size = ? WHERE id = ?')->execute([filesize($downloadStoredPath), $missingStoredDownloadId]);
+    $restoredDetail = fetchUrl($missingDetailUrl, '', 0);
+    if (!str_contains($restoredDetail['body'], 'Stáhnout soubor') || !str_contains($restoredDetail['body'], 'Otevřít externí odkaz')
+        || str_contains($restoredDetail['body'], 'Místní soubor není dostupný.')) {
+        $downloadIssues[] = 'po úplné obnově chybí oba způsoby stažení';
+    }
+    $pdo->prepare('DELETE FROM cms_downloads WHERE id = ?')->execute([$missingStoredDownloadId]);
 
     $downloadExternalOnlyResponse = postUrl(
         $baseUrl . BASE_URL . '/admin/download_save.php',

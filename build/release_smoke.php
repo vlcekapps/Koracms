@@ -495,6 +495,7 @@ try {
     $accountAndEmailFiles = [
         'admin/audit_log.php',
         'lib/admin_audit_log.php',
+        'lib/backup_files.php',
         'themes/default/layouts/not-found.php',
         'themes/default/views/not-found.php',
         'lib/admin_operations.php',

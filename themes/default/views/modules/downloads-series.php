@@ -54,6 +54,9 @@ $items = $items ?? [];
                     <span><?= h(formatFileSize((int)$download['file_size'])) ?></span>
                   <?php endif; ?>
                 </p>
+                <?php if (!empty($download['availability_notice'])): ?>
+                  <p><?= h((string)$download['availability_notice']) ?></p>
+                <?php endif; ?>
                 <?php if ($download['excerpt_plain'] !== ''): ?>
                   <p class="card__description"><?= h((string)$download['excerpt_plain']) ?></p>
                 <?php endif; ?>

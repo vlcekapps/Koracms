@@ -56,7 +56,7 @@ if (!$download) {
     ]);
 }
 
-$download = hydrateDownloadPresentation($download);
+$download = hydratePublicDownloadPresentation($download);
 $catalogQuery = downloadListingContext($_GET);
 
 if ($slug === '' && (string)$download['slug'] !== '') {

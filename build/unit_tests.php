@@ -1666,6 +1666,9 @@ assert_contains('Jana Nováková</podcast:person>', $podcastPersonTag, 'podcast 
 assert_equals('https://downloads.example/item', normalizeDownloadExternalUrl('downloads.example/item'), 'download external URL uses shared external helper');
 assert_equals('', normalizeDownloadExternalUrl('/downloads/local'), 'download external URL rejects internal path');
 assert_equals('downloads.example', downloadExternalHostLabel('https://downloads.example/item'), 'download external host label exposes the stored destination');
+assert_equals('Software 0.10.1 17. června 2026 Android', strip_tags(contentEmbedMetaHtml([
+    'Software', '0.10.1', '', '17. června 2026', 'Android',
+])), 'Embedded card metadata keeps text separators even without CSS');
 $downloadMetricPresentation = hydrateDownloadPresentation([
     'id' => 42,
     'external_url' => 'https://downloads.example/item',

@@ -340,7 +340,7 @@ try {
     } finally {
         restore_error_handler();
     }
-    foreach (['safeDownloadName', 'safeDownloadAsciiFallback', 'storedFileContentDisposition', 'storedFileMimeType'] as $name) {
+    foreach (['downloadUsableFileSize', 'safeDownloadName', 'safeDownloadAsciiFallback', 'storedFileContentDisposition', 'storedFileMimeType'] as $name) {
         eval($prefix . productionFunction($projectRoot . '/lib/filedownloads.php', $name));
     }
     eval($prefix . productionFunction($projectRoot . '/build/http_server_router.php', 'isProtectedRequest'));
@@ -361,7 +361,7 @@ try {
     $pdo->exec("CREATE TABLE cms_gallery_albums (id INT, status TEXT, is_published INT, deleted_at TEXT, name TEXT DEFAULT '', parent_id INT)");
     $pdo->exec('CREATE TABLE cms_gallery_photos (id INT, album_id INT, filename TEXT, status TEXT, is_published INT, deleted_at TEXT, sort_order INT DEFAULT 0)');
     $pdo->exec('CREATE TABLE cms_podcast_shows (id INT, status TEXT, is_published INT, deleted_at TEXT)');
-    $pdo->exec('CREATE TABLE cms_downloads (id INT, title TEXT, filename TEXT, original_name TEXT, is_published INT, deleted_at TEXT, status TEXT, download_count INT)');
+    $pdo->exec('CREATE TABLE cms_downloads (id INT, title TEXT, filename TEXT, original_name TEXT, is_published INT, deleted_at TEXT, status TEXT, download_count INT, file_size INT)');
 
     $payload = str_repeat('plain text ', 500) . "\n<script>alert(document.domain)</script>";
     $htmlUpload = uploaded('payload.html', $payload);
@@ -659,7 +659,7 @@ try {
     same(podcastEpisodeIsPublic(array_merge($episode, ['show_deleted_at' => '2026-09-05'])), false, 'Joined parent deletion is respected');
     same(podcastShowIsPublic(['status' => 'published', 'is_published' => 1, 'deleted_at' => '2026-09-05']), false, 'Trashed show artwork is not public');
 
-    $pdo->exec("INSERT INTO cms_downloads VALUES (1,'PDF','old.pdf','old.pdf',1,NULL,'published',0)");
+    $pdo->exec("INSERT INTO cms_downloads VALUES (1,'PDF','old.pdf','old.pdf',1,NULL,'published',0,3)");
     foreach (['published', 'draft', 'deleted'] as $state) {
         $pdo->prepare('UPDATE cms_downloads SET status=?, deleted_at=?')->execute([$state === 'draft' ? 'draft' : 'published', $state === 'deleted' ? '2026-09-05' : null]);
         $_SERVER['REQUEST_METHOD'] = 'HEAD';

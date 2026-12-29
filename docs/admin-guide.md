@@ -189,6 +189,18 @@ Při [aktualizaci](../README.md#aktualizace) nejprve ověřte zálohy databáze 
 
 Pokud se liší stejnojmenné soubory v původním `uploads/forms` nebo `uploads/backups` a v odpovídající složce pod `KORA_STORAGE_DIR`, migrace je ponechá oba. Zabraňte veřejnému přístupu ke starým složkám. Zajistěte obě kopie mimo web, ověřte jejich obsah a vazbu na konkrétní záznam a ponechte v privátním cíli správný soubor. Teprve potom odstraňte konflikt a migraci zopakujte. Denní SQL zálohu cron do veřejné složky CMS nezapíše. U instalace v podadresáři ověřte i skutečný kořen webu na hostingu.
 
+### Kontrola souborů po obnově
+
+1. V oddělené instalaci obnovte databázi, konfiguraci, složku `uploads/` i soukromé úložiště ze stejné zálohy. Zkontrolujte umístění soukromého adresáře mimo veřejný web a dokončete případnou migraci.
+2. V administraci s oprávněním k importu a exportu otevřete **Záloha databáze**. Pod formulářem pro stažení SQL zvolte v části **Kontrola souborů po obnově** oblast a tlačítko **Zkontrolovat od začátku**. Export není třeba potvrzovat. Kontrola soubory nenahrává, neopravuje ani nemaže.
+3. Zapište si čísla záznamů s nálezem a pokračujte tlačítkem **Zkontrolovat další dávku**. Výsledek platí jen pro zobrazenou dávku (nejvýše 50 záznamů). Při změnách během kontroly ověření zopakujte od začátku.
+4. Projděte média, galerii, články, loga blogů, události, místa, obaly a epizody podcastů, vývěsku, soubory ke stažení, Appmarket, produkty, položky objednávek a přílohy formulářů podle toho, jaké údaje jste přenesli. Kontrolují se i uložené odkazy v konceptech a Koši. Neaktivní produkt bez dosud nahraného souboru se nehlásí jako chyba. U starší objednávky se musí obnovit původně prodaný soubor, ne dnešní verze produktu.
+5. Chybějící či odlišné soubory porovnejte se zálohou originálů. Pokud je soukromý soubor také ve veřejné složce, nejprve zamezte jeho veřejnému vydávání, ověřte soukromý originál a prověřte případné další použití kopie. Nezpřístupňujte soukromé úložiště přes web.
+
+Kontrola ověřuje dostupnost a nenulovou délku, známou velikost a u záznamů s kontrolním součtem také SHA-256 do celkového limitu 32 MiB na dávku. Neověřený součet, nečitelnou odpověď formuláře, odpověď větší než 256 KiB nebo více než 50 příloh jedné odpovědi je třeba zkontrolovat ručně. Neověřují se externí cíle, soubory bez záznamu, náhledy, odkazy ve volném HTML ani úplnost samotné databáze. Nakonec vyzkoušejte stažení veřejného souboru a přístup k soukromému médiu s oprávněním i bez něj.
+
+**Ke stažení:** pokud místní soubor chybí, je prázdný, nečitelný nebo neodpovídá evidované velikosti, návštěvník uvidí vysvětlení místo nefunkční akce. Je-li zadán i platný externí odkaz, zůstává k dispozici a položku lze dohledat ve filtru externích zdrojů. Po obnovení originálu se při novém načtení místní stažení vrátí bez editace položky. Veřejný výpis nekontroluje celý obsah souboru podle SHA-256.
+
 ## Hromadné akce a obnova z Koše
 
 Před obnovením ověřte název, typ a případné ID položky. Obnovená stránka se vrátí do pořadí příslušného menu podle svého nastavení. U fotografie nebo epizody nejdříve obnovte její nadřazené album či pořad. U chybějícího potvrzení trvalého smazání vede odkaz přímo k příslušnému políčku. Hlášení o neúplném výpisu neznamená, že je Koš prázdný.

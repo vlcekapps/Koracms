@@ -733,6 +733,8 @@ Změny stavu rezervace používají stejný error-prevention princip. Detail rez
 
 Ruční SQL záloha databáze má vlastní review krok pro citlivý export. Formulář popisuje, že záloha obsahuje kompletní data CMS, vyžaduje potvrzení oprávnění ke stažení a server bez potvrzení neodešle soubor ani nezapíše audit log; HTTP integrace hlídá odmítnutí i potvrzený download pro WCAG `3.3.4`.
 
+Po přenosu SQL, konfigurace, `uploads/` a samostatného soukromého úložiště otevřete v administraci **Záloha databáze → Kontrola souborů po obnově**. Podle [postupu obnovy](docs/admin-guide.md#kontrola-souborů-po-obnově) projděte všechny dávky každé používané oblasti. Kontrola porovnává aktuální databázi s místními soubory, nikoli se zdrojovým serverem. Nenahrazuje zkoušku obnovy. V části Ke stažení může při výpadku místního souboru dál fungovat externí odkaz.
+
 **JSON 12 je přenos obsahu, ne úplná záloha.** I běžný export může obsahovat soukromé zprávy chatu, komentáře a historii rozesílek. Uložte jej mimo veřejný web. Stažení i import vyžadují potvrzení. Provozní nastavení ani odkazy pro správu odběrů se nepřenášejí. Přenos Appmarketu vyžaduje oprávnění k jeho správě.
 
 Seznamy odběratelů newsletteru a vývěsky jsou v obou směrech volitelné. Přenesou se jen potvrzené adresy, na cíli s novými tokeny. Při přihlášení k newsletteru je veřejná zpráva o přijetí žádosti stejná bez ohledu na předchozí stav adresy. V administraci lze opakovat neúspěšná odeslání bez opětovného výběru úspěšných adres. Ruční hromadná aktivace vyžaduje i ověření zájmu.

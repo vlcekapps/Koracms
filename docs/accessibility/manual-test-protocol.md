@@ -349,6 +349,12 @@ Podle [scénářů přesměrování](modules/redirects.md) projít hledání, dr
 2. S NVDA a Firefoxem projděte záhlaví, výběr stránky, názvy akcí a přechod 25. snímku dolů na další stránku. Zkontrolujte cíl a čtecí kurzor. S filtrem má být vysvětleno, jak se k řazení vrátit.
 3. Vraťte starou kartu po souběžné úpravě. Zkuste i chybu pořadí a společné nahrání platného a chybného obrázku. Ověřte srozumitelnost zprávy, vazbu chyby na pole a možnost opravit jen chybný soubor. Opakujte při 200 % a 400 % a šířce 320 CSS px. [Rozsah a důkazy](modules/gallery.md).
 
+### Zálohy a soubory ke stažení (RC2-461 až RC2-465)
+
+1. V oddělené instalaci s více než 50 testovacími médii otevřete bez JavaScriptu Zálohu databáze. Klávesnicí přejděte k nadpisu kontroly, vyberte oblast a odešlete. Nemá se stáhnout SQL ani vyžadovat potvrzení exportu.
+2. V NVDA/Firefox ověřte přesun k výsledku, srozumitelnost počtů i čísla záznamu s vadou, pokračování další dávkou a ukončení oblasti. Po neplatném výběru musí být jasné, kde jej opravit. Při zvětšení na 200 a 400 % musí být tlačítka použitelná a fokus viditelný.
+3. Na testovacím webu bez místního originálu projděte položku jen se souborem a položku s externí alternativou. V katalogu, sérii, detailu, widgetu a vložené kartě má být zřejmé, co je nedostupné. Ověřte oddělené čtení verze a platformy, název hostitele a oznámení nového okna na externím odkazu. Po vrácení originálu ověřte obě akce.
+
 ### Návrat z chyby a nápověda (RC2-455 až RC2-460)
 
 1. V testovací instalaci otevřete neexistující stránku. Zkontrolujte titulek a jediný H1, Tab a Enter na odkazu pro přeskočení, další Tab na návratu na úvod a následující hledání. Ověřte nabídku s vypnutým i zapnutým Kontaktem.

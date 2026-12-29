@@ -140,6 +140,9 @@ function header(string $value, bool $replace = true, int $status = 0): void
 function sendFileDownloadNotFound(string $message = '', bool $head = false): void
 {
     $GLOBALS['rcStatus'] = 404;
+    if (!$head) {
+        echo $message;
+    }
     throw new EndpointExit();
 }
 function sendStoredFileDownload(string $path, string $name): void
@@ -157,6 +160,12 @@ function renderPublicNotFoundPage(array $page): void
 function renderPublicPage(array $page): void
 {
     $GLOBALS['rcPage'] = $page;
+    extract($page['view_data'], EXTR_SKIP);
+    require $GLOBALS['rcRoot'] . '/themes/default/views/' . $page['view'] . '.php';
+}
+function renderContent(string $text): string
+{
+    return h($text);
 }
 function trackPageView(mixed ...$args): void
 {
@@ -312,6 +321,87 @@ function validDescriptions(string $html): void
     }
 }
 
+function checkDownloadAvailability(PDO $pdo, string $filePath): void
+{
+    $detail = static fn (): array => request('downloads/item.php', [], ['slug' => 'rozepsana-prirucka'], 'GET');
+    $localUrl = '/downloads/file.php?id=1';
+    $externalUrl = '/downloads/external.php?id=1';
+    $original = 'original bytes';
+    $size = strlen($original);
+    $checksum = hash('sha256', $original);
+    $response = $detail();
+    same($response['page']['view_data']['download']['file_size'], $size, 'Unknown legacy size comes from disk');
+    same(str_contains($response['body'], $localUrl) && str_contains($response['body'], $externalUrl), true, 'Both sources available');
+    same(downloadPublicSources(['filename' => 'owned.txt'])['kind'], 'local', 'Local source filter');
+    same(downloadPublicSources(['filename' => 'owned.txt', 'external_url' => 'https://example.com/file'])['kind'], 'hybrid', 'Hybrid source filter');
+    same(hydratePublicDownloadPresentation(['image_file' => 'missing.png'])['image_url'], '', 'Do not render a missing preview');
+
+    $pdo->beginTransaction();
+    try {
+        $pdo->prepare('UPDATE cms_downloads SET file_size = ?, checksum_sha256 = ? WHERE id = 1')->execute([$size, $checksum]);
+        unlink($filePath);
+        $response = $detail();
+        $html = $response['body'];
+        same($response['status'], 200, 'Detail remains available after restore without files');
+        same(str_contains($html, 'Místní soubor není dostupný.') && str_contains($html, 'Nový perex'), true, 'Visible fallback preserves the excerpt');
+        same($response['page']['view_data']['download']['excerpt_plain'], 'Nový perex', 'Availability does not overwrite author text');
+        same(str_contains($html, $localUrl) || str_contains($html, $checksum) || str_contains($html, '<dt>Velikost</dt>'), false, 'No stale local action or metadata');
+        $external = element($html, 'a', 'href', $externalUrl);
+        same($external->getAttribute('rel'), 'nofollow noopener noreferrer', 'Fallback uses protected measured link');
+        same(str_contains($external->textContent, 'example.com') && str_contains($external->textContent, 'novém okně'), true, 'Fallback names host and new window');
+        validDescriptions($html);
+        foreach (['GET', 'HEAD'] as $method) {
+            $failure = request('downloads/file.php', [], ['id' => '1'], $method);
+            same($failure['status'], 404, 'Missing local source never redirects to external');
+            same($failure['body'], $method === 'HEAD' ? '' : 'Soubor nebyl nalezen.', 'Missing file response body');
+        }
+
+        // Twelve newer external items, one working hybrid and two older external options.
+        $insert = $pdo->prepare("INSERT INTO cms_downloads
+            (slug, title, external_url, filename, is_featured, created_at) VALUES (?, ?, 'https://example.com/file', ?, 1, '2026-10-01')");
+        for ($i = 0; $i < 12; $i++) {
+            $insert->execute(['external-' . $i, 'Externí ' . $i, '']);
+        }
+        writeFixture(dirname($filePath) . '/available.txt', 'ready');
+        $insert->execute(['both', 'Oba zdroje', 'available.txt']);
+        $catalog = request('downloads/index.php', [], ['source' => 'external', 'strana' => '2'], 'GET');
+        $data = $catalog['page']['view_data'];
+        same($data['resultCountLabel'], '14 položek ke stažení', 'Availability filtered before pagination');
+        same(count($data['items']), 2, 'Last page has fallback and external-only item');
+        same($data['catalogQuery'], ['strana' => 2, 'source' => 'external'], 'Source and page preserved');
+        same(str_contains($catalog['body'], $localUrl), false, 'No broken local link on catalog card');
+        same(str_contains($catalog['body'], 'Místní soubor není dostupný.'), true, 'Catalog names unavailable local copy');
+        same(str_contains(element($catalog['body'], 'a', 'href', $externalUrl)->textContent, 'verze 2.0'), true, 'Catalog fallback has version label');
+        validDescriptions($catalog['body']);
+
+        $pdo->exec("UPDATE cms_downloads SET external_url = '' WHERE id = 1");
+        same(downloadPublicSources(['filename' => 'owned.txt'])['kind'], 'none', 'Missing file alone matches no source filter');
+        $html = $detail()['body'];
+        same(str_contains($html, 'Soubor teď není dostupný ke stažení.'), true, 'Local-only record explains missing download');
+        same(str_contains($html, $localUrl) || str_contains($html, $externalUrl), false, 'No source invented from project URL');
+        $series = request('downloads/series.php', [], ['slug' => 'prirucky'], 'GET');
+        same(str_contains($series['body'], 'Soubor teď není dostupný ke stažení.'), true, 'Series shows unavailable version');
+        same(str_contains($series['body'], $size . ' B'), false, 'Series hides outdated size');
+        validDescriptions($series['body']);
+
+        foreach (['', 'partial'] as $bytes) {
+            writeFixture($filePath, $bytes);
+            clearstatcache(true, $filePath);
+            same(str_contains($detail()['body'], $localUrl), false, 'Empty or incomplete file hidden');
+            same(request('downloads/file.php', [], ['id' => '1'], 'GET')['status'], 404, 'Empty or incomplete file rejected');
+        }
+        writeFixture($filePath, $original);
+        clearstatcache(true, $filePath);
+        $html = $detail()['body'];
+        same(str_contains($html, $localUrl) && str_contains($html, $checksum), true, 'Restored bytes restore action and checksum');
+        same(str_contains($html, 'Staženo 1×'), true, 'Previous local download count retained');
+        same((int)$pdo->query('SELECT download_count FROM cms_downloads WHERE id = 1')->fetchColumn(), 1, 'Unavailable local sources do not count');
+        same((int)$pdo->query('SELECT external_click_count FROM cms_downloads WHERE id = 1')->fetchColumn(), 0, 'Showing a fallback is not a click');
+    } finally {
+        $pdo->rollBack();
+    }
+}
+
 function removeFixtureTree(): void
 {
     $root = realpath($GLOBALS['rcRoot']);
@@ -345,19 +435,23 @@ try {
         throw new RuntimeException('Standalone test requires pdo_sqlite and DOM.');
     }
     define('BASE_URL', '');
-    foreach (['lib/presentation.php', 'lib/definitions.php', 'lib/uploads.php', 'lib/media_library.php',
+    foreach (['lib/presentation.php', 'lib/definitions.php', 'lib/uploads.php', 'lib/media_library.php', 'lib/pagination.php',
         'admin/download_save.php', 'admin/download_form.php', 'admin/download_delete.php', 'admin/downloads.php',
-        'downloads/file.php', 'downloads/external.php', 'downloads/item.php', 'downloads/series.php'] as $relative) {
+        'downloads/file.php', 'downloads/external.php', 'downloads/item.php', 'downloads/series.php', 'downloads/index.php',
+        'themes/default/views/modules/downloads-article.php', 'themes/default/views/modules/downloads-series.php',
+        'themes/default/views/modules/downloads-index.php'] as $relative) {
         copyProduction($relative);
     }
     foreach (['db.php', 'admin/layout.php', 'admin/content_reference_picker.php'] as $relative) {
         writeFixture($GLOBALS['rcRoot'] . '/' . $relative, '<?php');
     }
-    foreach (['presentation', 'definitions', 'uploads', 'media_library'] as $library) {
+    foreach (['presentation', 'definitions', 'uploads', 'media_library', 'pagination'] as $library) {
         require $GLOBALS['rcRoot'] . '/lib/' . $library . '.php';
     }
     foreach (['db.php' => ['inputInt', 'h'], 'auth.php' => ['normalizeHttpExternalUrl', 'normalizeHttpMethods', 'requireHttpMethods', 'internalRedirectTarget', 'storedRedirectTarget'],
-        'lib/filedownloads.php' => ['safeDownloadName', 'requireReadOnlyHttpMethod', 'moduleFileUrl'],
+        'lib/filedownloads.php' => ['safeDownloadName', 'requireReadOnlyHttpMethod', 'moduleFileUrl',
+            'downloadUsableFileSize', 'downloadPublicSources', 'hydratePublicDownloadPresentation'],
+        'lib/content.php' => ['formatFileSize'],
         'admin/layout.php' => ['adminFieldHasError', 'adminFieldErrorId', 'adminFieldAttributes', 'adminRenderFieldError']] as $file => $names) {
         foreach ($names as $name) {
             eval($GLOBALS['rcPrefix'] . productionFunction($GLOBALS['rcProject'] . '/' . $file, $name));
@@ -382,13 +476,14 @@ try {
         created_at TEXT DEFAULT '2026-09-01 12:00:00', updated_at TEXT DEFAULT '2026-09-01 12:00:00'
     );
     CREATE TABLE cms_download_series (id INTEGER PRIMARY KEY, title TEXT, slug TEXT, description TEXT DEFAULT '', is_active INTEGER DEFAULT 1, sort_order INTEGER DEFAULT 0);
-    CREATE TABLE cms_dl_categories (id INTEGER PRIMARY KEY, name TEXT, slug TEXT);
+    CREATE TABLE cms_dl_categories (id INTEGER PRIMARY KEY, name TEXT, slug TEXT, description TEXT DEFAULT '',
+        meta_title TEXT DEFAULT '', meta_description TEXT DEFAULT '', updated_at TEXT);
     CREATE TABLE cms_users (id INTEGER PRIMARY KEY, nickname TEXT, first_name TEXT, last_name TEXT, email TEXT);
     CREATE TABLE fixture_logs (action TEXT, details TEXT);
     CREATE TABLE fixture_revisions (entity_id INTEGER);
     CREATE TABLE cms_redirects (old_path TEXT UNIQUE, new_path TEXT, status_code INTEGER);
     INSERT INTO cms_download_series (id, title, slug) VALUES (1, 'Příručky', 'prirucky');
-    INSERT INTO cms_dl_categories VALUES (1, 'Dokumenty', 'dokumenty');
+    INSERT INTO cms_dl_categories (id, name, slug) VALUES (1, 'Dokumenty', 'dokumenty');
     INSERT INTO cms_downloads (id, title, slug, filename, original_name, image_file, download_series_id, is_current_version)
     VALUES (1, 'Původní příručka', 'puvodni-prirucka', 'owned.txt', 'Příručka.txt', 'owned.png', 1, 1);");
     $filePath = $GLOBALS['rcRoot'] . '/uploads/downloads/owned.txt';
@@ -490,6 +585,7 @@ try {
     $response = request('downloads/file.php', [], ['id' => '1'], 'GET');
     same($response['body'], 'original bytes', 'Public local download uses owned file');
     same((int)$pdo->query('SELECT download_count FROM cms_downloads WHERE id = 1')->fetchColumn(), 1, 'GET counts once');
+    checkDownloadAvailability($pdo, $filePath);
     $pdo->exec("UPDATE cms_downloads SET filename = 'missing/owned.txt' WHERE id = 1");
     same(request('downloads/file.php', [], ['id' => '1'], 'GET')['status'], 404, 'Invalid stored reference cannot alias another download');
     same((int)$pdo->query('SELECT download_count FROM cms_downloads WHERE id = 1')->fetchColumn(), 1, 'Invalid reference does not count');

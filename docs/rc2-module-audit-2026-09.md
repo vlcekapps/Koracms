@@ -1,5 +1,15 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Obnova souborů a dostupnost stahování, 2026-12-29
+
+- RC2-461: [kontrola po obnově](accessibility/modules/backups.md) odděluje čtení od exportu. Pevná sada 14 dotazů, povinná oprávnění a CSRF, stránkování podle ID, souhrn bez názvů souborů, cest a údajů zákazníků. Testy: `backup_file_check_http`, `build/rc_backup_mysql_selftest.php`.
+- RC2-462: kontrola rozlišuje veřejné a soukromé originály, dřívější úložiště příloh, kontrolní součty a soubory uložené u objednávek. Překročení limitů není úspěšné ověření. Test: `build/rc_backup_files_selftest.php`.
+- RC2-463: zkouška `php build/rc_restore_mysql_selftest.php --isolated` porovnává dvě testovací instalace včetně dostupnosti médií před přenosem a po něm, bajtů obou originálů, ID a viditelnosti. Ruční export nevyžaduje povolené `set_time_limit`; časový limit hostingu zůstává v platnosti.
+- RC2-464: [Ke stažení](accessibility/modules/downloads.md) rozlišuje dostupný soubor a pouhý záznam. Explicitní filtr zdroje ověřuje kandidáty před stránkováním, běžný výpis jen zobrazenou stránku. Úspěšný přenos nelze odvodit jen z předběžné kontroly. Testy: `build/rc_download_integrity_selftest.php`, `build/rc_media_security_selftest.php`, HTTP integrace.
+- RC2-465: upozornění na nedostupnost je oddělené od perexu. Widget a vložená karta nezobrazují chybějící náhled; textové údaje sousedních prvků karet se neslévají. Testy: HTTP integrace a `build/unit_tests.php`.
+
+Bez změny schématu, formátu záloh a URL. Před vydáním zbývá [ruční ověření](accessibility/manual-test-protocol.md) a obnova ze skutečné zálohy v odděleném prostředí.
+
 ## Chyby, návrat k práci a nápověda, 2026-12-29
 
 - RC2-455: [chyba 500](accessibility/modules/system-errors.md) neukazuje výjimku a místo neúplného exportu vrátí bezpečnou stránku nebo JSON, dokud přenos nezačal. Ověřuje `build/http_test_helpers_selftest.php` na dočasném serveru.

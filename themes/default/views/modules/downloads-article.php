@@ -45,6 +45,9 @@ $currentVersion = $currentVersion ?? null;
           <?php endif; ?>
         </p>
 
+        <?php if (!empty($download['availability_notice'])): ?>
+          <p><?= h((string)$download['availability_notice']) ?></p>
+        <?php endif; ?>
         <?php if ($download['excerpt_plain'] !== ''): ?>
           <p class="section-subtitle"><?= h((string)$download['excerpt_plain']) ?></p>
         <?php endif; ?>

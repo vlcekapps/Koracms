@@ -657,8 +657,8 @@ function contentEmbedMetaHtml(array $items): string
     }
 
     $html = '<p class="meta-row meta-row--tight content-embed-card__meta">';
-    foreach ($items as $item) {
-        $html .= '<span>' . h($item) . '</span>';
+    foreach ($items as $index => $item) {
+        $html .= ($index > 0 ? ' ' : '') . '<span>' . h($item) . '</span>';
     }
     $html .= '</p>';
 
@@ -901,7 +901,7 @@ function renderContentDownloadShortcode(string $slug): string
         return '';
     }
 
-    $download = hydrateDownloadPresentation($download);
+    $download = hydratePublicDownloadPresentation($download);
 
     return renderContentEmbedCard([
         'eyebrow' => 'Ke stažení',
@@ -914,6 +914,7 @@ function renderContentDownloadShortcode(string $slug): string
             (string)($download['download_type_label'] ?? ''),
             (string)($download['version_label'] ?? ''),
             (string)($download['platform_label'] ?? ''),
+            $download['availability_notice'],
         ],
         'cta_label' => 'Zobrazit detail',
         'modifier' => 'download',

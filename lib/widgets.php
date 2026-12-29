@@ -888,7 +888,7 @@ function renderWidget_latest_downloads(array $widget, array $settings, string $z
     );
     $stmt->execute([$count]);
     $items = array_map(
-        static fn (array $download): array => hydrateDownloadPresentation($download),
+        static fn (array $download): array => hydratePublicDownloadPresentation($download),
         $stmt->fetchAll()
     );
 
@@ -915,6 +915,9 @@ function renderWidget_latest_downloads(array $widget, array $settings, string $z
             $out .= '<li><a href="' . h(downloadPublicPath($download)) . '">' . h($download['title']) . '</a>';
             if ($meta !== []) {
                 $out .= '<br><small>' . h(implode(' · ', $meta)) . '</small>';
+            }
+            if ($download['availability_notice'] !== '') {
+                $out .= '<br><small>' . h($download['availability_notice']) . '</small>';
             }
             $out .= '</li>';
         }
@@ -949,6 +952,9 @@ function renderWidget_latest_downloads(array $widget, array $settings, string $z
             $meta[] = $download['platform_label'];
         }
         $out .= '<p class="meta-row meta-row--tight">' . h(widgetMetaText($meta)) . '</p>';
+        if ($download['availability_notice'] !== '') {
+            $out .= '<p>' . h($download['availability_notice']) . '</p>';
+        }
         if ($download['excerpt_plain'] !== '') {
             $out .= '<p>' . h(mb_substr((string)$download['excerpt_plain'], 0, 150)) . '</p>';
         }

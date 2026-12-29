@@ -13472,6 +13472,9 @@ if (!str_contains($downloadAdminListSourceForGuard, 'Externí zdroj bez lokáln�
 }
 if (!str_contains($readOnlyDownloadsFileSource, 'is_file($storedPath)')
     || !str_contains($readOnlyDownloadsFileSource, 'is_readable($storedPath)')
+    || !str_contains($readOnlyDownloadsFileSource, 'downloadUsableFileSize($storedPath')
+    || strpos($readOnlyDownloadsFileSource, 'downloadUsableFileSize($storedPath') > strpos($readOnlyDownloadsFileSource, 'SET download_count')
+    || !str_contains($downloadsIndexSource, 'hydratePublicDownloadPresentation(')
     || strpos($readOnlyDownloadsFileSource, 'is_file($storedPath)') > strpos($readOnlyDownloadsFileSource, 'SET download_count = download_count + 1')) {
     $downloadsSourceIssues[] = 'local download counter must run only after the stored file availability preflight';
 }
@@ -16913,6 +16916,15 @@ if (!str_contains($backupAdminSource, 'class="admin-description"')) {
 }
 foreach ([
     'function renderDatabaseBackupForm(bool $confirmBackupError = false, bool $creationFailed = false): void',
+    "requireCapability('import_export_manage'",
+    'verifyCsrf();',
+    'aria-labelledby="backup-files-heading"',
+    'id="backup-files-heading"',
+    'for="backup-file-group"',
+    'id="backup-file-group"',
+    'id="backup-file-help"',
+    'backupFileCheck(db_connect(), $group, $after)',
+    "function_exists('set_time_limit')",
     '$backupConfirmErrorMessage',
     'SQL zálohu nejde stáhnout bez potvrzení kontroly dopadu',
     'id="database-backup-form-error" class="error" role="alert" aria-atomic="true"',

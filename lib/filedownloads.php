@@ -7,6 +7,58 @@ function moduleFileUrl(string $module, int $id): string
     return BASE_URL . '/' . trim($module, '/') . '/file.php?id=' . $id;
 }
 
+// Cestu ověřuje downloadStoredFilePath(). Starší záznamy nemusejí znát velikost.
+function downloadUsableFileSize(string $storedPath, int $expectedSize): int
+{
+    $size = $storedPath !== '' ? @filesize($storedPath) : false;
+    if ($size === false || $size === 0 || ($expectedSize > 0 && $size !== $expectedSize)) {
+        return 0;
+    }
+
+    return $size;
+}
+
+/**
+ * @param array<string,mixed> $row
+ * @return array{size:int,kind:'local'|'external'|'hybrid'|'none'}
+ */
+function downloadPublicSources(array $row): array
+{
+    $path = downloadStoredFilePath((string)($row['filename'] ?? ''));
+    $size = downloadUsableFileSize($path, (int)($row['file_size'] ?? 0));
+    $external = normalizeDownloadExternalUrl((string)($row['external_url'] ?? '')) !== '';
+    return [
+        'size' => $size,
+        'kind' => $size > 0 ? ($external ? 'hybrid' : 'local') : ($external ? 'external' : 'none'),
+    ];
+}
+
+/**
+ * @param array<string,mixed> $row
+ * @return array<string,mixed>
+ */
+function hydratePublicDownloadPresentation(array $row): array
+{
+    $download = hydrateDownloadPresentation($row);
+    $sources = downloadPublicSources($row);
+    $download['file_size'] = $sources['size'];
+    $download['has_file'] = $sources['size'] > 0;
+    if ($download['image_url'] !== '' && downloadStoredFilePath((string)$row['image_file'], true) === '') {
+        $download['image_url'] = '';
+    }
+
+    $download['availability_notice'] = '';
+    $missingLocal = !$download['has_file'] && (string)($row['filename'] ?? '') !== '';
+    if ($missingLocal || $sources['kind'] === 'none') {
+        $download['has_checksum'] = false;
+        $download['availability_notice'] = $download['has_external_url']
+            ? 'Místní soubor není dostupný. Můžete použít externí odkaz.'
+            : 'Soubor teď není dostupný ke stažení. Zkuste to prosím později.';
+    }
+
+    return $download;
+}
+
 function safeDownloadName(string $preferredName, string $fallbackName = 'soubor'): string
 {
     $clean = static function (string $value): string {
