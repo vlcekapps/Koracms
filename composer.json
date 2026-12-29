@@ -90,6 +90,7 @@
     "test:rc-core": [
       "php build/rc_feed_selftest.php",
       "php build/rc_trash_selftest.php",
+      "php build/rc_trash_selftest.php --stringify",
       "php build/rc_statistics_selftest.php",
       "php build/rate_limit_expiry_selftest.php",
       "php build/rc_session_security_selftest.php",

@@ -12,7 +12,7 @@ Jde o dílčí technické posouzení před RC. Ruční ověření s asistivními
 | 3.3.1, 3.3.2, 3.3.3, 4.1.3 | Při výpadku části výpisu zazní textové upozornění místo nepravdivého prázdného stavu. Při odmítnutí nepotvrzeného smazání na serveru vede odkaz k příslušnému políčku. Pouze ono má `aria-invalid` a popis chyby vedle popisu dopadů. |
 | 3.3.4 | Obnova může vrátit obsah na web. U alba se obsah obnovuje zvlášť, u pořadu zůstanou v Koši samostatně odstraněné epizody. Formulář trvalého výmazu popisuje dopady a vyžaduje `confirm_permanent_delete` před dialogem i na serveru. Obnova stránky a přepočet pořadí tvoří jednu transakci. |
 
-Automatizovaný důkaz: `php build/rc_trash_selftest.php` ověřuje HTML, jedinečnost a cíle odkazů a popisů ARIA, chybějící potvrzení, částečný výpis, závislosti obnovy, pořadí stránek a odkazů, návrat transakce při chybě a rozsah odstranění zámku článku. Používá pouze SQLite v paměti, nikoli skutečné souběžné požadavky ani prohlížeč.
+Automatizovaný důkaz: `php build/rc_trash_selftest.php` ověřuje HTML, jedinečnost a cíle odkazů a popisů ARIA, chybějící potvrzení, částečný výpis, závislosti obnovy, pořadí stránek a odkazů, návrat transakce při chybě a rozsah odstranění zámku článku. Používá pouze SQLite v paměti, nikoli skutečné souběžné požadavky ani prohlížeč. Přepínač `--stringify` ověří stejná očekávání i s číselnými hodnotami vrácenými jako řetězce.
 
 ## Zbývající ruční kontrola
 

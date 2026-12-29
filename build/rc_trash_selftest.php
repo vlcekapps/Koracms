@@ -96,6 +96,9 @@ function page(array $get = []): DOMXPath
 }
 
 $fixture = new PDO('sqlite::memory:', null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
+if (in_array('--stringify', $argv, true)) {
+    $fixture->setAttribute(PDO::ATTR_STRINGIFY_FETCHES, true);
+}
 $audit = $warnings = [];
 foreach (['articles', 'news', 'pages', 'events', 'faqs', 'board', 'downloads', 'food_cards', 'podcasts',
     'podcast_shows', 'gallery_albums', 'gallery_photos', 'polls', 'places'] as $table) {
@@ -149,8 +152,8 @@ foreach (['1', '3'] as $id) {
     check(request([], $restore + ['id' => $id]) === TRASH_URL . 'ok=restored', 'Page restore');
     check(request([], $restore + ['id' => $id]) === TRASH_URL . 'err=invalid_action', 'Repeat restore');
 }
-check($fixture->query('SELECT nav_order FROM cms_pages WHERE blog_id IS NULL ORDER BY id')->fetchAll(PDO::FETCH_COLUMN) === [1, 2]
-    && $fixture->query('SELECT nav_order FROM cms_nav_links ORDER BY id')->fetchAll(PDO::FETCH_COLUMN) === [2, 7]
+check(array_map('strval', $fixture->query('SELECT nav_order FROM cms_pages WHERE blog_id IS NULL ORDER BY id')->fetchAll(PDO::FETCH_COLUMN)) === ['1', '2']
+    && array_map('strval', $fixture->query('SELECT nav_order FROM cms_nav_links ORDER BY id')->fetchAll(PDO::FETCH_COLUMN)) === ['2', '7']
     && $fixture->query('SELECT deleted_at FROM cms_pages WHERE id = 4')->fetchColumn() === '2026-01-01'
     && count($audit) === 2, 'Navigation must stay scoped and keep other trash intact');
 check(request([], ['module' => 'gallery_albums', 'id' => '12', 'action' => 'restore']) === TRASH_URL . 'ok=restored'
@@ -169,8 +172,8 @@ $fixture->exec("CREATE TABLE cms_blogs (id INTEGER, slug TEXT);
     CREATE TABLE cms_blog_series_items (article_id INTEGER);
     CREATE TABLE cms_comments (article_id INTEGER)");
 check(request([], ['action' => 'purge', 'module' => 'articles', 'id' => '1', 'confirm_permanent_delete' => '1']) === TRASH_URL . 'ok=purged'
-    && $fixture->query("SELECT COUNT(*) FROM cms_content_locks WHERE entity_type = 'article' AND entity_id = 1")->fetchColumn() === 0
-    && $fixture->query('SELECT COUNT(*) FROM cms_content_locks')->fetchColumn() === 2, 'Wrong article lock cleanup');
+    && (string)$fixture->query("SELECT COUNT(*) FROM cms_content_locks WHERE entity_type = 'article' AND entity_id = 1")->fetchColumn() === '0'
+    && (string)$fixture->query('SELECT COUNT(*) FROM cms_content_locks')->fetchColumn() === '2', 'Wrong article lock cleanup');
 
 $fixture->exec('DROP TABLE cms_news');
 check(str_contains(request(), 'Výpis Koše není úplný.') && end($warnings) === 'trash listing failed', 'Partial list silently ignored');
