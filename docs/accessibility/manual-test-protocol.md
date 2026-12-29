@@ -217,6 +217,12 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 
 Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
 
+### Vložený obsah (RC2-420 až RC2-422)
+
+1. V článku se dvěma staršími videi projděte s NVDA ve Firefoxu nadpisy, rámce a odkazy. Ověřte rozlišení videí, přímé otevření, návrat, vstup i výstup klávesami Tab a Shift+Tab. Zopakujte při blokování obsahu třetích stran.
+2. Na stejném webu projděte vloženou anketu a formulář se zapnutým přesměrováním. Ověřte přeskočení na obsah, chybu, opravu, přečtení potvrzení a přechod odkazem „Pokračovat“ mimo rámec. Otevřete tentýž formulář samostatně a ověřte obvyklé přesměrování.
+3. U náhledu PDF ověřte viditelný fokus a přímý odkaz i v prohlížeči bez podpory náhledu. Při zvětšení 200 a 400 % musí jít z každého rámce odejít i pokračovat v článku klávesnicí.
+
 ### Formuláře a jejich přenos (RC2-407 až RC2-419)
 
 1. Jen klávesnicí a s NVDA ve Firefoxu odkryjte dvě navázaná pole, vyplňte je, skryjte první a odešlete. Ověřte, že neaktivní větev neblokuje odeslání. Zopakujte bez JavaScriptu.

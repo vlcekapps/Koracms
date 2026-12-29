@@ -23,6 +23,8 @@ Audit 2026-09-05 opravil potvrzené P1 problémy: autosave mohl zaměnit perex a
 
 ## Kontakt a zpracování zpráv, 2026-12-22
 
+RC2-420 až RC2-422: [videa článku](modules/blog.md) a [vložené formuláře, ankety a náhledy PDF](modules/forms-visitor.md). **P2, ručně ověřit:** ve Firefoxu s NVDA zkontrolovat názvy, výstup z rámců, potvrzení formuláře a přístup k přímým odkazům při zvětšení podle [protokolu](manual-test-protocol.md).
+
 RC2-407 až RC2-419: [vyplnění formuláře](modules/forms-visitor.md), [přehled](modules/forms-overview.md), [editor a přenos](modules/forms.md). Kód a automatické testy doplněny. Před stabilním vydáním ručně projít podmíněné skupiny, souhrn chyb, smazání, konflikt verzí a potvrzení přenosu v NVDA i při zvětšení.
 
 RC2-393 až RC2-406: [newsletter](modules/newsletter.md), [správa odběratelů](modules/newsletter-admin.md), [JSON a obchod](modules/json-transfer.md). **P2, ručně ověřit:** fokus po chybě potvrzení aktivace, neúspěšné adresy po částečném odeslání, čtení výsledků importu, opravu čísla účtu a dlouhá data při zvětšení.

@@ -15,6 +15,10 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- **Vložený obsah:** samostatná starší značka `<embed>` s odkazem na YouTube už nepoužívá nefunkční přehrávání jako WebM. Kora ji při zobrazení nahradí pojmenovaným přehrávačem s přímým odkazem. Původní text článku zůstává beze změny.
+- **Formuláře, ankety a PDF:** hlavičky pro vložené zobrazení nově souhlasí v PHP i Apache a dovolují pouze vlastní web. Vložený formulář místo přesměrování do zablokovaného rámce zobrazí potvrzení a odkaz pro pokračování. Při aktualizaci nahrajte také `.htaccess`.
+- **Distribuce:** kontrola instalačního ZIPu i zdrojového archivu ověřuje také knihovny potřebné ke spuštění webu a cronu.
+
 - **Vyplňování formulářů:** podmíněná pole se po odkrytí dají vyplnit a skrytá větev neovlivní další otázky. Opraveny výchozí volby, více příloh a návrat k chybě. Server kontroluje také platnost data, čísla a počet příloh. Po opravě zkontrolujte souhlas a přílohy znovu.
 - **Správa formulářů:** editor nevrací uložený klíč webhooku do stránky, obnoví rozepsané hodnoty po chybě a odmítne neúplné a zastaralé změny i cykly podmínek. Návrat do filtrovaného přehledu zachová kontext.
 

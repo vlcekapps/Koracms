@@ -416,7 +416,7 @@ function renderContentYouTubeVideoShortcode(string $url, string $title = '', str
         . '<iframe src="' . h($embedUrl) . '" title="Video: ' . $escapedTitle . '" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>'
         . '</div>'
         . '<div class="content-embed-card__actions">'
-        . '<a class="button-secondary" href="' . h($normalizedUrl) . '">Otevřít video samostatně</a>'
+        . '<a class="button-secondary" href="' . h($normalizedUrl) . '">Otevřít video samostatně<span class="sr-only">: ' . $escapedTitle . '</span></a>'
         . ($normalizedTranscriptUrl !== '' ? '<a class="button-secondary" href="' . h($normalizedTranscriptUrl) . '">' . h($resolvedTranscriptLabel) . '</a>' : '')
         . '</div>'
         . '</div>'
@@ -1435,14 +1435,59 @@ function renderContentShortcodes(string $text): string
     return $text;
 }
 
+/**
+ * Starší editory vydávaly odkaz na YouTube za soubor WebM. Převádíme
+ * jen celý samostatný blok, nikoli text v kódu ani v atributu jiné značky.
+ */
+function renderLegacyYouTubeEmbed(string $markup, int $position): ?string
+{
+    if (!preg_match('~^<embed\s+(.+?)\s*/?>$~iD', trim($markup), $tag)) {
+        return null;
+    }
+
+    $attributes = [];
+    $offset = 0;
+    while ($offset < strlen($tag[1])) {
+        if (!preg_match('~\G([a-z][a-z0-9_-]*)\s*=\s*("([^"]*)"|\'([^\']*)\')(\s+|$)~iD', $tag[1], $attr, 0, $offset)) {
+            return null;
+        }
+        $key = strtolower($attr[1]);
+        if (isset($attributes[$key])) {
+            return null;
+        }
+        $attributes[$key] = $attr[3] !== '' ? $attr[3] : $attr[4];
+        $offset += strlen($attr[0]);
+    }
+
+    $title = trim(html_entity_decode($attributes['title'] ?? '', ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    return renderContentYouTubeVideoShortcode(
+        $attributes['src'] ?? '',
+        $title !== '' ? $title : 'YouTube ' . $position
+    );
+}
+
 function renderContent(string $text): string
 {
-    static $parsedown = null;
-    if ($parsedown === null) {
-        require_once __DIR__ . '/Parsedown.php';
-        $parsedown = new Parsedown();
-        $parsedown->setSafeMode(false);
-    }
+    require_once __DIR__ . '/Parsedown.php';
+    $parsedown = new class () extends Parsedown {
+        private int $videoCount = 0;
+
+        /** @return array<string,mixed>|null */
+        protected function blockMarkup(mixed $Line): ?array
+        {
+            $block = parent::blockMarkup($Line);
+            if (is_array($block) && strtolower($block['name']) === 'embed') {
+                $video = renderLegacyYouTubeEmbed($block['markup'], $this->videoCount + 1);
+                if ($video !== null) {
+                    $this->videoCount++;
+                    $block['markup'] = trim($video);
+                    $block['closed'] = true;
+                }
+            }
+            return $block;
+        }
+    };
+    $parsedown->setSafeMode(false);
     return $parsedown->text(renderContentShortcodes($text));
 }
 

@@ -130,7 +130,12 @@ if (!is_file($releaseSmokePath)) {
     $issues[] = 'build/release_smoke.php is missing.';
 } else {
     $releaseSmokeSource = (string) file_get_contents($releaseSmokePath);
+    if (substr_count($releaseSmokeSource, '...$bootstrapFiles,') !== 2) {
+        $issues[] = 'Release ZIP and source archive must both check bootstrap dependencies.';
+    }
     $requiredReleaseSmokeSnippets = [
+        '$bootstrapFiles = releaseBootstrapFiles($tempRoot);',
+        "'lib/admin_command.php'",
         "'lib/json_transfer.php',",
         "'lib/blog_transfer.php',",
         "'lib/event_transfer.php',",

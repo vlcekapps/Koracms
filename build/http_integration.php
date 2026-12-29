@@ -216,6 +216,21 @@ function httpIntegrationHeaderValue(array $response, string $name): string
 
 /**
  * @param array{status:string,headers:array<int,string>,body:string} $response
+ */
+function httpIntegrationFramePolicy(array $response, bool $embedded): bool
+{
+    $frame = $embedded ? 'SAMEORIGIN' : 'DENY';
+    $ancestors = $embedded ? "frame-ancestors 'self'" : "frame-ancestors 'none'";
+    $policy = httpIntegrationHeaderValue($response, 'Content-Security-Policy');
+    $report = httpIntegrationHeaderValue($response, 'Content-Security-Policy-Report-Only');
+    return httpIntegrationHeaderValue($response, 'X-Frame-Options') === $frame
+        && str_ends_with($policy, '; ' . $ancestors)
+        && substr_count($policy, 'frame-ancestors') === 1
+        && $report === $policy . '; report-uri ' . BASE_URL . '/csp-report.php';
+}
+
+/**
+ * @param array{status:string,headers:array<int,string>,body:string} $response
  * @param list<string> $allowedMethods
  */
 function httpIntegrationMethodGuardOk(array $response, array $allowedMethods): bool
@@ -1207,6 +1222,14 @@ try {
     $pollPublicUrl = $baseUrl . $pollPublicPath;
     $pollLimitSession = koraPrimeTestSession([], 'kora-http-poll-limit-' . bin2hex(random_bytes(4)));
     $pollLimitPage = fetchUrl($pollPublicUrl, $pollLimitSession['cookie'], 0);
+    $embeddedVote = fetchUrl($baseUrl . $pollCanonicalPath . '?embed=1', $pollLimitSession['cookie'], 0);
+    $pollListing = fetchUrl($baseUrl . BASE_URL . '/polls/index.php?embed=1', '', 0);
+    if (!httpIntegrationFramePolicy($pollLimitPage, false) || !httpIntegrationFramePolicy($pollListing, false)
+        || !httpIntegrationFramePolicy($embeddedVote, true) || httpIntegrationStatusCode($embeddedVote) !== 200
+        || !str_contains($embeddedVote['body'], 'action="' . h($pollCanonicalPath . '?embed=1') . '"')
+        || !httpIntegrationHeaderContains($embeddedVote, 'X-Robots-Tag', 'noindex')) {
+        $pollVotingModeIssues[] = 'Pouze vložený detail ankety má povolit rámec stejného webu a zachovat režim při hlasování.';
+    }
     if (httpIntegrationStatusCode($pollLimitPage) !== 200 || !str_contains($pollLimitPage['body'], 'type="checkbox"') || !str_contains($pollLimitPage['body'], 'Můžete vybrat nejvýše 2 možnosti.')) {
         $pollVotingModeIssues[] = 'veřejný formulář vícevýběrové ankety nevykreslil checkboxy a limit výběru';
     }
@@ -10456,6 +10479,9 @@ try {
                         if (httpIntegrationStatusCode($pdfPreviewResponse) !== 200) {
                             $pdfPickerIssues[] = 'media preview endpoint pro public PDF nevrátil 200';
                         } else {
+                            if (!httpIntegrationFramePolicy($pdfPreviewResponse, true)) {
+                                $pdfPickerIssues[] = 'náhled PDF má rozdílnou vynucovanou a reportovanou politiku rámců';
+                            }
                             $hasPdfContentType = false;
                             $hasInlineDisposition = false;
                             $hasSameOriginFrameHeader = false;
@@ -23577,6 +23603,20 @@ try {
     ];
 
     $publicFormInitialState = $fetchPublicFormState();
+    $embeddedFormUrl = $publicFormUrl . '?embed=1';
+    $embeddedForm = fetchUrl($embeddedFormUrl, $publicFormSession['cookie'], 0);
+    $missingEmbed = fetchUrl($publicFormUrl . '-missing?embed=1', '', 0);
+    if (!httpIntegrationFramePolicy($publicFormInitialState['response'], false)
+        || httpIntegrationStatusCode($missingEmbed) !== 404 || !httpIntegrationFramePolicy($missingEmbed, false)
+        || httpIntegrationStatusCode($embeddedForm) !== 200 || !httpIntegrationFramePolicy($embeddedForm, true)
+        || !httpIntegrationHeaderContains($embeddedForm, 'Cache-Control', 'no-store')
+        || !httpIntegrationHeaderContains($embeddedForm, 'X-Robots-Tag', 'noindex')
+        || !str_contains($embeddedForm['body'], 'action="' . h(formPublicPath(['slug' => $publicFormSlug], ['embed' => '1'])) . '"')
+        || !str_contains($embeddedForm['body'], 'class="skip-link" href="#main"')
+        || !preg_match('/<script nonce="([^"]+)"/', $embeddedForm['body'], $embedNonce)
+        || !httpIntegrationHeaderContains($embeddedForm, 'Content-Security-Policy', "'nonce-" . $embedNonce[1] . "'")) {
+        $publicFormIssues[] = 'Chybná ochrana rámců, skriptů nebo ovládání vloženého formuláře.';
+    }
     $publicFormInitialBody = (string)($publicFormInitialState['response']['body'] ?? '');
     preg_match('/<form\b[^>]*\bdata-conditional-form\b[^>]*>.*?<\/form>/is', $publicFormInitialBody, $publicFormMatch);
     $publicFormMarkup = $publicFormMatch[0] ?? '';
@@ -23852,6 +23892,29 @@ try {
         }
     }
 
+    // A redirect into a non-embeddable page would hide a successful submission.
+    $continuePath = BASE_URL . '/index.php';
+    $pdo->prepare("UPDATE cms_forms SET success_behavior='redirect', redirect_url=? WHERE id=?")
+        ->execute([$continuePath, $publicFormId]);
+    $pdo->prepare("UPDATE cms_form_fields SET is_required=0 WHERE form_id=? AND field_type='file'")->execute([$publicFormId]);
+    httpIntegrationClearLocalRateLimits($pdo, ['form_submit_' . $publicFormId]);
+    foreach ([$embeddedFormUrl, $publicFormUrl] as $submitUrl) {
+        $start = fetchUrl($submitUrl, $publicFormSession['cookie'], 0);
+        $submitted = postUrl($submitUrl, $basePublicFields + [
+            'csrf_token' => extractHiddenInputValue($start['body'], 'csrf_token'),
+            'captcha_id' => extractHiddenInputValue($start['body'], 'captcha_id'),
+            'captcha' => httpIntegrationExtractCaptchaAnswer($start['body']),
+        ], $publicFormSession['cookie'], 0);
+        if ($submitUrl === $embeddedFormUrl) {
+            if (httpIntegrationStatusCode($submitted) !== 200 || !httpIntegrationFramePolicy($submitted, true)
+                || !str_contains($submitted['body'], 'href="' . h($continuePath) . '" target="_top"')
+                || !str_contains($submitted['body'], 'Formulář byl úspěšně odeslán přes HTTP integration.')) {
+                $publicFormIssues[] = 'Vložený formulář po uložení nenabízí pokračování mimo rámec.';
+            }
+        } elseif (httpIntegrationStatusCode($submitted) !== 302 || !responseHasLocationHeader($submitted['headers'], $continuePath, $baseUrl)) {
+            $publicFormIssues[] = 'Běžný formulář po uložení nepřesměruje na nastavenou adresu.';
+        }
+    }
     httpIntegrationPrintResult('public_form_submit_http', $publicFormIssues, $failures);
 } finally {
     if (isset($originalSettings) && is_array($originalSettings)) {

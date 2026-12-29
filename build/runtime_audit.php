@@ -6713,6 +6713,7 @@ if ($articleId === false) {
 [audio src="/downloads/file.php?id=123" mime="audio/mpeg" transcript="/uploads/runtime-audio-prepis.html" transcript_label="Přepis audia"][/audio]
 [video src="/downloads/file.php?id=321" mime="video/mp4" captions="/uploads/runtime-video.cs.vtt" srclang="cs" caption_label="České titulky" descriptions="/uploads/runtime-video-popis.cs.vtt" description_label="Zvukový popis" transcript="/uploads/runtime-video-prepis.html"][/video]
 [video transcript="/uploads/runtime-youtube-prepis.html"]https://www.youtube.com/watch?v=yIdGMYUmfgg&t=26s[/video]
+<embed type="video/webm" src="https://youtu.be/kCy8R5fGHxY">
 [pdf src="{$runtimeAuditPdfUrl}" title="Runtime audit PDF" mime="application/pdf"][/pdf]
 [code]echo "Ahoj z code shortcodu";
 \$soubor = "/uploads/runtime-audit.pdf";[/code]
@@ -6781,6 +6782,10 @@ HTML;
             }
             if (!str_contains($shortcodeProbe['body'], 'https://www.youtube-nocookie.com/embed/yIdGMYUmfgg?start=26')) {
                 $contentShortcodeIssues[] = 'youtube video shortcode was not rendered as privacy-friendly iframe';
+            }
+            if (!str_contains($shortcodeProbe['body'], '<iframe src="https://www.youtube-nocookie.com/embed/kCy8R5fGHxY" title="Video: YouTube 1"')
+                || str_contains($shortcodeProbe['body'], '<embed type="video/webm" src="https://youtu.be/')) {
+                $contentShortcodeIssues[] = 'legacy YouTube embed still requires a plugin or lacks a named iframe';
             }
             if (!str_contains($shortcodeProbe['body'], 'aria-labelledby="content-video-heading-')) {
                 $contentShortcodeIssues[] = 'youtube video shortcode is missing heading-backed section label';
@@ -11572,11 +11577,15 @@ $authSource = (string)file_get_contents(dirname(__DIR__) . '/auth.php');
 if (!str_contains($authSource, "media-src 'self' https: data: blob:;")) {
     $contentSecurityPolicyIssues[] = 'auth CSP is missing media-src allowance for external media embeds';
 }
-if (!str_contains($authSource, "frame-src 'self' https:;")) {
+if (!str_contains($authSource, "frame-src 'self' https:")) {
     $contentSecurityPolicyIssues[] = 'auth CSP is missing frame-src allowance for external iframe embeds';
 }
-if (!str_contains($authSource, "frame-ancestors 'none'")) {
+if (!str_contains($authSource, "frame-ancestors 'none'") || !str_contains($authSource, 'sendFramePolicyHeaders(pageContentSecurityPolicy());')) {
     $contentSecurityPolicyIssues[] = 'auth CSP no longer protects pages against third-party framing';
+}
+if (!str_contains($authSource, "frame-ancestors 'self'") || !str_contains($authSource, 'X-Frame-Options: SAMEORIGIN')
+    || !str_contains($themeSource, 'sendFramePolicyHeaders(pageContentSecurityPolicy(), true);')) {
+    $contentSecurityPolicyIssues[] = 'same-origin embed policy missing for forms and polls';
 }
 foreach ([
     'X-XSS-Protection: 0',
@@ -14374,8 +14383,7 @@ if (!str_contains($mediaFileEndpointSource, 'mediaStaffCanAccessPrivate()')) {
 foreach ([
     'mediaCanPreviewPdf($media)',
     'sendStoredFileInline(',
-    'X-Frame-Options: SAMEORIGIN',
-    "frame-ancestors 'self'",
+    'sendFramePolicyHeaders("default-src \'self\'", true);',
 ] as $mediaPreviewFragment) {
     if (!str_contains($mediaPreviewEndpointSource, $mediaPreviewFragment)) {
         $mediaLibraryIssues[] = 'media preview endpoint is missing fragment: ' . $mediaPreviewFragment;
@@ -14384,11 +14392,9 @@ foreach ([
 if (!str_contains($mediaThumbEndpointSource, 'mediaStaffCanAccessPrivate()')) {
     $mediaLibraryIssues[] = 'media thumb endpoint is missing private access guard';
 }
-if (!str_contains($mediaHtaccessSource, 'SetEnvIfNoCase Request_URI "(^|/)media/preview\.php$" KORA_MEDIA_PREVIEW=1')) {
-    $mediaLibraryIssues[] = 'htaccess is missing media preview SAMEORIGIN exception';
-}
-if (!str_contains($mediaHtaccessSource, 'Header always set X-Frame-Options "SAMEORIGIN" env=KORA_MEDIA_PREVIEW')) {
-    $mediaLibraryIssues[] = 'htaccess is missing preview SAMEORIGIN X-Frame-Options header';
+if (!str_contains($mediaHtaccessSource, 'Header always setifempty X-Frame-Options "DENY" "expr=-z resp(\'X-Frame-Options\')"')
+    || str_contains($mediaHtaccessSource, 'Header always set X-Frame-Options "DENY"')) {
+    $mediaLibraryIssues[] = 'Apache must keep PHP frame policies and default to DENY for other responses';
 }
 if ($mediaHttpIntegrationSource === '') {
     $mediaLibraryIssues[] = 'build/http_integration.php is missing for media admin coverage';

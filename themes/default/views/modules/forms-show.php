@@ -19,7 +19,7 @@ $formErrorsHeadingId = 'form-errors-heading-' . $formFeedbackIdSuffix;
         <?php if (!empty($successActions)): ?>
           <div class="status-actions">
             <?php foreach ($successActions as $action): ?>
-              <a href="<?= h((string)$action['url']) ?>" class="<?= ($action['variant'] ?? '') === 'primary' ? 'button-primary' : 'btn' ?>"><?= h((string)$action['label']) ?></a>
+              <a href="<?= h((string)$action['url']) ?>"<?= $isEmbedded ? ' target="_top"' : '' ?> class="<?= ($action['variant'] ?? '') === 'primary' ? 'button-primary' : 'btn' ?>"><?= h((string)$action['label']) ?></a>
             <?php endforeach; ?>
           </div>
         <?php endif; ?>

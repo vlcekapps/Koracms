@@ -223,6 +223,8 @@ RC2-167 (2.4.1, 2.4.3, 2.4.7): ve výchozí šabloně, administraci, přihláše
 
 RC2-273: [Odpojení typu události](modules/events.md), 3.3.2, 3.3.4 a 4.1.2. Uložení a opětovné vykreslení prázdné volby pokrývají automatické testy; poslech při změně výběru je v ručním protokolu.
 
+RC2-420 až RC2-422: [videa článku](modules/blog.md) a [vložené formuláře, ankety a náhledy PDF](modules/forms-visitor.md). Dílčí důkazy pro 2.4.4, 2.4.6, 3.2.2, 4.1.2 a 4.1.3. Rozlišení názvů a pokračování po odeslání ověřeno ve výstupu, ovládání klávesnicí a se čtečkou čeká na ruční průchod.
+
 RC2-407 až RC2-419: [vyplnění formuláře](modules/forms-visitor.md), [přehled](modules/forms-overview.md), [editor a přenos](modules/forms.md). Dílčí důkazy pro 1.3.1, 2.1.1, 2.4.3, 2.4.4, 3.3.1 až 3.3.4, 3.3.7, 4.1.2 a 4.1.3. Ruční ověření podle protokolu zůstává otevřené.
 
 RC2-393 až RC2-406: [newsletter](modules/newsletter.md), [správa odběratelů](modules/newsletter-admin.md), [JSON a obchod](modules/json-transfer.md). Dílčí doklady pro 1.3.1, 2.4.4, 2.4.6, 3.3.1 až 3.3.4, 3.3.7 a 4.1.2. U 4.1.3 zbývá ověřit oznámení výsledků se čtečkou.

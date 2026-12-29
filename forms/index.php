@@ -542,13 +542,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     (string)($form['redirect_url'] ?? '')
                 );
                 $redirectUrl = internalRedirectTarget((string)($form['redirect_url'] ?? ''), '');
-                if ($effectiveSuccessBehavior === 'redirect' && $redirectUrl !== '') {
+                if (!$isEmbedded && $effectiveSuccessBehavior === 'redirect' && $redirectUrl !== '') {
                     header('Location: ' . $redirectUrl);
                     exit;
                 }
 
                 $success = true;
-                $successActions = formResolveSuccessActions($form);
+                // Běžná cílová stránka v rámečku nesmí běžet. Pokračování
+                // nabídneme až po potvrzení úspěchu jako odkaz mimo rámec.
+                $successActions = $isEmbedded && $effectiveSuccessBehavior === 'redirect' && $redirectUrl !== ''
+                    ? [['url' => $redirectUrl, 'label' => 'Pokračovat', 'variant' => 'primary']]
+                    : formResolveSuccessActions($form);
             }
         }
     }

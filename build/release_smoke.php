@@ -304,6 +304,26 @@ function normalizedArchiveEntries(array $payload): array
     return $entries;
 }
 
+/**
+ * config.php si doplňuje správce instalace. Knihovny sdílené s cronem
+ * musí dorazit v obou archivech, včetně přesné velikosti písmen na Linuxu.
+ *
+ * @return list<string>
+ */
+function releaseBootstrapFiles(string $root): array
+{
+    $files = ['cron.php', 'db.php', 'auth.php', 'lib/admin_command.php'];
+    foreach (['db.php', 'auth.php'] as $entry) {
+        $source = (string)file_get_contents($root . '/' . $entry);
+        if (!preg_match_all('~^\s*require(?:_once)?\s+__DIR__\s*\.\s*[\'"]/(lib/[\w./-]+\.php)[\'"]~m', $source, $matches)) {
+            fail('Cannot determine required bootstrap files for ' . $entry);
+        }
+        array_push($files, ...$matches[1]);
+    }
+
+    return array_values(array_unique($files));
+}
+
 if (!is_file($releaseScriptPath)) {
     fail('build/release.ps1 is missing.');
 }
@@ -470,6 +490,7 @@ try {
 
     $zipPayload = inspectZipArchive($powerShell, $zipInspectScriptPath, $zipPath, $tempRoot);
     $entries = normalizedArchiveEntries($zipPayload);
+    $bootstrapFiles = releaseBootstrapFiles($tempRoot);
 
     $accountAndEmailFiles = [
         'lib/admin_accounts.php',
@@ -497,6 +518,7 @@ try {
         'board/unsubscribe.php',
     ];
     foreach ([
+        ...$bootstrapFiles,
         ...$accountAndEmailFiles,
         '.htaccess',
         'VERSION',
@@ -648,6 +670,7 @@ try {
     $sourceEntries = normalizedArchiveEntries($sourcePayload);
 
     foreach ([
+        ...$bootstrapFiles,
         ...$accountAndEmailFiles,
         '.htaccess',
         'VERSION',

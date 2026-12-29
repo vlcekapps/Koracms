@@ -269,6 +269,19 @@ assertReleasePackageAuditFails(
 );
 
 assertReleasePackageAuditFails(
+    'Missing bootstrap dependency in release smoke',
+    static function (string $tempRoot): void {
+        releasePackageAuditSelfTestReplaceInFile(
+            $tempRoot . '/build/release_smoke.php',
+            "'lib/admin_command.php'",
+            "'lib/other.php'",
+            'missing release smoke admin_command.php guard'
+        );
+    },
+    "build/release_smoke.php is missing release artifact guard: 'lib/admin_command.php'"
+);
+
+assertReleasePackageAuditFails(
     'Missing release smoke required file guard',
     static function (string $tempRoot): void {
         releasePackageAuditSelfTestReplaceInFile(

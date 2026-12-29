@@ -3143,6 +3143,33 @@ assert_equals('', normalizeContentEmbedUrl('https://user:pass@example.com/audio.
 assert_equals('', normalizeContentEmbedUrl("https://example.com\nevil"), 'URL with newline rejected');
 assert_equals('', normalizeContentEmbedUrl('javascript:alert(1)'), 'javascript: rejected');
 assert_equals('kCy8R5fGHxY', contentYouTubeVideoId('https://www.youtube.com/watch?v=kCy8R5fGHxY'), 'YouTube watch URL id parsed');
+$legacyEmbed = '<embed type="video/webm" src="https://youtu.be/yIdGMYUmfgg">';
+$legacyVideos = renderContent("<p>Úvod</p>\n" . $legacyEmbed . "\n<p>Mezi videi</p>\n"
+    . '<embed src="https://www.youtube.com/watch?v=kCy8R5fGHxY&amp;t=26s" type="video/webm" />' . "\n<p>Konec</p>");
+assert_equals(2, substr_count($legacyVideos, '<iframe src="https://www.youtube-nocookie.com/embed/'), 'Legacy WebM embeds become two privacy-friendly players');
+assert_contains('kCy8R5fGHxY?start=26', $legacyVideos, 'Legacy watch embed retains start offset');
+assert_contains('title="Video: YouTube 1"', $legacyVideos, 'First untitled player is named');
+assert_contains('title="Video: YouTube 2"', $legacyVideos, 'Second player has a distinct name');
+assert_contains('<p>Mezi videi</p>', $legacyVideos, 'Paragraph between embeds survives');
+assert_contains('<p>Konec</p>', $legacyVideos, 'Paragraph following embeds survives');
+assert_false(str_contains($legacyVideos, '<embed'), 'Legacy player no longer requests an object');
+$titledVideo = renderContent("<embed title='Jízda &amp; &quot;zvuk&quot;' src='https://youtu.be/kCy8R5fGHxY' onload='unused'>");
+assert_contains('title="Video: Jízda &amp; &quot;zvuk&quot;"', $titledVideo, 'Legacy player title is escaped once');
+assert_false(str_contains($titledVideo, 'onload='), 'Legacy player does not copy unrelated attributes');
+foreach ([
+    "~~~html\n" . $legacyEmbed . "\n~~~",
+    '<!--' . "\n" . $legacyEmbed . "\n-->",
+    '<pre>' . "\n" . $legacyEmbed . "\n</pre>",
+    '<embed data-src="https://youtu.be/kCy8R5fGHxY" src="/movie.webm">',
+    '<embed src="https://youtu.be.example.test/kCy8R5fGHxY">',
+    '<embed src="https://account@youtu.be/kCy8R5fGHxY">',
+    '<embed src="https://youtu.be/invalid">',
+    '<embed src="https://youtu.be/kCy8R5fGHxY" src="/movie.webm">',
+] as $nonPlayer) {
+    assert_false(str_contains(renderContent($nonPlayer), '<iframe'), 'Do not convert code samples, ambiguous or non-YouTube sources');
+}
+assert_equals('<embed src="/movie.webm">', renderContent('<embed src="/movie.webm">'), 'Regular embedded file is left intact');
+assert_false(str_contains(renderProjectMarkdown($legacyEmbed), '<iframe'), 'Project Markdown never enables legacy embeds');
 assert_equals('yIdGMYUmfgg', contentYouTubeVideoId('https://youtu.be/yIdGMYUmfgg?t=26s'), 'youtu.be URL id parsed');
 assert_equals(26, contentYouTubeStartSeconds('https://www.youtube.com/watch?v=yIdGMYUmfgg&t=26s'), 'YouTube t parameter parsed');
 $youtubeShortcodeHtml = renderContentShortcodes('[video]https://www.youtube.com/watch?v=yIdGMYUmfgg&amp;t=26s[/video]');

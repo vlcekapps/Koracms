@@ -550,6 +550,10 @@ Vyhledávání pickeru nabízí pouze veřejný obsah zapnutých modulů, ne kon
 | `[event]slug-udalosti[/event]` | Teaser karta události |
 | `[board]slug-oznameni[/board]` | Teaser karta položky vývěsky |
 
+Samostatné starší `<embed type="video/webm" src="…">` s rozpoznanou adresou YouTube se při zobrazení převede na stejný přehrávač jako `[video]`. Zdrojový text ani příklady v blocích kódu se nepřepisují. Pro nové video použijte raději `[video title="Název záznamu"]https://youtu.be/ID_VIDEA[/video]` a přidejte přepis.
+
+Vložený formulář, detail ankety a veřejný náhled PDF smějí běžet jen v rámci stejného původu (schéma, hostitel a port). Aktualizujte i `.htaccess`. Proxy nesmí přidávat druhou hlavičku `X-Frame-Options: DENY` ani přepisovat `frame-ancestors` na těchto odpovědích.
+
 Snippety fungují ve všech HTML polích, která CMS veřejně renderuje přes `renderContent()`. Formuláře a ankety se vkládají jako živé interaktivní embedy, PDF z knihovny médií se nově vykresluje přes interní same-origin preview endpoint a ostatní snippety jako sjednocené obsahové karty nebo kopírovatelné bloky obsahu. Tyto vložené bloky mají skrytý nadpis napojený přes `aria-labelledby`, takže jsou dohledatelné i navigací čtečkou obrazovky podle nadpisů bez vizuální změny obsahu. Video snippet podporuje přímé video soubory i běžné YouTube URL (`watch`, `youtu.be`, `shorts`, `embed`) a YouTube vkládá přes privacy-friendly `youtube-nocookie.com`. Přímý video snippet umí atribut `captions` s WebVTT souborem (`.vtt`), `srclang` a `caption_label`; pro zvukový popis důležitých vizuálních informací umí také `descriptions`, `description_lang` a `description_label`. Audio i video snippet umí atribut `transcript` s odkazem na přepis a volitelný `transcript_label`. Knihovna médií přijímá `.vtt` soubory, aby šly titulky i popisové stopy spravovat spolu s ostatními veřejnými médii. URL ve snippetech pro audio, video, titulky, popisové stopy, přepisy a PDF musí být buď úplná `http://` / `https://` adresa bez přihlašovacích údajů, nebo interní absolutní cesta začínající jedním lomítkem, například `/uploads/media/soubor.pdf`; protocol-relative adresy `//example.com/...` se odmítají. Při vložení obrázku přes content/media picker se do HTML zachová `alt` atribut, ale nevkládá se automatický `figcaption` z názvu média; když médium nemá vyplněný alternativní text, picker vloží `alt=""`, který lze v editoru ručně upravit. Nápověda HTML editoru připomíná i `lang` atribut a sdílený helper umí vložit `<span lang="en">…</span>` pro označení cizojazyčné části textu v hlavním obsahu i veřejných taxonomických popisech. Externí iframe a externí audio/video embedy jsou na veřejném webu podporované přes CSP, pokud je cílový zdroj sám dovolí.
 
 ---
@@ -1004,6 +1008,12 @@ Při aktualizaci odstraňte starší samostatné pravidlo pro `/blog/{slug}` sm�
 Kora CMS obsahuje `.htaccess` pro Apache. Při nasazení na Nginx použijte jako základ tuto konfiguraci:
 
 ```nginx
+# Patří do kontextu http, mimo server.
+map $upstream_http_x_frame_options $kora_frame_fallback {
+    ""      "DENY";
+    default "";
+}
+
 server {
     listen 80;
     server_name vas-web.cz;
@@ -1012,7 +1022,8 @@ server {
 
     # Bezpečnostní hlavičky
     add_header X-Content-Type-Options "nosniff" always;
-    add_header X-Frame-Options "DENY" always;
+    # X-Frame-Options dodává PHP. Zajistit DENY jen u odpovědí bez této hlavičky.
+    add_header X-Frame-Options $kora_frame_fallback always;
     add_header X-XSS-Protection "0" always;
     add_header X-Download-Options "noopen" always;
     add_header X-Permitted-Cross-Domain-Policies "none" always;

@@ -1,5 +1,14 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Provozní logy, vložený obsah a distribuce, 2026-12-29
+
+- RC2-420: samostatný starší HTML blok `embed` vydával odkaz na YouTube za WebM. Převod v parseru obsahu používá stejnou validaci ID a stejný výstup jako video snippet, bez změny zdrojového textu nebo povolení dalších zdrojů CSP. Testy: `build/unit_tests.php`, vykreslení článku v `build/runtime_audit.php`.
+- RC2-421: vlastní veřejné formuláře a ankety v rámečku blokovala výchozí politika webu. Náhled PDF měl odlišnou reportovací politiku. PHP nyní nastavuje u vložených odpovědí shodné omezení na vlastní původ v obou CSP a X-Frame-Options. Apache doplňuje DENY pouze při chybějící hlavičce. Nejde o výjimku pro libovolnou URL s parametrem `embed`. Testy: `build/http_integration.php`, na lokálním Apache navíc ověřeny oba režimy ankety, výpis, statický soubor a 404.
+- RC2-422: po odeslání vloženého formuláře by cílovou stránku opět blokoval zákaz rámců. Po potvrzení pokračuje uživatel odkazem v hlavním okně. Samostatné odeslání dál přesměrovává. [Důkaz a hranice ACR](accessibility/modules/forms-visitor.md).
+- RC2-423: chyba při startu cronu odkazovala na nedostupnou knihovnu. V původních instalačních ZIPech 5.0.0-beta.1 i 5.0.0-rc.1 je `lib/admin_command.php` přítomen, SHA-256 obou ZIPů odpovídá údajům GitHubu. Release smoke nově kontroluje v instalačním i zdrojovém archivu přítomnost `cron.php`, `auth.php`, `db.php`, `lib/admin_command.php` a dalších přímo vyžadovaných knihoven. Kontrola balíčku neověřuje úplnost následného přenosu na hosting.
+
+Záznam bez zdrojového skriptu ani rámování úvodní stránky samy neurčují příčinu. Nezavádíme výjimky pro `eval`, inline skripty ani cizí rámce a nepotlačujeme jejich hlášení. Provozní logy, identifikátory a zálohy nejsou součástí repozitáře.
+
 ## Formuláře, 2026-12-29
 
 - RC2-407 až RC2-410: odkrývání větví včetně zanoření, serverové vyhodnocení podmínek, výchozí hodnoty, opakování po chybě a více příloh. [Veřejný formulář](accessibility/modules/forms-visitor.md).

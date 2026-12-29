@@ -1984,6 +1984,10 @@ function renderPublicEmbedPage(array $pageData): void
         $themeName
     );
 
+    sendFramePolicyHeaders(pageContentSecurityPolicy(), true);
+    header('X-Robots-Tag: noindex', true);
+    header('Cache-Control: private, no-store', true);
+
     $mainClass = trim('site-main site-main--embed ' . (string)($pageData['main_class'] ?? ''));
     $bodyClassAttr = implode(' ', array_unique(array_filter($bodyClasses)));
     $extraHeadHtml = (string)($pageData['extra_head_html'] ?? '');

@@ -370,7 +370,6 @@ if (session_status() === PHP_SESSION_NONE) {
 }
 
 sendNoSniffHeader();
-header('X-Frame-Options: DENY');
 header('X-XSS-Protection: 0');
 header('X-Download-Options: noopen');
 header('X-Permitted-Cross-Domain-Policies: none');
@@ -389,16 +388,29 @@ if (!$isSocialPreviewCrawler && isAdminRequestPath()) {
 // 'unsafe-inline' zůstává jako fallback pro prohlížeče bez podpory nonce
 // a pro inline style atributy (nonce nepokrývá style="...").
 $_CSP_NONCE = base64_encode(random_bytes(16));
-// CSP se skládá dřív, než jsou dostupná nastavení z DB, proto allowlist drží
-// jen externí zdroje, které první CMS šablony samy umí vložit.
-$_CSP_EXTRA_SCRIPT = ' https://www.googletagmanager.com https://cdn.jsdelivr.net https://cdn.quilljs.com';
-$_CSP_EXTRA_STYLE = ' https://cdn.jsdelivr.net https://cdn.quilljs.com';
-$_CSP_EXTRA_FONT = ' https://cdn.jsdelivr.net https://cdn.quilljs.com';
-$_CSP_EXTRA_CONNECT = ' https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com';
-$cspStylePolicy = "style-src 'self' 'nonce-{$_CSP_NONCE}' 'unsafe-inline'{$_CSP_EXTRA_STYLE}; style-src-elem 'self' 'nonce-{$_CSP_NONCE}' 'unsafe-inline'{$_CSP_EXTRA_STYLE}; style-src-attr 'unsafe-inline'";
-$cspPolicy = "default-src 'self'; script-src 'self' 'nonce-{$_CSP_NONCE}' 'unsafe-inline'{$_CSP_EXTRA_SCRIPT}; {$cspStylePolicy}; img-src 'self' data:; font-src 'self'{$_CSP_EXTRA_FONT}; connect-src 'self'{$_CSP_EXTRA_CONNECT}; media-src 'self' https: data: blob:; frame-src 'self' https:; frame-ancestors 'none'";
-header('Content-Security-Policy: ' . $cspPolicy);
-header('Content-Security-Policy-Report-Only: ' . $cspPolicy . '; report-uri ' . BASE_URL . '/csp-report.php');
+function pageContentSecurityPolicy(): string
+{
+    $_CSP_NONCE = cspNonce();
+    // CSP se skládá dřív, než jsou dostupná nastavení z DB, proto allowlist drží
+    // jen externí zdroje, které první CMS šablony samy umí vložit.
+    $_CSP_EXTRA_SCRIPT = ' https://www.googletagmanager.com https://cdn.jsdelivr.net https://cdn.quilljs.com';
+    $_CSP_EXTRA_STYLE = ' https://cdn.jsdelivr.net https://cdn.quilljs.com';
+    $_CSP_EXTRA_FONT = ' https://cdn.jsdelivr.net https://cdn.quilljs.com';
+    $_CSP_EXTRA_CONNECT = ' https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com';
+    $cspStylePolicy = "style-src 'self' 'nonce-{$_CSP_NONCE}' 'unsafe-inline'{$_CSP_EXTRA_STYLE}; style-src-elem 'self' 'nonce-{$_CSP_NONCE}' 'unsafe-inline'{$_CSP_EXTRA_STYLE}; style-src-attr 'unsafe-inline'";
+    return "default-src 'self'; script-src 'self' 'nonce-{$_CSP_NONCE}' 'unsafe-inline'{$_CSP_EXTRA_SCRIPT}; {$cspStylePolicy}; img-src 'self' data:; font-src 'self'{$_CSP_EXTRA_FONT}; connect-src 'self'{$_CSP_EXTRA_CONNECT}; media-src 'self' https: data: blob:; frame-src 'self' https:";
+}
+
+// Obě politiky i starší X-Frame-Options musí popisovat tentýž dokument.
+function sendFramePolicyHeaders(string $policy, bool $sameOrigin = false): void
+{
+    header($sameOrigin ? 'X-Frame-Options: SAMEORIGIN' : 'X-Frame-Options: DENY');
+    $cspPolicy = $policy . ($sameOrigin ? "; frame-ancestors 'self'" : "; frame-ancestors 'none'");
+    header('Content-Security-Policy: ' . $cspPolicy);
+    header('Content-Security-Policy-Report-Only: ' . $cspPolicy . '; report-uri ' . BASE_URL . '/csp-report.php');
+}
+
+sendFramePolicyHeaders(pageContentSecurityPolicy());
 if ($isSocialPreviewCrawler) {
     sendSocialPreviewCacheHeaders();
 }

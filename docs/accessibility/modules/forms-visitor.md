@@ -1,5 +1,13 @@
 # Formuláře: vyplnění a odeslání návštěvníkem
 
+## Vložené formuláře a ankety, RC2-421 až RC2-422
+
+Vložený detail povoluje načtení pouze na vlastním webu. Formulář zachová při odeslání vložený režim a po úspěchu s nastaveným přesměrováním nabídne odkaz „Pokračovat“ v hlavním okně. Návštěvník tak nezůstane před stránkou zablokovanou v rámci. Přímý odkaz na formulář mimo rámec zůstává k dispozici.
+
+`build/http_integration.php` porovnává hlavičky samostatné a vložené odpovědi včetně nonce, akci formuláře a ankety, skip link, výsledek odeslání a cíl pokračování. U PDF ověřuje i shodu reportovací politiky. Nejde o ruční důkaz oznámení stavu ani přechodu mezi dokumenty.
+
+## Vyplnění a oprava polí
+
 Dílčí podklad pro ACR, WCAG 2.2 AA. Rozsah: veřejný Form Builder ve výchozím motivu včetně vložené varianty. Nehodnotí obsah připravený redaktorem, správu odpovědí ani cílovou stránku po přesměrování. Nejde o prohlášení o úplné shodě.
 
 | WCAG 2.2 | Změna a rozsah důkazu |

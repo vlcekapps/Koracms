@@ -33,7 +33,7 @@ $siteName = getSetting('site_name', 'Kora CMS');
 $pollId = inputInt('get', 'id');
 $pollSlugValue = pollSlug(is_string($_GET['slug'] ?? null) ? trim($_GET['slug']) : '');
 $archiv = isset($_GET['archiv']);
-$isEmbedded = ($_GET['embed'] ?? '') === '1';
+$isEmbedded = ($pollId !== null || $pollSlugValue !== '') && ($_GET['embed'] ?? '') === '1';
 $q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
 
 $fetchPoll = static function (string $scope = 'all') use ($pdo, $pollId, $pollSlugValue): ?array {

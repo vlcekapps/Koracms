@@ -188,6 +188,8 @@ Process evidence, 2026-07-10: a retrospective found that earlier podcast expansi
 
 ## Doplnění důkazů 2026-12-22: Kontakt
 
+RC2-420 až RC2-422: [videa článku](modules/blog.md) a [vložené formuláře, ankety a náhledy PDF](modules/forms-visitor.md). Opraveno načtení rámců, pojmenování videí a pokračování po odeslání. Bez změny celkového hodnocení. Testy HTML a HTTP nedokládají přístupnost externího přehrávače ani ohlášení čtečkou.
+
 RC2-407 až RC2-419: [vyplnění formuláře](modules/forms-visitor.md), [přehled](modules/forms-overview.md), [editor a přenos](modules/forms.md). Dílčí důkazy pro význam popisků a skupin, řešení chyb a ochranu změn. Bez změny celkového hodnocení, plný průchod s asistivní technologií dosud neověřen.
 
 RC2-393 až RC2-406: [newsletter](modules/newsletter.md), [správa odběratelů](modules/newsletter-admin.md), [JSON a obchod](modules/json-transfer.md). Dílčí důkazy k popisům, navigaci, opravě chyb a potvrzení operací. Zkoušky se čtečkou a při zvětšení zůstávají otevřené. Celkové hodnocení se nemění.
