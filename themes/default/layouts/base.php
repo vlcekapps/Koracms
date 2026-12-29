@@ -37,9 +37,13 @@ $currentRequestUri = (string)($currentRequestUri ?? '');
         <a class="button-secondary" href="<?= BASE_URL ?>/admin/themes.php">Upravit náhled</a>
         <form method="post" action="<?= BASE_URL ?>/admin/theme_preview.php" class="inline-form">
           <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
+          <input type="hidden" name="preview_id" value="<?= h($themePreview['id']) ?>">
           <input type="hidden" name="preview_action" value="clear">
           <input type="hidden" name="redirect_target" value="<?= h($currentRequestUri) ?>">
-          <button type="submit" class="button-secondary">Ukončit náhled</button>
+          <fieldset class="theme-preview-controls">
+            <legend class="sr-only">Správa živého náhledu</legend>
+            <button type="submit" class="button-secondary">Ukončit náhled bez uložení</button>
+          </fieldset>
         </form>
       </div>
     </div>

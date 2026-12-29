@@ -10609,11 +10609,13 @@ try {
     }
 
     $previewIssues = [];
+    $previewCatalog = fetchUrl($baseUrl . '/admin/themes.php', 'PHPSESSID=' . $auditSessionId, 0);
     $previewStart = postUrl(
         $baseUrl . '/admin/themes.php',
         [
             'csrf_token' => $adminCsrfToken,
             'form_action' => 'preview_theme',
+            'theme_revision' => extractHiddenInputValue($previewCatalog['body'], 'theme_revision'),
             'active_theme' => $previewTheme,
             'preview_redirect' => '/index.php',
         ],
@@ -10635,11 +10637,29 @@ try {
         $previewIssues[] = 'preview banner was not rendered';
     }
 
+    $guestHome = fetchUrl($baseUrl . '/index.php', '', 0);
+    if (!runtimeAuditHeaderContains($previewHome['headers'], 'Cache-Control', 'no-store')
+        || !str_contains($guestHome['status'], '200') || str_contains($guestHome['body'], 'theme-preview-banner')) {
+        $previewIssues[] = 'preview must stay private to the admin session';
+    }
+    $staleStop = postUrl(
+        $baseUrl . '/admin/theme_preview.php',
+        ['csrf_token' => $adminCsrfToken, 'preview_action' => 'clear', 'preview_id' => 'expired'],
+        'PHPSESSID=' . $auditSessionId,
+        0
+    );
+    $previewId = extractHiddenInputValue($previewHome['body'], 'preview_id');
+    $stillPreview = fetchUrl($baseUrl . '/index.php', 'PHPSESSID=' . $auditSessionId, 0);
+    if (!str_contains($staleStop['status'], '303') || $previewId === ''
+        || extractHiddenInputValue($stillPreview['body'], 'preview_id') !== $previewId) {
+        $previewIssues[] = 'an older tab can discard a newer preview';
+    }
     $previewStop = postUrl(
         $baseUrl . '/admin/theme_preview.php',
         [
             'csrf_token' => $adminCsrfToken,
             'preview_action' => 'clear',
+            'preview_id' => $previewId,
             'redirect_target' => '/index.php',
         ],
         'PHPSESSID=' . $auditSessionId,
@@ -10707,6 +10727,8 @@ try {
         . '.theme-' . $roundtripThemeKey . ' .site-header__panel { border-color: rgba(var(--accent-rgb), 0.22); }' . "\n";
 
     if (!themeCreateZipArchive($roundtripZipPath, [
+        $roundtripThemeKey . '/' => '',
+        $roundtripThemeKey . '/assets/' => '',
         $roundtripThemeKey . '/theme.json' => json_encode(
             $packageManifest,
             JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
@@ -10734,8 +10756,8 @@ try {
         'PHPSESSID=' . $auditSessionId,
         0
     );
-    if (!str_contains($importResult['status'], '200')) {
-        $roundtripIssues[] = 'theme package import did not return 200';
+    if (!str_contains($importResult['status'], '303')) {
+        $roundtripIssues[] = 'theme package import did not return 303';
     }
     if (!themeExists($roundtripThemeKey)) {
         $roundtripIssues[] = 'imported theme directory was not created';
@@ -10747,21 +10769,24 @@ try {
     saveSetting('site_profile', 'personal');
     clearSettingsCache();
 
+    $catalog = fetchUrl($baseUrl . '/admin/themes.php', 'PHPSESSID=' . $auditSessionId, 0);
     $activateResult = postUrl(
         $baseUrl . '/admin/themes.php',
         [
             'csrf_token' => $adminCsrfToken,
             'form_action' => 'activate_theme',
+            'theme_revision' => extractHiddenInputValue($catalog['body'], 'theme_revision'),
             'active_theme' => $roundtripThemeKey,
             'preview_redirect' => '/index.php',
         ],
         'PHPSESSID=' . $auditSessionId,
         0
     );
-    if (!str_contains($activateResult['status'], '200')) {
-        $roundtripIssues[] = 'imported theme activation did not return 200';
+    if (!str_contains($activateResult['status'], '303')) {
+        $roundtripIssues[] = 'imported theme activation did not return 303';
     }
-    if (!str_contains($activateResult['body'], 'Profil webu byl přepnut na Vlastní profil')) {
+    $activatedCatalog = fetchUrl($baseUrl . '/admin/themes.php', 'PHPSESSID=' . $auditSessionId, 0);
+    if (!str_contains($activatedCatalog['body'], 'Profil webu byl přepnut na Vlastní profil')) {
         $roundtripIssues[] = 'manual theme activation did not announce profile detachment';
     }
 
@@ -10778,6 +10803,11 @@ try {
     }
     if (!str_contains($roundtripHome['body'], '--accent:#225577')) {
         $roundtripIssues[] = 'imported theme defaults were not rendered into CSS variables';
+    }
+
+    if ($roundtripIssues === []) {
+        require_once __DIR__ . '/rc_theme_editor_http.php';
+        $roundtripIssues = rcThemeEditorHttp($baseUrl, 'PHPSESSID=' . $auditSessionId, $roundtripThemeKey);
     }
 
     $exportResult = postUrl(
@@ -10839,6 +10869,7 @@ try {
 } finally {
     saveSetting('site_profile', $originalRoundtripSiteProfile ?? 'custom');
     saveSetting('active_theme', $originalActiveTheme);
+    db_connect()->prepare('DELETE FROM cms_settings WHERE `key` = ?')->execute(['theme_settings_' . $roundtripThemeKey]);
     clearSettingsCache();
     if (themeExists($roundtripThemeKey)) {
         themeDeleteDirectory(themeDirectoryPath($roundtripThemeKey));
@@ -15930,6 +15961,7 @@ $profileFormValidationSource = (string)file_get_contents(dirname(__DIR__) . '/ad
 $auditLogSource = (string)file_get_contents(dirname(__DIR__) . '/admin/audit_log.php');
 $backupAdminSource = (string)file_get_contents(dirname(__DIR__) . '/admin/backup.php');
 $integrityAdminSource = (string)file_get_contents(dirname(__DIR__) . '/admin/integrity.php');
+$integrityLibrarySource = (string)file_get_contents(dirname(__DIR__) . '/lib/integrity.php');
 $blogsManagementSource = (string)file_get_contents(dirname(__DIR__) . '/admin/blogs.php');
 $blogOverviewSource = (string)file_get_contents(dirname(__DIR__) . '/admin/blog.php');
 $blogPagesAdminSource = (string)file_get_contents(dirname(__DIR__) . '/admin/blog_pages.php');
@@ -16918,9 +16950,12 @@ foreach ([
     'id="integrity-form-error"',
     'aria-labelledby="integrity-error-heading"',
     '<fieldset class="admin-fieldset-card">',
-    '<legend><?= $snapshot !== null ?',
+    '<legend><span id="integrity-legend">',
+    'name="integrity_review"',
+    '$_POST[\'integrity_review\']',
+    'writeIntegritySnapshotFile($snapshotFile, $newSnapshot, $version)',
 ] as $integritySecurityFragment) {
-    if (!str_contains($integrityAdminSource, $integritySecurityFragment)) {
+    if (!str_contains($integrityAdminSource . $integrityLibrarySource, $integritySecurityFragment)) {
         $adminFieldErrorIssues[] = 'admin integrity page is missing secure baseline fragment: ' . $integritySecurityFragment;
     }
 }
@@ -16931,7 +16966,7 @@ foreach ([
     'data-confirm="<?= $snapshot !== null ?',
     'file_put_contents($snapshotFile, json_encode(',
 ] as $integrityLegacyFragment) {
-    if (str_contains($integrityAdminSource, $integrityLegacyFragment)) {
+    if (str_contains($integrityAdminSource . $integrityLibrarySource, $integrityLegacyFragment)) {
         $adminFieldErrorIssues[] = 'admin integrity page again contains legacy snapshot behavior: ' . $integrityLegacyFragment;
     }
 }

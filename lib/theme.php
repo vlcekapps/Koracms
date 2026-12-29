@@ -378,7 +378,7 @@ function themeNormalizePreviewData(array $preview): array
     }
 
     return [
-        'summary' => trim((string)($preview['summary'] ?? '')),
+        'summary' => is_string($preview['summary'] ?? null) ? trim($preview['summary']) : '',
         'colors' => array_values(array_unique($colors)),
     ];
 }
@@ -543,7 +543,7 @@ function themePersistedSettings(?string $themeKey = null): array
 
 function themePreviewAllowed(): bool
 {
-    return isLoggedIn() && !isPublicUser();
+    return isLoggedIn() && isSuperAdmin() && !isPublicUser();
 }
 
 /**
@@ -552,6 +552,7 @@ function themePreviewAllowed(): bool
 function themePreviewData(): array
 {
     if (!themePreviewAllowed()) {
+        clearThemePreview();
         return [];
     }
 
@@ -560,9 +561,12 @@ function themePreviewData(): array
         return [];
     }
 
-    $themeKey = trim((string)($preview['theme'] ?? ''));
-    if ($themeKey === '' || !themeExists($themeKey)) {
-        unset($_SESSION['cms_theme_preview']);
+    $themeKey = is_string($preview['theme'] ?? null) ? trim($preview['theme']) : '';
+    if ($themeKey === '' || !themeExists($themeKey)
+        || !is_string($preview['id'] ?? null) || $preview['id'] === ''
+        || ($preview['baseline'] ?? null) !== themePreviewBaseline($themeKey)) {
+        clearThemePreview();
+        $_SESSION['cms_theme_preview_expired'] = true;
         return [];
     }
 
@@ -573,8 +577,15 @@ function themePreviewData(): array
 
     return [
         'theme' => $themeKey,
+        'id' => $preview['id'],
         'settings' => $validation['values'],
     ];
+}
+
+// Do not reapply a session draft over settings changed in another session.
+function themePreviewBaseline(string $themeKey): string
+{
+    return hash('sha256', serialize([getSetting(themeSettingStorageKey($themeKey)), themeSettingDefinitions($themeKey)]));
 }
 
 function themePreviewIsActive(): bool
@@ -592,15 +603,18 @@ function setThemePreview(string $themeKey, array $settings = []): void
     }
 
     $validation = themeSettingsValidation($settings, $themeKey);
+    unset($_SESSION['cms_theme_preview_expired']);
     $_SESSION['cms_theme_preview'] = [
         'theme' => $themeKey,
+        'id' => bin2hex(random_bytes(16)),
+        'baseline' => themePreviewBaseline($themeKey),
         'settings' => $validation['values'],
     ];
 }
 
 function clearThemePreview(): void
 {
-    unset($_SESSION['cms_theme_preview']);
+    unset($_SESSION['cms_theme_preview'], $_SESSION['cms_theme_preview_expired']);
 }
 
 /**
@@ -635,6 +649,13 @@ function themeStoredSettings(?string $themeKey = null): array
  */
 function themeValidateSettingValue(array $definition, mixed $rawValue, bool $enforceAvailability = false): array
 {
+    if (!is_string($rawValue)) {
+        return [
+            'valid' => false,
+            'value' => (string)$definition['default'],
+            'error' => 'Zadejte jednu hodnotu.',
+        ];
+    }
     if ($definition['type'] === 'color') {
         $normalizedColor = themeNormalizeHexColor((string)$rawValue);
         if ($normalizedColor === null) {
@@ -753,7 +774,8 @@ function themeSettingsValidation(array $submittedValues, ?string $themeKey = nul
         $storedValidated = themeValidateSettingValue($definition, $storedCandidate);
         $preservedValue = (string)$storedValidated['value'];
 
-        if (!themeSettingIsAvailable($definition)) {
+        if (!themeSettingIsAvailable($definition)
+            || ($definition['type'] === 'select' && themeAvailableSelectOptions($definition) === [])) {
             $values[$settingKey] = $preservedValue;
             continue;
         }
@@ -786,7 +808,7 @@ function saveThemeSettings(array $values, ?string $themeKey = null): void
 {
     saveSetting(
         themeSettingStorageKey($themeKey),
-        json_encode($values, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
+        json_encode($values, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)
     );
 }
 
@@ -938,6 +960,73 @@ function themePortablePackageMaxTotalBytes(): int
     return 5 * 1024 * 1024;
 }
 
+function themePortablePackageMaxZipBytes(): int
+{
+    return 6 * 1024 * 1024;
+}
+
+function themePortablePackageMaxDirectoryCount(): int
+{
+    return 48;
+}
+
+function themePortableReadFile(string $path, int $limit): ?string
+{
+    if ($path === '' || str_contains($path, "\0") || is_link($path) || !is_file($path)) {
+        return null;
+    }
+
+    $size = @filesize($path);
+    if ($size === false || $size > $limit) {
+        return null;
+    }
+    $data = @file_get_contents($path, false, null, 0, $size + 1);
+    return is_string($data) && strlen($data) === $size ? $data : null;
+}
+
+/** @param array<string,mixed> $manifest */
+function themePortableManifestShapeIsValid(array $manifest): bool
+{
+    foreach (['key', 'name', 'version', 'author', 'description'] as $field) {
+        if (array_key_exists($field, $manifest) && !is_string($manifest[$field])) {
+            return false;
+        }
+    }
+    foreach (['preview', 'settings_defaults'] as $field) {
+        if (array_key_exists($field, $manifest) && !is_array($manifest[$field])) {
+            return false;
+        }
+    }
+    $preview = $manifest['preview'] ?? [];
+    if ((array_key_exists('summary', $preview) && !is_string($preview['summary']))
+        || (array_key_exists('colors', $preview) && !is_array($preview['colors']))) {
+        return false;
+    }
+    foreach ($preview['colors'] ?? [] as $index => $color) {
+        if (!is_int($index) || !is_string($color)) {
+            return false;
+        }
+    }
+    foreach ($manifest['settings_defaults'] ?? [] as $key => $value) {
+        if (!is_string($key) || !is_string($value)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** @return array<string,mixed>|null */
+function themePortableSourceManifest(string $themeKey): ?array
+{
+    $directory = themeDirectoryPath($themeKey);
+    if (is_link(themeBasePath()) || is_link($directory)) {
+        return null;
+    }
+    $json = themePortableReadFile($directory . DIRECTORY_SEPARATOR . 'theme.json', themePortablePackageMaxFileBytes());
+    $manifest = $json !== null ? json_decode($json, true) : null;
+    return is_array($manifest) && themePortableManifestShapeIsValid($manifest) ? $manifest : null;
+}
+
 function themePortableStringLength(string $value): int
 {
     return function_exists('mb_strlen') ? mb_strlen($value, 'UTF-8') : strlen($value);
@@ -949,15 +1038,17 @@ function themePortableStringLength(string $value): int
 function themePortablePackageManifest(?string $themeKey = null): array
 {
     $resolvedTheme = resolveThemeName($themeKey);
-    $rawManifest = themeRawManifest($resolvedTheme);
-    $runtimeManifest = themeManifest($resolvedTheme);
+    $rawManifest = themePortableSourceManifest($resolvedTheme);
+    if ($rawManifest === null || ($resolvedTheme !== defaultThemeName() && themePortableSourceManifest(defaultThemeName()) === null)) {
+        return [];
+    }
 
-    $version = trim((string)($rawManifest['version'] ?? $runtimeManifest['version'] ?? '1.0.0'));
+    $version = trim($rawManifest['version'] ?? '1.0.0');
     if ($version === '') {
         $version = '1.0.0';
     }
 
-    $author = trim((string)($rawManifest['author'] ?? $runtimeManifest['author'] ?? 'Kora CMS'));
+    $author = trim($rawManifest['author'] ?? 'Kora CMS');
     if ($author === '') {
         $author = 'Kora CMS';
     }
@@ -970,10 +1061,10 @@ function themePortablePackageManifest(?string $themeKey = null): array
             'mode' => themePortablePackageMode(),
             'base_theme' => defaultThemeName(),
         ],
-        'name' => trim((string)($rawManifest['name'] ?? $runtimeManifest['name'] ?? $resolvedTheme)),
+        'name' => trim($rawManifest['name'] ?? 'Kora Default'),
         'version' => $version,
         'author' => $author,
-        'description' => trim((string)($rawManifest['description'] ?? $runtimeManifest['description'] ?? '')),
+        'description' => trim($rawManifest['description'] ?? ''),
         'preview' => themeNormalizePreviewData(
             is_array($rawManifest['preview'] ?? null) ? $rawManifest['preview'] : []
         ),
@@ -987,6 +1078,9 @@ function themePortablePackageManifest(?string $themeKey = null): array
  */
 function themeValidatePortablePackageManifest(array $manifest, string $themeKey): array
 {
+    if (!themePortableManifestShapeIsValid($manifest)) {
+        return ['valid' => false, 'errors' => ['Zkontrolujte typy údajů, náhled a výchozí nastavení v `theme.json`.'], 'manifest' => []];
+    }
     $errors = [];
     $allowedKeys = ['key', 'package', 'name', 'version', 'author', 'description', 'preview', 'settings_defaults'];
     foreach (array_keys($manifest) as $manifestKey) {
@@ -1006,8 +1100,11 @@ function themeValidatePortablePackageManifest(array $manifest, string $themeKey)
     if (($package['type'] ?? '') !== themePortablePackageType()) {
         $errors[] = 'Balíček nepoužívá podporovaný formát Kora theme package.';
     }
-    if ((int)($package['schema'] ?? 0) !== themePortablePackageSchema()) {
+    if (!in_array($package['schema'] ?? null, [themePortablePackageSchema(), (string)themePortablePackageSchema()], true)) {
         $errors[] = 'Balíček používá nepodporovanou verzi schema.';
+    }
+    if (array_key_exists('base_theme', $package) && $package['base_theme'] !== defaultThemeName()) {
+        $errors[] = 'Balíček vyžaduje jinou základní šablonu.';
     }
     if (($package['mode'] ?? '') !== themePortablePackageMode()) {
         $errors[] = 'Balíček musí být typu portable-static.';
@@ -1054,6 +1151,9 @@ function themeValidatePortablePackageManifest(array $manifest, string $themeKey)
         $errors[] = 'Náhled šablony může obsahovat nejvýše 6 barev.';
     }
 
+    if (themePortableSourceManifest(defaultThemeName()) === null) {
+        return ['valid' => false, 'errors' => ['Nelze načíst manifest základní šablony.'], 'manifest' => []];
+    }
     $baseDefinitions = themeSettingDefinitions(defaultThemeName());
     $rawDefaults = is_array($manifest['settings_defaults'] ?? null) ? $manifest['settings_defaults'] : [];
     $sanitizedDefaults = [];
@@ -1121,8 +1221,9 @@ function themePortableSvgIsSafe(string $svg): bool
  */
 function themePortablePackageFileValidation(string $relativePath, string $contents): array
 {
-    $normalizedPath = trim(str_replace('\\', '/', $relativePath), '/');
-    if ($normalizedPath === '' || str_contains($normalizedPath, '..')) {
+    $normalizedPath = str_replace('\\', '/', $relativePath);
+    if ($normalizedPath === '' || str_contains($normalizedPath, '..') || str_starts_with($normalizedPath, '/')
+        || str_contains($normalizedPath, '//') || str_contains($normalizedPath, './')) {
         return ['valid' => false, 'error' => 'Balíček obsahuje neplatnou cestu souboru.'];
     }
 
@@ -1138,7 +1239,7 @@ function themePortablePackageFileValidation(string $relativePath, string $conten
         return ['valid' => false, 'error' => 'Balíček smí obsahovat jen `theme.json` a soubory v `assets/`.'];
     }
 
-    if (preg_match('/^[A-Za-z0-9._\/-]+$/', $normalizedPath) !== 1) {
+    if (preg_match('/^[A-Za-z0-9._\/-]+$/D', $normalizedPath) !== 1) {
         return ['valid' => false, 'error' => 'Balíček obsahuje nepodporované znaky v cestě souboru.'];
     }
 
@@ -1160,11 +1261,11 @@ function themePortablePackageFileValidation(string $relativePath, string $conten
 
 function themeDeleteDirectory(string $path): void
 {
-    if ($path === '' || !file_exists($path)) {
+    if ($path === '' || (!is_link($path) && !file_exists($path))) {
         return;
     }
 
-    if (is_file($path)) {
+    if (is_link($path) || is_file($path)) {
         if (!unlink($path)) {
             themeLogFilesystemCleanupFailure('delete_file', $path);
         }
@@ -1177,7 +1278,7 @@ function themeDeleteDirectory(string $path): void
     );
 
     foreach ($iterator as $item) {
-        if ($item->isDir()) {
+        if (!$item->isLink() && $item->isDir()) {
             if (!rmdir($item->getPathname())) {
                 themeLogFilesystemCleanupFailure('delete_directory', $item->getPathname());
             }
@@ -1218,10 +1319,41 @@ function themeZipUnsignedIntString(int $value): string
 }
 
 /**
+ * @param array<string,bool> $seen
+ */
+function themeZipRegisterEntry(string $name, int $size, array &$seen, int &$files, int &$directories, int &$total): ?string
+{
+    $directory = str_ends_with($name, '/');
+    $key = strtolower(rtrim($name, '/'));
+    if ($key === '' || strlen($name) > 65535 || str_starts_with($name, '/') || str_contains($name, '//')
+        || str_contains($name, "\0") || preg_match('~(^|/)\.{1,2}(/|$)~', $name)) {
+        return 'ZIP balíček obsahuje neplatnou cestu.';
+    }
+    if (isset($seen[$key])) {
+        return 'ZIP balíček obsahuje duplicitní položku `' . $name . '`.';
+    }
+    $seen[$key] = $directory;
+    if ($directory) {
+        if ($size !== 0 || ++$directories > themePortablePackageMaxDirectoryCount()) {
+            return 'ZIP balíček smí obsahovat nejvýše 48 prázdných záznamů složek.';
+        }
+    } elseif (++$files > themePortablePackageMaxFileCount()) {
+        return 'ZIP balíček obsahuje příliš mnoho souborů (nejvýše 48 včetně `theme.json`).';
+    }
+    if ($size < 0 || $size > themePortablePackageMaxFileBytes()) {
+        return 'Soubor `' . $name . '` překračuje limit 2 MiB.';
+    }
+    $total += $size;
+    return $total > themePortablePackageMaxTotalBytes() ? 'ZIP balíček po rozbalení překračuje limit 5 MiB.' : null;
+}
+
+/**
  * @param array<string,string> $files
  */
 function themeCreateZipArchive(string $path, array $files): bool
 {
+    $seen = [];
+    $count = $directories = $total = 0;
     $archive = '';
     $centralDirectory = '';
     $offset = 0;
@@ -1229,10 +1361,13 @@ function themeCreateZipArchive(string $path, array $files): bool
 
     foreach ($files as $entryName => $contents) {
         $entryName = str_replace('\\', '/', (string)$entryName);
-        $contents = (string)$contents;
-        $crc = (int)sprintf('%u', crc32($contents));
         $size = strlen($contents);
         $nameLength = strlen($entryName);
+        if (themeZipRegisterEntry($entryName, $size, $seen, $count, $directories, $total) !== null
+            || $offset + strlen($centralDirectory) + 76 + 2 * $nameLength + $size + 22 > themePortablePackageMaxZipBytes()) {
+            return false;
+        }
+        $crc = crc32($contents);
 
         $localHeader = "PK\x03\x04"
             . pack('v', 20)
@@ -1281,7 +1416,21 @@ function themeCreateZipArchive(string $path, array $files): bool
         . pack('V', strlen($archive))
         . pack('v', 0);
 
-    return file_put_contents($path, $archive . $centralDirectory . $endOfCentralDirectory) !== false;
+    $binary = $archive . $centralDirectory . $endOfCentralDirectory;
+    if ($path === '' || str_contains($path, "\0") || is_link($path) || !is_dir(dirname($path))) {
+        return false;
+    }
+    $temporary = @tempnam(dirname($path), 'kora-zip-');
+    if ($temporary === false) {
+        return false;
+    }
+    try {
+        return @file_put_contents($temporary, $binary) === strlen($binary) && @rename($temporary, $path);
+    } finally {
+        if (is_file($temporary) && !@unlink($temporary)) {
+            themeLogFilesystemCleanupFailure('delete_zip_temp_file', $temporary);
+        }
+    }
 }
 
 /**
@@ -1289,116 +1438,140 @@ function themeCreateZipArchive(string $path, array $files): bool
  */
 function themeReadZipArchive(string $path): array
 {
-    $binary = @file_get_contents($path);
-    if (!is_string($binary) || $binary === '') {
-        return [
-            'ok' => false,
-            'errors' => ['ZIP balíček se nepodařilo přečíst.'],
-            'files' => [],
-        ];
+    $fail = static fn (string $error): array => ['ok' => false, 'errors' => [$error], 'files' => []];
+    $binary = themePortableReadFile($path, themePortablePackageMaxZipBytes());
+    if ($binary === null || $binary === '') {
+        return $fail('ZIP balíček se nepodařilo přečíst. Zkontrolujte soubor a limit 6 MiB.');
     }
 
-    $eocdPosition = strrpos($binary, "PK\x05\x06");
-    if ($eocdPosition === false || strlen($binary) - $eocdPosition < 22) {
-        return [
-            'ok' => false,
-            'errors' => ['ZIP balíček nemá platnou koncovou hlavičku.'],
-            'files' => [],
-        ];
+    $end = strrpos($binary, "PK\x05\x06");
+    if ($end === false || $end + 22 > strlen($binary)) {
+        return $fail('ZIP balíček nemá platnou koncovou hlavičku.');
     }
-
     $eocd = unpack(
         'vdisk/vdisk_start/ventries_disk/ventries_total/Vcentral_size/Vcentral_offset/vcomment_length',
-        substr($binary, $eocdPosition + 4, 18)
+        $binary,
+        $end + 4
     );
-    if (!is_array($eocd)) {
-        return [
-            'ok' => false,
-            'errors' => ['ZIP balíček má poškozenou koncovou hlavičku.'],
-            'files' => [],
-        ];
+    if (!$eocd || $eocd['disk'] !== 0 || $eocd['disk_start'] !== 0 || $eocd['entries_disk'] !== $eocd['entries_total']
+        || $end + 22 + $eocd['comment_length'] !== strlen($binary)
+        || $eocd['central_offset'] < 0 || $eocd['central_size'] < 0 || $eocd['central_offset'] + $eocd['central_size'] !== $end) {
+        return $fail('ZIP balíček má poškozenou koncovou hlavičku.');
+    }
+    if ($eocd['entries_total'] > themePortablePackageMaxFileCount() + themePortablePackageMaxDirectoryCount()) {
+        return $fail('ZIP balíček obsahuje příliš mnoho položek.');
     }
 
-    $offset = (int)$eocd['central_offset'];
-    $entriesTotal = (int)$eocd['entries_total'];
-    $files = [];
-    $errors = [];
-
-    for ($i = 0; $i < $entriesTotal; $i++) {
-        if (substr($binary, $offset, 4) !== "PK\x01\x02") {
-            $errors[] = 'ZIP balíček má poškozený centrální adresář.';
-            break;
+    // Nejprve ověřit celý adresář a všechny rozsahy, teprve poté rozbalovat.
+    $start = $offset = $eocd['central_offset'];
+    $entries = $seen = [];
+    $count = $directories = $total = 0;
+    for ($i = 0; $i < $eocd['entries_total']; $i++) {
+        if ($offset + 46 > $end || substr($binary, $offset, 4) !== "PK\x01\x02") {
+            return $fail('ZIP balíček má poškozený centrální adresář.');
         }
-
         $central = unpack(
             'vmade_by/vneeded/vflags/vcompression/vtime/vdate/Vcrc/Vcompressed_size/Vuncompressed_size/'
             . 'vname_length/vextra_length/vcomment_length/vdisk_number/vinternal_attr/Vexternal_attr/Vlocal_offset',
-            substr($binary, $offset + 4, 42)
+            $binary,
+            $offset + 4
         );
-        if (!is_array($central)) {
-            $errors[] = 'ZIP balíček má nečitelný záznam v centrálním adresáři.';
-            break;
+        if (!$central || $central['disk_number'] !== 0 || $central['compressed_size'] < 0) {
+            return $fail('ZIP balíček má nečitelný záznam v centrálním adresáři.');
+        }
+        $nameOffset = $offset + 46;
+        $offset = $nameOffset + $central['name_length'] + $central['extra_length'] + $central['comment_length'];
+        if ($offset > $end) {
+            return $fail('ZIP balíček má neúplný záznam v centrálním adresáři.');
+        }
+        $rawName = substr($binary, $nameOffset, $central['name_length']);
+        $name = str_replace('\\', '/', $rawName);
+        $size = $central['uncompressed_size'];
+        $error = themeZipRegisterEntry($name, $size, $seen, $count, $directories, $total);
+        if ($error !== null) {
+            return $fail($error);
+        }
+        if (($central['flags'] & ~0x080e) !== 0 || !in_array($central['compression'], [0, 8], true)
+            || (($central['external_attr'] >> 16) & 0xf000) === 0xa000) {
+            return $fail('Použijte běžné soubory v ZIPu bez šifrování, uložené bez komprese nebo metodou deflate.');
+        }
+        if ($central['compression'] === 0 && $central['compressed_size'] !== $size) {
+            return $fail('ZIP balíček obsahuje soubor s neplatnou velikostí.');
         }
 
-        $offset += 46;
-        $entryName = substr($binary, $offset, (int)$central['name_length']);
-        $offset += (int)$central['name_length'] + (int)$central['extra_length'] + (int)$central['comment_length'];
-
-        if (($central['flags'] & 0x0001) === 0x0001) {
-            $errors[] = 'ZIP balíček používá šifrované soubory, které nejsou podporované.';
-            continue;
+        $localOffset = $central['local_offset'];
+        if ($localOffset < 0 || $localOffset + 30 > $start || substr($binary, $localOffset, 4) !== "PK\x03\x04") {
+            return $fail('ZIP balíček má neplatnou lokální hlavičku souboru.');
         }
-
-        $localOffset = (int)$central['local_offset'];
-        if (substr($binary, $localOffset, 4) !== "PK\x03\x04") {
-            $errors[] = 'ZIP balíček má neplatnou lokální hlavičku souboru.';
-            continue;
-        }
-
         $local = unpack(
             'vneeded/vflags/vcompression/vtime/vdate/Vcrc/Vcompressed_size/Vuncompressed_size/vname_length/vextra_length',
-            substr($binary, $localOffset + 4, 26)
+            $binary,
+            $localOffset + 4
         );
-        if (!is_array($local)) {
-            $errors[] = 'ZIP balíček má nečitelnou lokální hlavičku souboru.';
-            continue;
+        if (!$local || $local['flags'] !== $central['flags'] || $local['compression'] !== $central['compression']
+            || $local['name_length'] !== $central['name_length']
+            || substr($binary, $localOffset + 30, $local['name_length']) !== $rawName) {
+            return $fail('Název nebo způsob uložení souboru se v hlavičkách ZIPu liší.');
         }
-
-        $dataOffset = $localOffset + 30 + (int)$local['name_length'] + (int)$local['extra_length'];
-        $compressedData = substr($binary, $dataOffset, (int)$central['compressed_size']);
-
-        if ((int)$central['compression'] === 0) {
-            $contents = $compressedData;
-        } elseif ((int)$central['compression'] === 8) {
-            $inflated = @gzinflate($compressedData);
-            if (!is_string($inflated)) {
-                $errors[] = 'ZIP balíček obsahuje poškozený deflate stream.';
-                continue;
+        $dataOffset = $localOffset + 30 + $local['name_length'] + $local['extra_length'];
+        $next = $dataOffset + $central['compressed_size'];
+        if ($next > $start) {
+            return $fail('ZIP balíček obsahuje neúplná data souboru.');
+        }
+        $descriptor = ($central['flags'] & 8) !== 0;
+        foreach (['crc', 'compressed_size', 'uncompressed_size'] as $field) {
+            if ($local[$field] !== $central[$field] && !($descriptor && $local[$field] === 0)) {
+                return $fail('Velikost nebo kontrolní součet souboru se v hlavičkách ZIPu liší.');
             }
-            $contents = $inflated;
-        } else {
-            $errors[] = 'ZIP balíček používá nepodporovanou kompresní metodu.';
-            continue;
         }
-
-        if (strlen($contents) !== (int)$central['uncompressed_size']) {
-            $errors[] = 'ZIP balíček obsahuje soubor s neplatnou rozbalenou velikostí.';
-            continue;
+        if ($descriptor) {
+            $expected = pack('VVV', $central['crc'], $central['compressed_size'], $size);
+            if (substr($binary, $next, 16) === "PK\x07\x08" . $expected) {
+                $next += 4;
+            }
+            if ($next + 12 > $start || substr($binary, $next, 12) !== $expected) {
+                return $fail('ZIP balíček má neplatný datový popis souboru.');
+            }
+            $next += 12;
         }
-
-        if (themeZipUnsignedIntString(crc32($contents)) !== themeZipUnsignedIntString((int)$central['crc'])) {
-            $errors[] = 'ZIP balíček obsahuje soubor s neplatným CRC.';
-            continue;
-        }
-
-        $files[$entryName] = $contents;
+        $entries[] = [$localOffset, $next, $name, $dataOffset, $central];
+    }
+    if ($offset !== $end) {
+        return $fail('Počet položek neodpovídá centrálnímu adresáři ZIPu.');
     }
 
-    return [
-        'ok' => $errors === [],
-        'errors' => $errors,
-        'files' => $files,
-    ];
+    sort($entries);
+    $position = 0;
+    foreach ($entries as [$localOffset, $next]) {
+        if ($localOffset !== $position) {
+            return $fail('Záznamy souborů v ZIPu na sebe nenavazují.');
+        }
+        $position = $next;
+    }
+    if ($position !== $start) {
+        return $fail('Obsah ZIPu neodpovídá centrálnímu adresáři.');
+    }
+
+    $files = [];
+    foreach ($entries as [, , $name, $dataOffset, $central]) {
+        $contents = substr($binary, $dataOffset, $central['compressed_size']);
+        $size = $central['uncompressed_size'];
+        if ($central['compression'] === 8) {
+            // Nula znamená pro gzinflate neomezený výstup i u prázdných složek.
+            $contents = function_exists('gzinflate') ? @gzinflate($contents, max(1, $size)) : false;
+        }
+        if (!is_string($contents) || strlen($contents) !== $size) {
+            return $fail('ZIP balíček obsahuje poškozená data nebo neplatnou rozbalenou velikost.');
+        }
+        if (themeZipUnsignedIntString(crc32($contents)) !== themeZipUnsignedIntString($central['crc'])) {
+            return $fail('ZIP balíček obsahuje soubor s neplatným CRC.');
+        }
+        if (!str_ends_with($name, '/')) {
+            $files[$name] = $contents;
+        }
+    }
+
+    return ['ok' => true, 'errors' => [], 'files' => $files];
 }
 
 /**
@@ -1407,91 +1580,78 @@ function themeReadZipArchive(string $path): array
 function themeBuildPortablePackage(?string $themeKey = null): array
 {
     $resolvedTheme = resolveThemeName($themeKey);
-    $manifestValidation = themeValidatePortablePackageManifest(
-        themePortablePackageManifest($resolvedTheme),
-        $resolvedTheme
-    );
+    if ($themeKey !== null && trim($themeKey) !== '' && $resolvedTheme !== trim($themeKey)) {
+        return ['ok' => false, 'errors' => ['Vybraná šablona neexistuje.']];
+    }
+    $manifest = themePortablePackageManifest($resolvedTheme);
+    if ($manifest === []) {
+        return ['ok' => false, 'errors' => ['Zkontrolujte soubor `theme.json`, jeho obsah a limit 2 MiB.']];
+    }
+    $manifestValidation = themeValidatePortablePackageManifest($manifest, $resolvedTheme);
     if (!$manifestValidation['valid']) {
-        return [
-            'ok' => false,
-            'errors' => $manifestValidation['errors'],
-        ];
+        return ['ok' => false, 'errors' => $manifestValidation['errors']];
     }
 
-    $files = [
-        'theme.json' => json_encode(
-            $manifestValidation['manifest'],
-            JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
-        ) . "\n",
-    ];
-    $errors = [];
-    $totalBytes = strlen($files['theme.json']);
+    $json = json_encode($manifestValidation['manifest'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($json === false || strlen($json) + 1 > themePortablePackageMaxFileBytes()) {
+        return ['ok' => false, 'errors' => ['Manifest šablony nelze uložit do souboru `theme.json` do 2 MiB.']];
+    }
+    $files = [$resolvedTheme . '/theme.json' => $json . "\n"];
+    $totalBytes = strlen($json) + 1;
     $assetsPath = themeDirectoryPath($resolvedTheme) . DIRECTORY_SEPARATOR . 'assets';
+    $assetsRoot = realpath($assetsPath);
+    if (is_link($assetsPath) || $assetsRoot === false || !is_dir($assetsPath)) {
+        return ['ok' => false, 'errors' => ['Šablona musí obsahovat vlastní složku `assets/` a soubor `assets/public.css`.']];
+    }
 
-    if (is_dir($assetsPath)) {
+    try {
         $iterator = new RecursiveIteratorIterator(
-            new RecursiveDirectoryIterator($assetsPath, FilesystemIterator::SKIP_DOTS)
+            new RecursiveDirectoryIterator($assetsPath, FilesystemIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::SELF_FIRST
         );
-
         foreach ($iterator as $item) {
-            if (!$item->isFile()) {
+            $fullPath = $item->getPathname();
+            $realPath = $item->getRealPath();
+            if ($item->isLink() || $realPath === false || !str_starts_with($realPath, $assetsRoot . DIRECTORY_SEPARATOR)) {
+                return ['ok' => false, 'errors' => ['Složka `assets/` musí obsahovat vlastní soubory a složky, nikoli odkazy.']];
+            }
+            if ($item->isDir()) {
                 continue;
             }
 
-            $fullPath = $item->getPathname();
-            $relativePath = 'assets/' . str_replace('\\', '/', substr($fullPath, strlen($assetsPath) + 1));
-            $contents = (string)file_get_contents($fullPath);
+            if (count($files) >= themePortablePackageMaxFileCount()) {
+                return ['ok' => false, 'errors' => ['Balíček smí obsahovat nejvýše 48 souborů včetně `theme.json`.']];
+            }
+            $relativePath = 'assets/' . str_replace(DIRECTORY_SEPARATOR, '/', substr($fullPath, strlen($assetsPath) + 1));
+            $remaining = themePortablePackageMaxTotalBytes() - $totalBytes;
+            $contents = themePortableReadFile($fullPath, min(themePortablePackageMaxFileBytes(), $remaining));
+            if ($contents === null) {
+                return ['ok' => false, 'errors' => ['Nelze načíst `' . $relativePath . '`. Zkontrolujte čitelnost, limit 2 MiB na soubor a 5 MiB celkem.']];
+            }
             $validation = themePortablePackageFileValidation($relativePath, $contents);
             if (!$validation['valid']) {
-                $errors[] = $validation['error'];
-                continue;
+                return ['ok' => false, 'errors' => [$validation['error']]];
             }
-
-            $size = strlen($contents);
-            if ($size > themePortablePackageMaxFileBytes()) {
-                $errors[] = 'Soubor `' . $relativePath . '` je příliš velký pro portable theme package.';
-                continue;
-            }
-
-            $totalBytes += $size;
-            if ($totalBytes > themePortablePackageMaxTotalBytes()) {
-                $errors[] = 'Portable theme package překračuje maximální povolenou velikost.';
-                break;
-            }
-
-            $files[$relativePath] = $contents;
+            $totalBytes += strlen($contents);
+            $files[$resolvedTheme . '/' . $relativePath] = $contents;
         }
+    } catch (UnexpectedValueException $exception) {
+        return ['ok' => false, 'errors' => ['Zkontrolujte, zda lze přečíst celou složku `assets/`.']];
     }
 
-    if (!isset($files['assets/public.css'])) {
-        $errors[] = 'Šablona musí obsahovat `assets/public.css`.';
+    if (!isset($files[$resolvedTheme . '/assets/public.css'])) {
+        return ['ok' => false, 'errors' => ['Šablona musí obsahovat `assets/public.css`.']];
     }
 
-    if ($errors !== []) {
-        return [
-            'ok' => false,
-            'errors' => array_values(array_unique($errors)),
-        ];
-    }
-
-    $tempZipPath = tempnam(sys_get_temp_dir(), 'kora-theme-');
+    $tempZipPath = @tempnam(sys_get_temp_dir(), 'kora-theme-');
     if ($tempZipPath === false) {
-        return [
-            'ok' => false,
-            'errors' => ['Nepodařilo se vytvořit dočasný ZIP balíček šablony.'],
-        ];
+        return ['ok' => false, 'errors' => ['Nepodařilo se vytvořit dočasný ZIP balíček šablony.']];
     }
-
-    $zipFiles = [];
-    foreach ($files as $relativePath => $contents) {
-        $zipFiles[$resolvedTheme . '/' . $relativePath] = $contents;
-    }
-
-    if (!themeCreateZipArchive($tempZipPath, $zipFiles)) {
-        return [
-            'ok' => false,
-            'errors' => ['Nepodařilo se otevřít ZIP balíček pro export šablony.'],
-        ];
+    if (!themeCreateZipArchive($tempZipPath, $files)) {
+        if (!@unlink($tempZipPath)) {
+            themeLogFilesystemCleanupFailure('delete_zip_temp_file', $tempZipPath);
+        }
+        return ['ok' => false, 'errors' => ['Nepodařilo se zapsat úplný ZIP balíček šablony.']];
     }
 
     $versionSlug = preg_replace('/[^A-Za-z0-9._-]+/', '-', (string)$manifestValidation['manifest']['version']);
@@ -1520,10 +1680,9 @@ function themeUploadErrorMessage(int $uploadError): string
 }
 
 /**
- * @param array<string,mixed>|null $upload
  * @return array<string,mixed>
  */
-function themeImportPortablePackageUpload(?array $upload): array
+function themeImportPortablePackageUpload(mixed $upload): array
 {
     if (!is_array($upload)) {
         return [
@@ -1532,16 +1691,39 @@ function themeImportPortablePackageUpload(?array $upload): array
         ];
     }
 
+    $uploadError = $upload['error'] ?? UPLOAD_ERR_NO_FILE;
+    if (!is_int($uploadError)) {
+        return ['ok' => false, 'errors' => ['Server nedostal platný upload ZIP balíčku šablony.']];
+    }
+    if ($uploadError !== UPLOAD_ERR_OK) {
+        return ['ok' => false, 'errors' => [themeUploadErrorMessage($uploadError)]];
+    }
+    $tmpPath = $upload['tmp_name'] ?? null;
+    $size = $upload['size'] ?? null;
+    if (!is_string($upload['name'] ?? null) || !is_string($tmpPath) || $tmpPath === '' || !is_int($size) || $size < 0
+        || str_contains($tmpPath, "\0") || str_contains($tmpPath, '://') || is_link($tmpPath) || !is_file($tmpPath)
+        || !is_string($upload['type'] ?? '') || !is_string($upload['full_path'] ?? '')) {
+        return ['ok' => false, 'errors' => ['Server nedostal platný upload ZIP balíčku šablony.']];
+    }
+    $actualSize = @filesize($tmpPath);
+    if ($size > themePortablePackageMaxZipBytes() || $actualSize > themePortablePackageMaxZipBytes()) {
+        return ['ok' => false, 'errors' => ['Vyberte ZIP balíček o velikosti nejvýše 6 MiB.']];
+    }
+    if ($actualSize !== $size) {
+        return ['ok' => false, 'errors' => [themeUploadErrorMessage(UPLOAD_ERR_PARTIAL)]];
+    }
+
     $inspectedUpload = koraInspectUploadedFile($upload, [
+        'max_bytes' => themePortablePackageMaxZipBytes(),
         'no_file_error' => themeUploadErrorMessage(UPLOAD_ERR_NO_FILE),
-        'upload_error' => themeUploadErrorMessage((int)($upload['error'] ?? UPLOAD_ERR_NO_FILE)),
+        'upload_error' => themeUploadErrorMessage($uploadError),
         'invalid_upload_error' => 'Server nedostal platný upload ZIP balíčku šablony.',
         'empty_file_error' => 'ZIP balíček šablony je prázdný.',
     ]);
     if (empty($inspectedUpload['ok'])) {
         return [
             'ok' => false,
-            'errors' => [(string)($inspectedUpload['error'] ?? 'Nahrání ZIP balíčku šablony selhalo.')],
+            'errors' => [(string)$inspectedUpload['error']],
         ];
     }
 
@@ -1563,21 +1745,8 @@ function themeImportPortablePackageUpload(?array $upload): array
     if ($archiveFiles === []) {
         $errors[] = 'ZIP balíček šablony je prázdný.';
     }
-    if (count($archiveFiles) > themePortablePackageMaxFileCount()) {
-        $errors[] = 'ZIP balíček obsahuje příliš mnoho souborů.';
-    }
-
     foreach ($archiveFiles as $entryName => $contents) {
-        $entryName = str_replace('\\', '/', trim((string)$entryName, '/'));
-        if ($entryName === '') {
-            continue;
-        }
-
-        $segments = array_values(array_filter(explode('/', $entryName), static fn ($segment) => $segment !== ''));
-        if ($segments === []) {
-            continue;
-        }
-
+        $segments = explode('/', (string)$entryName);
         $baseName = end($segments);
         if ($segments[0] === '__MACOSX' || $baseName === '.DS_Store' || str_starts_with($baseName, '._')) {
             continue;
@@ -1589,7 +1758,7 @@ function themeImportPortablePackageUpload(?array $upload): array
         }
 
         $rootThemeKey = array_shift($segments);
-        if (!isValidThemeKey($rootThemeKey)) {
+        if (!isValidThemeKey($rootThemeKey) || trim($rootThemeKey) !== $rootThemeKey) {
             $errors[] = 'ZIP balíček používá neplatný kořenový adresář šablony.';
             break;
         }
@@ -1608,23 +1777,7 @@ function themeImportPortablePackageUpload(?array $upload): array
             continue;
         }
 
-        if (isset($files[$relativePath])) {
-            $errors[] = 'ZIP balíček obsahuje duplicitní soubor `' . $relativePath . '`.';
-            continue;
-        }
-
-        $size = strlen($contents);
-        if ($size > themePortablePackageMaxFileBytes()) {
-            $errors[] = 'Soubor `' . $relativePath . '` je příliš velký.';
-            continue;
-        }
-
-        $totalBytes += $size;
-        if ($totalBytes > themePortablePackageMaxTotalBytes()) {
-            $errors[] = 'ZIP balíček překračuje maximální povolenou velikost po rozbalení.';
-            break;
-        }
-
+        $totalBytes += strlen($contents);
         $files[$relativePath] = $contents;
     }
 
@@ -1637,7 +1790,7 @@ function themeImportPortablePackageUpload(?array $upload): array
     if (!isset($files['assets/public.css'])) {
         $errors[] = 'ZIP balíček musí obsahovat soubor `assets/public.css`.';
     }
-    if ($packageThemeKey !== '' && themeExists($packageThemeKey)) {
+    if ($packageThemeKey !== '' && (file_exists(themeDirectoryPath($packageThemeKey)) || is_link(themeDirectoryPath($packageThemeKey)))) {
         $errors[] = 'Šablona s klíčem `' . $packageThemeKey . '` už na serveru existuje.';
     }
 
@@ -1661,44 +1814,48 @@ function themeImportPortablePackageUpload(?array $upload): array
         ];
     }
 
+    $json = json_encode($manifestValidation['manifest'], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($json === false || strlen($json) + 1 > themePortablePackageMaxFileBytes()
+        || $totalBytes - strlen($files['theme.json']) + strlen($json) + 1 > themePortablePackageMaxTotalBytes()) {
+        return ['ok' => false, 'errors' => ['Po úpravě manifestu musí mít soubor nejvýše 2 MiB a balíček nejvýše 5 MiB.']];
+    }
+    $files['theme.json'] = $json . "\n";
+
     $tempImportDir = themeBasePath() . DIRECTORY_SEPARATOR . '__import_' . bin2hex(random_bytes(8));
     $tempThemeDir = $tempImportDir . DIRECTORY_SEPARATOR . $packageThemeKey;
     $targetThemeDir = themeDirectoryPath($packageThemeKey);
+    if (is_link(themeBasePath()) || !@mkdir($tempImportDir, 0700)) {
+        return ['ok' => false, 'errors' => ['Nepodařilo se vytvořit dočasný adresář pro import šablony.']];
+    }
 
     try {
-        if (!is_dir($tempThemeDir) && !mkdir($tempThemeDir, 0775, true) && !is_dir($tempThemeDir)) {
+        if (!@mkdir($tempThemeDir, 0775)) {
             throw new RuntimeException('Nepodařilo se vytvořit dočasný adresář pro import šablony.');
         }
-
-        $files['theme.json'] = json_encode(
-            $manifestValidation['manifest'],
-            JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
-        ) . "\n";
 
         foreach ($files as $relativePath => $contents) {
             $destination = $tempThemeDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relativePath);
             $destinationDir = dirname($destination);
-            if (!is_dir($destinationDir) && !mkdir($destinationDir, 0775, true) && !is_dir($destinationDir)) {
+            if (!is_dir($destinationDir) && !@mkdir($destinationDir, 0775, true)) {
                 throw new RuntimeException('Nepodařilo se připravit strukturu souborů pro import šablony.');
             }
 
-            if (file_put_contents($destination, $contents) === false) {
+            if (file_exists($destination) || is_link($destination) || @file_put_contents($destination, $contents) !== strlen($contents)) {
                 throw new RuntimeException('Nepodařilo se uložit soubor `' . $relativePath . '` do importované šablony.');
             }
         }
 
-        if (!rename($tempThemeDir, $targetThemeDir)) {
+        clearstatcache(true, $targetThemeDir);
+        if (file_exists($targetThemeDir) || is_link($targetThemeDir) || !@rename($tempThemeDir, $targetThemeDir)) {
             throw new RuntimeException('Nepodařilo se přesunout importovanou šablonu do adresáře `themes/`.');
         }
-        if (is_dir($tempImportDir) && !rmdir($tempImportDir)) {
-            themeLogFilesystemCleanupFailure('delete_import_temp_directory', $tempImportDir);
-        }
     } catch (Throwable $exception) {
-        themeDeleteDirectory($tempImportDir);
         return [
             'ok' => false,
             'errors' => [$exception->getMessage()],
         ];
+    } finally {
+        themeDeleteDirectory($tempImportDir);
     }
 
     return [

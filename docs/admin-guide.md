@@ -142,6 +142,19 @@ V nastavení komentářů volba **Automaticky schvalovat známé přihlášené 
 
 U rozsáhlých výpisů nabízí společné stránkování první, poslední a okolní stránky. Výpustka není tlačítko. Čísla stránek mají pro čtečky také celkový počet stran. U Novinek a ve správě Anket vede **Starší** k vyššímu číslu stránky, **Novější** k nižšímu.
 
+## Bezpečná změna vzhledu a kontrola souborů
+
+Ve **Vzhledu a šablonách** vyberte šablonu a spusťte živý náhled. Vidíte jej jen vy v aktuálním přihlášení superadministrátora. Přes **Upravit náhled** můžete změnit například barvu. Zadejte ji jako text (například `#123456` nebo `#123`), případně použijte výběr barvy. Při chybě přejděte odkazem na pole a opravte původní hodnotu. Pokud některá varianta vyžaduje vypnutý modul, můžete ji ponechat uloženou na později.
+
+- **Náhled se zadaným vzhledem** změny nezveřejní. Náhled není trvalá záloha. Po změně uložené konfigurace šablony může skončit. Při konfliktu se řiďte aktuálním formulářem.
+- **Uložit vzhled** změní aktivní šablonu okamžitě. U jiné šablony uloží hodnoty pro pozdější aktivaci přes **Uložit šablonu**. Chcete-li neuložené změny zahodit, ukončete náhled.
+- **Obnovit výchozí vzhled** přepíše i uložené volby vypnutých modulů. Nejprve zvažte export balíčku. Obnova vyžaduje samostatné potvrzení.
+- Pro import použijte ZIP do 6 MiB s jednou kořenovou složkou, soubory `theme.json` a `assets/public.css`, bez PHP. Nejvýše 48 souborů po 2 MiB, celkem 5 MiB po rozbalení a nejvýše 48 záznamů složek. Import šablonu sám neaktivuje.
+
+V **Integritě souborů** nejdřív spusťte kontrolu. Projděte změny proti uloženému snímku a porovnejte je s očekávaným nasazením. Nový snímek potvrďte jen u ověřené instalace. Když se soubory nebo snímek mezitím změnily, výsledek zkontrolujte znovu. Při nečitelném souboru zkontrolujte oprávnění úložiště. Poškozený snímek nenahrazujte bez nezávislé kontroly souborů. Snímek není záloha.
+
+Změny jednotlivých verzí najdete na **/changelog**. Starší verze rozbalíte v přehledu. Na konkrétní verzi lze odkázat přímo, například `/changelog#changelog-3-3-1`.
+
 ## Jak ověřit údržbu webu
 
 V **Obecných nastaveních → Provoz webu** můžete vyplnit zprávu pro návštěvníky. Nové řádky zůstanou zachované, při prázdném poli se zobrazí výchozí zpráva. Po zapnutí údržby otevřete web také v anonymním okně. Zprávu má vidět jak anonymní návštěvník, tak přihlášený zákazník. Účet s přístupem do administrace dál uvidí náhled webu.

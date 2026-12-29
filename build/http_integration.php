@@ -808,7 +808,10 @@ try {
         if (!httpIntegrationHeaderContains($changelogResponse, 'Content-Type', 'text/html')) {
             $changelogIssues[] = $changelogLabel . ' neposlal HTML odpověď';
         }
-        foreach (['<main', 'Changelog', 'Unreleased', '5.0.0-beta.1'] as $expectedChangelogFragment) {
+        if (preg_match_all('/<h1\b/i', $changelogResponse['body']) !== 1) {
+            $changelogIssues[] = $changelogLabel . ' nemá právě jeden hlavní nadpis';
+        }
+        foreach (['<main', 'Changelog', 'Unreleased', '5.0.0-beta.1', 'href="#changelog-unreleased"', 'id="changelog-3-3-1"'] as $expectedChangelogFragment) {
             if (!str_contains($changelogResponse['body'], $expectedChangelogFragment)) {
                 $changelogIssues[] = $changelogLabel . ' neobsahuje očekávaný obsah: ' . $expectedChangelogFragment;
             }
@@ -5920,7 +5923,9 @@ try {
     ], 'kora-http-themes-validation-a11y-' . bin2hex(random_bytes(3)));
     $themesPage = fetchUrl($themesUrl, $themesValidationSession['cookie'], 0);
     $themesCsrf = extractHiddenInputValue($themesPage['body'], 'csrf_token');
-    if (httpIntegrationStatusCode($themesPage) !== 200 || $themesCsrf === '') {
+    $themesRevision = extractHiddenInputValue($themesPage['body'], 'theme_revision');
+    $editableThemeKey = extractHiddenInputValue($themesPage['body'], 'theme_key');
+    if (httpIntegrationStatusCode($themesPage) !== 200 || $themesCsrf === '' || $themesRevision === '' || $editableThemeKey === '') {
         $adminValidationA11yIssues[] = 'Vzhled a šablony nevykreslily stránku a csrf_token pro validační průchod';
     } else {
         $invalidThemeResponse = postUrl(
@@ -5928,6 +5933,7 @@ try {
             [
                 'csrf_token' => $themesCsrf,
                 'form_action' => 'activate_theme',
+                'theme_revision' => $themesRevision,
                 'active_theme' => '__missing_theme__',
                 'preview_redirect' => BASE_URL . '/index.php',
             ],
@@ -5944,7 +5950,7 @@ try {
             $adminValidationA11yIssues[] = 'Výběr aktivní šablony nemá field-level chybu, alert a aria-describedby';
         }
 
-        $themeSettingsDefinitions = themeSettingDefinitions(defaultThemeName());
+        $themeSettingsDefinitions = themeSettingDefinitions($editableThemeKey);
         $invalidColorSettingKey = '';
         foreach ($themeSettingsDefinitions as $themeSettingKey => $themeSettingDefinition) {
             if (($themeSettingDefinition['type'] ?? '') === 'color') {
@@ -5957,11 +5963,12 @@ try {
         } else {
             $themeSettingsFields = [
                 'csrf_token' => $themesCsrf,
+                'theme_revision' => $themesRevision,
                 'form_action' => 'save_theme_settings',
-                'theme_key' => defaultThemeName(),
+                'theme_key' => $editableThemeKey,
                 'preview_redirect' => BASE_URL . '/index.php',
             ];
-            foreach (themeDefaultSettings(defaultThemeName()) as $themeSettingKey => $themeSettingValue) {
+            foreach (themeDefaultSettings($editableThemeKey) as $themeSettingKey => $themeSettingValue) {
                 $themeSettingsFields['theme_settings[' . $themeSettingKey . ']'] = $themeSettingValue;
             }
             $themeSettingsFields['theme_settings[' . $invalidColorSettingKey . ']'] = 'not-a-color';
@@ -5973,6 +5980,8 @@ try {
                 || !str_contains($invalidThemeSettingsBody, 'Musí být zadaná platná hex barva. Upravte hodnotu podle nápovědy u pole nebo obnovte výchozí vzhled.')
                 || !str_contains($invalidThemeSettingsBody, 'id="themes-form-errors" aria-atomic="true"')
                 || !str_contains($invalidThemeSettingsBody, 'aria-describedby="themes-form-errors"')
+                || !str_contains($invalidThemeSettingsBody, 'href="#' . $invalidColorFieldId . '"')
+                || !httpIntegrationInputHasAttributes($invalidThemeSettingsBody, $invalidColorFieldId, ['value' => 'not-a-color', 'type' => 'text'])
                 || !httpIntegrationInputHasAttributes($invalidThemeSettingsBody, $invalidColorFieldId, [
                     'aria-invalid' => 'true',
                     'aria-describedby' => $invalidColorFieldId . '-help ' . $invalidColorErrorId,
@@ -6558,7 +6567,7 @@ try {
         ->query("SELECT COUNT(*) FROM cms_log WHERE action = 'integrity_snapshot'")
         ->fetchColumn();
 
-    $integrityPage = fetchUrl($integrityUrl, $adminSession['cookie'], 0);
+    $integrityPage = fetchUrl($integrityUrl . '?action=check', $adminSession['cookie'], 0);
     if (httpIntegrationStatusCode($integrityPage) !== 200) {
         $integritySnapshotIssues[] = 'kontrola integrity nevykreslila administrační formulář';
     }
@@ -6575,13 +6584,15 @@ try {
     }
 
     $integrityCsrf = extractHiddenInputValue($integrityPage['body'], 'csrf_token');
-    if ($integrityCsrf === '') {
+    $integrityReview = extractHiddenInputValue($integrityPage['body'], 'integrity_review');
+    if ($integrityCsrf === '' || $integrityReview === '') {
         $integritySnapshotIssues[] = 'integrity baseline formulář nevykreslil csrf_token';
     } else {
         $integrityMissingConfirmResponse = postUrl(
             $integrityUrl,
             [
                 'csrf_token' => $integrityCsrf,
+                'integrity_review' => $integrityReview,
                 'action' => 'generate',
             ],
             $adminSession['cookie'],

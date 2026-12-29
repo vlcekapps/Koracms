@@ -349,6 +349,16 @@ Podle [scénářů přesměrování](modules/redirects.md) projít hledání, dr
 2. S NVDA a Firefoxem projděte záhlaví, výběr stránky, názvy akcí a přechod 25. snímku dolů na další stránku. Zkontrolujte cíl a čtecí kurzor. S filtrem má být vysvětleno, jak se k řazení vrátit.
 3. Vraťte starou kartu po souběžné úpravě. Zkuste i chybu pořadí a společné nahrání platného a chybného obrázku. Ověřte srozumitelnost zprávy, vazbu chyby na pole a možnost opravit jen chybný soubor. Opakujte při 200 % a 400 % a šířce 320 CSS px. [Rozsah a důkazy](modules/gallery.md).
 
+### Šablony, integrita a changelog (RC2-444 až RC2-448)
+
+Na testovací kopii s vypnutou produkční poštou, pouze klávesnicí, pak s NVDA a Firefoxem. Zopakovat při 200 a 400 % a šířce 320 CSS px. Zapsat prostředí, výsledek, případný rozdíl a navazující opravu.
+
+1. Přes katalog zjistit aktivní šablonu. Při vypnutém modulu nesmí zůstat popisek bez pole. Zadat neplatný akcent, přejít z chyby na zachovaný text, opravit jej bez myši i bez JavaScriptu a spustit náhled.
+2. V soukromém okně zkontrolovat nezměněný web. Ve druhé kartě vytvořit jiný náhled. Staré tlačítko jej nesmí ukončit. Uložit vzhled a vyzkoušet starší formulář i nepotvrzenou obnovu.
+3. Vybrat neplatný balíček a poté validní ZIP se složkami. Ověřit název pole, čtení chyby i úspěchu a nepřevzetí dřívějšího potvrzení exportu.
+4. V integritě projít rozdíly a zkusit uložit snímek bez potvrzení. Po kontrolované změně testovacího souboru zkusit původní potvrzení. Ověřit srozumitelnou výzvu k nové kontrole.
+5. Na /changelog přeskočit přehled, rozbalit starší verze, dojít na 3.3.1 a vrátit se na přehled. Zkontrolovat přesun zaměření, čtení nadpisů a dlouhé řádky bez vodorovného posunu celé stránky.
+
 ### Nastavení a protokol akcí (RC2-438 až RC2-443)
 
 1. Na testovací kopii s NVDA a Firefoxem projít bez myši odkazy na sekce nastavení a na Widgety. Vybrat profil, zaškrtnout jeho použití, zadat 101 novinek na stránku a odeslat. Ze souhrnu přejít k poli. Ověřit název, jednu nápovědu, konkrétní chybu a zrušené potvrzení. Totéž ověřit po obnově konceptu.

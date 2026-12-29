@@ -59,7 +59,12 @@ function settingsFormKeys(bool $modulesOnly): array
 // Sign only the fields this form or its presets may overwrite, not unrelated cron timestamps.
 function settingsFormRevision(bool $modulesOnly, ?PDO $lock = null): string
 {
-    $keys = settingsFormKeys($modulesOnly);
+    return settingsRevisionForKeys(settingsFormKeys($modulesOnly), $modulesOnly ? 'modules' : 'site', $lock);
+}
+
+/** @param list<string> $keys */
+function settingsRevisionForKeys(array $keys, string $context, ?PDO $lock = null): string
+{
     if ($lock !== null) {
         $stmt = $lock->prepare('SELECT `key`, value FROM cms_settings WHERE `key` IN ('
             . implode(',', array_fill(0, count($keys), '?')) . ') ORDER BY `key` FOR UPDATE');
@@ -70,7 +75,7 @@ function settingsFormRevision(bool $modulesOnly, ?PDO $lock = null): string
     }
     ksort($values);
     $_SESSION['settings_revision_key'] ??= bin2hex(random_bytes(32));
-    return hash_hmac('sha256', serialize([$modulesOnly, $keys, $values]), $_SESSION['settings_revision_key']);
+    return hash_hmac('sha256', serialize([$context, $keys, $values]), $_SESSION['settings_revision_key']);
 }
 
 function settingsRevisionError(): string

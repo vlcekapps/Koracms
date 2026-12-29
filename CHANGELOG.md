@@ -18,6 +18,11 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- **Vzhled a šablony:** stará karta nepřepíše novější nastavení ani neukončí jiný náhled. Barvy lze zadat textem a při chybě opravit bez ztráty ostatních voleb. Obnovení výchozího vzhledu vyžaduje samostatné potvrzení.
+- **Balíčky šablon:** import přijímá běžné ZIPy se složkami, kontroluje velikost před rozbalením a odmítá poškozené či duplicitní položky. Export kontroluje úplnost zápisu.
+- **Integrita souborů:** kontrola odlišuje chybějící, nečitelný a poškozený snímek. Nový stav lze uložit až po kontrole a potvrzení aktuálního výsledku.
+- **Veřejný changelog:** přehled verzí, odkazy přímo na nadpisy a návrat na přehled fungují bez JavaScriptu. Verze 3.3.1 už není součástí předchozí odrážky.
+
 - **Nastavení webu a modulů:** starší formulář nepřepíše mezitím uložené změny. Chybná čísla mají nápovědu a odkazy k opravě. Po chybě nebo obnově konceptu se znovu vyžaduje souhlas s použitím profilu. Vypnutý Chat ani Blog neztrácejí skryté předvolby při běžném uložení.
 - **Logo a ikona:** výměna souborů nepřepisuje dosavadní obrázky, takže neúspěšné uložení neodstraní původní logo. Z nastavení webu vede odkaz přímo na správu widgetů.
 - **Audit log:** neplatné filtry nerozšíří výpis ani CSV. Výpis má přístupné stránkování a chyby u polí. Jména a podrobnosti vyžadují právo spravovat uživatele, export navíc právo exportovat data.

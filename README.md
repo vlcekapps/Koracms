@@ -470,8 +470,11 @@ V administraci lze:
 - měnit variantu hlavičky
 - importovat a po potvrzení kontroly exportovat portable ZIP balíčky šablon
 
-Import ZIP balíčku šablony používá sdílenou upload validaci ještě před tím, než CMS balíček rozbalí a zkontroluje manifest, povolené statické soubory a limity velikosti.
-Export ZIP balíčku šablony před stažením ukazuje review vybrané šablony, upozorní na přenos vizuální konfigurace a statických assetů a vyžaduje potvrzení oprávnění ke stažení.
+Živý náhled je soukromý pro aktuální relaci superadministrátora. Uložení vzhledu aktivní šablony se naopak projeví ihned. Starší karta nesmí přepsat mezitím uloženou konfiguraci ani ukončit novější náhled. Návrat k výchozím hodnotám vyžaduje potvrzení.
+
+Import vyžaduje jeden kořen šablony s `theme.json` a `assets/public.css`. ZIP do 6 MiB smí obsahovat nejvýše 48 souborů (po 2 MiB, celkem 5 MiB po rozbalení) a 48 záznamů složek. Platí také případné nižší limity hostingu. Export přenáší uložené nastavení a statické soubory, nikoli rozepsaný náhled. Vyžaduje kontrolu výběru a potvrzení před stažením.
+
+Veřejná stránka `/changelog` má přehled verzí a přímé odkazy na jednotlivé verze. Celý text je dostupný i bez JavaScriptu.
 
 Default šablona má vlastní theme view audit v `composer ci:basic`. Ten hlídá, aby PHP view soubory zůstaly čistou prezentační vrstvou bez přímé práce s request inputem, session/server stavem, databází, souborovými zápisy, runtime časem, inline styly, inline event handlery nebo skripty bez CSP nonce. Zároveň kontroluje statická duplicitní `id`, statické vazby `aria-labelledby` / `aria-describedby` / `aria-controls`, statické `label for`, formulářová pole bez labelu nebo ARIA názvu, pojmenování veřejných sekcí, landmarků, všech veřejných `<article>` prvků a `<figure>` bloků přes skutečný cílový prvek, přítomnost `figcaption`, `alt` u obrázků, `title` u iframe, explicitní `type` u tlačítek a `rel="noopener noreferrer"` i přístupný název oznamující nové okno u odkazů s `target="_blank"`, aby se do šablon nevrátily nefunkční popisky pro čtečky obrazovky, nechtěná implicitní formulářová tlačítka nebo rizikové odkazy. Společné hodnoty jako přihlášený administrátor, aktuální datum a aktuální URL šablona dostává přes view data z `renderPublicPage()`. Součástí CI je i self-test auditu nad dočasnými fixtures, takže se ověřuje i to, že guardrail opravdu umí selhat na zakázaných vzorech.
 
@@ -894,7 +897,7 @@ V administraci: **Import / Export** lze obsah exportovat i znovu importovat jako
 
 V administraci: **Integrita souborů**. Porovná SHA-256 otisky PHP souborů a ochranných `.htaccess` s uloženým snímkem v privátním úložišti `../kora_storage/integrity/snapshot.json`. Kontrola zahrnuje také veřejné PHP šablony v `themes/` a případné PHP či `.htaccess` soubory v `uploads/`, aby nevznikal slepý bod pro změnu renderu nebo nahraný webshell.
 
-Vytvoření nebo obnova důvěryhodné baseline vyžaduje kontrolu aktuálního nasazení a výslovné serverově ověřené potvrzení. Selhání zápisu se zobrazí jako chyba a původní snapshot zůstane zachovaný; starý `.integrity_snapshot.json` ve webrootu se už nenačítá a po úspěšném bezpečném nahrazení se odstraní.
+Nejdřív spusťte kontrolu souborů. Snímek smí uložit administrátor po výslovném potvrzení téhož výsledku. Změna souborů nebo původního snímku vyžaduje novou kontrolu. Nečitelný snímek se nepřepíše. Při selhání zápisu se zachová původní snímek; starý `.integrity_snapshot.json` ve webrootu se už nenačítá a po úspěšném nahrazení se odstraní.
 
 ### Režim údržby
 

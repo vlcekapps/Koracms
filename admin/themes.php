@@ -1,6 +1,9 @@
 <?php
 require_once __DIR__ . '/layout.php';
+require_once __DIR__ . '/settings_shared.php';
 requireSuperAdmin();
+requireHttpMethods(['GET', 'HEAD', 'POST']);
+sendAdminNoStoreHeaders();
 
 /**
  * @return array{
@@ -36,7 +39,55 @@ function themeAdminCatalogState(): array
     ];
 }
 
+function themeAdminPost(string $name): string
+{
+    return is_string($_POST[$name] ?? null) ? trim($_POST[$name]) : '';
+}
+
+function themeAdminRevision(string $themeKey, ?PDO $lock = null): string
+{
+    $keys = array_merge(['active_theme', 'site_profile', themeSettingStorageKey($themeKey)], array_keys(moduleDefaultSettings()));
+    $context = serialize(['theme', $themeKey, themeSettingDefinitions($themeKey), themePreviewData()]);
+    return settingsRevisionForKeys($keys, $context, $lock);
+}
+
+function themeAdminHasDraft(): bool
+{
+    $preview = themePreviewData();
+    return $preview !== [] && $preview['settings'] !== themePersistedSettingsValues($preview['theme']);
+}
+
+function themeAdminReturn(string $message, bool $error = false): void
+{
+    $_SESSION['theme_admin_flash'] = [$message, $error];
+    header('Location: ' . BASE_URL . '/admin/themes.php', true, 303);
+    exit;
+}
+
+// Check the revision again under the same row locks used by site settings.
+function themeAdminCommit(string $themeKey, callable $write): void
+{
+    $pdo = db_connect();
+    try {
+        $pdo->beginTransaction();
+        if (!hash_equals(themeAdminRevision($themeKey, $pdo), themeAdminPost('theme_revision'))) {
+            $pdo->rollBack();
+            themeAdminReturn(settingsRevisionError(), true);
+        }
+        $write();
+        $pdo->commit();
+    } catch (Throwable $exception) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        clearSettingsCache();
+        koraLog('error', 'theme_save_failed', ['code' => $exception->getCode()]);
+        themeAdminReturn('Vzhled se nepodařilo uložit. Zkontrolujte aktuální nastavení a zkuste to znovu.', true);
+    }
+}
+
 $successMessage = '';
+$submittedSettings = [];
 $errors = [];
 $themeFieldErrors = [];
 $themeFieldErrorMessages = [];
@@ -54,42 +105,46 @@ $lastExportThemeKey = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verifyCsrf();
 
-    $formAction = trim((string)($_POST['form_action'] ?? ''));
-    $previewRedirect = internalRedirectTarget((string)($_POST['preview_redirect'] ?? ''), $previewRedirectDefault);
+    $formAction = themeAdminPost('form_action');
+    $previewRedirect = internalRedirectTarget(themeAdminPost('preview_redirect'), $previewRedirectDefault);
     $previewData = themePreviewData();
     $previewThemeKey = (string)($previewData['theme'] ?? '');
     $previewIsActive = $previewThemeKey !== '';
+    $currentThemeKey = $previewIsActive ? $previewThemeKey : $effectiveTheme;
+    $editingActions = ['save_theme_settings', 'reset_theme_settings', 'preview_theme_settings'];
+    if (in_array($formAction, [...$editingActions, 'activate_theme', 'preview_theme', 'clear_preview'], true)
+        && !hash_equals(themeAdminRevision($currentThemeKey), themeAdminPost('theme_revision'))) {
+        themeAdminReturn(settingsRevisionError(), true);
+    }
 
     if ($formAction === 'activate_theme' || $formAction === 'preview_theme') {
-        $selectedTheme = trim((string)($_POST['active_theme'] ?? ''));
+        $selectedTheme = themeAdminPost('active_theme');
         if (!in_array($selectedTheme, $availableThemeKeys, true)) {
             $errors[] = 'Vybranou šablonu nejde použít. U výběru aktivní šablony je konkrétní nápověda.';
             $themeFieldErrors[] = 'active_theme';
             $themeFieldErrorMessages['active_theme'] = 'Vyberte některou z dostupných šablon v katalogu.';
+        } elseif (themeAdminHasDraft() && ($formAction === 'activate_theme' || $selectedTheme !== $previewThemeKey)) {
+            $errors[] = 'V náhledu máte neuložené změny. Nejdříve je uložte, nebo ukončete náhled bez uložení.';
+            $themeFieldErrors[] = 'active_theme';
+            $themeFieldErrorMessages['active_theme'] = 'Změny vzhledu uložíte pod katalogem šablon.';
         }
 
         if ($errors === []) {
             if ($formAction === 'activate_theme') {
-                $profileDetached = false;
-                saveSetting('active_theme', $selectedTheme);
+                $profileDetached = siteProfileShouldDetachForTheme(currentSiteProfileKey(), $selectedTheme);
+                themeAdminCommit($currentThemeKey, static function () use ($selectedTheme, $profileDetached): void {
+                    saveSetting('active_theme', $selectedTheme);
+                    if ($profileDetached) {
+                        saveSetting('site_profile', 'custom');
+                    }
+                    logAction('theme_activate', 'theme=' . $selectedTheme);
+                });
                 clearThemePreview();
-                $currentProfile = currentSiteProfileKey();
-                if (siteProfileShouldDetachForTheme($currentProfile, $selectedTheme)) {
-                    saveSetting('site_profile', 'custom');
-                    $profileDetached = true;
-                }
-                [
-                    'availableThemeKeys' => $availableThemeKeys,
-                    'themeManifests' => $themeManifests,
-                    'configuredTheme' => $configuredTheme,
-                    'effectiveTheme' => $effectiveTheme,
-                    'usingFallback' => $usingFallback,
-                ] = themeAdminCatalogState();
-                logAction('theme_activate', 'theme=' . $selectedTheme);
                 $successMessage = 'Aktivní šablona byla uložena.';
                 if ($profileDetached) {
                     $successMessage .= ' Profil webu byl přepnut na Vlastní profil, aby se ruční volba šablony nepřepisovala doporučeným presetem.';
                 }
+                themeAdminReturn($successMessage);
             } else {
                 setThemePreview($selectedTheme, themeSettingsValues($selectedTheme));
                 logAction('theme_preview_start', 'theme=' . $selectedTheme . ';source=theme');
@@ -97,48 +152,75 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 exit;
             }
         }
-    } elseif (in_array($formAction, ['save_theme_settings', 'reset_theme_settings', 'preview_theme_settings'], true)) {
-        $postedThemeKey = trim((string)($_POST['theme_key'] ?? ''));
-        if (!in_array($postedThemeKey, $availableThemeKeys, true)) {
+    } elseif (in_array($formAction, $editingActions, true)) {
+        $postedThemeKey = themeAdminPost('theme_key');
+        if ($postedThemeKey !== $currentThemeKey || !in_array($postedThemeKey, $availableThemeKeys, true)) {
             $errors[] = 'Vzhled vybrané šablony nejde uložit, protože šablona už není dostupná. Obnovte stránku a vyberte dostupnou šablonu.';
             $themeFieldErrors[] = 'theme_key';
             $themeFieldErrorMessages['theme_key'] = 'Obnovte stránku a upravte některou z dostupných šablon.';
-        } else {
-            if ($formAction === 'reset_theme_settings') {
-                resetThemeSettings($postedThemeKey);
-                if ($previewIsActive && $previewThemeKey === $postedThemeKey) {
+        } elseif ($formAction === 'reset_theme_settings') {
+            if (($_POST['confirm_theme_reset'] ?? null) !== '1') {
+                $errors[] = 'Potvrďte, že chcete nahradit uložený vzhled výchozími hodnotami.';
+                $themeFieldErrors[] = 'confirm_theme_reset';
+                $themeFieldErrorMessages['confirm_theme_reset'] = 'Bez vašeho potvrzení se vzhled nezmění.';
+            } else {
+                themeAdminCommit($postedThemeKey, static function () use ($postedThemeKey): void {
+                    resetThemeSettings($postedThemeKey);
+                    logAction('theme_settings_reset', 'theme=' . $postedThemeKey);
+                });
+                if ($previewIsActive) {
                     setThemePreview($postedThemeKey, themeDefaultSettings($postedThemeKey));
                 }
-                logAction('theme_settings_reset', 'theme=' . $postedThemeKey);
-                $successMessage = 'Vzhled vybrané šablony byl vrácen na výchozí hodnoty.';
-            } else {
-                $validation = themeSettingsValidation(
-                    is_array($_POST['theme_settings'] ?? null) ? $_POST['theme_settings'] : [],
-                    $postedThemeKey
-                );
-
-                if (!empty($validation['errors'])) {
-                    $definitions = themeSettingDefinitions($postedThemeKey);
-                    foreach ($validation['errors'] as $settingKey => $errorMessage) {
-                        $label = $definitions[$settingKey]['label'] ?? $settingKey;
-                        $themeSettingField = 'theme_setting_' . $settingKey;
-                        $errors[] = $label . ' nejde uložit. U příslušného nastavení vzhledu je konkrétní nápověda.';
-                        $themeFieldErrors[] = $themeSettingField;
-                        $themeFieldErrorMessages[$themeSettingField] = (string)$errorMessage . ' Upravte hodnotu podle nápovědy u pole nebo obnovte výchozí vzhled.';
-                    }
-                } elseif ($formAction === 'save_theme_settings') {
-                    saveThemeSettings($validation['values'], $postedThemeKey);
-                    if ($previewIsActive && $previewThemeKey === $postedThemeKey) {
-                        setThemePreview($postedThemeKey, $validation['values']);
-                    }
-                    logAction('theme_settings_save', 'theme=' . $postedThemeKey);
-                    $successMessage = 'Vzhled vybrané šablony byl uložen.';
-                } else {
-                    setThemePreview($postedThemeKey, $validation['values']);
-                    logAction('theme_preview_start', 'theme=' . $postedThemeKey . ';source=settings');
-                    header('Location: ' . $previewRedirect);
-                    exit;
+                themeAdminReturn('Vzhled vybrané šablony byl vrácen na výchozí hodnoty.');
+            }
+        } else {
+            $submittedSettings = is_array($_POST['theme_settings'] ?? null) ? $_POST['theme_settings'] : [];
+            $definitions = themeSettingDefinitions($postedThemeKey);
+            $previous = themeSettingsValues($postedThemeKey);
+            foreach ($definitions as $key => $definition) {
+                if (!themeSettingIsAvailable($definition)) {
+                    continue;
                 }
+                if ($definition['type'] === 'select') {
+                    $available = themeAvailableSelectOptions($definition);
+                    if ($available === []) {
+                        continue;
+                    }
+                    if (($submittedSettings[$key] ?? null) === '' && !isset($available[$previous[$key]])) {
+                        // The stored option requires a disabled module. Leave it untouched.
+                        unset($submittedSettings[$key]);
+                        continue;
+                    }
+                }
+                if (!array_key_exists($key, $submittedSettings)) {
+                    themeAdminReturn(settingsRevisionError(), true);
+                }
+            }
+
+            $validation = themeSettingsValidation($submittedSettings, $postedThemeKey);
+
+            if (!empty($validation['errors'])) {
+                foreach ($validation['errors'] as $settingKey => $errorMessage) {
+                    $label = $definitions[$settingKey]['label'] ?? $settingKey;
+                    $themeSettingField = 'theme_setting_' . $settingKey;
+                    $errors[] = $label . ' nejde uložit. U příslušného nastavení vzhledu je konkrétní nápověda.';
+                    $themeFieldErrors[] = $themeSettingField;
+                    $themeFieldErrorMessages[$themeSettingField] = $errorMessage . ' Upravte hodnotu podle nápovědy u pole nebo obnovte výchozí vzhled.';
+                }
+            } elseif ($formAction === 'save_theme_settings') {
+                themeAdminCommit($postedThemeKey, static function () use ($validation, $postedThemeKey): void {
+                    saveThemeSettings($validation['values'], $postedThemeKey);
+                    logAction('theme_settings_save', 'theme=' . $postedThemeKey);
+                });
+                if ($previewIsActive) {
+                    setThemePreview($postedThemeKey, $validation['values']);
+                }
+                themeAdminReturn('Vzhled vybrané šablony byl uložen.');
+            } else {
+                setThemePreview($postedThemeKey, $validation['values']);
+                logAction('theme_preview_start', 'theme=' . $postedThemeKey . ';source=settings');
+                header('Location: ' . $previewRedirect);
+                exit;
             }
         }
     } elseif ($formAction === 'import_theme_package') {
@@ -149,22 +231,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $themeFieldErrorMessages['theme_package'] = implode(' ', array_map('strval', (array)$importResult['errors']))
                 . ' Vyberte portable ZIP balíček s jedním kořenovým adresářem, manifestem theme.json a assets/public.css.';
         } else {
-            [
-                'availableThemeKeys' => $availableThemeKeys,
-                'themeManifests' => $themeManifests,
-                'configuredTheme' => $configuredTheme,
-                'effectiveTheme' => $effectiveTheme,
-                'usingFallback' => $usingFallback,
-            ] = themeAdminCatalogState();
             $importThemeKey = (string)($importResult['theme_key'] ?? '');
             logAction('theme_import', 'theme=' . $importThemeKey);
-            $successMessage = 'ZIP balíček byl bezpečně importován jako šablona `' . $importThemeKey . '`.';
+            themeAdminReturn('ZIP balíček byl bezpečně importován jako šablona ' . $importThemeKey . '.');
         }
     } elseif ($formAction === 'export_theme_package') {
-        $exportThemeKey = trim((string)($_POST['export_theme'] ?? ''));
+        $exportThemeKey = themeAdminPost('export_theme');
         $lastExportThemeKey = $exportThemeKey;
         $confirmThemeExport = isset($_POST['confirm_theme_export'])
-            && (string)$_POST['confirm_theme_export'] === '1';
+            && $_POST['confirm_theme_export'] === '1';
         if (!in_array($exportThemeKey, $availableThemeKeys, true)) {
             $errors[] = 'Vybranou šablonu nejde exportovat. U pole Šablona k exportu je konkrétní nápověda.';
             $themeFieldErrors[] = 'export_theme';
@@ -197,9 +272,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($formAction === 'clear_preview') {
         clearThemePreview();
         logAction('theme_preview_stop');
-        $successMessage = 'Živý náhled byl ukončen.';
+        themeAdminReturn('Živý náhled byl ukončen.');
     } else {
         $errors[] = 'Akce formuláře není platná. Vraťte se na stránku šablon a použijte jedno z dostupných tlačítek.';
+    }
+} elseif (isset($_SESSION['theme_admin_flash'])) {
+    [$message, $isError] = $_SESSION['theme_admin_flash'];
+    unset($_SESSION['theme_admin_flash']);
+    if ($isError) {
+        $errors[] = $message;
+    } else {
+        $successMessage = $message;
     }
 }
 
@@ -220,6 +303,12 @@ $themeSettingDefinitions = themeSettingDefinitions($editableTheme);
 $themeSettingValues = $previewIsActive && !empty($previewData['settings'])
     ? $previewData['settings']
     : themeSettingsValues($editableTheme);
+$themeRevision = themeAdminRevision($editableTheme);
+$previewHasDraft = themeAdminHasDraft();
+if (!empty($_SESSION['cms_theme_preview_expired'])) {
+    $errors[] = 'Původní náhled skončil, protože se šablona změnila nebo už není dostupná. Zkontrolujte aktuální vzhled.';
+    unset($_SESSION['cms_theme_preview_expired']);
+}
 $exportThemeDefault = $availableThemeKeys[0] ?? defaultThemeName();
 if (in_array($selectedTheme, $availableThemeKeys, true)) {
     $exportThemeDefault = $selectedTheme;
@@ -240,7 +329,7 @@ $themePackageHasError = adminFieldHasError('theme_package', $themeFieldErrors);
 $themeExportHasError = adminFieldHasError('export_theme', $themeFieldErrors)
     || adminFieldHasError('confirm_theme_export', $themeFieldErrors);
 
-adminHeader('Vzhled a šablony');
+adminHeader($errors === [] ? 'Vzhled a šablony' : 'Chyba: Vzhled a šablony');
 ?>
 
 <?php if ($successMessage !== ''): ?>
@@ -249,8 +338,18 @@ adminHeader('Vzhled a šablony');
 
 <?php if (!empty($errors)): ?>
   <ul class="error" role="alert" id="themes-form-errors" aria-atomic="true">
-    <?php foreach ($errors as $errorMessage): ?>
-      <li><?= h($errorMessage) ?></li>
+    <?php foreach ($errors as $index => $errorMessage): ?>
+      <?php
+        $field = $themeFieldErrors[$index] ?? '';
+        $targetId = match ($field) {
+            'active_theme' => 'theme-' . $selectedTheme,
+            'theme_key' => 'theme-appearance-heading',
+            'theme_package' => 'theme-package',
+            'export_theme' => 'export-theme',
+            default => str_starts_with($field, 'theme_setting_') ? 'theme-setting-' . substr($field, 14) : $field,
+        };
+        ?>
+      <li><?php if ($targetId !== ''): ?><a href="#<?= h($targetId) ?>"><?= h($errorMessage) ?></a><?php else: ?><?= h($errorMessage) ?><?php endif; ?></li>
     <?php endforeach; ?>
   </ul>
 <?php endif; ?>
@@ -266,7 +365,10 @@ adminHeader('Vzhled a šablony');
 <?php if ($previewIsActive): ?>
   <p class="success" role="status">
     Živý náhled je aktivní pro šablonu <code><?= h($previewThemeKey) ?></code>.
-    Produkční web stále používá <code><?= h($effectiveTheme) ?></code>, dokud změnu výslovně neaktivujete.
+    Návštěvníci vidí šablonu <code><?= h($effectiveTheme) ?></code>.
+    <?php if ($previewHasDraft): ?>
+      Neuložený vzhled vidíte jen vy. Před změnou šablony <a href="#theme-appearance-heading">uložte vzhled</a>, nebo ukončete náhled bez uložení.
+    <?php endif; ?>
   </p>
 <?php endif; ?>
 
@@ -278,6 +380,7 @@ adminHeader('Vzhled a šablony');
 
 <form method="post" novalidate<?= $activeThemeHasError ? ' aria-describedby="themes-form-errors"' : '' ?>>
   <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
+  <input type="hidden" name="theme_revision" value="<?= h($themeRevision) ?>">
   <input type="hidden" name="preview_redirect" value="<?= h($previewRedirectDefault) ?>">
 
   <fieldset aria-describedby="theme-selection-help<?= $activeThemeHasError ? ' active-theme-error' : '' ?>">
@@ -311,7 +414,7 @@ adminHeader('Vzhled a šablony');
               name="active_theme"
               value="<?= h($themeKey) ?>"
               <?= $selectedTheme === $themeKey ? 'checked' : '' ?>
-              <?= adminFieldAttributes('active_theme', $themeFieldErrors, [], [$metaId], 'active-theme-error') ?>>
+              <?= adminFieldAttributes('active_theme', $themeFieldErrors, [], [$metaId, $themeId . '-status'], 'active-theme-error') ?>>
             <label for="<?= h($themeId) ?>" class="theme-card__title">
               <?= h($manifest['name']) ?>
             </label>
@@ -350,7 +453,7 @@ adminHeader('Vzhled a šablony');
             <p class="theme-card__description"><?= h($manifest['description']) ?></p>
           <?php endif; ?>
 
-          <p class="theme-card__status">
+          <p class="theme-card__status" id="<?= h($themeId) ?>-status">
             <?php if ($isEffectiveTheme): ?>
               <strong>Právě se používá na veřejném webu.</strong>
             <?php endif; ?>
@@ -389,14 +492,14 @@ adminHeader('Vzhled a šablony');
   </div>
 </form>
 
-<section class="admin-section-block">
-  <h2 class="admin-section-block__heading">Vzhled vybrané šablony</h2>
+<section class="admin-section-block" aria-labelledby="theme-appearance-heading">
+  <h2 class="admin-section-block__heading" id="theme-appearance-heading" tabindex="-1">Vzhled vybrané šablony</h2>
   <p>
     Nastavení níže upravují šablonu <strong><?= h($editableManifest['name']) ?></strong>.
-    <?php if ($previewIsActive): ?>
-      Formulář právě pracuje s šablonou v živém náhledu, nikoli nutně s aktivní produkční šablonou.
+    <?php if ($editableTheme === $effectiveTheme): ?>
+      Uložení vzhledu se okamžitě projeví na veřejném webu. Pro soukromé vyzkoušení použijte náhled.
     <?php else: ?>
-      Pokud mezi šablonami přepínáte, každá si drží vlastní uložené hodnoty.
+      Uložení vzhledu nezmění aktivní šablonu. Pro zveřejnění potom vyberte tuto šablonu v katalogu a použijte Uložit šablonu.
     <?php endif; ?>
   </p>
 
@@ -406,28 +509,37 @@ adminHeader('Vzhled a šablony');
     <form method="post" novalidate<?= $themeSettingsHasError ? ' aria-describedby="themes-form-errors"' : '' ?>>
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <input type="hidden" name="theme_key" value="<?= h($editableTheme) ?>">
+      <input type="hidden" name="theme_revision" value="<?= h($themeRevision) ?>">
       <input type="hidden" name="preview_redirect" value="<?= h($previewRedirectDefault) ?>">
 
       <fieldset aria-describedby="theme-settings-help">
-        <legend>Bezpečné theme settings</legend>
+        <legend>Barvy, písmo a rozložení</legend>
         <p id="theme-settings-help">
-          Můžete upravit nejen barvy a typografii, ale i variantu hlavičky a úvodní stránky.
-          Barevná pole zároveň hlídají minimální kontrast pro kritické prvky s bílým textem.
-          Pokud barva nevyhoví, systém ji neuloží.
+          Barvy můžete zapsat přímo. U barev pozadí s bílým textem se kontroluje minimální kontrast.
         </p>
 
         <?php foreach ($themeSettingDefinitions as $settingKey => $definition): ?>
           <?php
-              $fieldId = 'theme-setting-' . preg_replace('/[^a-z0-9_-]+/i', '-', $settingKey);
+            $fieldId = 'theme-setting-' . preg_replace('/[^a-z0-9_-]+/i', '-', $settingKey);
             $helpId = $fieldId . '-help';
             $errorFieldName = 'theme_setting_' . $settingKey;
             $errorId = $fieldId . '-error';
             $value = $themeSettingValues[$settingKey] ?? (string)$definition['default'];
             $settingAvailable = themeSettingIsAvailable($definition);
+            $availableOptions = $definition['type'] === 'select' ? themeAvailableSelectOptions($definition) : [];
+            $hasField = $settingAvailable && ($definition['type'] === 'color' || $availableOptions !== []);
+            $submittedValue = $submittedSettings[$settingKey] ?? null;
+            if (is_string($submittedValue) && ($definition['type'] === 'color' || isset($availableOptions[$submittedValue]))) {
+                $value = $submittedValue;
+            }
             $requiredModulesText = themeRequiredModulesDescription((array)($definition['requires_modules'] ?? []));
             ?>
           <div class="theme-setting-row">
-            <label for="<?= h($fieldId) ?>"><?= h($definition['label']) ?></label>
+            <?php if ($hasField): ?>
+              <label for="<?= h($fieldId) ?>"><?= h($definition['label']) ?></label>
+            <?php else: ?>
+              <strong><?= h($definition['label']) ?></strong>
+            <?php endif; ?>
 
             <?php if (!$settingAvailable): ?>
               <p id="<?= h($helpId) ?>" class="field-help theme-card__hint">
@@ -438,20 +550,26 @@ adminHeader('Vzhled a šablony');
             <?php elseif ($definition['type'] === 'color'): ?>
               <div class="theme-setting-color-row">
                 <input
-                  type="color"
+                  type="text"
+                  spellcheck="false"
+                  autocapitalize="off"
                   id="<?= h($fieldId) ?>"
                   name="theme_settings[<?= h($settingKey) ?>]"
                   value="<?= h($value) ?>"
                   <?= adminFieldAttributes($errorFieldName, $themeFieldErrors, [], [$helpId], $errorId) ?>>
-                <code><?= h($value) ?></code>
+                <span hidden>
+                  <label for="<?= h($fieldId) ?>-picker">Vybrat barvu: <?= h($definition['label']) ?></label>
+                  <input type="color" id="<?= h($fieldId) ?>-picker" data-theme-picker="<?= h($fieldId) ?>"
+                    value="<?= h(themeNormalizeHexColor((string)$value) ?? (string)$definition['default']) ?>">
+                </span>
               </div>
               <small id="<?= h($helpId) ?>">
                 <?= h($definition['description']) ?>
+                Zadejte například <code>#123456</code> nebo <code>#123</code>.
                 Výchozí hodnota: <code><?= h((string)$definition['default']) ?></code>.
               </small>
             <?php else: ?>
               <?php
-                  $availableOptions = themeAvailableSelectOptions($definition);
                 $displayValue = themeAvailableSelectValue($definition, (string)$value);
                 $selectedOption = $definition['options'][$displayValue] ?? $definition['options'][$definition['default']];
                 $hiddenOptionLabels = [];
@@ -478,8 +596,11 @@ adminHeader('Vzhled a šablony');
                 id="<?= h($fieldId) ?>"
                 name="theme_settings[<?= h($settingKey) ?>]"
                 <?= adminFieldAttributes($errorFieldName, $themeFieldErrors, [], [$helpId], $errorId) ?>>
+                <?php if (!isset($availableOptions[$value])): ?>
+                  <option value="" selected>Ponechat uloženou volbu (modul je vypnutý)</option>
+                <?php endif; ?>
                 <?php foreach ($availableOptions as $optionKey => $option): ?>
-                  <option value="<?= h($optionKey) ?>" <?= $displayValue === $optionKey ? 'selected' : '' ?>>
+                  <option value="<?= h($optionKey) ?>" <?= $value === $optionKey ? 'selected' : '' ?>>
                     <?= h($option['label']) ?>
                   </option>
                 <?php endforeach; ?>
@@ -505,8 +626,27 @@ adminHeader('Vzhled a šablony');
       <div class="button-row admin-action-row">
         <button type="submit" name="form_action" value="save_theme_settings" class="btn">Uložit vzhled</button>
         <button type="submit" name="form_action" value="preview_theme_settings" class="btn">Náhled se zadaným vzhledem</button>
-        <button type="submit" name="form_action" value="reset_theme_settings" class="btn">Obnovit výchozí vzhled</button>
       </div>
+    </form>
+
+    <form method="post" novalidate>
+      <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
+      <input type="hidden" name="theme_key" value="<?= h($editableTheme) ?>">
+      <input type="hidden" name="theme_revision" value="<?= h($themeRevision) ?>">
+      <fieldset>
+        <legend>Obnovení výchozího vzhledu</legend>
+        <p id="theme-reset-help">
+          Nahradí uložený vzhled šablony <?= h($editableManifest['name']) ?> i změny v náhledu, včetně voleb vypnutých modulů.
+          U aktivní šablony se změna ihned projeví na webu.
+        </p>
+        <label for="confirm_theme_reset" class="admin-checkbox-label">
+          <input type="checkbox" id="confirm_theme_reset" name="confirm_theme_reset" value="1" autocomplete="off" required
+            <?= adminFieldAttributes('confirm_theme_reset', $themeFieldErrors, [], ['theme-reset-help']) ?>>
+          Potvrzuji nahrazení uloženého vzhledu výchozími hodnotami.
+        </label>
+        <?php adminRenderFieldError('confirm_theme_reset', $themeFieldErrors, [], $themeFieldErrorMessages['confirm_theme_reset'] ?? ''); ?>
+        <button type="submit" name="form_action" value="reset_theme_settings" class="btn">Obnovit výchozí vzhled</button>
+      </fieldset>
     </form>
   <?php endif; ?>
 </section>
@@ -535,6 +675,7 @@ adminHeader('Vzhled a šablony');
         <small id="theme-package-help">
           Balíček musí obsahovat jediný kořenový adresář šablony, platný <code>theme.json</code>
           a soubor <code>assets/public.css</code>. Externí URL v CSS a PHP soubory nejsou povolené.
+          ZIP smí mít nejvýše 6 MiB, po rozbalení celkem 5 MiB. Nejvýše 48 souborů po 2 MiB a 48 složek.
         </small>
         <?php adminRenderFieldError('theme_package', $themeFieldErrors, [], $themeFieldErrorMessages['theme_package'] ?? ''); ?>
       </fieldset>
@@ -588,4 +729,20 @@ adminHeader('Vzhled a šablony');
   </div>
 </section>
 
+<script nonce="<?= cspNonce() ?>">
+document.querySelectorAll('[data-theme-picker]').forEach(function (picker) {
+  const field = document.getElementById(picker.dataset.themePicker);
+  if (!field || picker.type !== 'color') return;
+  picker.parentElement.hidden = false;
+  picker.addEventListener('input', function () {
+    field.value = picker.value;
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  field.addEventListener('input', function () {
+    const hex = field.value.trim();
+    if (/^#[0-9a-f]{3}$/i.test(hex)) picker.value = hex.replace(/[0-9a-f]/gi, '$&$&');
+    if (/^#[0-9a-f]{6}$/i.test(hex)) picker.value = hex;
+  });
+});
+</script>
 <?php adminFooter(); ?>

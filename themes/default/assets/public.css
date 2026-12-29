@@ -776,6 +776,13 @@ body.theme-public textarea.form-control {
   align-items: center;
 }
 
+.theme-preview-controls {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 .theme-preview-banner .button-secondary {
   background: rgba(255, 255, 255, 0.1);
   border-color: rgba(255, 255, 255, 0.18);

@@ -1,5 +1,15 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Šablony, kontrola integrity a changelog, 2026-12-29
+
+- RC2-444: [Editor vzhledu](accessibility/modules/themes.md) ověřuje verzi konfigurace a konkrétní náhled. Uložení z jiné karty nesmí přepsat změny. Důkaz: `theme_live_preview`, `theme_package_roundtrip` a `build/rc_theme_editor_http.php`.
+- RC2-445: chyby editoru odkazují na opravitelný text barvy, nedostupné volby se neodstraňují a obnova vzhledu má vlastní formulář. Kontrola: HTTP validace administrace a `build/rc_theme_editor_selftest.php`.
+- RC2-446: [Přenos šablon](accessibility/modules/theme-packages.md) rozlišuje složky a soubory, kontroluje velikosti a shodu záznamů, nevytváří šablonu z neúplných dat. Kontrola: `build/rc_theme_package_selftest.php`.
+- RC2-447: [Integrita](accessibility/modules/integrity.md) před uložením vyžaduje aktuální výsledek kontroly. Kontrola: `build/rc_integrity_selftest.php` a `integrity_snapshot_error_prevention_http`.
+- RC2-448: [Veřejný changelog](accessibility/modules/changelog.md) má navigaci po verzích, opravenou hierarchii nadpisů a společnou chybovou stránku. Kontrola: `build/rc_changelog_selftest.php` a `public_changelog_http`. Distribuční a zdrojový archiv kontroluje `build/release_smoke.php`.
+
+Bez změny schématu, instalace, migrace a výměnných dat. Před vydáním zbývá ruční kontrola podle [protokolu](accessibility/manual-test-protocol.md).
+
 ## Nastavení, provoz a veřejné adresy, 2026-12-29
 
 - RC2-438: [nastavení webu a modulů](accessibility/modules/settings.md) kontroluje verzi dotčených hodnot i pod zámkem při uložení. Odkazy na pole a rozsahy, samostatné potvrzení profilu a zachování skrytých voleb ověřují scénáře `settings_save_http` a `settings_modules_http`.

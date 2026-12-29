@@ -67,6 +67,8 @@ RC2-209 až RC2-213: [Přesměrování](modules/redirects.md). **P2, ručně ov�
 
 RC2-204 až RC2-208: [Galerie](modules/gallery.md). **P2, ručně ověřit:** návrat mezi stránkami přesunutého snímku, rozpoznatelnost jmenovitých akcí v tabulce a čtení výsledku částečného nahrání pomocí NVDA. Testovat i při 400% zvětšení. Automatická kontrola HTML sama neověří místo čtecího kurzoru.
 
+RC2-444 až RC2-448: **P2, ručně ověřit** [vzhled](modules/themes.md), [ZIP](modules/theme-packages.md), [integritu](modules/integrity.md) a [changelog](modules/changelog.md). Zaměřit se na návrat na chybné pole, odlišení náhledu od publikace, nové potvrzení po změně kontroly, navigaci mezi verzemi a zalamování kódu. Viz [protokol](manual-test-protocol.md).
+
 RC2-438 až RC2-443: **P2, ručně ověřit** [Nastavení](modules/settings.md) a [Audit log](modules/audit-log.md). Po chybě najít pole po odkazu, ověřit popis a nové potvrzení profilu, přechod mezi výpisem a kontrolou CSV se zachováním filtrů. [Mapa webu](modules/sitemap.md) se ověřuje porovnáním cílových stránek, nikoli čtením XML jako stránky.
 
 RC2-432 až RC2-437: **P2, ručně ověřit** [instalaci a migraci](modules/setup.md), [Koš](modules/trash.md), [RSS](modules/feeds.md) a [widgety po aktualizaci](modules/widgets.md). S NVDA a při zvětšení prověřit souhrn chyb, výsledek neúspěšné aktualizace, kontext potvrzení a poslech úryvků v odběru.
