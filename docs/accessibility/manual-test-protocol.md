@@ -217,6 +217,14 @@ Implementace opravena 2026-09-05, nový ruční průchod zatím neproveden. Krit
 
 Na veřejné stránce, v administraci, při přihlášení včetně druhého kroku a na testovací instalaci a migraci aktivujte odkaz „Přeskočit na obsah“ klávesou Enter. Zkontrolujte přesun fokusu na hlavní obsah, ohlášení čtečkou a přechod na první dostupný ovládací prvek obsahu pomocí Tab. Při běžném procházení bez přeskočení nesmí přibýt zastávka na samotném kontejneru. Instalaci ani migraci kvůli této zkoušce nepotvrzujte.
 
+### Formuláře a jejich přenos (RC2-407 až RC2-419)
+
+1. Jen klávesnicí a s NVDA ve Firefoxu odkryjte dvě navázaná pole, vyplňte je, skryjte první a odešlete. Ověřte, že neaktivní větev neblokuje odeslání. Zopakujte bez JavaScriptu.
+2. Vynechte povinnou skupinu a zadejte chybné ověření. Ověřte fokus souhrnu, odkazy ke konkrétním volbám, zachování odpovědí a nutnost znovu vybrat soubory a potvrdit souhlas.
+3. Vyhledejte formulář podle čísla a stavu, otevřete odpovědi, vraťte se a zkontrolujte návrat do filtru. Při 200 a 400 % ověřte fokus a ovladatelnost tabulky. Na testovacím formuláři zkontrolujte dopad smazání bez potvrzení.
+4. Ve dvou kartách změňte stejné pole. Druhá nesmí přepsat první. Porovnejte rozepsané hodnoty, zkuste chybný e-mail i změnu adresy webhooku. Ověřte nápovědu, nepředvyplněný klíč a prázdné potvrzení odebrání.
+5. Na testovací instalaci projděte čtení nápověd přenosu, import bez volby a s volbou definic. Zkontrolujte počty a neaktivní stav, opakujte import bez změny místních dat.
+
 ### Newsletter, přenos JSON a účet obchodu (RC2-393 až RC2-406)
 
 1. Na testovacím webu projděte klávesnicí odběr s chybným e-mailem a captchou. S NVDA a Firefoxem ověřte chybu u pole, její opravu a jedinou stejnou zprávu o přijetí pro novou i existující adresu.

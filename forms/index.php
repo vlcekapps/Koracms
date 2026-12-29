@@ -65,7 +65,7 @@ function storePublicFormUpload(array $field, array $file): array
 
     $uploadDir = formUploadDirectory();
     $extension = (string)$upload['extension'];
-    $storedName = uniqid('form_', true) . ($extension !== '' ? '.' . $extension : '');
+    $storedName = 'form_' . bin2hex(random_bytes(16)) . ($extension !== '' ? '.' . $extension : '');
     $storedUpload = koraStoreInspectedUpload($upload, $uploadDir, $storedName, [
         'mkdir_error' => 'Soubor se nepodařilo připravit pro uložení na serveru.',
         'move_error' => 'Soubor se nepodařilo uložit na server.',
@@ -134,12 +134,21 @@ function publicFormUploadInputHasFile(mixed $fileInput): bool
  */
 function storePublicFormUploads(array $field, mixed $fileInput): array
 {
-    $uploadedFiles = [];
+    $entries = [];
     foreach (publicFormUploadEntries($fileInput) as $entry) {
-        if ((int)$entry['error'] === UPLOAD_ERR_NO_FILE) {
-            continue;
+        if (!is_int($entry['error']) || !is_string($entry['name'] ?? null) || !is_string($entry['tmp_name'] ?? null)) {
+            return ['error' => 'Zvolte přílohy přímo ve formuláři.'];
         }
+        if ($entry['error'] !== UPLOAD_ERR_NO_FILE) {
+            $entries[] = $entry;
+        }
+    }
+    if (!formFieldAllowsMultipleFiles($field) && count($entries) > 1) {
+        return ['error' => 'Zvolte pouze jeden soubor.'];
+    }
 
+    $uploadedFiles = [];
+    foreach ($entries as $entry) {
         $uploadResult = storePublicFormUpload($field, $entry);
         if (isset($uploadResult['error'])) {
             foreach ($uploadedFiles as $uploadedFile) {
@@ -160,6 +169,27 @@ function storePublicFormUploads(array $field, mixed $fileInput): array
     return ['value' => $uploadedFiles[0] ?? ''];
 }
 
+/**
+ * Skrytá větev nesmí aktivovat další pole ani při odeslání bez JavaScriptu.
+ * @param array<string, mixed> $field
+ * @param array<string, array<string, mixed>> $fieldsByName
+ * @param array<string, mixed> $previewData
+ */
+function publicFormFieldIsActive(array $field, array $fieldsByName, array $previewData): bool
+{
+    $visited = [];
+    while (($controller = trim((string)($field['show_if_field'] ?? ''))) !== '') {
+        if (isset($visited[$controller]) || !isset($fieldsByName[$controller])
+            || !formFieldStoresSubmissionValue($fieldsByName[$controller])
+            || !formFieldConditionMatches($field, $previewData)) {
+            return false;
+        }
+        $visited[$controller] = true;
+        $field = $fieldsByName[$controller];
+    }
+    return true;
+}
+
 if (!isModuleEnabled('forms')) {
     header('Location: ' . BASE_URL . '/index.php');
     exit;
@@ -167,7 +197,7 @@ if (!isModuleEnabled('forms')) {
 
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
-$isEmbedded = (string)($_GET['embed'] ?? '') === '1';
+$isEmbedded = ($_GET['embed'] ?? '') === '1';
 
 $slug = formSlug(is_string($_GET['slug'] ?? null) ? trim($_GET['slug']) : '');
 $id = inputInt('get', 'id');
@@ -216,6 +246,8 @@ foreach ($fields as $fieldRow) {
 
 $errors = [];
 $fieldErrors = [];
+$errorFields = [];
+$retryFields = [];
 $success = false;
 $formData = [];
 $storedUploads = [];
@@ -223,7 +255,8 @@ $successActions = [];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     rateLimit('form_submit_' . (int)$form['id'], 5, 300);
-    $addFieldError = static function (string $fieldName, string $message) use (&$errors, &$fieldErrors): void {
+    $addFieldError = static function (string $fieldName, string $message) use (&$errors, &$fieldErrors, &$errorFields): void {
+        $errorFields[count($errors)] = $fieldName;
         $errors[] = $message;
         if (!is_array($fieldErrors[$fieldName] ?? null)) {
             $fieldErrors[$fieldName] = [];
@@ -236,9 +269,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         verifyCsrf();
 
-        if (!captchaVerify('form:' . (int)$form['id'])) {
-            $addFieldError('captcha', publicCaptchaErrorMessage());
-        }
+        $captchaValid = captchaVerify('form:' . (int)$form['id']);
 
         $previewData = [];
         foreach ($fields as $field) {
@@ -259,13 +290,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($fieldType === 'checkbox_group') {
                 $rawValues = $_POST[$inputName] ?? [];
                 $previewData[$name] = is_array($rawValues)
-                    ? array_values(array_filter(array_map(static fn ($item): string => trim((string)$item), $rawValues), static fn (string $item): bool => $item !== ''))
+                    ? array_values(array_filter(array_map(static fn ($item): string => is_string($item) ? trim($item) : '', $rawValues), static fn (string $item): bool => $item !== ''))
                     : [];
                 continue;
             }
 
             if (in_array($fieldType, ['checkbox', 'consent'], true)) {
-                $previewData[$name] = isset($_POST[$inputName]) ? '1' : '';
+                $previewData[$name] = ($_POST[$inputName] ?? null) === '1' ? '1' : '';
                 continue;
             }
 
@@ -293,7 +324,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 continue;
             }
 
-            if (!formFieldConditionMatches($field, $previewData)) {
+            if (!publicFormFieldIsActive($field, $fieldsByName, $previewData)) {
                 $submissionData[$name] = $fieldType === 'checkbox_group' ? [] : '';
                 $notificationData[$label] = '';
                 continue;
@@ -306,10 +337,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             if ($fieldType === 'checkbox_group') {
-                $rawValues = $_POST[$inputName] ?? [];
-                $value = is_array($rawValues)
-                    ? array_values(array_filter(array_map(static fn ($item): string => trim((string)$item), $rawValues), static fn (string $item): bool => $item !== ''))
-                    : [];
+                $value = $previewData[$name];
                 $formData[$name] = $value;
 
                 if ($required && $value === []) {
@@ -330,8 +358,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             if (in_array($fieldType, ['checkbox', 'consent'], true)) {
-                $value = isset($_POST[$inputName]) ? '1' : '';
-                $formData[$name] = $value;
+                $value = $previewData[$name];
+                if ($fieldType === 'consent') {
+                    if ($value === '1') {
+                        $retryFields[$inputName] = 'Souhlas je třeba potvrdit znovu.';
+                    }
+                } else {
+                    $formData[$name] = $value;
+                }
                 if ($required && $value !== '1') {
                     $addFieldError($inputName, publicFormRequiredFieldErrorMessage($label, $fieldType));
                 }
@@ -339,7 +373,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $notificationData[$label] = formSubmissionDisplayValueForField($field, $value);
                 continue;
             } elseif ($fieldType === 'file') {
-                $hasUpload = publicFormUploadInputHasFile($_FILES[$inputName] ?? null);
+                $hasUpload = $previewData[$name] !== '';
                 if (!$hasUpload) {
                     if ($required) {
                         $addFieldError($inputName, publicFormRequiredFieldErrorMessage($label, $fieldType));
@@ -350,6 +384,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     continue;
                 }
 
+                $retryFields[$inputName] = 'Soubory je třeba vybrat znovu.';
+                if (!$captchaValid) {
+                    continue;
+                }
                 $uploadResult = storePublicFormUploads($field, $_FILES[$inputName] ?? null);
                 if (isset($uploadResult['error'])) {
                     $addFieldError($inputName, publicFormUploadFieldErrorMessage($label, (string)$uploadResult['error']));
@@ -366,8 +404,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
                 continue;
             } else {
-                $rawValue = $_POST[$inputName] ?? '';
-                $value = is_array($rawValue) ? '' : trim((string)$rawValue);
+                $value = $previewData[$name];
                 $formData[$name] = $value;
             }
 
@@ -379,13 +416,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $addFieldError($inputName, publicFormEmailFieldErrorMessage($label));
             }
 
+            if ($fieldType === 'date' && $value !== '') {
+                if (!preg_match('/^([0-9]{4})-([0-9]{2})-([0-9]{2})$/D', $value, $dateParts)
+                    || !checkdate((int)$dateParts[2], (int)$dateParts[3], (int)$dateParts[1])) {
+                    $addFieldError($inputName, 'Vyberte v poli „' . $label . '“ platné datum.');
+                }
+            }
+
+            if ($fieldType === 'number' && $value !== '' && (!is_numeric($value) || !is_finite((float)$value))) {
+                $addFieldError($inputName, 'Zadejte v poli „' . $label . '“ platné číslo.');
+            }
+
             if ($fieldType === 'url' && $value !== '') {
                 $normalizedUrlValue = normalizePublicFormUrlFieldValue($value);
                 if ($normalizedUrlValue === '') {
                     $addFieldError($inputName, publicFormUrlFieldErrorMessage($label));
                 } else {
                     $value = $normalizedUrlValue;
-                    $formData[$name] = $value;
                 }
             }
 
@@ -398,6 +445,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             $submissionData[$name] = $value;
             $notificationData[$label] = formSubmissionDisplayValueForField($field, $value);
+        }
+
+        if (!$captchaValid) {
+            $addFieldError('captcha', publicCaptchaErrorMessage());
         }
 
         if (empty($errors)) {
@@ -523,6 +574,8 @@ $pageData = [
         'fields' => $fields,
         'errors' => $errors,
         'fieldErrors' => $fieldErrors,
+        'errorFields' => $errorFields,
+        'retryFields' => $retryFields,
         'success' => $success,
         'successActions' => $successActions,
         'formData' => $formData,

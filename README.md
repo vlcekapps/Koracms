@@ -210,6 +210,12 @@ Repozitář se nastavuje v administraci v sekci **Obecná nastavení**.
 
 GA4 Measurement ID zadejte v administraci: **Obecná nastavení → Google Analytics a vlastní kód**. CMS automaticky vloží gtag.js do hlavičky webu.
 
+### Správa a přenos formulářů
+
+Přehled umožňuje hledat i přesným číslem, například `#42`. U formuláře lze rovnou otevřít nové nebo rozpracované odpovědi. Editor chrání před přepsáním novější verze. Veřejný souhrn chyb odkazuje na příslušná pole; souhlas se po chybě nezaškrtne sám.
+
+Definice formulářů jsou volitelnou součástí [přenosu JSON](docs/admin-guide.md). Výchozí hodnoty včetně skrytých polí před exportem zkontrolujte. Po importu formuláře nejprve projděte a aktivujte ručně. Odpovědi, přílohy, adresáti, webhooky ani nastavení přesměrování se s definicemi nekopírují.
+
 ### Veřejné formuláře ve více kartách
 
 Každý zobrazený matematický příklad má vlastní jednorázové ověření. Návštěvník tak může během psaní zprávy otevřít další formulář, aniž by se změnila správná odpověď v prvním. Kontakt po chybě zachová text a nabídne odkazy na pole k opravě. Autory vlastních motivů prosíme o [kontrolu formulářů po aktualizaci](docs/admin-guide.md#ověřovací-otázky-ve-veřejných-formulářích), zejména pole `captcha_id`.

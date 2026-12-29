@@ -765,6 +765,8 @@ try {
     httpIntegrationPrintResult('rc_appmarket_transfer_http', rcAppmarketTransferChecks($pdo, $baseUrl, $adminSession), $failures);
     require_once __DIR__ . '/rc_json_transfer_http.php';
     httpIntegrationPrintResult('rc_json_transfer_http', rcJsonTransferHttpChecks($pdo, $baseUrl, $adminSession), $failures);
+    require_once __DIR__ . '/rc_form_definition_http.php';
+    httpIntegrationPrintResult('rc_form_definitions_http', rcFormDefinitionHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_recipe_integrity_http', rc2RecipeIntegrityHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_reservations_audit_http', rcReservationAuditHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_food_media_usage_http', rcFoodMediaUsageHttpChecks($pdo, $baseUrl, $adminSession), $failures);
@@ -9123,6 +9125,7 @@ try {
         $baseUrl . BASE_URL . '/admin/form_save.php',
         [
             'csrf_token' => $issuePresetCsrf,
+            'form_complete' => '1',
             'preset' => 'issue_report',
             'title' => $issuePresetTitle,
             'slug' => $issuePresetSlug,
@@ -9223,9 +9226,22 @@ try {
             $formPresetIssues[] = 'editace presetu formuláře pro nahlášení chyby nevykreslila csrf_token';
         }
 
+        $issuePresetRows = $pdo->prepare("SELECT * FROM cms_form_fields WHERE form_id = ? ORDER BY sort_order, id");
+        $issuePresetRows->execute([$issuePresetFormId]);
+        $issuePresetPostedFields = [];
+        foreach ($issuePresetRows->fetchAll(PDO::FETCH_ASSOC) as $index => $row) {
+            foreach ($row as $name => $value) {
+                if (in_array($name, ['name', 'form_id'], true) || (!$value && in_array($name, ['is_required', 'allow_multiple', 'start_new_row'], true))) {
+                    continue;
+                }
+                $issuePresetPostedFields['fields[' . $index . '][' . $name . ']'] = (string)$value;
+            }
+        }
         $issuePresetResaveResponse = postUrl(
             $baseUrl . BASE_URL . '/admin/form_save.php',
-            [
+            $issuePresetPostedFields + [
+                'form_revision' => extractHiddenInputValue($issuePresetEditResponse['body'], 'form_revision'),
+                'form_complete' => extractHiddenInputValue($issuePresetEditResponse['body'], 'form_complete'),
                 'csrf_token' => $issuePresetEditCsrf,
                 'id' => (string)$issuePresetFormId,
                 'title' => $issuePresetTitle,
@@ -9839,9 +9855,9 @@ try {
     if (httpIntegrationStatusCode($formDeletePage) !== 200
         || !str_contains($formDeletePage['body'], htmlspecialchars($deleteFormTitle, ENT_QUOTES, 'UTF-8'))
         || !str_contains($formDeletePage['body'], 'form-delete-review-' . $deleteFormId)
-        || !str_contains($formDeletePage['body'], '2 polí,')
-        || !str_contains($formDeletePage['body'], '1 odpovědí,')
-        || !str_contains($formDeletePage['body'], '1 záznamů historie odpovědí')
+        || !str_contains($formDeletePage['body'], 'Počet polí: 2,')
+        || !str_contains($formDeletePage['body'], 'počet odpovědí: 1,')
+        || !str_contains($formDeletePage['body'], 'počet záznamů historie odpovědí: 1.')
         || !httpIntegrationInputHasAttributes($formDeletePage['body'], $formDeleteConfirmInputId, [
             'name' => 'confirm_form_delete_' . $deleteFormId,
             'aria-required' => 'true',

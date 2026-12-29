@@ -1,5 +1,12 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Formuláře, 2026-12-29
+
+- RC2-407 až RC2-410: odkrývání větví včetně zanoření, serverové vyhodnocení podmínek, výchozí hodnoty, opakování po chybě a více příloh. [Veřejný formulář](accessibility/modules/forms-visitor.md).
+- RC2-411 až RC2-413: vyhledávání a stránkování, kontext odpovědí, kontrola dopadu smazání a jednorázový výsledek. [Přehled](accessibility/modules/forms-overview.md).
+- RC2-414 až RC2-417: revize definice i polí při otevření a pod zámkem, ochrana neúplného požadavku a závislostí, jednorázová obnova bez potvrzení, klíč webhooku pouze pro zápis.
+- RC2-418 až RC2-419: oddělené volby přenosu definic JSON, kontrola kolizí a neúplných vazeb, neaktivní import bez osobních odpovědí nebo integrací. Beze změny schématu. [Editor, přenos a důkazy](accessibility/modules/forms.md).
+
 ## Newsletter, přenos dat a obchod, 2026-12-28
 
 - RC2-393 až RC2-395: sjednocená odpověď na žádost o odběr včetně chyby odesílání, kontrola tvaru a délky adresy, náprava neplatných odkazů.

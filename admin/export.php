@@ -35,6 +35,13 @@ function renderJsonExportForm(bool $confirmExportError = false, bool $exportFail
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <fieldset class="admin-fieldset-card">
         <legend>Volitelné části exportu</legend>
+        <?php if (currentUserHasCapability('content_manage_shared') && isModuleEnabled('forms')): ?>
+          <label for="confirm_export_forms" class="admin-checkbox-label">
+            <input type="checkbox" id="confirm_export_forms" name="confirm_export_forms" value="1" aria-describedby="export-forms-help">
+            Přidat definice formulářů
+          </label>
+          <p id="export-forms-help" class="field-help">Zahrne i výchozí hodnoty skrytých polí. Zkontrolujte jejich obsah. Odpovědi, přílohy, nastavení e-mailů, přesměrování a webhooky se nepřenášejí.</p>
+        <?php endif; ?>
         <label for="confirm_export_subscriptions" class="admin-checkbox-label">
           <input type="checkbox" id="confirm_export_subscriptions" name="confirm_export_subscriptions" value="1" aria-describedby="export-subscriptions-help">
           Přidat potvrzené odběratele newsletteru a vývěsky
@@ -288,6 +295,15 @@ $tables = [
     'newsletters'   => "SELECT id, subject, body, recipient_count, sent_at, created_at FROM cms_newsletters",
 ];
 
+if (($_POST['confirm_export_forms'] ?? null) === '1' && currentUserHasCapability('content_manage_shared') && isModuleEnabled('forms')) {
+    $tables['forms'] = "SELECT f.id, f.title, f.slug, f.description, f.success_message, f.submit_label,
+                               (SELECT COUNT(*) FROM cms_form_fields c WHERE c.form_id = f.id) AS field_count
+                        FROM cms_forms f ORDER BY f.id";
+    $tables['form_fields'] = "SELECT c.id, c.form_id, c.field_type, c.label, c.name, c.placeholder, c.default_value,
+                                c.help_text, c.options, c.accept_types, c.max_file_size_mb, c.allow_multiple, c.layout_width,
+                                c.start_new_row, c.show_if_field, c.show_if_operator, c.show_if_value, c.is_required, c.sort_order
+                              FROM cms_form_fields c JOIN cms_forms f ON f.id = c.form_id ORDER BY c.form_id, c.sort_order, c.id";
+}
 if (($_POST['confirm_export_subscriptions'] ?? null) !== '1') {
     // Preserve the array shape expected by readers of previous JSON formats.
     foreach (['subscribers', 'board_subscribers', 'board_subscriber_categories'] as $section) {

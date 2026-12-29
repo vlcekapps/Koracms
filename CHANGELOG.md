@@ -8,10 +8,15 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Přidáno
 
+- **Formuláře:** hledání podle názvu, slugu, popisu nebo čísla (`#42`), filtr stavu a přímé odkazy na nové a rozpracované odpovědi. Volitelný přenos definic přes JSON přidává neaktivní formuláře bez odpovědí a napojení na služby.
+
 - **Uživatelé a role:** vyhledávání podle jména, přezdívky a e-mailu, filtry role a potvrzení, stránkování a odkazy do všech přiřazených týmů blogů. Akce mají pro čtečku název s e-mailem účtu.
 - **Digitální obchod**: nový volitelný katalog virtuálních produktů s kategoriemi, chráněnými soubory mimo webroot, košíkem a nákupem bez registrace nebo se stávajícím účtem. Dvoukroková rekapitulace chrání konečnou cenu a nový souhlas s digitálním dodáním. Bankovní převod používá platební výzvu s QR (alt `qr kód k platbě`); po ověřené úhradě vzniká neměnná faktura a soukromý odkaz ke stažení. Volitelná Fio kontrola páruje přesný účet, částku, měnu, VS a unikátní pohyb, e-maily mají omezené opakování. Online odstoupení před dodáním má dvoukrokové potvrzení a trvalý doklad bez předstírání refundace. Podpora nastavení neplátce/plátce a obou variant OSS a zahraničních zemí v CZK vyžaduje explicitní sazby a daňové ověření; CMS nenahrazuje právní ani účetní kontrolu. Instalace, migrace, bezpečný katalogový import/export, testy a modulový ACR jsou součástí změny; objednávky a bankovní klíče se do JSON exportu nepřenášejí.
 
 ### Opraveno
+
+- **Vyplňování formulářů:** podmíněná pole se po odkrytí dají vyplnit a skrytá větev neovlivní další otázky. Opraveny výchozí volby, více příloh a návrat k chybě. Server kontroluje také platnost data, čísla a počet příloh. Po opravě zkontrolujte souhlas a přílohy znovu.
+- **Správa formulářů:** editor nevrací uložený klíč webhooku do stránky, obnoví rozepsané hodnoty po chybě a odmítne neúplné a zastaralé změny i cykly podmínek. Návrat do filtrovaného přehledu zachová kontext.
 
 - **Newsletter:** veřejné potvrzení žádosti neprozrazuje, zda adresa již odebírá zprávy. Při správě odběratelů funguje doslovné hledání, návrat do filtru i výběr k opakování neúspěšných odeslání. Hromadná aktivace navíc vyžaduje ověření zájmu.
 - **Přenos dat (JSON 12):** výchozí export vynechá odběratele a katalog obchodu. Samostatnou volbou lze přenést potvrzené odběry bez původních tokenů. Import nepřepíše provozní nastavení a nevypne místní obchod. Přenos Appmarketu a obchodu respektuje příslušná oprávnění.

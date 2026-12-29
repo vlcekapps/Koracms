@@ -15975,7 +15975,7 @@ foreach ([
     ],
     'forms overview reflow anchors' => [
         $adminMobileFormsOverviewSource,
-        ['<div class="table-responsive">', '<caption>Přehled formulářů</caption>', 'class="actions"'],
+        ['<div class="table-responsive" role="region" tabindex="0" aria-labelledby="forms-table-caption">', '<caption id="forms-table-caption">Přehled formulářů</caption>', 'class="actions"'],
     ],
     'comments admin reflow anchors' => [
         $adminMobileCommentsSource,
@@ -18854,7 +18854,7 @@ foreach ([
     }
 }
 foreach ([
-    '$deleteError = trim((string)($_GET[\'delete_error\'] ?? \'\'));',
+    '$deleteError = is_string($_GET[\'delete_error\'] ?? null) ? trim($_GET[\'delete_error\']) : \'\';',
     'Formulář nejde smazat bez potvrzení kontroly dopadu.',
     '$deleteConfirmField = \'confirm_form_delete_\' . $formId;',
     'form-delete-review-',
@@ -20419,7 +20419,7 @@ foreach ([
     'name="fields[<?= $i ?>][is_required]" value="1"<?= (int)$field[\'is_required\'] ? \' checked\' : \'\' ?>> Povinné pole<span class="sr-only">: <?= h($fieldEditorContext) ?></span>',
     'name="fields[<?= $i ?>][allow_multiple]" value="1"<?= (int)($field[\'allow_multiple\'] ?? 0) === 1 ? \' checked\' : \'\' ?>> Povolit více souborů<span class="sr-only">: <?= h($fieldEditorContext) ?></span>',
     'name="fields[<?= $i ?>][start_new_row]" value="1"<?= (int)($field[\'start_new_row\'] ?? 0) === 1 ? \' checked\' : \'\' ?>> Začít na novém řádku<span class="sr-only">: <?= h($fieldEditorContext) ?></span>',
-    'name="fields[<?= $i ?>][delete]" value="1"> Odebrat pole po uložení<span class="sr-only">: <?= h($fieldEditorContext) ?></span>',
+    'name="fields[<?= $i ?>][delete]" data-autosave-confirmation value="1"> Odebrat pole po uložení<span class="sr-only">: <?= h($fieldEditorContext) ?></span>',
 ] as $formBuilderExistingFieldCheckboxFragment) {
     if (!str_contains($formBuilderSource, $formBuilderExistingFieldCheckboxFragment)) {
         $adminFieldErrorIssues[] = 'form builder existing field checkbox should keep context inside its visible label: ' . $formBuilderExistingFieldCheckboxFragment;
@@ -20439,9 +20439,9 @@ if (!str_contains($formBuilderSource, '<legend class="sr-only">Nastavení novéh
     $adminFieldErrorIssues[] = 'form builder new field checkboxes are missing their fieldset legend context';
 }
 foreach ([
-    '<label><input type="checkbox" name="new_field_required" value="1"> Povinné pole</label>',
-    '<label><input type="checkbox" name="new_field_allow_multiple" value="1"> Povolit více souborů</label>',
-    '<label><input type="checkbox" name="new_field_start_new_row" value="1"> Začít na novém řádku</label>',
+    '<label><input type="checkbox" name="new_field_required" value="1"<?= !empty($newField[\'required\']) ? \' checked\' : \'\' ?>> Povinné pole</label>',
+    '<label><input type="checkbox" name="new_field_allow_multiple" value="1"<?= !empty($newField[\'allow_multiple\']) ? \' checked\' : \'\' ?>> Povolit více souborů</label>',
+    '<label><input type="checkbox" name="new_field_start_new_row" value="1"<?= !empty($newField[\'start_new_row\']) ? \' checked\' : \'\' ?>> Začít na novém řádku</label>',
 ] as $formBuilderNewFieldCheckboxFragment) {
     if (!str_contains($formBuilderSource, $formBuilderNewFieldCheckboxFragment)) {
         $adminFieldErrorIssues[] = 'form builder new field checkbox should use its visible label: ' . $formBuilderNewFieldCheckboxFragment;
@@ -20469,6 +20469,15 @@ foreach ([
 }
 if (!str_contains($formSaveSource, 'adminAvailableSubmitterEmailFields') || !str_contains($formSaveSource, '$presetSubmitterEmailField') || !str_contains($formSaveSource, '$existingSubmitterEmailField')) {
     $adminFieldErrorIssues[] = 'form save is missing fallback resolution for submitter confirmation email field';
+}
+if (!str_contains($formBuilderSource, 'type="password" id="webhook_secret"')
+    || str_contains($formBuilderSource, '$webhookSecretValue')
+    || !str_contains($formBuilderSource, 'name="form_revision"')
+    || !str_contains($formBuilderSource, 'name="form_complete"')
+    || !str_contains($formSaveSource, 'formEditorFieldError(')
+    || !str_contains($formSaveSource, 'formDefinitionRevision($lockedForm, $lockedFields->fetchAll())')
+    || !str_contains($formSaveSource, 'confirm_clear_webhook_secret')) {
+    $adminFieldErrorIssues[] = 'Form Builder editor lacks revision, field integrity or write-only webhook key handling';
 }
 if (!str_contains($formSaveSource, 'function formFlashSet(array $flash): void')
     || !str_contains($formSaveSource, 'SELECT * FROM cms_forms WHERE id = ? FOR UPDATE')

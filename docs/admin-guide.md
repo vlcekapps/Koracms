@@ -168,6 +168,24 @@ Užitečné položky si administrátor může připnout. Připnuté položky jso
 
 ## Form Builder – typy polí a workflow
 
+### Hledání a bezpečné úpravy
+
+V přehledu hledejte část názvu, adresy či popisu, případně zadejte přesné číslo jako `#42`. Stav omezíte na aktivní nebo neaktivní formuláře. U každého řádku otevřete odpovědi, případně rovnou nové či rozpracované. Odkaz **Zpět na formuláře** zachová výběr. Před smazáním rozbalte podrobnosti a zkontrolujte počty polí, odpovědí a historie. Smažou se i přílohy odpovědí.
+
+Pole může řídit zobrazení dalších otázek. Než je odstraníte, změňte v závislých otázkách **Zobrazit jen když**. Podmínky nesmějí vytvářet kruh. Ověřte i vnořené větve: návštěvník odesílá jen platné odpovědi z viditelných větví. Po chybě lze přejít z přehledu chyb přímo na pole. Souhlas, ověření proti spamu a přílohy je třeba zadat znovu.
+
+Při chybě editor jednorázově obnoví běžné údaje, nikoli odebrání polí, odebrání klíče ani nový klíč. Pokud formulář mezitím změnil někdo jiný, porovnejte **Rozepsané hodnoty ke zkopírování** s aktuální verzí. Při hlášení neúplného požadavku ověřte u hostingu limit PHP `max_input_vars`. Zkrácený požadavek nic neuloží.
+
+Uložený podpisový klíč webhooku se nezobrazuje. Prázdné pole ponechá klíč pro stávající adresu. Pro změnu adresy zadejte nový klíč nebo výslovně potvrďte odebrání původního. Při odebrání nezadávejte nový klíč.
+
+U výběrového pole vyplňte alespoň jednu možnost, například `Ano|Ne`. U příloh výslovně povolte více souborů, pokud je chcete přijímat. Pole pro jediný soubor více příloh odmítne. Při neúspěšném ověření proti spamu se přílohy do úložiště CMS vůbec nepřesunou.
+
+### Přenos definic mezi weby
+
+Při zapnutém modulu a oprávnění pro přenos i správu sdíleného obsahu zvolte v exportu JSON **Přidat definice formulářů**. Zkontrolujte výchozí hodnoty, zejména skrytá pole: exportují se stejně jako popisky, možnosti, pořadí, podmínky, nápovědy a text potvrzení. Do definic nepatří přístupové údaje.
+
+V importu samostatně zvolte **Přidat definice formulářů jako neaktivní**. Obsazené číslo nebo slug, osiřelé odpovědi, neúplná pole či neplatné vazby znamenají přeskočení celého formuláře. Číslo formuláře se zachová kvůli vložení do obsahu. Zkontrolujte proto i místa vložení. Přenos nenahrazuje zálohu odpovědí a souborů. Nastavte znovu e-maily, chování po odeslání a případné webhooky. Potom formulář aktivujte, vyzkoušejte a podle potřeby přidejte do navigace.
+
 ### Podporované typy polí
 
 | Typ | Popis |

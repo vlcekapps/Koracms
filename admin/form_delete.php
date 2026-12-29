@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../db.php';
+require_once __DIR__ . '/../lib/form_definition.php';
 requireCapability('content_manage_shared', 'Přístup odepřen.');
 requireModuleEnabled('forms');
 
@@ -12,7 +13,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 verifyCsrf();
 
 $id = inputInt('post', 'id');
-$redirect = internalRedirectTarget(is_string($_POST['redirect'] ?? null) ? $_POST['redirect'] : '', BASE_URL . '/admin/forms.php');
+$redirect = formOverviewReturn(internalRedirectTarget(is_string($_POST['redirect'] ?? null) ? $_POST['redirect'] : '', BASE_URL . '/admin/forms.php'));
 
 $redirectWithDeleteState = static function (array $params) use ($redirect): void {
     header('Location: ' . appendUrlQuery($redirect, $params));
@@ -74,4 +75,5 @@ foreach ($submissionRows as $submission) {
     formDeleteUploadedFilesFromSubmissionData($submissionData);
 }
 
+$_SESSION['form_deleted_target'] = $redirect;
 $redirectWithDeleteState(['deleted' => '1']);

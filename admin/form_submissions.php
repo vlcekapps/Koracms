@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/layout.php';
+require_once __DIR__ . '/../lib/form_definition.php';
 
 $isCsvExport = isset($_GET['export']) && $_GET['export'] === 'csv';
 $requestMethod = requireHttpMethods($isCsvExport ? ['GET', 'HEAD', 'POST'] : ['GET', 'HEAD']);
@@ -127,7 +128,9 @@ $loadSubmissions = static function () use ($pdo, $where, $params, $isCsvExport, 
     return $stmt;
 };
 
-$currentParams = ['id' => $formId, 'status' => $statusFilter];
+$listReturn = formOverviewReturn(internalRedirectTarget(is_string($_GET['redirect'] ?? null) ? $_GET['redirect'] : '', BASE_URL . '/admin/forms.php'));
+$returnParams = $listReturn === BASE_URL . '/admin/forms.php' ? [] : ['redirect' => $listReturn];
+$currentParams = ['id' => $formId, 'status' => $statusFilter] + $returnParams;
 if ($priorityFilter !== 'all') {
     $currentParams['priority'] = $priorityFilter;
 }
@@ -339,8 +342,8 @@ adminHeader('Odpovědi formuláře – ' . mb_strimwidth((string)$form['title'],
 <?php endif; ?>
 
 <div class="button-row">
-  <a href="form_form.php?id=<?= (int)$form['id'] ?>" class="btn">Upravit formulář</a>
-  <a href="forms.php" class="btn">Zpět na formuláře</a>
+  <a href="<?= h(appendUrlQuery('form_form.php', ['id' => $formId] + $returnParams)) ?>" class="btn">Upravit formulář</a>
+  <a href="<?= h($listReturn) ?>" class="btn">Zpět na formuláře</a>
   <?php if ((int)($form['is_active'] ?? 0) === 1): ?>
     <a href="<?= h(formPublicPath($form)) ?>" class="btn" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
   <?php endif; ?>
@@ -362,25 +365,28 @@ adminHeader('Odpovědi formuláře – ' . mb_strimwidth((string)$form['title'],
 
 <nav aria-labelledby="form-submissions-filter-heading" class="button-row admin-stack-sm">
   <h2 id="form-submissions-filter-heading" class="sr-only">Filtr odpovědí formuláře</h2>
-  <a href="<?= h(appendUrlQuery('form_submissions.php', ['id' => $formId, 'status' => 'new', 'priority' => $priorityFilter !== 'all' ? $priorityFilter : null, 'assigned' => $assignedFilter !== 'all' ? $assignedFilter : null, 'github' => $githubFilter !== 'all' ? $githubFilter : null, 'q' => $query !== '' ? $query : null])) ?>"<?= $statusFilter === 'new' ? ' aria-current="page"' : '' ?>>
+  <a href="<?= h(appendUrlQuery('form_submissions.php', ['id' => $formId, 'status' => 'new', 'priority' => $priorityFilter !== 'all' ? $priorityFilter : null, 'assigned' => $assignedFilter !== 'all' ? $assignedFilter : null, 'github' => $githubFilter !== 'all' ? $githubFilter : null, 'q' => $query !== '' ? $query : null] + $returnParams)) ?>"<?= $statusFilter === 'new' ? ' aria-current="page"' : '' ?>>
     Nové (<?= $statusCounts['new'] ?>)
   </a>
-  <a href="<?= h(appendUrlQuery('form_submissions.php', ['id' => $formId, 'status' => 'in_progress', 'priority' => $priorityFilter !== 'all' ? $priorityFilter : null, 'assigned' => $assignedFilter !== 'all' ? $assignedFilter : null, 'github' => $githubFilter !== 'all' ? $githubFilter : null, 'q' => $query !== '' ? $query : null])) ?>"<?= $statusFilter === 'in_progress' ? ' aria-current="page"' : '' ?>>
+  <a href="<?= h(appendUrlQuery('form_submissions.php', ['id' => $formId, 'status' => 'in_progress', 'priority' => $priorityFilter !== 'all' ? $priorityFilter : null, 'assigned' => $assignedFilter !== 'all' ? $assignedFilter : null, 'github' => $githubFilter !== 'all' ? $githubFilter : null, 'q' => $query !== '' ? $query : null] + $returnParams)) ?>"<?= $statusFilter === 'in_progress' ? ' aria-current="page"' : '' ?>>
     Rozpracované (<?= $statusCounts['in_progress'] ?>)
   </a>
-  <a href="<?= h(appendUrlQuery('form_submissions.php', ['id' => $formId, 'status' => 'resolved', 'priority' => $priorityFilter !== 'all' ? $priorityFilter : null, 'assigned' => $assignedFilter !== 'all' ? $assignedFilter : null, 'github' => $githubFilter !== 'all' ? $githubFilter : null, 'q' => $query !== '' ? $query : null])) ?>"<?= $statusFilter === 'resolved' ? ' aria-current="page"' : '' ?>>
+  <a href="<?= h(appendUrlQuery('form_submissions.php', ['id' => $formId, 'status' => 'resolved', 'priority' => $priorityFilter !== 'all' ? $priorityFilter : null, 'assigned' => $assignedFilter !== 'all' ? $assignedFilter : null, 'github' => $githubFilter !== 'all' ? $githubFilter : null, 'q' => $query !== '' ? $query : null] + $returnParams)) ?>"<?= $statusFilter === 'resolved' ? ' aria-current="page"' : '' ?>>
     Vyřešené (<?= $statusCounts['resolved'] ?>)
   </a>
-  <a href="<?= h(appendUrlQuery('form_submissions.php', ['id' => $formId, 'status' => 'closed', 'priority' => $priorityFilter !== 'all' ? $priorityFilter : null, 'assigned' => $assignedFilter !== 'all' ? $assignedFilter : null, 'github' => $githubFilter !== 'all' ? $githubFilter : null, 'q' => $query !== '' ? $query : null])) ?>"<?= $statusFilter === 'closed' ? ' aria-current="page"' : '' ?>>
+  <a href="<?= h(appendUrlQuery('form_submissions.php', ['id' => $formId, 'status' => 'closed', 'priority' => $priorityFilter !== 'all' ? $priorityFilter : null, 'assigned' => $assignedFilter !== 'all' ? $assignedFilter : null, 'github' => $githubFilter !== 'all' ? $githubFilter : null, 'q' => $query !== '' ? $query : null] + $returnParams)) ?>"<?= $statusFilter === 'closed' ? ' aria-current="page"' : '' ?>>
     Uzavřené (<?= $statusCounts['closed'] ?>)
   </a>
-  <a href="<?= h(appendUrlQuery('form_submissions.php', ['id' => $formId, 'status' => 'all', 'priority' => $priorityFilter !== 'all' ? $priorityFilter : null, 'assigned' => $assignedFilter !== 'all' ? $assignedFilter : null, 'github' => $githubFilter !== 'all' ? $githubFilter : null, 'q' => $query !== '' ? $query : null])) ?>"<?= $statusFilter === 'all' ? ' aria-current="page"' : '' ?>>
+  <a href="<?= h(appendUrlQuery('form_submissions.php', ['id' => $formId, 'status' => 'all', 'priority' => $priorityFilter !== 'all' ? $priorityFilter : null, 'assigned' => $assignedFilter !== 'all' ? $assignedFilter : null, 'github' => $githubFilter !== 'all' ? $githubFilter : null, 'q' => $query !== '' ? $query : null] + $returnParams)) ?>"<?= $statusFilter === 'all' ? ' aria-current="page"' : '' ?>>
     Všechny (<?= $filteredTotal ?>)
   </a>
 </nav>
 
 <form method="get" class="button-row button-row--baseline admin-stack-sm">
   <input type="hidden" name="id" value="<?= (int)$formId ?>">
+  <?php if ($returnParams): ?>
+    <input type="hidden" name="redirect" value="<?= h($listReturn) ?>">
+  <?php endif; ?>
   <input type="hidden" name="status" value="<?= h($statusFilter) ?>">
   <label for="submissions-q">Hledat v odpovědích</label>
   <input type="search" id="submissions-q" name="q" value="<?= h($query) ?>" placeholder="Reference, obsah odpovědi nebo interní poznámka" class="admin-search-input">
@@ -405,13 +411,13 @@ adminHeader('Odpovědi formuláře – ' . mb_strimwidth((string)$form['title'],
   </select>
   <button type="submit" class="btn">Použít filtr</button>
   <?php if ($query !== '' || $priorityFilter !== 'all' || $assignedFilter !== 'all' || $githubFilter !== 'all'): ?>
-    <a href="<?= h(appendUrlQuery('form_submissions.php', ['id' => $formId, 'status' => $statusFilter])) ?>" class="btn">Zrušit filtr</a>
+    <a href="<?= h(appendUrlQuery('form_submissions.php', ['id' => $formId, 'status' => $statusFilter] + $returnParams)) ?>" class="btn">Zrušit filtr</a>
   <?php endif; ?>
 </form>
 
 <?php if (empty($submissions)): ?>
   <?php if ($hasAdditionalFilters): ?>
-    <p>Pro zadaný filtr se nenašla žádná odpověď. <a href="<?= h(appendUrlQuery('form_submissions.php', ['id' => $formId, 'status' => $statusFilter])) ?>">Zobrazit odpovědi bez dalších filtrů</a>.</p>
+    <p>Pro zadaný filtr se nenašla žádná odpověď. <a href="<?= h(appendUrlQuery('form_submissions.php', ['id' => $formId, 'status' => $statusFilter] + $returnParams)) ?>">Zobrazit odpovědi bez dalších filtrů</a>.</p>
   <?php else: ?>
     <p><?= h($emptyStateText) ?></p>
   <?php endif; ?>

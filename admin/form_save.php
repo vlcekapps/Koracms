@@ -1,8 +1,10 @@
 <?php
 
 require_once __DIR__ . '/../db.php';
+require_once __DIR__ . '/../lib/form_definition.php';
 requireCapability('content_manage_shared', 'Přístup odepřen.');
 requireModuleEnabled('forms');
+requireHttpMethods(['POST']);
 verifyCsrf();
 
 /**
@@ -31,10 +33,12 @@ function adminUniqueFormFieldName(string $baseName, array &$usedNames, string $f
         $baseName = $fallbackPrefix;
     }
 
+    $baseName = substr($baseName, 0, 100);
     $candidate = $baseName;
     $suffix = 2;
     while (in_array($candidate, $usedNames, true)) {
-        $candidate = $baseName . '_' . $suffix;
+        $tail = '_' . $suffix;
+        $candidate = substr($baseName, 0, 100 - strlen($tail)) . $tail;
         $suffix++;
     }
 
@@ -121,6 +125,11 @@ function adminAvailableSubmitterEmailFields(PDO $pdo, ?array $existingForm, ?arr
 $pdo = db_connect();
 $canManageFormIntegrations = currentUserHasCapability('settings_manage');
 $id = inputInt('post', 'id');
+if (!formEditorInputValid($_POST) || (isset($_POST['id']) && $id === null)) {
+    $_SESSION['admin_content_error'] = 'Neplatný požadavek. Formulář nebyl uložen.';
+    header('Location: ' . BASE_URL . '/admin/forms.php');
+    exit;
+}
 $title = trim($_POST['title'] ?? '');
 $submittedSlug = trim($_POST['slug'] ?? '');
 $description = trim($_POST['description'] ?? '');
@@ -148,6 +157,17 @@ $isActive = isset($_POST['is_active']) ? 1 : 0;
 $presetKey = trim((string)($_POST['preset'] ?? ''));
 $presetDefinition = $id === null ? formPresetDefinition($presetKey) : null;
 $errorSuffix = $id !== null ? '&id=' . $id : ($presetKey !== '' ? '&preset=' . urlencode($presetKey) : '');
+$listReturn = formOverviewReturn(internalRedirectTarget(is_string($_POST['redirect'] ?? null) ? $_POST['redirect'] : '', BASE_URL . '/admin/forms.php'));
+$returnSuffix = $listReturn === BASE_URL . '/admin/forms.php' ? '' : '&redirect=' . rawurlencode($listReturn);
+$errorSuffix .= $returnSuffix;
+$fail = static function (string $error) use ($errorSuffix, $id, $canManageFormIntegrations): void {
+    $key = bin2hex(random_bytes(16));
+    $draft = formEditorDraft($_POST, $canManageFormIntegrations);
+    $_SESSION['form_editor_recovery'][$key] = ['id' => $id, 'error' => $error, 'draft' => $draft];
+    $_SESSION['form_editor_recovery'] = array_slice($_SESSION['form_editor_recovery'], -3, null, true);
+    header('Location: ' . BASE_URL . '/admin/form_form.php?err=' . $error . $errorSuffix . '&draft=' . $key);
+    exit;
+};
 $existingForm = null;
 $submittedFields = (array)($_POST['fields'] ?? []);
 $defaultUploadMaxSizeMb = koraDefaultUploadMaxSizeMb();
@@ -160,14 +180,26 @@ if ($id !== null) {
         header('Location: ' . BASE_URL . '/admin/forms.php');
         exit;
     }
+    $readFields = $pdo->prepare("SELECT * FROM cms_form_fields WHERE form_id = ? ORDER BY sort_order, id");
+    $readFields->execute([$id]);
+    $originalFields = $readFields->fetchAll();
+    if (!hash_equals(formDefinitionRevision($existingForm, $originalFields), $_POST['form_revision'] ?? '')) {
+        $fail('changed');
+    }
+    $fieldError = formEditorFieldError($originalFields, $_POST);
+    if ($fieldError !== '') {
+        $fail($fieldError);
+    }
+}
+if (($_POST['form_complete'] ?? '') !== '1' || ($id === null && $submittedFields !== [])) {
+    $fail('incomplete');
 }
 
 if ($submitLabel === '') {
     $submitLabel = 'Odeslat formulář';
 }
 if ($notificationEmail !== '' && !filter_var($notificationEmail, FILTER_VALIDATE_EMAIL)) {
-    header('Location: form_form.php?err=notification_email' . $errorSuffix);
-    exit;
+    $fail('notification_email');
 }
 $redirectUrl = $redirectUrl !== '' ? internalRedirectTarget($redirectUrl, '') : '';
 $successPrimaryUrl = $successPrimaryUrl !== '' ? internalRedirectTarget($successPrimaryUrl, '') : '';
@@ -176,9 +208,19 @@ $successBehavior = normalizeFormSuccessBehavior($successBehavior, $redirectUrl);
 
 if ($canManageFormIntegrations) {
     $webhookUrl = normalizeFormWebhookUrl($webhookUrl);
-    if ($webhookEnabled === 1 && $webhookUrl === '') {
-        header('Location: form_form.php?err=webhook_url' . $errorSuffix);
-        exit;
+    if (($webhookEnabled === 1 || trim($_POST['webhook_url'] ?? '') !== '') && $webhookUrl === '') {
+        $fail('webhook_url');
+    }
+    $clearSecret = ($_POST['confirm_clear_webhook_secret'] ?? '') === '1';
+    $storedSecret = (string)($existingForm['webhook_secret'] ?? '');
+    if (($clearSecret && $webhookSecret !== '') || mb_strlen($webhookSecret) > 255) {
+        $fail('webhook_secret');
+    }
+    if (!$clearSecret && $webhookSecret === '' && $storedSecret !== '') {
+        if ($webhookUrl !== (string)$existingForm['webhook_url']) {
+            $fail('webhook_secret');
+        }
+        $webhookSecret = $storedSecret;
     }
 } elseif ($existingForm !== null) {
     $webhookEnabled = (int)($existingForm['webhook_enabled'] ?? 0);
@@ -193,8 +235,7 @@ if ($canManageFormIntegrations) {
 }
 
 if ($title === '') {
-    header('Location: form_form.php?err=required' . $errorSuffix);
-    exit;
+    $fail('required');
 }
 
 $availableSubmitterEmailFields = adminAvailableSubmitterEmailFields($pdo, $existingForm, $presetDefinition, $submittedFields);
@@ -212,21 +253,18 @@ if ($submitterConfirmationEnabled === 1) {
         $submitterEmailField = $availableSubmitterEmailFields[0];
     }
     if ($submitterEmailField === '' || !in_array($submitterEmailField, $availableSubmitterEmailFields, true)) {
-        header('Location: form_form.php?err=submitter_email_field' . $errorSuffix);
-        exit;
+        $fail('submitter_email_field');
     }
 }
 
 $slug = formSlug($submittedSlug !== '' ? $submittedSlug : $title);
 if ($slug === '') {
-    header('Location: form_form.php?err=slug' . $errorSuffix);
-    exit;
+    $fail('slug');
 }
 
 $uniqueSlug = uniqueFormSlug($pdo, $slug, $id);
 if ($submittedSlug !== '' && $uniqueSlug !== $slug) {
-    header('Location: form_form.php?err=slug' . $errorSuffix);
-    exit;
+    $fail('slug');
 }
 $slug = $uniqueSlug;
 
@@ -235,11 +273,12 @@ try {
     if ($id !== null) {
         $lock = $pdo->prepare("SELECT * FROM cms_forms WHERE id = ? FOR UPDATE");
         $lock->execute([$id]);
-        if ($lock->fetch() !== $existingForm) {
+        $lockedForm = $lock->fetch();
+        $lockedFields = $pdo->prepare("SELECT * FROM cms_form_fields WHERE form_id = ? ORDER BY sort_order, id FOR UPDATE");
+        $lockedFields->execute([$id]);
+        if (!$lockedForm || !hash_equals(formDefinitionRevision($lockedForm, $lockedFields->fetchAll()), $_POST['form_revision'])) {
             $pdo->rollBack();
-            $_SESSION['admin_content_error'] = 'Formulář byl během ukládání změněn nebo smazán. Zkontrolujte aktuální seznam formulářů.';
-            header('Location: ' . BASE_URL . '/admin/forms.php');
-            exit;
+            $fail('changed');
         }
         $pdo->prepare(
             "UPDATE cms_forms
@@ -361,7 +400,7 @@ try {
         formFlashSet([
             'success' => 'Formulář byl uložen.',
         ]);
-        header('Location: ' . BASE_URL . '/admin/form_form.php?id=' . $id);
+        header('Location: ' . BASE_URL . '/admin/form_form.php?id=' . $id . $returnSuffix);
     } else {
         $pdo->prepare(
             "INSERT INTO cms_forms (title, slug, description, success_message, submit_label, notification_email, notification_subject, redirect_url, success_behavior, success_primary_label, success_primary_url, success_secondary_label, success_secondary_url, webhook_enabled, webhook_url, webhook_secret, webhook_events, use_honeypot, submitter_confirmation_enabled, submitter_email_field, submitter_confirmation_subject, submitter_confirmation_message, show_in_nav, is_active)
@@ -420,14 +459,13 @@ try {
         formFlashSet([
             'success' => 'Formulář byl uložen.',
         ]);
-        header('Location: ' . BASE_URL . '/admin/form_form.php?id=' . $newId);
+        header('Location: ' . BASE_URL . '/admin/form_form.php?id=' . $newId . $returnSuffix);
     }
 } catch (Throwable $e) {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
-    koraLog('warning', 'form save failed', ['form_id' => $id, 'exception' => $e]);
-    $_SESSION['admin_content_error'] = 'Formulář se nepodařilo uložit. Zkontrolujte jeho stav a nastavení polí.';
-    header('Location: ' . BASE_URL . '/admin/form_form.php' . ($id !== null ? '?id=' . $id : ''));
+    koraLog('warning', 'form save failed', ['form_id' => $id, 'code' => $e->getCode()]);
+    $fail('save');
 }
 exit;

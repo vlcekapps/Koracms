@@ -12,6 +12,7 @@ require_once dirname(__DIR__) . '/lib/reservation_transfer.php';
 require_once dirname(__DIR__) . '/lib/message_transfer.php';
 require_once dirname(__DIR__) . '/lib/media_transfer.php';
 require_once dirname(__DIR__) . '/lib/gallery_transfer.php';
+require_once dirname(__DIR__) . '/lib/form_transfer.php';
 requireCapability('import_export_manage', 'Přístup odepřen. Pro import a export dat nemáte potřebné oprávnění.');
 requireHttpMethods(['GET', 'HEAD', 'POST']);
 
@@ -174,6 +175,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo = db_connect();
             $pdo->beginTransaction();
             try {
+                if (($_POST['confirm_import_forms'] ?? null) !== '1' || !currentUserHasCapability('content_manage_shared') || !isModuleEnabled('forms')) {
+                    jsonSkipSections($data, ['forms', 'form_fields'], $summary, 'Formuláře');
+                } else {
+                    array_push($summary, ...importFormDefinitions($pdo, $data));
+                }
                 if (($_POST['confirm_import_settings'] ?? null) !== '1') {
                     jsonSkipSections($data, ['settings'], $summary, 'Nastavení webu');
                 }
@@ -724,7 +730,7 @@ adminHeader('Import / Export dat');
 <h2>Export dat</h2>
 <p>Stáhne vybraná data (články, novinky, stránky, události, galerie, místa, soubory ke stažení,
    jídelní lístky, konfiguraci rezervací, podcasty, ankety, FAQ, úřední desku, komentáře,
-   historii newsletteru a vybraná nastavení) jako JSON soubor. Potvrzené odběratele lze přidat samostatně.
+   historii newsletteru a vybraná nastavení) jako JSON soubor. Potvrzené odběratele a definice formulářů lze přidat samostatně.
    Heslo administrátora se neexportuje.
    Osobní rezervace ani jejich historie se z důvodu ochrany soukromí do JSON exportu nepřenášejí.
    Nahrané soubory (obrázky, audio, přílohy) je třeba přenést ručně ze složky <code>uploads/</code>.</p>
@@ -733,7 +739,7 @@ adminHeader('Import / Export dat');
 </p>
 
 <h2>Import dat</h2>
-<p>Import přidává obsah z JSON souboru. Nastavení webu, seznamy odběratelů a obchod se bez samostatné volby nezmění. Předem zálohujte databázi i soubory.</p>
+<p>Import přidává obsah z JSON souboru. Nastavení webu, formuláře, seznamy odběratelů a obchod se bez samostatné volby nezmění. Předem zálohujte databázi i soubory.</p>
 <p>Přenos médií zachová čísla souborů a přeskočí obsazená čísla i názvy. Nezamění kolekce podle čísla ani nepřiřadí místního uživatele jako autora. Přeneste zvlášť i soukromé soubory do neveřejného úložiště, nikoli do veřejné složky <code>uploads/</code>.</p>
 <p>Galerie přidá fotografie jen do nově přenesených alb. Při shodě čísla nebo adresy alba přeskočí celou jeho větev. Starší exporty bez stavu zveřejnění ponechá skryté ke kontrole. Obrazové soubory přeneste samostatně.</p>
 <p>Appmarket přeskočí již existující aplikace včetně jejich vydání, certifikátů a obrázků. Přenáší jen koncepty bez instalačních souborů. Před zveřejněním zkontrolujte také vazby na certifikáty.</p>
@@ -776,6 +782,13 @@ adminHeader('Import / Export dat');
   </fieldset>
   <fieldset>
     <legend>Volitelné části importu</legend>
+    <?php if (currentUserHasCapability('content_manage_shared') && isModuleEnabled('forms')): ?>
+      <label for="confirm_import_forms" class="admin-checkbox-label">
+        <input type="checkbox" id="confirm_import_forms" name="confirm_import_forms" value="1" aria-describedby="import-forms-help">
+        Přidat definice formulářů jako neaktivní
+      </label>
+      <p id="import-forms-help" class="field-help">Při shodě čísla nebo slugu se přeskočí celý formulář. Před aktivací ověřte pole a výchozí hodnoty, adresáty, vložení v obsahu a chování po odeslání. Odpovědi ani napojení na služby se nepřenášejí.</p>
+    <?php endif; ?>
     <label for="confirm_import_settings" class="admin-checkbox-label">
       <input type="checkbox" id="confirm_import_settings" name="confirm_import_settings" value="1" aria-describedby="import-settings-help">
       Přepsat základní nastavení webu

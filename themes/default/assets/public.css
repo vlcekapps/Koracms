@@ -633,6 +633,10 @@ body.theme-public textarea.form-control {
   gap: 0.45rem;
 }
 
+.js-conditional-field[hidden] {
+  display: none;
+}
+
 .field + .field {
   margin-top: 0.95rem;
 }

@@ -1,5 +1,7 @@
 <?php
 require_once __DIR__ . '/layout.php';
+require_once __DIR__ . '/../lib/form_definition.php';
+requireModuleEnabled('forms');
 requireCapability('content_manage_shared', 'Přístup odepřen.');
 
 $pdo = db_connect();
@@ -28,14 +30,48 @@ if ($id !== null) {
         $fields = $fStmt->fetchAll();
     }
 } else {
-    $requestedPreset = trim((string)($_GET['preset'] ?? ''));
+    $requestedPreset = is_string($_GET['preset'] ?? null) ? trim($_GET['preset']) : '';
     $presetDefinition = formPresetDefinition($requestedPreset);
     if ($presetDefinition !== null) {
         $presetKey = $requestedPreset;
     }
 }
 
-$err = trim($_GET['err'] ?? '');
+if (isset($_GET['id']) && !$form) {
+    $_SESSION['admin_content_error'] = 'Formulář už není dostupný.';
+    header('Location: ' . BASE_URL . '/admin/forms.php');
+    exit;
+}
+$listReturn = formOverviewReturn(internalRedirectTarget(is_string($_GET['redirect'] ?? null) ? $_GET['redirect'] : '', BASE_URL . '/admin/forms.php'));
+$returnParams = $listReturn === BASE_URL . '/admin/forms.php' ? [] : ['redirect' => $listReturn];
+$storedForm = $form;
+$formRevision = $form ? formDefinitionRevision($form, $fields) : '';
+$draftKey = is_string($_GET['draft'] ?? null) ? $_GET['draft'] : '';
+$recovery = $_SESSION['form_editor_recovery'][$draftKey] ?? null;
+unset($_SESSION['form_editor_recovery'][$draftKey]);
+$draft = $recovery && $recovery['id'] === $id ? $recovery['draft'] : null;
+$err = $draft ? $recovery['error'] : (is_string($_GET['err'] ?? null) ? trim($_GET['err']) : '');
+$conflict = $draft && ($err === 'changed' || $draft['revision'] !== $formRevision);
+if ($conflict) {
+    $err = 'changed';
+}
+$extraErrors = [
+    'changed' => 'Někdo mezitím změnil formulář nebo jeho pole. Vaše změny se neuložily. Porovnejte rozepsané hodnoty s aktuální verzí níže.',
+    'incomplete' => 'Server nepřijal všechna pole. Nic se neuložilo. Vraťte se zpět a ověřte s administrátorem limit počtu polí (max_input_vars).',
+    'fields' => 'Zkontrolujte typ a popisky polí. Každé pole potřebuje popisek dlouhý 1 až 255 znaků.',
+    'options' => 'U výběru, jedné volby nebo více voleb doplňte do pole Možnosti výběru alespoň jednu možnost. Jednotlivé možnosti oddělte znakem |.',
+    'condition' => 'Zkontrolujte volby „Zobrazit jen když“. Řídicí pole nesmí být sekce, nesmí být odebrané a podmínky nesmí tvořit kruh.',
+    'webhook_secret' => 'Při změně adresy zadejte nový klíč, nebo potvrďte odebrání původního. Obě možnosti nelze použít současně.',
+    'save' => 'Formulář se nepodařilo uložit. Zkontrolujte jeho stav a nastavení polí.',
+];
+$restore = $draft && !$conflict && $err !== 'incomplete';
+$newField = $restore ? $draft['new'] : [];
+if ($restore && $form) {
+    $form = array_replace($form, $draft['values']);
+    foreach ($fields as $i => $field) {
+        $fields[$i] = array_replace($field, $draft['fields'][$field['id']] ?? []);
+    }
+}
 $successMessage = trim((string)($flash['success'] ?? ''));
 $formNotificationEmailErrorMessage = 'Zadejte úplnou e-mailovou adresu pro notifikaci ve tvaru jmeno@example.cz, nebo pole nechte prázdné.';
 $fieldErrorMap = [
@@ -44,7 +80,11 @@ $fieldErrorMap = [
     'notification_email' => ['notification_email'],
     'submitter_email_field' => ['submitter_email_field'],
     'webhook_url' => ['webhook_url'],
+    'webhook_secret' => ['webhook_secret'],
 ];
+if (!isset($fieldErrorMap[$err]) && !isset($extraErrors[$err])) {
+    $err = '';
+}
 $fieldErrorMessages = [
     'title' => 'Doplňte název formuláře. Bude použitý v administraci, nadpisu veřejné stránky i v e-mailových šablonách.',
     'slug' => 'Zadejte jiný slug, nebo pole nechte prázdné a CMS vytvoří volnou adresu z názvu formuláře.',
@@ -57,6 +97,9 @@ $pageTitle = $form
     : ($presetDefinition !== null ? 'Nový formulář – ' . (string)$presetDefinition['label'] : 'Nový formulář');
 $newFieldDefaultSort = $fields !== [] ? (max(array_map(static fn (array $field): int => (int)$field['sort_order'], $fields)) + 1) : 0;
 $formDefaults = $presetDefinition['form'] ?? [];
+if ($restore && !$form) {
+    $formDefaults = array_replace($formDefaults, $draft['values']);
+}
 $presetFields = (array)($presetDefinition['fields'] ?? []);
 $fieldSourceForOptions = $fields !== [] ? $fields : $presetFields;
 $emailFieldOptions = formEmailFieldOptions($fieldSourceForOptions);
@@ -89,13 +132,13 @@ $successSecondaryLabelValue = (string)($form['success_secondary_label'] ?? ($for
 $successSecondaryUrlValue = (string)($form['success_secondary_url'] ?? ($formDefaults['success_secondary_url'] ?? ''));
 $webhookEnabledValue = (int)($form['webhook_enabled'] ?? ($formDefaults['webhook_enabled'] ?? 0)) === 1;
 $webhookUrlValue = (string)($form['webhook_url'] ?? ($formDefaults['webhook_url'] ?? ''));
-$webhookSecretValue = (string)($form['webhook_secret'] ?? ($formDefaults['webhook_secret'] ?? ''));
+$hasWebhookSecret = (string)($storedForm['webhook_secret'] ?? '') !== '';
 $webhookEventsValue = formWebhookEventList((string)($form['webhook_events'] ?? ($formDefaults['webhook_events'] ?? '')));
 $canManageFormIntegrations = currentUserHasCapability('settings_manage');
 $conditionalFieldOptions = [];
 foreach ($fieldSourceForOptions as $candidateField) {
     $candidateName = trim((string)($candidateField['name'] ?? ''));
-    if ($candidateName === '') {
+    if ($candidateName === '' || ($candidateField['field_type'] ?? '') === 'section') {
         continue;
     }
     $candidateLabel = trim((string)($candidateField['label'] ?? ''));
@@ -126,7 +169,9 @@ adminHeader($pageTitle);
 <?php if ($successMessage !== ''): ?>
   <p class="success" role="status"><?= h($successMessage) ?></p>
 <?php endif; ?>
-<?php if ($err === 'required'): ?>
+<?php if (isset($extraErrors[$err])): ?>
+  <p role="alert" class="error" id="form-error" aria-atomic="true"><?= h($extraErrors[$err]) ?></p>
+<?php elseif ($err === 'required'): ?>
   <p role="alert" class="error" id="form-error" aria-atomic="true">Formulář nejde uložit bez názvu. U pole Název formuláře je konkrétní nápověda.</p>
 <?php elseif ($err === 'slug'): ?>
   <p role="alert" class="error" id="form-error" aria-atomic="true">Slug formuláře není možné použít. U pole Slug (URL) je konkrétní nápověda.</p>
@@ -137,16 +182,27 @@ adminHeader($pageTitle);
 <?php elseif ($err === 'webhook_url'): ?>
   <p role="alert" class="error" id="form-error" aria-atomic="true">Webhook URL není možné použít. U pole Adresa webhooku je konkrétní nápověda.</p>
 <?php endif; ?>
+<?php if ($draft): ?>
+  <?php if (!$restore): ?>
+    <details>
+      <summary>Rozepsané hodnoty ke zkopírování</summary>
+      <label for="previous-form-values">Původní návrh bez klíče a voleb k odstranění</label>
+      <textarea id="previous-form-values" rows="10" readonly><?= h(formEditorDraftText($draft)) ?></textarea>
+    </details>
+  <?php else: ?>
+    <p>Rozpracované údaje zůstaly ve formuláři. Případný nový podpisový klíč zadejte znovu a odebrání polí či klíče znovu potvrďte.</p>
+  <?php endif; ?>
+<?php endif; ?>
 
 <div class="button-row">
-  <a href="forms.php" class="btn">Zpět na formuláře</a>
+  <a href="<?= h($listReturn) ?>" class="btn">Zpět na formuláře</a>
   <?php if (!$form && $presetDefinition !== null): ?>
-    <a href="form_form.php" class="btn">Běžný nový formulář</a>
+    <a href="<?= h(appendUrlQuery('form_form.php', $returnParams)) ?>" class="btn">Běžný nový formulář</a>
   <?php endif; ?>
   <?php if ($form): ?>
-    <a href="form_submissions.php?id=<?= (int)$form['id'] ?>" class="btn">Odpovědi formuláře</a>
-    <?php if ((int)($form['is_active'] ?? 0) === 1): ?>
-      <a href="<?= h(formPublicPath($form)) ?>" class="btn" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
+    <a href="<?= h(appendUrlQuery('form_submissions.php', ['id' => (int)$form['id']] + $returnParams)) ?>" class="btn">Odpovědi formuláře</a>
+    <?php if ((int)($storedForm['is_active'] ?? 0) === 1): ?>
+      <a href="<?= h(formPublicPath($storedForm)) ?>" class="btn" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
     <?php endif; ?>
   <?php endif; ?>
 </div>
@@ -172,12 +228,14 @@ adminHeader($pageTitle);
 <?php endif; ?>
 
 <form method="post" action="form_save.php" novalidate<?= $err !== '' ? ' aria-describedby="form-error"' : '' ?>>
+  <input type="hidden" name="redirect" value="<?= h($listReturn) ?>">
   <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
   <?php if (!$form && $presetKey !== ''): ?>
     <input type="hidden" name="preset" value="<?= h($presetKey) ?>">
   <?php endif; ?>
   <?php if ($form): ?>
     <input type="hidden" name="id" value="<?= (int)$form['id'] ?>">
+    <input type="hidden" name="form_revision" value="<?= h($formRevision) ?>" data-autosave-revision>
   <?php endif; ?>
 
   <fieldset>
@@ -408,10 +466,13 @@ adminHeader($pageTitle);
 
     <div class="form-builder-row">
       <label for="webhook_secret">Tajný klíč pro podpis</label>
-      <input type="text" id="webhook_secret" name="webhook_secret" maxlength="255"
-             value="<?= h($webhookSecretValue) ?>" class="form-builder-control-secret"
-             aria-describedby="webhook-secret-help" autocomplete="off">
-      <small id="webhook-secret-help" class="field-help">Volitelné. Pokud ho vyplníte, webhook dostane hlavičku <code>X-Kora-Signature</code> s HMAC SHA-256 podpisem.</small>
+      <input type="password" id="webhook_secret" name="webhook_secret" maxlength="255" class="form-builder-control-secret"
+             <?= adminFieldAttributes('webhook_secret', $err, $fieldErrorMap, ['webhook-secret-help']) ?> autocomplete="new-password">
+      <small id="webhook-secret-help" class="field-help">Podpis HMAC SHA-256 v hlavičce <code>X-Kora-Signature</code>. <?= $hasWebhookSecret ? 'Klíč je uložený. Prázdné pole jej zachová, nový klíč jej nahradí. Při změně adresy klíč nahraďte nebo odeberte.' : 'Klíč je volitelný.' ?></small>
+      <?php adminRenderFieldError('webhook_secret', $err, $fieldErrorMap, $extraErrors['webhook_secret']); ?>
+      <?php if ($hasWebhookSecret): ?>
+        <label for="confirm-clear-secret"><input type="checkbox" id="confirm-clear-secret" name="confirm_clear_webhook_secret" value="1"> Odebrat uložený podpisový klíč</label>
+      <?php endif; ?>
     </div>
 
     <fieldset class="form-builder-event-fieldset">
@@ -452,7 +513,7 @@ adminHeader($pageTitle);
           <div class="form-builder-field-grid">
             <div>
               <label for="field-label-<?= $i ?>">Popisek <span aria-hidden="true">*</span></label>
-              <input type="text" id="field-label-<?= $i ?>" name="fields[<?= $i ?>][label]" required
+              <input type="text" id="field-label-<?= $i ?>" name="fields[<?= $i ?>][label]" required maxlength="255"<?= $err === 'fields' && trim((string)$field['label']) === '' ? ' aria-invalid="true" aria-describedby="form-error"' : '' ?>
                      value="<?= h((string)$field['label']) ?>">
             </div>
             <div>
@@ -464,10 +525,11 @@ adminHeader($pageTitle);
               </select>
             </div>
             <div>
+              <?php $optionsInvalid = $err === 'options' && formChoiceOptionsMissing($field['field_type'], $field['options'] ?? ''); ?>
               <label for="field-options-<?= $i ?>">Možnosti výběru</label>
               <input type="text" id="field-options-<?= $i ?>" name="fields[<?= $i ?>][options]"
                      value="<?= h((string)($field['options'] ?? '')) ?>"
-                     aria-describedby="field-options-help-<?= $i ?>">
+                     aria-describedby="field-options-help-<?= $i ?><?= $optionsInvalid ? ' form-error' : '' ?>"<?= $optionsInvalid ? ' aria-invalid="true"' : '' ?>>
               <small id="field-options-help-<?= $i ?>" class="field-help">Použijte pro typ Výběr, Jedna volba nebo Více voleb. Jednotlivé možnosti oddělte znakem |.</small>
             </div>
             <div>
@@ -528,7 +590,7 @@ adminHeader($pageTitle);
               <select id="field-show-if-field-<?= $i ?>" name="fields[<?= $i ?>][show_if_field]" aria-describedby="field-show-if-field-help-<?= $i ?>">
                 <option value="">Pole je vždy viditelné</option>
                 <?php foreach ($conditionalFieldOptions as $candidateName => $candidateLabel): ?>
-                  <option value="<?= h($candidateName) ?>"<?= (string)($field['show_if_field'] ?? '') === $candidateName ? ' selected' : '' ?>><?= h($candidateLabel) ?> (<?= h($candidateName) ?>)</option>
+                  <option value="<?= h((string)$candidateName) ?>"<?= (string)($field['show_if_field'] ?? '') === (string)$candidateName ? ' selected' : '' ?>><?= h($candidateLabel) ?> (<?= h((string)$candidateName) ?>)</option>
                 <?php endforeach; ?>
               </select>
               <small id="field-show-if-field-help-<?= $i ?>" class="field-help">Vyberte pole, které má řídit zobrazení tohoto pole.</small>
@@ -554,7 +616,7 @@ adminHeader($pageTitle);
             <label><input type="checkbox" name="fields[<?= $i ?>][is_required]" value="1"<?= (int)$field['is_required'] ? ' checked' : '' ?>> Povinné pole<span class="sr-only">: <?= h($fieldEditorContext) ?></span></label>
             <label><input type="checkbox" name="fields[<?= $i ?>][allow_multiple]" value="1"<?= (int)($field['allow_multiple'] ?? 0) === 1 ? ' checked' : '' ?>> Povolit více souborů<span class="sr-only">: <?= h($fieldEditorContext) ?></span></label>
             <label><input type="checkbox" name="fields[<?= $i ?>][start_new_row]" value="1"<?= (int)($field['start_new_row'] ?? 0) === 1 ? ' checked' : '' ?>> Začít na novém řádku<span class="sr-only">: <?= h($fieldEditorContext) ?></span></label>
-            <label><input type="checkbox" name="fields[<?= $i ?>][delete]" value="1"> Odebrat pole po uložení<span class="sr-only">: <?= h($fieldEditorContext) ?></span></label>
+            <label><input type="checkbox" name="fields[<?= $i ?>][delete]" data-autosave-confirmation value="1"> Odebrat pole po uložení<span class="sr-only">: <?= h($fieldEditorContext) ?></span></label>
           </div>
         </fieldset>
       <?php endforeach; ?>
@@ -567,50 +629,52 @@ adminHeader($pageTitle);
       <div class="form-builder-field-grid">
         <div>
           <label for="new-field-label">Popisek</label>
-          <input type="text" id="new-field-label" name="new_field_label">
+          <input type="text" id="new-field-label" name="new_field_label" value="<?= h((string)($newField['label'] ?? '')) ?>" maxlength="255">
         </div>
         <div>
           <label for="new-field-type">Typ</label>
           <select id="new-field-type" name="new_field_type">
             <?php foreach ($fieldTypes as $type => $definition): ?>
-              <option value="<?= h($type) ?>"><?= h((string)$definition['label']) ?></option>
+              <option value="<?= h($type) ?>"<?= ($newField['type'] ?? '') === $type ? ' selected' : '' ?>><?= h((string)$definition['label']) ?></option>
             <?php endforeach; ?>
           </select>
         </div>
         <div>
           <label for="new-field-options">Možnosti výběru</label>
-          <input type="text" id="new-field-options" name="new_field_options" aria-describedby="new-field-options-help">
+          <?php $newOptionsInvalid = $err === 'options' && formChoiceOptionsMissing($newField['type'] ?? '', $newField['options'] ?? ''); ?>
+          <input type="text" id="new-field-options" name="new_field_options" value="<?= h((string)($newField['options'] ?? '')) ?>"
+                 aria-describedby="new-field-options-help<?= $newOptionsInvalid ? ' form-error' : '' ?>"<?= $newOptionsInvalid ? ' aria-invalid="true"' : '' ?>>
           <small id="new-field-options-help" class="field-help">Použijte pro typ Výběr, Jedna volba nebo Více voleb. Jednotlivé možnosti oddělte znakem |.</small>
         </div>
         <div>
           <label for="new-field-placeholder">Zástupný text</label>
-          <input type="text" id="new-field-placeholder" name="new_field_placeholder" aria-describedby="new-field-placeholder-help">
+          <input type="text" id="new-field-placeholder" name="new_field_placeholder" value="<?= h((string)($newField['placeholder'] ?? '')) ?>" aria-describedby="new-field-placeholder-help">
           <small id="new-field-placeholder-help" class="field-help">Volitelné. Krátká nápověda zobrazená přímo v poli.</small>
         </div>
         <div>
           <label for="new-field-help-text">Nápověda k poli</label>
-          <input type="text" id="new-field-help-text" name="new_field_help_text" aria-describedby="new-field-help-text-help">
+          <input type="text" id="new-field-help-text" name="new_field_help_text" value="<?= h((string)($newField['help_text'] ?? '')) ?>" aria-describedby="new-field-help-text-help">
           <small id="new-field-help-text-help" class="field-help">Volitelné. Zobrazí se pod polem jako vysvětlení nebo instrukce. U sekce funguje jako úvodní text celého bloku.</small>
         </div>
         <div>
           <label for="new-field-sort">Pořadí</label>
-          <input type="number" id="new-field-sort" name="new_field_sort" min="0" value="<?= $newFieldDefaultSort ?>" class="admin-input-xs">
+          <input type="number" id="new-field-sort" name="new_field_sort" min="0" value="<?= (int)($newField['sort'] ?? $newFieldDefaultSort) ?>" class="admin-input-xs">
         </div>
       </div>
       <div class="form-builder-field-grid form-builder-field-grid--secondary">
         <div>
           <label for="new-field-default-value">Výchozí hodnota</label>
-          <input type="text" id="new-field-default-value" name="new_field_default_value" aria-describedby="new-field-default-value-help">
+          <input type="text" id="new-field-default-value" name="new_field_default_value" value="<?= h((string)($newField['default_value'] ?? '')) ?>" aria-describedby="new-field-default-value-help">
           <small id="new-field-default-value-help" class="field-help">Použijte hlavně pro skryté pole. U běžných polí jde o předvyplněný text.</small>
         </div>
         <div>
           <label for="new-field-accept">Povolené typy souborů</label>
-          <input type="text" id="new-field-accept" name="new_field_accept_types" aria-describedby="new-field-accept-help">
+          <input type="text" id="new-field-accept" name="new_field_accept_types" value="<?= h((string)($newField['accept_types'] ?? '')) ?>" aria-describedby="new-field-accept-help">
           <small id="new-field-accept-help" class="field-help">Jen pro pole Soubor. Například <code>.png,.jpg,.pdf</code> nebo <code>image/*</code>.</small>
         </div>
         <div>
           <label for="new-field-max-size">Max. velikost souboru (MB)</label>
-          <input type="number" id="new-field-max-size" name="new_field_max_file_size_mb" min="1" max="500" value="<?= $defaultUploadMaxSizeMb ?>" class="form-builder-input-sm"
+          <input type="number" id="new-field-max-size" name="new_field_max_file_size_mb" min="1" max="500" value="<?= (int)($newField['max_file_size_mb'] ?? $defaultUploadMaxSizeMb) ?>" class="form-builder-input-sm"
                  aria-describedby="new-field-max-size-help">
           <small id="new-field-max-size-help" class="field-help">Jen pro pole Soubor. Výchozí hodnota je <?= h(koraUploadMaxSizeLabel($defaultUploadMaxSizeMb)) ?>.</small>
         </div>
@@ -618,7 +682,7 @@ adminHeader($pageTitle);
           <label for="new-field-layout-width">Šířka pole</label>
           <select id="new-field-layout-width" name="new_field_layout_width" aria-describedby="new-field-layout-width-help">
             <?php foreach ($fieldLayoutWidths as $layoutWidth => $definition): ?>
-              <option value="<?= h($layoutWidth) ?>"<?= $layoutWidth === 'full' ? ' selected' : '' ?>><?= h((string)$definition['label']) ?></option>
+              <option value="<?= h($layoutWidth) ?>"<?= $layoutWidth === ($newField['layout_width'] ?? 'full') ? ' selected' : '' ?>><?= h((string)$definition['label']) ?></option>
             <?php endforeach; ?>
           </select>
           <small id="new-field-layout-width-help" class="field-help">Určuje šířku pole na veřejné stránce formuláře.</small>
@@ -630,7 +694,7 @@ adminHeader($pageTitle);
           <select id="new-field-show-if-field" name="new_field_show_if_field" aria-describedby="new-field-show-if-field-help">
             <option value="">Pole je vždy viditelné</option>
             <?php foreach ($conditionalFieldOptions as $candidateName => $candidateLabel): ?>
-              <option value="<?= h($candidateName) ?>"><?= h($candidateLabel) ?> (<?= h($candidateName) ?>)</option>
+              <option value="<?= h((string)$candidateName) ?>"<?= ($newField['show_if_field'] ?? '') === (string)$candidateName ? ' selected' : '' ?>><?= h($candidateLabel) ?> (<?= h((string)$candidateName) ?>)</option>
             <?php endforeach; ?>
           </select>
           <small id="new-field-show-if-field-help" class="field-help">Volitelné. Vyberte pole, které má řídit zobrazení nového pole.</small>
@@ -639,21 +703,21 @@ adminHeader($pageTitle);
           <label for="new-field-show-if-operator">Podmínka</label>
           <select id="new-field-show-if-operator" name="new_field_show_if_operator" data-condition-operator aria-describedby="new-field-show-if-operator-help">
             <?php foreach ($conditionOperators as $operator => $definition): ?>
-              <option value="<?= h($operator) ?>"<?= $operator === 'filled' ? ' selected' : '' ?> data-requires-value="<?= !empty($definition['requires_value']) ? '1' : '0' ?>"><?= h((string)$definition['label']) ?></option>
+              <option value="<?= h($operator) ?>"<?= $operator === ($newField['show_if_operator'] ?? 'filled') ? ' selected' : '' ?> data-requires-value="<?= !empty($definition['requires_value']) ? '1' : '0' ?>"><?= h((string)$definition['label']) ?></option>
             <?php endforeach; ?>
           </select>
           <small id="new-field-show-if-operator-help" class="field-help">Vyberte, jak se má vyhodnotit hodnota řídicího pole.</small>
         </div>
         <div>
           <label for="new-field-show-if-value">Požadovaná hodnota</label>
-          <input type="text" id="new-field-show-if-value" name="new_field_show_if_value" data-condition-value aria-describedby="new-field-show-if-value-help">
+          <input type="text" id="new-field-show-if-value" name="new_field_show_if_value" value="<?= h((string)($newField['show_if_value'] ?? '')) ?>" data-condition-value aria-describedby="new-field-show-if-value-help">
           <small id="new-field-show-if-value-help" class="field-help">Pro více hodnot použijte oddělovač <code>|</code>. Pro checkbox nebo souhlas použijte <code>1</code>.</small>
         </div>
       </div>
       <div class="form-builder-check-row">
-        <label><input type="checkbox" name="new_field_required" value="1"> Povinné pole</label>
-        <label><input type="checkbox" name="new_field_allow_multiple" value="1"> Povolit více souborů</label>
-        <label><input type="checkbox" name="new_field_start_new_row" value="1"> Začít na novém řádku</label>
+        <label><input type="checkbox" name="new_field_required" value="1"<?= !empty($newField['required']) ? ' checked' : '' ?>> Povinné pole</label>
+        <label><input type="checkbox" name="new_field_allow_multiple" value="1"<?= !empty($newField['allow_multiple']) ? ' checked' : '' ?>> Povolit více souborů</label>
+        <label><input type="checkbox" name="new_field_start_new_row" value="1"<?= !empty($newField['start_new_row']) ? ' checked' : '' ?>> Začít na novém řádku</label>
       </div>
     </fieldset>
   </fieldset>
@@ -661,9 +725,10 @@ adminHeader($pageTitle);
     <p><em>Po vytvoření formuláře budete moci přidat jeho pole, jejich pořadí i potvrzovací zprávu.</em></p>
   <?php endif; ?>
 
+  <input type="hidden" name="form_complete" value="1">
   <div class="button-row form-builder-actions">
     <button type="submit" class="btn btn-primary"><?= $form ? 'Uložit změny' : 'Vytvořit formulář' ?></button>
-    <a href="forms.php" class="btn">Zrušit</a>
+    <a href="<?= h($listReturn) ?>" class="btn">Zrušit</a>
   </div>
 </form>
 
@@ -675,9 +740,9 @@ adminHeader($pageTitle);
   const successMessageInput = document.getElementById('success_message');
   const subjectPreview = document.getElementById('submitter-confirmation-subject-preview');
   const messagePreview = document.getElementById('submitter-confirmation-message-preview');
-  const previewMap = <?= json_encode($submitterConfirmationPreview['placeholder_map'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
-  const defaultSubjectTemplate = <?= json_encode(defaultFormSubmitterConfirmationSubjectTemplate(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
-  const defaultMessageTemplate = <?= json_encode(defaultFormSubmitterConfirmationMessageTemplate(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+  const previewMap = <?= json_encode($submitterConfirmationPreview['placeholder_map'], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
+  const defaultSubjectTemplate = <?= json_encode(defaultFormSubmitterConfirmationSubjectTemplate(), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
+  const defaultMessageTemplate = <?= json_encode(defaultFormSubmitterConfirmationMessageTemplate(), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
 
   const renderTemplate = (template, map) => {
     let output = template;
