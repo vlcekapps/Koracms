@@ -232,6 +232,8 @@ RC2-209 až RC2-213: [Přesměrování](modules/redirects.md). Správa použív�
 
 RC2-204 až RC2-208: [Galerie](modules/gallery.md). Odkazy mezi fotografiemi respektují hledání a stránku alba. Administrace pojmenovává výběr aktuální stránky, chrání pořadí před neaktuální změnou a při částečném nahrání rozlišuje úspěchy a chyby. Dílčí důkaz, nikoli změna celkového hodnocení či ověření kvality autorských popisů.
 
+RC2-455 až RC2-460: [odmítnuté akce](modules/system-errors.md) rozlišují chybný formulář, vypršené přihlášení a časové omezení. [Nenalezený obsah](modules/public-not-found.md) nabízí jiné cesty a [nápověda](modules/admin-help.md) vysvětluje hlášení chyby. Bez změny celkového hodnocení: návrat k rozepsanému obsahu závisí i na prohlížeči a výsledky s asistivní technologií nejsou doloženy.
+
 RC2-449 až RC2-454: [Přehled administrace](modules/operational-health.md) spojuje název kontroly, slovní výsledek a čas; [aktivita](modules/audit-log.md) má popsanou tabulku i v omezeném režimu. [Oznámení aktualizace](modules/updates.md) nepřesouvá fokus. Dílčí důkazy, nikoli změna celkového hodnocení WCAG.
 
 RC2-444 až RC2-448: [Vzhled](modules/themes.md) dovoluje textovou opravu barev a vyžaduje potvrzení obnovy. [Balíčky](modules/theme-packages.md) a [integrita](modules/integrity.md) rozlišují chyby vstupů a uložení. [Changelog](modules/changelog.md) nabízí nadpisy a skoky mezi verzemi. Jde o důkazy z kódu a HTTP, ne o dokončené ověření asistivními technologiemi. Hodnocení produktu se nemění.

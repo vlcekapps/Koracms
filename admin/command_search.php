@@ -4,10 +4,9 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../db.php';
 
+sendAdminJsonHeaders();
 requireLogin(BASE_URL . '/admin/login.php');
 $requestMethod = requireJsonHttpMethods(['GET', 'HEAD']);
-
-sendAdminJsonHeaders();
 if ($requestMethod === 'HEAD') {
     exit;
 }

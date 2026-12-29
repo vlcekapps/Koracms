@@ -1104,7 +1104,7 @@ assert_true(str_contains(contactTopicSelectionError([], 2, true), 'znovu odeslat
 assert_equals('', contactTopicSelectionError([['id' => '2']], 2, true), 'topic selection accepts PDO string IDs');
 assert_true(str_contains(contactTopicSelectionError([['id' => 3]], 2, true), 'jiné téma'), 'ask for a new selection when another topic remains');
 
-foreach (['admin/login.php' => 1, 'admin/login_2fa.php' => 1, 'install.php' => 1, 'migrate.php' => 2] as $skipPath => $expectedTargets) {
+foreach (['admin/login.php' => 1, 'admin/login_2fa.php' => 1, 'install.php' => 1, 'migrate.php' => 2, 'themes/default/layouts/not-found.php' => 1] as $skipPath => $expectedTargets) {
     $skipSource = (string)file_get_contents(dirname(__DIR__) . '/' . $skipPath);
     assert_equals($expectedTargets, substr_count($skipSource, 'href="#obsah"'), $skipPath . ' has a skip link for each layout');
     assert_equals($expectedTargets, preg_match_all('~<main\b(?=[^>]*\bid="obsah")(?=[^>]*\btabindex="-1")[^>]*>~', $skipSource), $skipPath . ' skip target can receive focus without an extra tab stop');
@@ -2103,7 +2103,12 @@ $generatedRequestId = koraRequestId();
 assert_true(preg_match('/\A[a-f0-9]{24}\z/', $generatedRequestId) === 1, 'invalid incoming request ID is replaced');
 
 assert_equals('[array:2]', koraLogValue(['a' => 1, 'b' => 2]), 'array log context summarized');
-assert_contains('RuntimeException: Testovací chyba', (string)koraLogValue(new RuntimeException('Testovací chyba')), 'throwable log context summarized');
+assert_equals('RuntimeException (42)', koraLogValue(new RuntimeException('Soukromá zpráva', 42)), 'logs keep exception type and code only');
+$errorHtml = koraErrorPageHtml('Chyba <x>', 'A & B <script>', true);
+assert_contains('<h1>Chyba &lt;x&gt;</h1>', $errorHtml, 'error page escapes its heading');
+assert_contains('A &amp; B &lt;script&gt;', $errorHtml, 'error page escapes its message');
+assert_contains('href="' . BASE_URL . '/admin/index.php"', $errorHtml, 'admin error offers a fixed admin target');
+assert_contains('href="' . BASE_URL . '/"', koraErrorPageHtml('Chyba', 'Popis', false), 'public error offers a fixed home target');
 
 $GLOBALS['_KORA_REQUEST_ID'] = 'json-test-id';
 $jsonResponsePayload = json_decode(jsonResponsePayload(['status' => 'ok', 'message' => 'Příliš žluťoučký kůň']), true);

@@ -197,6 +197,22 @@ if (!is_string($path) || $path === '') {
     $path = '/';
 }
 
+if (in_array($path, ['/error-html', '/error-json'], true)) {
+    session_save_path(__DIR__ . '/sessions');
+    require __DIR__ . '/db.php';
+    // Even if an extension turns display_errors back on after bootstrap.
+    ini_set('display_errors', '1');
+    if ($path === '/error-json') {
+        sendAdminJsonHeaders();
+    }
+    header('Location: /get');
+    header('Content-Disposition: attachment; filename=test.csv');
+    header('Content-Length: 4');
+    ob_start();
+    echo 'PRIVATE-BUFFER';
+    throw new RuntimeException('PRIVATE-MESSAGE', 42);
+}
+
 if ($path === '/get') {
     header('X-Helper-Fixture: get');
     echo 'GET|' . (string) ($_SERVER['HTTP_USER_AGENT'] ?? '') . '|' . (string) ($_SERVER['HTTP_COOKIE'] ?? '');
@@ -264,7 +280,7 @@ PHP;
 }
 
 $tempRoot = '';
-$server = null;
+$testServer = null;
 $selfTestError = null;
 
 try {
@@ -295,8 +311,59 @@ try {
     httpTestHelpersSelfTestWriteTextFile($routerPath, httpTestHelpersSelfTestRouterSource());
     httpTestHelpersSelfTestWriteTextFile($uploadPath, 'uploaded content');
 
-    $server = startHttpTestHelpersSelfTestServer($tempRoot, $routerPath, $logPath);
-    $baseUrl = $server['baseUrl'];
+    // Exercise the real bootstrap without copying config.php or reading a live site.
+    $root = dirname(__DIR__);
+    $modules = glob($root . '/lib/*.php');
+    if ($modules === false) {
+        httpTestHelpersSelfTestFail('Cannot locate CMS helpers.');
+    }
+    foreach (array_merge($modules, [$root . '/lib/third-party/shop/QrCode.php', $root . '/auth.php', $root . '/db.php', $root . '/VERSION']) as $path) {
+        httpTestHelpersSelfTestWriteTextFile($tempRoot . substr($path, strlen($root)), (string) file_get_contents($path));
+    }
+    httpTestHelpersSelfTestWriteTextFile($tempRoot . '/config.php', "<?php define('BASE_URL', '/test');");
+
+    $testServer = startHttpTestHelpersSelfTestServer($tempRoot, $routerPath, $logPath);
+    $baseUrl = $testServer['baseUrl'];
+
+    foreach (['html', 'json'] as $format) {
+        $error = postRawUrl($baseUrl . '/error-' . $format, '', 'text/plain', '', 0);
+        assertHttpHelperStatus($error, '500', 'Uncaught exception ' . $format);
+        $headers = strtolower(implode("\n", $error['headers']));
+        $body = $error['body'];
+        httpTestHelpersSelfTestAssert(
+            str_contains($headers, 'cache-control: no-store')
+            && str_contains($headers, 'x-robots-tag: noindex')
+            && str_contains($headers, 'referrer-policy: no-referrer')
+            && str_contains($headers, 'x-content-type-options: nosniff')
+            && !str_contains($headers, 'content-disposition:')
+            && !str_contains($headers, 'location:')
+            && preg_match('/x-request-id: ([a-f0-9]{24})/', $headers, $id) === 1
+            && str_contains($body, $id[1])
+            && !str_contains($body, 'PRIVATE-') && !str_contains($body, 'RuntimeException')
+            && !str_contains($body, 'router.php'),
+            '500 leaked partial output, internal details or unsafe headers.'
+        );
+        if ($format === 'json') {
+            $data = json_decode($body, true);
+            httpTestHelpersSelfTestAssert(
+                str_contains($headers, 'content-type: application/json')
+                && ($data['error'] ?? '') === 'server_error' && ($data['success'] ?? null) === false,
+                'JSON error must keep its format.'
+            );
+        } else {
+            httpTestHelpersSelfTestAssert(
+                str_contains($headers, 'content-type: text/html')
+                && str_contains($body, '<h1>Chyba serveru</h1>') && str_contains($body, 'href="/test/"')
+                && str_contains($body, '<main id="obsah" tabindex="-1">'),
+                'HTML error needs an accessible recovery path.'
+            );
+        }
+    }
+    $errorLog = (string) file_get_contents($logPath);
+    httpTestHelpersSelfTestAssert(
+        str_contains($errorLog, 'RuntimeException (42)') && !str_contains($errorLog, 'PRIVATE-MESSAGE'),
+        'Exception logs must keep diagnostics without the original message.'
+    );
 
     $getResponse = fetchUrl($baseUrl . '/get', 'first=1', 0, 'KoraHelperSelfTest/1.0');
     assertHttpHelperStatus($getResponse, '200', 'GET helper fixture');
@@ -435,8 +502,8 @@ try {
 } catch (Throwable $exception) {
     $selfTestError = $exception;
 } finally {
-    if ($server !== null) {
-        stopHttpTestHelpersSelfTestServer($server['process']);
+    if ($testServer !== null) {
+        stopHttpTestHelpersSelfTestServer($testServer['process']);
     }
 
     if (session_status() === PHP_SESSION_ACTIVE) {

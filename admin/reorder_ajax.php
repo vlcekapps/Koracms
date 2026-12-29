@@ -4,9 +4,8 @@
  * Staré otevřené editory nesmějí obejít kontrolu aktuálního pořadí.
  */
 require_once __DIR__ . '/../db.php';
-requireLogin(BASE_URL . '/admin/login.php');
-
 sendAdminJsonHeaders();
+requireLogin(BASE_URL . '/admin/login.php');
 
 /**
  * @param array<string,mixed> $payload

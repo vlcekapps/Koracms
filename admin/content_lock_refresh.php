@@ -14,13 +14,11 @@ function contentLockJsonResponse(array $payload, int $statusCode = 200): void
 
 requireJsonHttpMethods(['POST'], ['ok' => false]);
 
-if (!isLoggedIn()) {
-    contentLockJsonResponse(['ok' => false], 401);
-}
+requireLogin(BASE_URL . '/admin/login.php');
 
 verifyCsrf(false);
 
-$entityType = trim((string)($_POST['entity_type'] ?? ''));
+$entityType = is_string($_POST['entity_type'] ?? null) ? trim($_POST['entity_type']) : '';
 $entityId = inputInt('post', 'entity_id');
 
 if ($entityType === '' || $entityId === null || $entityId <= 0) {

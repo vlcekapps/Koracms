@@ -42,7 +42,15 @@ Na stránce **Vyhledávání** zadejte 2 až 200 znaků. Volbou **Typ obsahu** l
 
 ## Nápověda a podpora v administraci
 
-Ve spodní části administrační navigace je stálý odkaz **Nápověda a podpora**. Stránka slouží jako jednotné místo pro rychlou orientaci v administraci, profil a zabezpečení účtu, redakční accessibility checklist, kontaktní/chat/Form Builder workflow, provozní nastavení a odkazy na dokumentaci v repozitáři.
+Ve spodní části administrační navigace je stálý odkaz **Nápověda a podpora**. Nabídne jen agendy, ke kterým máte přístup, postup hlášení chyby a pojmenované odkazy na GitHub pro nainstalované vydání. Pokud verzi nelze určit, označí dokumentaci vývojové větve. Bez připojení otevřete v rozbaleném distribučním ZIPu soubor `docs/admin-guide.md` v textovém editoru.
+
+**Když se akce nezdaří:**
+
+- **Vypršelo přihlášení:** zavřete paletu klávesou Escape, přihlaste se v jiné kartě a před obnovením původní stránky si uložte kopii rozepsaného textu.
+- **Neplatný bezpečnostní token (403):** formulář se neodeslal. Vraťte se zpět a pokud prohlížeč text zachoval, nejprve si ho zkopírujte. Otevřete formulář znovu, zkontrolujte aktuální obsah a vložte své změny. Hlášení o chybějícím oprávnění řešte se správcem, nikoli dalším odesíláním.
+- **Příliš mnoho pokusů (429):** vyčkejte uvedený počet sekund. Doba se na stránce automaticky neodpočítává.
+- **Chyba serveru (500):** poznamenejte si čas, obrazovku a kód požadavku. Před opakováním akce nejprve ověřte, zda se změna neuložila. Podpoře neposílejte heslo, kódy pro přihlášení ani celou adresu s neveřejnými parametry.
+- **Stránka nenalezena (404):** návštěvník může přejít na úvod, hledat nebo kontaktovat provozovatele, pokud je Kontakt zapnutý. Při ruční aktualizaci webu nezapomeňte na nový soubor `themes/default/layouts/not-found.php`.
 
 Ve veřejné šablonové vrstvě se stejný princip promítá do footeru jako navigace **Pomoc a kontakt**. Pokud je zapnutý modul Kontakt nebo Chat, patička nabídne příslušné odkazy na stejném místě napříč veřejnými stránkami. Bundled i importované portable/static theme varianty dědí sdílený PHP layout a footer; theme balíček může měnit assety a nastavení, ale nemá přepisovat PHP patičku, layout ani views mimo samostatný review.
 

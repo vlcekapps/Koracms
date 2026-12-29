@@ -349,6 +349,14 @@ Podle [scénářů přesměrování](modules/redirects.md) projít hledání, dr
 2. S NVDA a Firefoxem projděte záhlaví, výběr stránky, názvy akcí a přechod 25. snímku dolů na další stránku. Zkontrolujte cíl a čtecí kurzor. S filtrem má být vysvětleno, jak se k řazení vrátit.
 3. Vraťte starou kartu po souběžné úpravě. Zkuste i chybu pořadí a společné nahrání platného a chybného obrázku. Ověřte srozumitelnost zprávy, vazbu chyby na pole a možnost opravit jen chybný soubor. Opakujte při 200 % a 400 % a šířce 320 CSS px. [Rozsah a důkazy](modules/gallery.md).
 
+### Návrat z chyby a nápověda (RC2-455 až RC2-460)
+
+1. V testovací instalaci otevřete neexistující stránku. Zkontrolujte titulek a jediný H1, Tab a Enter na odkazu pro přeskočení, další Tab na návratu na úvod a následující hledání. Ověřte nabídku s vypnutým i zapnutým Kontaktem.
+2. V testovacím formuláři používejte jen zkušební text. Po vypršení tokenu ověřte pokyn na 403, návrat prohlížečem a možnost zkopírovat text před otevřením nového formuláře. Zapište, zda prohlížeč text obnovil. Při 429 ověřte, že čas přečte NVDA jen jednou, bez automatického přesměrování.
+3. Po odhlášení v jiné kartě otevřete paletu nad editorem. NVDA má oznámit nutnost nového přihlášení. Escape má vrátit fokus, nikoli změnit URL nebo obsah editoru. Zopakujte s nedostupným vyhledáváním: hláška má být jiná.
+4. V administraci jako autor a správce porovnejte nápovědu. Zkontrolujte popisy cílů, označení GitHubu, postup bez připojení a přečtení kódu pro podporu. Na izolované chybové stránce 500 ověřte, že dlouhý kód při šířce 320 CSS pixelů nepřetéká.
+5. Ověřte NVDA s Firefoxem, klávesnici v Chromium a zvětšení 200 i 400 %. Zaznamenejte verze, viditelnost fokusu a skutečné hlášení. Chyby záměrně nevyvolávejte v produkci.
+
 ### Provoz webu, aktivita a aktualizace (RC2-449 až RC2-454)
 
 Na oddělené instalaci s vypnutou odchozí poštou, klávesnicí a s NVDA ve Firefoxu. Zopakovat při 200 a 400 % a šířce 320 CSS px.

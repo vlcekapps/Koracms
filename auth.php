@@ -45,7 +45,10 @@ function koraLogValue(mixed $value): string|int|float|bool|null
     }
 
     if ($value instanceof \Throwable) {
-        return get_class($value) . ': ' . mb_substr($value->getMessage(), 0, 1000);
+        // Zpráva může obsahovat osobní údaje, SQL nebo token. Anonymní třída má v názvu cestu.
+        $class = explode("\0", get_class($value), 2)[0];
+        $code = (string)$value->getCode();
+        return preg_match('/\A[A-Z0-9-]{1,12}\z/', $code) === 1 ? $class . ' (' . $code . ')' : $class;
     }
 
     if (is_array($value)) {
@@ -81,7 +84,7 @@ function koraLog(string $level, string $message, array $context = []): void
         $record['context'] = $normalizedContext;
     }
 
-    $encodedRecord = json_encode($record, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $encodedRecord = json_encode($record, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
     error_log($encodedRecord !== false ? $encodedRecord : '[koraLog] ' . $level . ': ' . $message);
 }
 
@@ -99,6 +102,8 @@ function sendSocialPreviewCacheHeaders(): void
 {
     if (
         !in_array($_SERVER['REQUEST_METHOD'] ?? 'GET', ['GET', 'HEAD'], true)
+        || http_response_code() >= 400
+        || isAdminRequestPath()
         || isLoggedIn()
         || (defined('KORA_FORCE_NO_STORE_NO_INDEX') && KORA_FORCE_NO_STORE_NO_INDEX === true)
         || isSensitiveNoStoreNoIndexRequestPath()
@@ -249,6 +254,56 @@ function sendAdminJsonHeaders(): void
     sendAdminNoStoreHeaders();
 }
 
+function koraResponseIsJson(): bool
+{
+    foreach (headers_list() as $header) {
+        if (preg_match('~^Content-Type:\s*application/json\s*(?:;|$)~i', $header) === 1) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function koraErrorPageHtml(string $title, string $message, bool $admin): string
+{
+    $escape = static fn (string $text): string => htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $target = $admin ? '/admin/index.php' : '/';
+    $label = $admin ? 'Na přehled administrace' : 'Na úvodní stránku webu';
+    return '<!DOCTYPE html><html lang="cs"><head><meta charset="utf-8">'
+        . '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        . '<title>' . $escape($title) . '</title>'
+        . '<link rel="stylesheet" href="' . $escape(BASE_URL . '/assets/error.css') . '"></head>'
+        . '<body class="error-page"><a class="skip-link" href="#obsah">Přeskočit na obsah</a>'
+        . '<main id="obsah" tabindex="-1"><h1>' . $escape($title) . '</h1>'
+        . '<p>' . $escape($message) . '</p>'
+        . '<p class="error-page__request">Kód požadavku pro podporu: <code>' . $escape(koraRequestId()) . '</code></p>'
+        . '<p><a href="' . $escape(BASE_URL . $target) . '">' . $label . '</a></p></main></body></html>';
+}
+
+function koraErrorResponse(int $status, string $title, string $message, string $reason, bool $admin = false): void
+{
+    // Do rozběhnutého přenosu souboru už nepřidáváme HTML ani JSON.
+    if (headers_sent()) {
+        return;
+    }
+    $json = koraResponseIsJson();
+    foreach (['Location', 'Content-Disposition', 'Content-Length', 'Content-Range', 'ETag', 'Last-Modified'] as $name) {
+        header_remove($name);
+    }
+    http_response_code($status);
+    sendNoStoreNoIndexHeaders();
+    sendContentTypeNoSniffHeaders($json ? 'application/json; charset=UTF-8' : 'text/html; charset=UTF-8');
+    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'HEAD') {
+        return;
+    }
+    echo $json ? jsonResponsePayload([
+        'ok' => false,
+        'success' => false,
+        'error' => $reason,
+        'message' => $message,
+    ]) : koraErrorPageHtml($title, $message, $admin);
+}
+
 function sendAdminDownloadHeaders(): void
 {
     if (headers_sent()) {
@@ -380,7 +435,7 @@ header('Permissions-Policy: accelerometer=(), browsing-topics=(), camera=(), geo
 if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
     header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
 }
-if (!$isSocialPreviewCrawler && isAdminRequestPath()) {
+if (isAdminRequestPath()) {
     sendAdminNoStoreHeaders();
 }
 
@@ -637,10 +692,7 @@ function currentUserRoleIs(string $role): bool
 
 function adminForbidden(string $message): void
 {
-    http_response_code(403);
-    echo '<!DOCTYPE html><html lang="cs"><head><meta charset="utf-8"><title>403</title></head>'
-       . '<body><p>' . htmlspecialchars($message, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</p>'
-       . '<p><a href="' . BASE_URL . '/admin/index.php">Zpět</a></p></body></html>';
+    koraErrorResponse(403, 'Přístup odepřen', $message, 'forbidden', true);
     exit;
 }
 
@@ -1325,6 +1377,10 @@ function adminLoginRedirectTarget(string $target, string $default = ''): string
 function requireLogin(string $loginUrl = '/admin/login.php'): void
 {
     if (!isLoggedIn()) {
+        if (koraResponseIsJson()) {
+            koraErrorResponse(401, 'Přihlášení je nutné', 'Přihlaste se znovu a potom akci opakujte.', 'unauthenticated');
+            exit;
+        }
         $target = $loginUrl;
         if (str_contains($loginUrl, '/admin/')) {
             $requestUri = (string)($_SERVER['REQUEST_URI'] ?? '');
@@ -1349,6 +1405,9 @@ function requireLogin(string $loginUrl = '/admin/login.php'): void
 
     // Veřejní uživatelé nemají přístup do administrace
     if (isPublicUser() && str_contains($loginUrl, '/admin/')) {
+        if (koraResponseIsJson()) {
+            adminForbidden('Pro tuto akci je nutný účet s přístupem do administrace.');
+        }
         header('Location: ' . BASE_URL . '/public_profile.php');
         exit;
     }
@@ -1370,11 +1429,7 @@ function requireSuperAdmin(): void
 {
     requireLogin(BASE_URL . '/admin/login.php');
     if (!isSuperAdmin()) {
-        http_response_code(403);
-        echo '<!DOCTYPE html><html lang="cs"><head><meta charset="utf-8"><title>403</title></head>'
-           . '<body><p>Přístup odepřen. Tato funkce je vyhrazena hlavnímu administrátorovi.</p>'
-           . '<p><a href="' . BASE_URL . '/admin/index.php">Zpět</a></p></body></html>';
-        exit;
+        adminForbidden('Přístup odepřen. Tato funkce je vyhrazena hlavnímu administrátorovi.');
     }
 }
 
@@ -1545,23 +1600,21 @@ function rateLimitApply(string $key, int $max, int $window, ?callable $onExceede
     try {
         $pdo = db_connect();
 
-        if (rateLimitRecordAttempt($pdo, $key, $window) > $max) {
+        $retryAfter = rateLimitRetryAfter($window);
+        if (rateLimitRecordAttempt($pdo, $key, $window, $retryAfter) > $max) {
             if ($onExceeded !== null) {
                 $onExceeded();
                 exit;
             }
 
-            sendNoStoreNoIndexHeaders();
-            header('Content-Type: text/html; charset=UTF-8');
-            header('Retry-After: ' . rateLimitRetryAfter($window));
-            http_response_code(429);
-            $requestId = koraRequestId();
-            echo '<!DOCTYPE html><html lang="cs"><head><meta charset="utf-8"><title>Příliš mnoho pokusů</title>'
-               . '<link rel="stylesheet" href="' . h(BASE_URL . '/assets/error.css') . '"></head>'
-               . '<body class="error-page"><h1>Příliš mnoho pokusů</h1>'
-               . '<p>Zkuste to prosím za chvíli.</p>'
-               . '<p class="error-page__request">Kód požadavku pro podporu: <code>' . h($requestId) . '</code></p>'
-               . '</body></html>';
+            header('Retry-After: ' . $retryAfter);
+            koraErrorResponse(
+                429,
+                'Příliš mnoho pokusů',
+                'Zkuste to prosím později. Zbývající doba čekání v sekundách: ' . $retryAfter . '.',
+                'rate_limited',
+                isAdminRequestPath()
+            );
             exit;
         }
     } catch (\PDOException $e) {
@@ -1578,7 +1631,7 @@ function rateLimit(string $action, int $max = 10, int $window = 60, ?callable $o
     rateLimitApply(rateLimitKey($action, $ip), $max, $window, $onExceeded);
 }
 
-function rateLimitRecordAttempt(PDO $pdo, string $key, int $window): int
+function rateLimitRecordAttempt(PDO $pdo, string $key, int $window, int &$retryAfter = 0): int
 {
     $window = max(1, $window);
     try {
@@ -1604,9 +1657,13 @@ function rateLimitRecordAttempt(PDO $pdo, string $key, int $window): int
                 window_start = IF(window_start <= DATE_SUB(NOW(), INTERVAL ? SECOND), NOW(), window_start)"
         )->execute([$key, $window, $window]);
     }
-    $stmt = $pdo->prepare('SELECT attempts FROM cms_rate_limit WHERE id = ?');
+    $stmt = $pdo->prepare(
+        'SELECT attempts, TIMESTAMPDIFF(SECOND, window_start, NOW()) AS elapsed FROM cms_rate_limit WHERE id = ?'
+    );
     $stmt->execute([$key]);
-    return (int)$stmt->fetchColumn();
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    $retryAfter = rateLimitRetryAfter($window - max(0, (int)($row['elapsed'] ?? 0)));
+    return (int)($row['attempts'] ?? 0);
 }
 
 /**
@@ -1669,8 +1726,15 @@ function verifyCsrf(bool $rotate = true): void
         return;
     }
 
-    http_response_code(403);
-    echo '<!DOCTYPE html><html lang="cs"><head><meta charset="utf-8"><title>403</title></head>'
-       . '<body><p>Neplatný bezpečnostní token. Vraťte se zpět a akci opakujte.</p></body></html>';
+    koraErrorResponse(
+        403,
+        'Neplatný bezpečnostní token',
+        koraResponseIsJson()
+            ? 'Akce nebyla provedena. Před obnovením stránky si zkopírujte rozepsaný text.'
+            : 'Formulář se nepodařilo odeslat. Vraťte se v prohlížeči zpět a zkopírujte si rozepsaný text. '
+                . 'Potom otevřete nový formulář, vložte text a odešlete jej znovu.',
+        'invalid_csrf',
+        isAdminRequestPath()
+    );
     exit;
 }

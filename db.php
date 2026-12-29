@@ -2,40 +2,32 @@
 
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/auth.php';
-require_once __DIR__ . '/lib/theme.php';
+if (PHP_SAPI !== 'cli') {
+    ini_set('display_errors', '0');
+}
 
-define('KORA_VERSION', trim((string)(file_get_contents(__DIR__ . '/VERSION') ?: '0.0.0')));
-
-// Globální exception handler – zachytí neošetřené výjimky a zobrazí
-// uživatelsky přívětivou chybovou stránku místo bílé obrazovky.
 set_exception_handler(function (\Throwable $e): void {
     $exceptionFile = $e->getFile();
-    $requestId = koraRequestId();
     koraLog('error', 'Uncaught exception', [
-        'exception' => get_class($e),
-        'message' => $e->getMessage(),
+        'exception' => $e,
         'file' => basename($exceptionFile),
         'file_hash' => hash('sha256', $exceptionFile),
         'line' => $e->getLine(),
     ]);
-    if (!headers_sent()) {
-        http_response_code(500);
-        header('Content-Type: text/html; charset=UTF-8');
-        header('Cache-Control: no-store, max-age=0');
-        header('Pragma: no-cache');
+    if (PHP_SAPI === 'cli') {
+        fwrite(STDERR, 'Chyba aplikace. Kód požadavku pro podporu: ' . koraRequestId() . PHP_EOL);
+    } elseif (!headers_sent()) {
+        // Nevracet spolu s chybou část rozpracované stránky nebo exportu.
+        while (ob_get_level() > 0 && @ob_end_clean()) {
+        }
+        koraErrorResponse(500, 'Chyba serveru', 'Stránku se nepodařilo načíst. Zkuste to prosím později.', 'server_error', isAdminRequestPath());
     }
-    $debug = (ini_get('display_errors') === '1');
-    echo '<!DOCTYPE html><html lang="cs"><head><meta charset="utf-8"><title>Chyba serveru</title>'
-       . '<link rel="stylesheet" href="' . h(BASE_URL . '/assets/error.css') . '"></head><body class="error-page">'
-       . '<h1>Omlouváme se, došlo k chybě</h1>'
-       . '<p>Stránku se nepodařilo načíst. Zkuste to prosím později.</p>'
-       . '<p class="error-page__request">Kód požadavku pro podporu: <code>' . h($requestId) . '</code></p>';
-    if ($debug) {
-        echo '<pre>' . htmlspecialchars($e->getMessage() . "\n" . $e->getTraceAsString(), ENT_QUOTES, 'UTF-8') . '</pre>';
-    }
-    echo '</body></html>';
     exit(1);
 });
+
+require_once __DIR__ . '/lib/theme.php';
+
+define('KORA_VERSION', trim((string)(file_get_contents(__DIR__ . '/VERSION') ?: '0.0.0')));
 
 function db_connect(): PDO
 {

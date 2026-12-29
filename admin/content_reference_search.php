@@ -4,11 +4,10 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../db.php';
 
-requireLogin(BASE_URL . '/admin/login.php');
-$isHeadRequest = requireReadOnlyHttpMethod();
-
 sendAdminJsonHeaders();
-if ($isHeadRequest) {
+requireLogin(BASE_URL . '/admin/login.php');
+$requestMethod = requireJsonHttpMethods(['GET', 'HEAD']);
+if ($requestMethod === 'HEAD') {
     exit;
 }
 

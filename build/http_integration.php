@@ -340,28 +340,6 @@ function httpIntegrationRestoreSettings(array $settings): void
     clearSettingsCache();
 }
 
-/**
- * Opakované spuštění HTTP integrace nesmí selhat jen proto, že předchozí běh
- * vyčerpal lokální login rate-limit.
- *
- * @param array<int, string> $actions
- */
-function httpIntegrationClearLocalRateLimits(PDO $pdo, array $actions): void
-{
-    $ids = [];
-    foreach (['127.0.0.1', '::1', 'unknown'] as $ipAddress) {
-        foreach ($actions as $action) {
-            $ids[] = hash('sha256', $ipAddress . '|' . $action);
-        }
-    }
-
-    if ($ids === []) {
-        return;
-    }
-
-    $placeholders = implode(',', array_fill(0, count($ids), '?'));
-    $pdo->prepare("DELETE FROM cms_rate_limit WHERE id IN ({$placeholders})")->execute($ids);
-}
 
 /**
  * @return array<string, string>
@@ -2617,17 +2595,35 @@ try {
     for ($rateLimitAttempt = 0; $rateLimitAttempt < 6; $rateLimitAttempt++) {
         $defaultRateLimitResponse = postRawUrl(
             $baseUrl . BASE_URL . '/admin/login.php',
-            'email=rate-limit@example.test&heslo=invalid',
+            'email=rate-limit@example.test&heslo=invalid&csrf_token=not-a-valid-token',
             'application/x-www-form-urlencoded',
             '',
             0
         );
+        if ($rateLimitAttempt === 0) {
+            $csrfBody = $defaultRateLimitResponse['body'];
+            $requestId = httpIntegrationHeaderValue($defaultRateLimitResponse, 'X-Request-ID');
+            if (httpIntegrationStatusCode($defaultRateLimitResponse) !== 403
+                || !httpIntegrationHeaderContains($defaultRateLimitResponse, 'Cache-Control', 'no-store')
+                || !httpIntegrationHeaderContains($defaultRateLimitResponse, 'Referrer-Policy', 'no-referrer')
+                || !httpIntegrationHeaderContains($defaultRateLimitResponse, 'X-Robots-Tag', 'noindex')
+                || !str_contains($csrfBody, '<h1>Neplatný bezpečnostní token</h1>')
+                || !str_contains($csrfBody, 'href="#obsah"')
+                || !str_contains($csrfBody, '<main id="obsah" tabindex="-1">')
+                || !str_contains($csrfBody, 'zkopírujte si rozepsaný text')
+                || str_contains($csrfBody, 'not-a-valid-token')
+                || $requestId === '' || !str_contains($csrfBody, '<code>' . $requestId . '</code>')) {
+                $defaultRateLimitIssues[] = 'odmítnutý formulář nemá bezpečnou stránku 403 s návodem a kódem podpory';
+            }
+        }
     }
+    $retrySeconds = httpIntegrationHeaderValue($defaultRateLimitResponse, 'Retry-After');
     if (httpIntegrationStatusCode($defaultRateLimitResponse) !== 429) {
         $defaultRateLimitIssues[] = 'výchozí rate-limit odpověď nevrátila 429';
     }
     if (
-        !httpIntegrationHeaderContains($defaultRateLimitResponse, 'Retry-After', '300')
+        !ctype_digit($retrySeconds) || (int)$retrySeconds < 1 || (int)$retrySeconds > 300
+        || !str_contains($defaultRateLimitResponse['body'], 'v sekundách: ' . $retrySeconds . '.')
         || !httpIntegrationHeaderContains($defaultRateLimitResponse, 'Cache-Control', 'no-store')
         || !httpIntegrationHeaderContains($defaultRateLimitResponse, 'X-Robots-Tag', 'noindex')
         || !httpIntegrationHeaderContains($defaultRateLimitResponse, 'Referrer-Policy', 'no-referrer')
@@ -2694,7 +2690,7 @@ try {
     httpIntegrationPrintResult('file_endpoints_http', $fileEndpointIssues, $failures);
 
     $publicNotFoundIssues = [];
-    $missingPublicPageResponse = fetchUrl($baseUrl . BASE_URL . '/page.php?slug=http-integration-missing-page', '', 0);
+    $missingPublicPageResponse = fetchUrl($baseUrl . BASE_URL . '/page.php?slug=http-integration-missing-page&token=not-found-private-value', '', 0);
     if (
         httpIntegrationStatusCode($missingPublicPageResponse) !== 404
         || !httpIntegrationHeaderContains($missingPublicPageResponse, 'Content-Type', 'text/html; charset=UTF-8')
@@ -2703,6 +2699,11 @@ try {
         || !httpIntegrationHeaderContains($missingPublicPageResponse, 'Referrer-Policy', 'no-referrer')
         || !httpIntegrationHeaderContains($missingPublicPageResponse, 'X-Content-Type-Options', 'nosniff')
         || !str_contains($missingPublicPageResponse['body'], 'page-not-found')
+        || !str_contains($missingPublicPageResponse['body'], 'href="#obsah"')
+        || !str_contains($missingPublicPageResponse['body'], 'aria-labelledby="not-found-links"')
+        || !str_contains($missingPublicPageResponse['body'], 'id="not-found-links"')
+        || str_contains($missingPublicPageResponse['body'], 'not-found-private-value')
+        || str_contains($missingPublicPageResponse['body'], 'rel="canonical"')
     ) {
         $publicNotFoundIssues[] = 'veřejná HTML 404 stránka neposlala jednotné bezpečné hlavičky nebo not-found layout';
     }
@@ -2712,13 +2713,28 @@ try {
     $adminReadOnlyEndpointUrls = [
         '/admin/form_submission_file.php?id=0&field=missing' => 'admin/form_submission_file.php',
         '/admin/form_submissions.php?id=0' => 'admin/form_submissions.php overview',
-        '/admin/content_reference_search.php?q=test&type=all' => 'admin/content_reference_search.php',
         '/admin/help.php' => 'admin/help.php',
     ];
     foreach ($adminReadOnlyEndpointUrls as $adminReadOnlyEndpointUrl => $adminReadOnlyEndpointLabel) {
         $adminReadOnlyEndpointResponse = postRawUrl($baseUrl . BASE_URL . $adminReadOnlyEndpointUrl, '', 'text/plain', $adminSession['cookie'], 0);
         if (!httpIntegrationReadOnlyMethodGuardOk($adminReadOnlyEndpointResponse)) {
             $adminReadOnlyEndpointIssues[] = $adminReadOnlyEndpointLabel . ' neodmítl nepodporovanou metodu bezpečnou 405 odpovědí';
+        }
+    }
+    foreach (['command_search', 'content_reference_search'] as $jsonSearch) {
+        $jsonSearchUrl = $baseUrl . BASE_URL . '/admin/' . $jsonSearch . '.php?q=test';
+        $unauthenticated = fetchUrl($jsonSearchUrl, '', 0);
+        $authError = json_decode($unauthenticated['body'], true);
+        if (httpIntegrationStatusCode($unauthenticated) !== 401
+            || ($authError['error'] ?? null) !== 'unauthenticated'
+            || !httpIntegrationHeaderContains($unauthenticated, 'Content-Type', 'application/json')
+            || !httpIntegrationHeaderContains($unauthenticated, 'Cache-Control', 'no-store')
+            || httpIntegrationHeaderValue($unauthenticated, 'Location') !== '') {
+            $adminReadOnlyEndpointIssues[] = $jsonSearch . ' bez relace musí vrátit JSON 401 místo přesměrování';
+        }
+        $wrongMethod = postRawUrl($jsonSearchUrl, '', 'text/plain', $adminSession['cookie'], 0);
+        if (!httpIntegrationJsonMethodGuardOk($wrongMethod, ['GET', 'HEAD'])) {
+            $adminReadOnlyEndpointIssues[] = $jsonSearch . ' nepodporovaná metoda nevrátila JSON 405';
         }
     }
     $adminMissingFormSubmissionFileResponse = fetchUrl($baseUrl . BASE_URL . '/admin/form_submission_file.php?id=0&field=missing', $adminSession['cookie'], 0);
@@ -3923,6 +3939,8 @@ try {
         'role="list" aria-labelledby="admin-help-start-heading"',
         'aria-labelledby="admin-help-contact-heading"',
         'aria-labelledby="admin-help-docs-heading"',
+        'href="https://github.com/vlcekapps/Koracms/blob/',
+        'rel="noopener noreferrer" referrerpolicy="no-referrer"',
         'docs/accessibility/author-content-checklist.md',
         'docs/accessibility/wcag-22-aa-conformance.md',
         'docs/accessibility/manual-test-protocol.md',
@@ -4858,6 +4876,26 @@ try {
         $adminJsonPostOnlyEndpointPayload = json_decode($adminJsonPostOnlyEndpointResponse['body'], true);
         if (!is_array($adminJsonPostOnlyEndpointPayload) || ($adminJsonPostOnlyEndpointPayload['ok'] ?? null) !== false || trim((string)($adminJsonPostOnlyEndpointPayload['request_id'] ?? '')) === '') {
             $adminJsonPostOnlyEndpointIssues[] = $adminJsonPostOnlyEndpointLabel . ' neposlal dohledatelnou JSON odpověď s request_id';
+        }
+    }
+    foreach (['content_lock_refresh', 'shortcut'] as $jsonAction) {
+        $denied = postRawUrl(
+            $baseUrl . BASE_URL . '/admin/' . $jsonAction . '.php',
+            'json=1&csrf_token=not-a-valid-token',
+            'application/x-www-form-urlencoded',
+            $adminSession['cookie'],
+            0
+        );
+        $payload = json_decode($denied['body'], true);
+        if (httpIntegrationStatusCode($denied) !== 403
+            || !httpIntegrationHeaderContains($denied, 'Content-Type', 'application/json')
+            || !httpIntegrationHeaderContains($denied, 'Cache-Control', 'no-store')
+            || !httpIntegrationHeaderContains($denied, 'X-Robots-Tag', 'noindex')
+            || ($payload['error'] ?? '') !== 'invalid_csrf'
+            || ($payload['success'] ?? null) !== false || ($payload['ok'] ?? null) !== false
+            || ($payload['request_id'] ?? null) !== httpIntegrationHeaderValue($denied, 'X-Request-ID')
+            || isset($payload['csrf_token']) || str_contains($denied['body'], 'not-a-valid-token')) {
+            $adminJsonPostOnlyEndpointIssues[] = $jsonAction . ' nevrátil při chybném CSRF bezpečnou JSON 403';
         }
     }
     $contentLockHeartbeatCsrf = $adminSession['csrf'];

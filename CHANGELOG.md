@@ -18,6 +18,10 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- **Návrat k práci:** po odmítnutí formuláře web poradí, jak si uchovat rozepsaný text. Při překročení limitu pokusů uvádí zbývající čas. Paleta rozliší vypršené přihlášení od výpadku hledání a správci najdou v nápovědě funkční odkazy na dokumentaci svého vydání.
+- **Systémové stránky:** veřejná 404 nabídne úvod, vyhledávání a případně kontakt, aniž by přebírala chybnou URL do metadat nebo zvyšovala návštěvnost. Při chybě serveru zůstává kód pro podporu, nikoli výpis výjimky. Administrace při chybách volání na pozadí zachovává formát JSON.
+- **Testovací instalace:** audit komentářů už nemaže nesouvisející počítadla pokusů, například pro přihlášení.
+
 - **Rezervace a Vývěska:** pokud cron kvůli neúplnému schématu zapnutého modulu přeskočí připomínky nebo plánované zveřejnění, záznam doporučí ověřit migraci a přístup ke schématu.
 - **Přehled administrace:** část Provoz webu odlišuje poslední dokončený běh cronu od potíží jednotlivých úloh, ukazuje stáří poslední úplné denní zálohy a výsledek porovnání souborů s privátním snímkem. Kontrolu už nebrzdí procházení souborů při každém otevření přehledu.
 - **Soukromí poslední aktivity:** přehled respektuje stejná oprávnění jako Audit log. Bez správy uživatelů se nenačítají jména ani podrobnosti akcí. E-mail už nenahrazuje chybějící jméno.

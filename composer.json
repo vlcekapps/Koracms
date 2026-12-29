@@ -105,6 +105,8 @@
       "php build/rc_admin_updates_selftest.php",
       "php build/rc_operational_health_selftest.php",
       "php build/rc_admin_operations_selftest.php",
+      "php build/rc_admin_help_selftest.php",
+      "php build/rc_public_not_found_selftest.php",
       "node build/rc_theme_picker_selftest.js",
       "php build/rc_reservations_audit_selftest.php",
       "php build/rc_food_media_usage_selftest.php",

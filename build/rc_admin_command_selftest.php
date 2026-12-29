@@ -157,8 +157,8 @@ require('./admin/assets/command.js');
 function key(key, options = {}) {
   document.events.keydown({key, target: document.body, preventDefault() {}, ...options});
 }
-async function reply(payload, ok = true) {
-  pending.shift()({ok, json: async () => payload});
+async function reply(payload, ok = true, status = 200) {
+  pending.shift()({ok, status, json: async () => payload});
   await new Promise(resolve => setImmediate(resolve));
 }
 (async () => {
@@ -192,7 +192,15 @@ async function reply(payload, ok = true) {
   assert.match(status.textContent, /Info, Stránka č. 42: Připnuto.*Žádné výsledky/);
   key('Escape');
   assert.equal(document.activeElement, open);
-  console.log('Command JS OK: keyboard, partial results, stale unpin, search during POST');
+  for (const [code, message] of [[401, /Přihlášení vypršelo.*Escape.*jiné kartě/], [403, /nemáte oprávnění/], [500, /Klávesou Enter/]]) {
+    key('k', {ctrlKey:true});
+    await reply({}, false, code);
+    assert.match(status.textContent, message);
+    assert.equal(document.activeElement, input);
+    key('Escape');
+    assert.equal(document.activeElement, open);
+  }
+  console.log('Command JS OK: keyboard, partial results, stale unpin, search during POST, session and permission errors');
 })().catch(error => { console.error(error); process.exitCode = 1; });
 JS;
 $process = proc_open(['node', '-'], [['pipe', 'r'], STDOUT, STDERR], $pipes, dirname(__DIR__));

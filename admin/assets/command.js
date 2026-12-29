@@ -139,7 +139,9 @@
       signal: request.signal
     }).then(function (response) {
       if (!response.ok) {
-        throw new Error('search failed');
+        var failure = new Error('search failed');
+        failure.status = response.status;
+        throw failure;
       }
       return response.json();
     }).then(function (payload) {
@@ -159,7 +161,13 @@
       }
       activeRequest = null;
       resultsList.removeAttribute('aria-busy');
-      reportSearch('Hledání se nepodařilo. Klávesou Enter otevřete stránku výsledků.', true);
+      if (error.status === 401) {
+        reportSearch('Přihlášení vypršelo. Zavřete hledání klávesou Escape a přihlaste se znovu v jiné kartě.', true);
+      } else if (error.status === 403) {
+        reportSearch('Pro hledání v administraci nemáte oprávnění.', true);
+      } else {
+        reportSearch('Hledání se nepodařilo. Klávesou Enter otevřete stránku výsledků.', true);
+      }
     });
   }
 

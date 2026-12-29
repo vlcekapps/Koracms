@@ -2,6 +2,28 @@
 
 declare(strict_types=1);
 
+/**
+ * Resetovat jen uvedené scénáře a pouze pro lokální HTTP klienty.
+ *
+ * @param array<int, string> $actions
+ */
+function httpIntegrationClearLocalRateLimits(PDO $pdo, array $actions): void
+{
+    $ids = [];
+    foreach (['127.0.0.1', '::1'] as $ipAddress) {
+        foreach ($actions as $action) {
+            $ids[] = hash('sha256', $ipAddress . '|' . $action);
+        }
+    }
+
+    if ($ids === []) {
+        return;
+    }
+
+    $placeholders = implode(',', array_fill(0, count($ids), '?'));
+    $pdo->prepare("DELETE FROM cms_rate_limit WHERE id IN ({$placeholders})")->execute($ids);
+}
+
 if (!function_exists('fetchUrl')) {
     /**
      * @return array{status:string,headers:array<int,string>,body:string}

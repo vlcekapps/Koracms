@@ -1,5 +1,16 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Chyby, návrat k práci a nápověda, 2026-12-29
+
+- RC2-455: [chyba 500](accessibility/modules/system-errors.md) neukazuje výjimku a místo neúplného exportu vrátí bezpečnou stránku nebo JSON, dokud přenos nezačal. Ověřuje `build/http_test_helpers_selftest.php` na dočasném serveru.
+- RC2-456: chybné CSRF, odmítnuté oprávnění a vypršení přihlášení mají samostatné odpovědi. [Paleta](accessibility/modules/command.md) už neposílá uživatele s vypršenou relací na výsledky. Testy: `build/rc_admin_command_selftest.php`, `build/http_integration.php`.
+- RC2-457: výchozí odpověď 429 uvádí zbývající čas, nikoli celou délku okna. Test: `build/rc_rate_limit_db_selftest.php` i pro stav před migrací.
+- RC2-458: test spamových filtrů komentářů přestal vyprazdňovat všechna počítadla pokusů. Stejný databázový test ověřuje zachování ostatních akcí a adres v dočasné tabulce.
+- RC2-459: [veřejná 404](accessibility/modules/public-not-found.md) nešíří URL požadavku, nevolá statistiky běžného obsahu a zachovává samostatný fragment šablony. Test: `build/rc_public_not_found_selftest.php`.
+- RC2-460: [administrátorská nápověda](accessibility/modules/admin-help.md) rozlišuje dostupné agendy a uvádí odkazy odpovídající verzi. Test: `build/rc_admin_help_selftest.php`.
+
+Bez změny databáze, oprávnění a formátu exportu. Ruční kontrola podle [protokolu](accessibility/manual-test-protocol.md) zůstává otevřená.
+
 ## Přehled a provozní informace, 2026-12-29
 
 - RC2-449: [Poslední aktivita](accessibility/modules/audit-log.md) sdílí s Audit logem výběr sloupců podle oprávnění. Bez správy uživatelů se nečtou jména ani podrobnosti. Test: `build/rc_audit_log_selftest.php`.

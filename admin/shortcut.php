@@ -4,16 +4,23 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../db.php';
 
+$wantsJson = ($_POST['json'] ?? '') === '1'
+    || str_contains(strtolower((string)($_SERVER['HTTP_ACCEPT'] ?? '')), 'application/json');
+if ($wantsJson) {
+    sendAdminJsonHeaders();
+}
 requireLogin(BASE_URL . '/admin/login.php');
-$requestMethod = requireHttpMethods(['POST']);
+if ($wantsJson) {
+    requireJsonHttpMethods(['POST']);
+} else {
+    requireHttpMethods(['POST']);
+}
 verifyCsrf();
 
 $pdo = db_connect();
 $action = is_string($_POST['action'] ?? null) ? trim($_POST['action']) : '';
 $itemType = is_string($_POST['item_type'] ?? null) ? trim($_POST['item_type']) : '';
 $itemKey = is_string($_POST['item_key'] ?? null) ? trim($_POST['item_key']) : '';
-$wantsJson = ($_POST['json'] ?? '') === '1'
-    || str_contains(strtolower((string)($_SERVER['HTTP_ACCEPT'] ?? '')), 'application/json');
 
 $success = false;
 $message = 'Zkratku se nepodařilo upravit.';
@@ -48,7 +55,6 @@ if ($success) {
 }
 
 if ($wantsJson) {
-    sendAdminJsonHeaders();
     sendJsonResponse([
         'success' => $success,
         'message' => $message,

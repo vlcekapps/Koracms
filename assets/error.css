@@ -1,6 +1,9 @@
 .error-page {
   max-width: 40em;
-  margin: 4em auto;
+  margin: clamp(1rem, 6vw, 4rem) auto;
+  background: #fff;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
   padding: 0 1em;
   color: #333;
   font-family: system-ui, sans-serif;
@@ -24,9 +27,21 @@
   font-size: 0.95em;
 }
 
-.error-page pre {
-  padding: 1em;
-  overflow: auto;
-  background: #f4f4f4;
-  font-size: 0.85em;
+.error-page a {
+  color: #06478b;
+  text-underline-offset: 0.2em;
+}
+
+.error-page a:focus,
+.error-page main:focus {
+  outline: 3px solid #06478b;
+  outline-offset: 4px;
+}
+
+.error-page .skip-link:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }

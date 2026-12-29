@@ -7397,7 +7397,7 @@ if ($articleId === false) {
     }
 
     try {
-        $pdo->exec("DELETE FROM cms_rate_limit");
+        httpIntegrationClearLocalRateLimits($pdo, ['comment']);
         saveSetting('comments_enabled', '1');
         saveSetting('comment_moderation_mode', 'always');
         saveSetting('comment_notify_admin', '0');
@@ -7556,7 +7556,7 @@ if ($articleId === false) {
         saveSetting('comment_notify_admin', $originalNotifyAdmin);
         saveSetting('comment_blocked_emails', $originalBlockedEmails);
         saveSetting('comment_spam_words', $originalSpamWords);
-        $pdo->exec("DELETE FROM cms_rate_limit");
+        httpIntegrationClearLocalRateLimits($pdo, ['comment']);
         clearSettingsCache();
         if ($articleCommentsColumnExists) {
             $pdo->prepare("UPDATE cms_articles SET comments_enabled = ? WHERE id = ?")->execute([
@@ -9335,10 +9335,12 @@ $foundationChecks = [
         && str_contains($themeSource, 'sendNoStoreNoIndexHeaders();')
         && str_contains($themeSource, "header('Content-Type: text/html; charset=UTF-8');")
         && str_contains($themeSource, 'sendNoSniffHeader();')
-        && str_contains($themeSource, "'view' => 'not-found'")
-        && str_contains($themeSource, "'page_kind' => (string)(\$options['page_kind'] ?? 'utility')")
-        && str_contains($defaultNotFoundViewSource, '<?= h((string)($title ??')
-        && str_contains($defaultNotFoundViewSource, '<?= h((string)($message ??')
+        && str_contains($themeSource, "renderThemeTemplate('layouts', 'not-found', [")
+        && str_contains($themeSource, "renderThemeView('not-found',")
+        && str_contains($defaultNotFoundViewSource, '<?= h($title) ?>')
+        && str_contains($defaultNotFoundViewSource, '<?= h($message ??')
+        && str_contains($defaultNotFoundViewSource, 'aria-labelledby="not-found-links"')
+        && str_contains($defaultNotFoundViewSource, 'id="not-found-links"')
         && $publicNotFoundEndpointHelperUsageOk
         && $blogRouterNotFoundHelperDependencyOk,
     'admin read-only endpoints enforce HTTP methods' => str_contains($adminFormSubmissionFileSource, '$isHeadRequest = requireReadOnlyHttpMethod();')
@@ -9347,8 +9349,8 @@ $foundationChecks = [
         && !str_contains($adminFormSubmissionFileSource, 'http_response_code(404)')
         && str_contains($adminFormSubmissionFileSource, 'if ($isHeadRequest)')
         && $adminFormSubmissionFileMethodGuardBeforeCapability
-        && str_contains($adminContentReferenceSearchSource, '$isHeadRequest = requireReadOnlyHttpMethod();')
-        && str_contains($adminContentReferenceSearchSource, 'if ($isHeadRequest)'),
+        && str_contains($adminContentReferenceSearchSource, "requireJsonHttpMethods(['GET', 'HEAD']);")
+        && str_contains($adminContentReferenceSearchSource, "if (\$requestMethod === 'HEAD')"),
     'admin poll results CSV export requires review confirmation' => str_contains($adminPollResultsExportSource, "\$requestMethod = requireHttpMethods(['GET', 'HEAD', 'POST']);")
         && str_contains($adminPollResultsExportSource, 'function renderPollResultsCsvExportForm(')
         && str_contains($adminPollResultsExportSource, 'CSV export výsledků ankety nejde stáhnout bez potvrzení kontroly agregovaných výsledků')
@@ -9412,7 +9414,9 @@ $foundationChecks = [
         && str_contains($authSource, "header('Expires: 0')")
         && str_contains($authSource, "header('X-Robots-Tag: noindex, nofollow, noarchive')")
         && str_contains($authSource, "header('Referrer-Policy: no-referrer')")
-        && str_contains($authSource, 'if (!$isSocialPreviewCrawler && isAdminRequestPath())'),
+        && str_contains($authSource, 'if (isAdminRequestPath())')
+        && str_contains($authSource, '|| http_response_code() >= 400')
+        && str_contains($authSource, '|| isAdminRequestPath()'),
     'seoMeta renders canonical' => str_contains($uiSource, 'function seoCanonicalUrl(string $target): string')
         && str_contains($uiSource, '<link rel="canonical" href="')
         && str_contains($uiSource, 'seoCanonicalUrl((string)($meta[\'url\'] ?? \'\'))')
@@ -9504,20 +9508,22 @@ $foundationChecks = [
         && str_contains($authSource, "header('X-Request-ID: ' . \$requestId)")
         && str_contains($authSource, 'function koraLog(')
         && str_contains($authSource, 'JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES')
-        && str_contains($dbSource, '$requestId = koraRequestId()')
+        && str_contains($authSource, "'request_id' => koraRequestId()")
         && str_contains($dbSource, "koraLog('error', 'Uncaught exception'")
         && str_contains($dbSource, "'file' => basename(\$exceptionFile)")
         && str_contains($dbSource, "'file_hash' => hash('sha256', \$exceptionFile)")
         && !str_contains($dbSource, "'file' => \$e->getFile()"),
-    'uncaught exception page uses static error stylesheet' => str_contains($dbSource, '/assets/error.css')
-        && str_contains($dbSource, 'class="error-page"')
-        && str_contains($dbSource, 'class="error-page__request"')
-        && str_contains($dbSource, "header('Cache-Control: no-store, max-age=0')")
-        && str_contains($dbSource, "header('Pragma: no-cache')")
-        && !str_contains($dbSource, '<style>body{font-family:system-ui')
-        && str_contains($errorPageCssSource, '.error-page')
+    'uncaught exceptions keep technical details out of shared error pages' => str_contains($dbSource, 'koraErrorResponse(500,')
+        && !str_contains($dbSource, 'getTraceAsString(')
+        && !str_contains($authSource, '$value->getMessage()')
+        && str_contains($authSource, '/assets/error.css')
+        && str_contains($authSource, 'class="error-page"')
+        && str_contains($authSource, 'class="error-page__request"')
+        && str_contains($authSource, '<main id="obsah" tabindex="-1">')
+        && str_contains($authSource, 'sendNoStoreNoIndexHeaders();')
+        && str_contains($errorPageCssSource, '.error-page a:focus')
         && str_contains($errorPageCssSource, '.error-page__request')
-        && str_contains($errorPageCssSource, '.error-page pre'),
+        && str_contains($errorPageCssSource, 'overflow-wrap: anywhere'),
     'anti-spam honeypot uses shared CSS class' => str_contains($authSource, 'class="honeypot-field"')
         && !str_contains($authSource, 'style="position:absolute;left:-9999px')
         && str_contains($publicCoreCssSource, '.honeypot-field')
@@ -9723,13 +9729,17 @@ foreach ($fileMethodGuardUrls as $fileMethodGuardUrl => $fileMethodGuardLabel) {
 $adminReadOnlyMethodGuardUrls = [
     '/admin/form_submission_file.php?id=0&field=missing' => 'admin/form_submission_file.php',
     '/admin/form_submissions.php?id=0' => 'admin/form_submissions.php overview',
-    '/admin/content_reference_search.php?q=test&type=all' => 'admin/content_reference_search.php',
 ];
 foreach ($adminReadOnlyMethodGuardUrls as $adminReadOnlyMethodGuardUrl => $adminReadOnlyMethodGuardLabel) {
     $adminReadOnlyMethodGuardProbe = postRawUrl($baseUrl . $adminReadOnlyMethodGuardUrl, '', 'text/plain', 'PHPSESSID=' . $auditSessionId, 0);
     if (!runtimeAuditReadOnlyMethodGuardOk($adminReadOnlyMethodGuardProbe)) {
         $foundationIssues[] = $adminReadOnlyMethodGuardLabel . ' did not reject unsupported methods with safe 405 headers';
     }
+}
+
+$pickerMethodProbe = postRawUrl($baseUrl . '/admin/content_reference_search.php?q=test&type=all', '', 'text/plain', 'PHPSESSID=' . $auditSessionId, 0);
+if (!runtimeAuditJsonMethodGuardOk($pickerMethodProbe, ['GET', 'HEAD'])) {
+    $foundationIssues[] = 'admin/content_reference_search.php did not reject unsupported methods with safe JSON 405 headers';
 }
 
 $healthProbe = fetchUrl($baseUrl . '/health.php', '', 0);
@@ -10412,8 +10422,9 @@ foreach ([
     "rateLimitKey(\$action, \$ip)",
     "rateLimitKey(\$action, 'subject:' . \$normalizedSubject)",
     "sendNoStoreNoIndexHeaders();",
-    "header('Content-Type: text/html; charset=UTF-8')",
-    "header('Retry-After: ' . rateLimitRetryAfter(\$window))",
+    "sendContentTypeNoSniffHeaders(\$json ? 'application/json; charset=UTF-8' : 'text/html; charset=UTF-8')",
+    "header('Retry-After: ' . \$retryAfter)",
+    'TIMESTAMPDIFF(SECOND, window_start, NOW())',
     '/assets/error.css',
     'class="error-page"',
     'Kód požadavku pro podporu',
@@ -24155,6 +24166,9 @@ foreach ([
     'help page links conformance documentation' => [
         'source' => $adminHelpSource,
         'fragments' => [
+            'https://github.com/vlcekapps/Koracms/blob/',
+            'rel="noopener noreferrer" referrerpolicy="no-referrer"',
+            "currentUserHasCapability('news_manage_own')",
             'docs/admin-guide.md',
             'docs/accessibility/author-content-checklist.md',
             'docs/accessibility/wcag-22-aa-conformance.md',
@@ -24843,7 +24857,7 @@ if ($placeIntegrityIssues === []) {
 echo "=== rc2_content_picker_visibility_contract ===\n";
 $pickerVisibilityIssues = [];
 foreach ([
-    'admin/content_reference_search.php' => ['requireLogin(', 'requireReadOnlyHttpMethod()', 'sendAdminJsonHeaders()',
+    'admin/content_reference_search.php' => ['requireLogin(', "requireJsonHttpMethods(['GET', 'HEAD'])", 'sendAdminJsonHeaders()',
         'a.deleted_at IS NULL', 'a.unpublish_at > NOW()', 'p.deleted_at IS NULL', "p.status = 'published'", 'p.unpublish_at > NOW()',
         '$pageBlogScopeSql', 'faqPublicVisibilitySql()', 'galleryAlbumPublicVisibilitySql()', "galleryPhotoPublicVisibilitySql('p', 'a')",
         'podcastEpisodePublicVisibilitySql(', 'boardPublicVisibilitySql()', 'pollPublicVisibilitySql()',

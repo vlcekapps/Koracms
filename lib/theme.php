@@ -2081,33 +2081,30 @@ function renderPublicNotFoundPage(array $options = []): void
     sendNoStoreNoIndexHeaders();
     header('Content-Type: text/html; charset=UTF-8');
     sendNoSniffHeader();
-
-    $siteName = getSetting('site_name', 'Kora CMS');
-    $titleBase = trim((string)($options['title'] ?? 'Stránka nenalezena'));
-    if ($titleBase === '') {
-        $titleBase = 'Stránka nenalezena';
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'HEAD') {
+        exit;
     }
-    $pageTitle = $titleBase . ' – ' . $siteName;
 
-    $meta = is_array($options['meta'] ?? null) ? $options['meta'] : [];
-    $meta['title'] = (string)($meta['title'] ?? $pageTitle);
-
+    $text = static fn (mixed $value): ?string =>
+        is_string($value) && trim($value) !== '' ? trim($value) : null;
     $viewData = is_array($options['view_data'] ?? null) ? $options['view_data'] : [];
-    $viewData['title'] = (string)($viewData['title'] ?? $titleBase);
-    $viewData['message'] = (string)($viewData['message'] ?? 'Požadovaný obsah se nepodařilo najít nebo už není veřejně dostupný.');
+    $themeName = resolveThemeName();
+    $bodyClass = $text($options['body_class'] ?? null) ?? 'page-not-found';
 
-    renderPublicPage([
-        'title' => $pageTitle,
-        'meta' => $meta,
-        'view' => 'not-found',
-        'view_data' => $viewData,
-        'current_nav' => (string)($options['current_nav'] ?? ''),
-        'body_class' => (string)($options['body_class'] ?? 'page-not-found'),
-        'page_kind' => (string)($options['page_kind'] ?? 'utility'),
-    ]);
+    // Běžný layout vytváří SEO odkazy, návrat na aktuální URL a v patičce počítá návštěvu.
+    $title = $text($viewData['title'] ?? null) ?? $text($options['title'] ?? null) ?? 'Stránka nenalezena';
+    $viewData['title'] = $title;
+    $viewData['message'] = $text($viewData['message'] ?? null) ?? 'Požadovaný obsah se nepodařilo najít nebo už není veřejně dostupný.';
+    $viewData['showContact'] = isModuleEnabled('contact');
+    echo renderThemeTemplate('layouts', 'not-found', [
+        'themeName' => $themeName,
+        'siteName' => $text(getSetting('site_name', '')) ?? 'Kora CMS',
+        'title' => $title,
+        'bodyClassAttr' => implode(' ', array_unique(['theme-public', 'theme-' . $themeName, 'page-not-found', $bodyClass])),
+        'content' => renderThemeView('not-found', $viewData, $themeName),
+    ], $themeName);
     exit;
 }
-
 /**
  * @param array<string,mixed> $pageData
  */

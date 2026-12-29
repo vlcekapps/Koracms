@@ -242,7 +242,8 @@ function rcContentPickerHttpChecks(PDO $pdo, string $baseUrl, array $adminSessio
             $check($actualKeys === $keys, 'Picker leaked raw/private fields or changed JSON shape');
         }
         $anonymous = fetchUrl($baseUrl . BASE_URL . '/admin/content_reference_search.php?q=' . rawurlencode($prefix), '', 0);
-        $check(httpIntegrationStatusCode($anonymous) === 302 && !str_contains($anonymous['body'], $prefix), 'Anonymous picker access was allowed');
+        $check(httpIntegrationStatusCode($anonymous) === 401 && httpIntegrationHeaderContains($anonymous, 'Content-Type', 'application/json')
+            && !str_contains($anonymous['body'], $prefix), 'Anonymous picker request must return a private JSON 401');
         $post = requestRawUrl('POST', $baseUrl . BASE_URL . '/admin/content_reference_search.php', '', 'application/json', $adminSession['cookie'], 0);
         $check(httpIntegrationStatusCode($post) === 405, 'Read-only picker accepted POST');
         $malformed = fetchUrl($baseUrl . BASE_URL . '/admin/content_reference_search.php?q%5B%5D=invalid&type%5B%5D=board', $adminSession['cookie'], 0);
