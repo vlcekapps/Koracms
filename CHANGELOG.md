@@ -22,6 +22,12 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- **Rezervace:** dnešní dokončený termín už nezmizí do půlnoci. Přehledy nic samy neuzavírají. Cron uloží stav a historii společně a po chybě zápisu může operaci zopakovat. Správce rozpozná neodeslané připomínky, při stránkování neztratí filtry a ze seznamu otevře přímo správný zdroj.
+- **Storno rezervace:** z účtu i z odkazu v e-mailu vyžaduje výslovné potvrzení, a to i bez JavaScriptu. Každý termín má vlastní popisek. Selhání odeslání e-mailu už nepředstírá úspěšné odeslání ani nevyzývá k opakování uložené rezervace.
+- **Smazání zdroje:** přepíše jen dosud neskončené čekající a potvrzené rezervace. Změna jejich seznamu, stavu nebo termínu vyžaduje novou kontrolu. Historie zůstává v účtu i po smazání zdroje.
+- **Kalendáře:** soubory ICS zachovají české znaky, časové pásmo a veřejné údaje o přístupnosti. Odkazy rozliší jednotlivé termíny a osobní pozvánku nelze znovu stáhnout po začátku rezervace.
+- **Provoz webu:** rozporné nebo budoucí časy se nevydávají za úspěšnou kontrolu. Výpadek dílčího údaje neskryje ostatní výsledky. Přehled odlišuje potíže s uzavřením rezervací od potíží s připomínkami.
+
 - **Aktualizace:** instalace zaznamená verzi. Migrace odmítne starší balíček, souběžný běh a zastaralé webové potvrzení. I přerušené opakování stejné verze je vidět v administraci.
 - **Galerie a média:** po neúplné obnově zůstanou popisy, navigace a dostupné náhledy. Knihovna odliší chybějící originál od chybějící miniatury. Výběr v editoru nenabídne nedostupný soubor k vložení. Při výpadku vloženého PDF z knihovny se místo prázdného náhledu zobrazí vysvětlení.
 - **Recepty, jídelní lístky a App Market:** recepty i jednotlivé kroky používají adresu obrázku místo úvodní stránky. Moduly vynechají nedostupnou nebo soukromou fotografii, ikonu či snímek obrazovky.

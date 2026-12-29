@@ -2,6 +2,7 @@
 
 // Standalone: no application bootstrap, network, mail or configured database connection.
 require_once __DIR__ . '/../lib/reservation_booking_validation.php';
+require_once __DIR__ . '/../lib/presentation.php';
 
 require_once __DIR__ . '/test_sqlite.php';
 
@@ -239,6 +240,13 @@ $pdo->exec('UPDATE cms_res_resources SET is_active = 1');
 
 $bookingId = $insertFixture('09:00:00', '10:00:00', 'pending');
 $staleBooking = $pdo->query('SELECT * FROM cms_res_bookings WHERE id = ' . $bookingId)->fetch();
+try {
+    reservationCancelBooking($pdo, $staleBooking, 7);
+    throw new RuntimeException('Unexpected cancellation without event table.');
+} catch (PDOException $expected) {
+    rcReservationCheck(!$pdo->inTransaction() && $pdo->query('SELECT status FROM cms_res_bookings WHERE id = ' . $bookingId)->fetchColumn() === 'pending', 'history failure rolls back cancellation');
+}
+$pdo->exec('CREATE TABLE cms_res_booking_events (booking_id INTEGER, event_type TEXT, description TEXT, actor_user_id INTEGER, metadata_json TEXT, created_at TEXT)');
 rcReservationCheck(reservationCancelBooking($pdo, $staleBooking, 7), 'owner cancellation commits before stale approval');
 rcReservationCheck(!reservationCompareAndSetBookingStatus($pdo, $bookingId, 'pending', 'confirmed', 'stale note', 'stale-token'), 'stale approval cannot revive cancellation');
 $current = $pdo->query('SELECT * FROM cms_res_bookings WHERE id = ' . $bookingId)->fetch();
@@ -251,6 +259,9 @@ $current = $pdo->query('SELECT * FROM cms_res_bookings WHERE id = ' . $bookingId
 rcReservationCheck(!reservationCancelBooking($pdo, $current, 8), 'different owner cannot cancel');
 rcReservationCheck(!reservationCancelBooking($pdo, $current, null, str_repeat('b', 32)), 'wrong token cannot cancel');
 rcReservationCheck(reservationCancelBooking($pdo, $current, null, str_repeat('a', 32)), 'valid token cancellation succeeds before start');
+$events = $pdo->query('SELECT * FROM cms_res_booking_events ORDER BY booking_id')->fetchAll();
+rcReservationCheck(count($events) === 2 && (int)$events[0]['actor_user_id'] === 7 && $events[1]['actor_user_id'] === null
+    && $events[1]['metadata_json'] === '{"source":"public_token"}', 'one history entry per cancellation without token');
 $bookingId = $insertFixture('09:00:00', '10:00:00', 'confirmed', (new DateTimeImmutable('yesterday'))->format('Y-m-d'));
 $current = $pdo->query('SELECT * FROM cms_res_bookings WHERE id = ' . $bookingId)->fetch();
 rcReservationCheck(!reservationCancelBooking($pdo, $current, null, str_repeat('a', 32)), 'production token mutation rejects past start with zero deadline');

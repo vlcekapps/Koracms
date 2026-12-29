@@ -250,6 +250,46 @@ function rcReservationAuditHttpChecks(PDO $pdo, string $baseUrl, array $adminSes
             $check(httpIntegrationStatusCode($response) === 302 && ($after[0]['status'] ?? '') === $expectedStatus
                 && count($after[1]) === 1, 'confirmed status action did not persist once: ' . $action);
         }
+
+        $pastId = $insertBooking((new DateTimeImmutable('yesterday'))->format('Y-m-d'), 'pending');
+        $expiredId = $insertBooking((new DateTimeImmutable('yesterday'))->format('Y-m-d'), 'confirmed');
+        $expiredToken = bin2hex(random_bytes(16));
+        $pdo->prepare("UPDATE cms_res_bookings SET calendar_token=? WHERE id=?")->execute([$expiredToken, $expiredId]);
+        $expiredIcs = fetchUrl($baseUrl . BASE_URL . '/reservations/calendar.php?token=' . $expiredToken, '', 0);
+        $check(httpIntegrationStatusCode($expiredIcs) === 404 && httpIntegrationHeaderContains($expiredIcs, 'Cache-Control', 'no-store')
+            && !str_contains($expiredIcs['body'], 'VCALENDAR'), 'expired calendar link still returns private booking data before cron');
+        $before = $snapshot($pastId);
+        $detail = $get('/admin/res_booking_detail.php?id=' . $pastId);
+        $expiredDetail = $dom($detail['body']);
+        $check(httpIntegrationStatusCode($detail) === 200 && $expiredDetail->query('//form[@action="res_booking_save.php"]')->length === 0
+            && $snapshot($pastId) === $before, 'expired pending detail offered stale actions or wrote data');
+        $late = $post('/admin/res_booking_save.php', ['booking_id' => (string)$pastId, 'action' => 'approve', 'confirm_reservation_status_approve' => '1']);
+        $check(str_contains(httpIntegrationHeaderValue($late, 'Location'), 'error=status_conflict')
+            && $snapshot($pastId) === $before, 'late approval was not blocked');
+        $listPath = '/admin/res_bookings.php?resource_id=' . $resourceId;
+        $invalid = $get($listPath . '&date_from=2030-05-04&date_to=2030-05-03&q[]=ignored');
+        $invalidDom = $dom($invalid['body']);
+        $check(httpIntegrationStatusCode($invalid) === 200
+            && $invalidDom->query('//input[@id="date_to" and @aria-invalid="true" and @aria-describedby="date_to-error"]')->length === 1
+            && $invalidDom->query('//table//td[@class="actions"]')->length === 0, 'bad date range lost its field-level error');
+        $failedRows = [];
+        for ($i = 0; $i < 21; $i++) {
+            $failedRows[] = $insertBooking($tomorrow, 'confirmed');
+        }
+        $pdo->exec("UPDATE cms_res_bookings SET reminder_last_error = 'private-test-error' WHERE id IN (" . implode(',', $failedRows) . ")");
+        $filtered = $get($listPath . '&q=' . rawurlencode($prefix) . '&reminder=failed');
+        $filteredDom = $dom($filtered['body']);
+        $next = $filteredDom->query('//a[@rel="next" and contains(@href,"strana=2")]')->item(0);
+        $check(httpIntegrationStatusCode($filtered) === 200 && !str_contains($filtered['body'], 'private-test-error')
+            && $filteredDom->query('//td[normalize-space(.)="Odeslání selhalo"]')->length === 20
+            && $filteredDom->query('//td/small/a[contains(@href,"resource.php?slug=' . $prefix . '")]')->length === 20
+            && $next !== null, 'failed reminder filter, resource links, paging or error redaction');
+        if ($next instanceof DOMElement) {
+            $second = $get('/admin/res_bookings.php' . $next->getAttribute('href'));
+            $secondDom = $dom($second['body']);
+            $check($secondDom->query('//td[normalize-space(.)="Odeslání selhalo"]')->length === 1
+                && $secondDom->query('//option[@value="failed" and @selected]')->length === 1, 'pagination lost reminder filter or page number');
+        }
     } catch (Throwable $exception) {
         $issues[] = 'Reservations audit: ' . get_class($exception) . ': ' . $exception->getMessage();
     } finally {

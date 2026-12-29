@@ -381,6 +381,15 @@ PHP;
     echo "Installation, restore, conflict recovery and repeat migration OK.\n";
 
     // A real cron also processes mail, orders and every expired row. Only run it on this restored fixture.
+    $target->exec("INSERT INTO cms_settings (`key`, value) VALUES ('module_reservations','1')
+        ON DUPLICATE KEY UPDATE value='1'");
+    $target->exec("INSERT INTO cms_res_resources (name,slug) VALUES ('Cron','cron-expiry')");
+    $room = (int)$target->lastInsertId();
+    $target->exec("INSERT INTO cms_res_bookings (resource_id,booking_date,start_time,end_time,status,admin_note) VALUES
+        ($room,'2020-01-01','09:00','10:00','confirmed',NULL),
+        ($room,'2020-01-01','10:00','11:00','pending','Private note'),
+        ($room,'2020-01-01','11:00','12:00','rejected',NULL),
+        ($room,'2099-01-01','09:00','10:00','pending',NULL)");
     $target->exec("UPDATE cms_settings SET value = '1' WHERE `key` = 'chat_retention_days'");
     $target->exec("INSERT INTO cms_rate_limit (id, attempts, window_start, expires_at)
         VALUES ('expired', 1, NOW() - INTERVAL 2 HOUR, NOW() - INTERVAL 1 HOUR),
@@ -456,6 +465,32 @@ PHP;
             AND mail_retry_at>NOW() AND mail_last_error<>''")->fetchColumn() === 1,
         'Stale failure or premature retry: ' . $errors . $output
     );
+    rehearsalCheck($target->query("SELECT status FROM cms_res_bookings WHERE resource_id=$room ORDER BY id")->fetchAll(PDO::FETCH_COLUMN)
+        === ['completed', 'cancelled', 'rejected', 'pending']
+        && (int)$target->query("SELECT COUNT(*) FROM cms_res_bookings WHERE resource_id=$room AND status='cancelled'
+            AND admin_note='Private note' AND cancelled_at IS NOT NULL")->fetchColumn() === 1
+        && $target->query("SELECT event_type FROM cms_res_booking_events e JOIN cms_res_bookings b ON b.id=e.booking_id
+            WHERE b.resource_id=$room ORDER BY e.id")->fetchAll(PDO::FETCH_COLUMN) === ['auto_completed', 'auto_cancelled'],
+        'Repeated cron did not close expired bookings exactly once');
+    $target->exec("INSERT INTO cms_res_bookings (resource_id,booking_date,start_time,end_time,status)
+        VALUES ($room,'2020-01-02','10:00','11:00','pending')");
+    $unlogged = (int)$target->lastInsertId();
+    $target->exec("ALTER TABLE cms_res_booking_events RENAME COLUMN metadata_json TO unavailable_metadata");
+    foreach (['0', '1'] as $enabled) {
+        $target->exec("UPDATE cms_settings SET value='$enabled' WHERE `key`='module_reservations'");
+        [$code, $output, $errors] = rehearsalRun($root, $owned[1], "require 'cron.php'; runKoraCron(db_connect());");
+        $entry = json_decode(trim($errors), true);
+        $expectedLog = $enabled === '0' ? $errors === '' : (
+            ($entry['message'] ?? null) === 'Chyba uzavírání rezervací po termínu'
+            && array_keys($entry['context'] ?? []) === ['code']
+            && !str_contains($errors, 'metadata_json')
+        );
+        rehearsalCheck($code === 0 && $expectedLog && ($result()['issues'] ?? null) === ($enabled === '1' ? ['booking_expiry'] : [])
+            && (int)$target->query("SELECT COUNT(*) FROM cms_res_bookings WHERE id=$unlogged
+                AND status='pending' AND cancelled_at IS NULL AND admin_note IS NULL")->fetchColumn() === 1,
+            'Disabled module or failed history write changed a booking: ' . $errors . $output);
+    }
+    $target->exec("ALTER TABLE cms_res_booking_events RENAME COLUMN unavailable_metadata TO metadata_json");
     $target->exec("ALTER TABLE cms_res_resources DROP COLUMN reminder_message");
     $target->exec("ALTER TABLE cms_board_publication_events DROP COLUMN attachment_checksum");
     foreach (['1', '0'] as $enabled) {

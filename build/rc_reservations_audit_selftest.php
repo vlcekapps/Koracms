@@ -10,6 +10,7 @@ use PDOStatement;
 use RuntimeException;
 
 require_once __DIR__ . '/test_sqlite.php';
+require_once __DIR__ . '/../lib/calendar_export.php';
 
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
@@ -54,7 +55,7 @@ function loadFunction(string $path, string $name): void
     if (preg_match('/^function ' . preg_quote($name, '/') . '\b.*?^\}/ms', source($path), $match) !== 1) {
         throw new RuntimeException('Missing production function: ' . $name);
     }
-    evaluate($match[0]);
+    evaluate(str_replace("require_once __DIR__ . '/calendar_export.php';", '', $match[0]));
 }
 
 function runFile(string $path, array $variables = []): string
@@ -132,12 +133,16 @@ function adminHeader(string $title): void
 function adminFooter(): void
 {
 }
-function autoCompleteBookings(): void
-{
-    // Automatic lifecycle processing is outside this handler regression's scope.
-}
 function checkMaintenanceMode(): void
 {
+}
+function sendNoStoreNoIndexHeaders(): void
+{
+}
+function requireHttpMethods(array $methods): string
+{
+    same(in_array($_SERVER['REQUEST_METHOD'], $methods, true), true, 'allowed reservation method');
+    return $_SERVER['REQUEST_METHOD'];
 }
 function getSetting(string $key, string $fallback = ''): string
 {
@@ -198,7 +203,11 @@ function reservationBookingForNotification(PDO $pdo, int $bookingId): ?array
 }
 function reservationSendMail(array $booking, string $subject, string $body, string $notification, bool $includeCalendar = true): bool
 {
+    same(db_connect()->inTransaction(), false, 'mail follows committed booking history');
     $GLOBALS['effects'][] = ['mail', (int)$booking['id'], $notification];
+    if (!empty($GLOBALS['failNotice'])) {
+        throw new RuntimeException('fixture mail unavailable');
+    }
     return true;
 }
 function renderPublicPage(array $page): void
@@ -350,7 +359,7 @@ evaluate(substr(source('lib/reservation_booking_validation.php'), strlen('<?php'
 foreach (['inputInt', 'currentUserContactDefaults', 'captchaGenerate'] as $name) {
     loadFunction($name === 'inputInt' ? 'db.php' : 'auth.php', $name);
 }
-foreach (['appendUrlQuery', 'reservationCalendarToken', 'reservationBookingEventLabels', 'reservationRecordBookingEvent',
+foreach (['siteSearchLikePattern', 'appendUrlQuery', 'reservationCalendarToken', 'reservationCalendarUrl', 'reservationBookingEventLabels', 'reservationRecordBookingEvent',
     'reservationBookingContactEmail', 'reservationStatusMailBody', 'reservationBookingStatusLabels'] as $name) {
     loadFunction('lib/presentation.php', $name);
 }
@@ -650,5 +659,130 @@ $GLOBALS['authorized'] = true;
 $GLOBALS['moduleEnabled'] = false;
 same(runFile('admin/res_booking_save.php'), 'module-disabled', 'status handler retains module guard');
 same(snapshot($pdo), $before, 'disabled-module status POST writes nothing');
+
+$pdo = fixture();
+$today = date('Y-m-d');
+$pastDate = date('Y-m-d', strtotime('yesterday'));
+$missed = booking($pdo, ['status' => 'pending', 'booking_date' => $pastDate]);
+$finished = booking($pdo, ['booking_date' => $pastDate]);
+booking($pdo, ['status' => 'completed', 'booking_date' => $today]);
+booking($pdo, ['status' => 'cancelled', 'resource_id' => 999]);
+booking($pdo, ['status' => 'completed', 'user_id' => 8]);
+$waiting = booking($pdo, ['status' => 'pending', 'notes' => '100%_!']);
+$before = snapshot($pdo);
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$xpath = dom(runFile('reservations/my.php'));
+same($xpath->query('//*[@aria-labelledby="reservations-past"]/tbody/tr')->length, 2, 'completed today and confirmed yesterday visible before cron');
+same($xpath->query('//*[@aria-labelledby="reservations-upcoming"]/tbody/tr')->length, 1, 'only future booking has actions');
+same($xpath->query('//*[@aria-labelledby="reservations-cancelled"]/tbody/tr')->length, 2, 'expired unapproved and deleted resource visible');
+same($xpath->query('//td[contains(., "Odstraněný zdroj") and not(a)]')->length, 1, 'no dead link for deleted resource');
+same($xpath->query('//td/a[contains(@href,"room-1")]')->length, 4, 'public resource links retained');
+same(snapshot($pdo), $before, 'reading my bookings does not change any booking or event');
+$_GET = ['id' => (string)$missed];
+$xpath = dom(runFile('admin/res_booking_detail.php'));
+same($xpath->query('//form[@action="res_booking_save.php"]')->length, 0, 'expired pending has no stale actions');
+same(snapshot($pdo), $before, 'admin detail does not mutate bookings');
+$_GET = ['resource_id' => '1', 'status' => 'pending', 'q' => '%_!'];
+$xpath = dom(runFile('admin/res_bookings.php'));
+same($xpath->query('//td[@class="actions"]/a')->length, 1, 'pending list and literal LIKE match');
+same(snapshot($pdo), $before, 'admin list does not mutate bookings');
+$_SERVER['REQUEST_METHOD'] = 'POST';
+foreach (['approve', 'reject', 'complete'] as $action) {
+    $_POST = ['csrf_token' => csrfToken(), 'booking_id' => (string)$missed, 'action' => $action,
+        'admin_note' => 'do not save', 'confirm_reservation_status_' . $action => '1'];
+    same(str_contains(runFile('admin/res_booking_save.php'), 'error=status_conflict'), true, 'expired pending rejects ' . $action);
+    same(snapshot($pdo), $before, 'expired review cannot change status, note or history');
+}
+same($GLOBALS['effects'], [], 'expired review sends no email or audit event');
+same(reservationCompareAndSetBookingStatus($pdo, $finished, 'confirmed', 'cancelled'), false, 'cannot cancel elapsed visit');
+same(reservationCompareAndSetBookingStatus($pdo, $finished, 'confirmed', 'completed'), true, 'elapsed confirmed visit can be completed');
+$review = reservationResourceOpenBookings($pdo)[1];
+$pdo->beginTransaction();
+same(reservationLockBookingResource($pdo, 1)['id'] == 1, true, 'resource locked before reviewing bookings');
+same(reservationResourceOpenBookings($pdo, 1)[1], $review, 'locked removal review matches list');
+$pdo->rollBack();
+same(array_keys($review), [$waiting], 'only open bookings in removal review');
+$pdo->exec("UPDATE cms_res_bookings SET status='confirmed' WHERE id = $waiting");
+same(reservationResourceDeleteReview(1, 'Room', $review) !== reservationResourceDeleteReview(1, 'Room', reservationResourceOpenBookings($pdo)[1]), true, 'same count but changed review needs confirmation');
+$pdo->exec("DROP TABLE cms_res_booking_events");
+$_POST = ['csrf_token' => csrfToken(), 'booking_id' => (string)$waiting, 'action' => 'cancel', 'confirm_reservation_status_cancel' => '1'];
+try {
+    runFile('admin/res_booking_save.php');
+    throw new RuntimeException('Status change without history unexpectedly succeeded.');
+} catch (\PDOException $expected) {
+    same($pdo->inTransaction(), false, 'failed event releases transaction');
+    same($pdo->query("SELECT status FROM cms_res_bookings WHERE id=$waiting")->fetchColumn(), 'confirmed', 'failed history rolls status back');
+    same($GLOBALS['effects'], [], 'failed history sends no email or audit event');
+}
+
+foreach (['account', 'public_token'] as $source) {
+    $pdo = fixture();
+    $pdo->exec('UPDATE cms_res_resources SET cancellation_hours = 0');
+    $visit = booking($pdo, ['user_id' => $source === 'account' ? 7 : null]);
+    $before = snapshot($pdo);
+    $account = $source === 'account';
+    $path = $account ? 'reservations/cancel.php' : 'reservations/cancel_booking.php';
+    $field = $account ? 'confirm_cancel_' . $visit : 'confirm_cancel';
+    $fields = $account ? ['booking_id' => (string)$visit] : ['token' => str_repeat('a', 32)];
+    $view = $account ? 'reservations/my.php' : $path;
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    $_GET = $account ? ['msg' => 'cancelled'] : $fields;
+    $markup = runFile($view);
+    $xpath = dom($markup);
+    same(str_contains($markup, 'Rezervace byla zrušena.'), false, 'GET cannot forge a cancellation status');
+    $selector = '//form/fieldset[legend]/input[@name="' . $field . '"]';
+    same($xpath->query($selector . '[@required and not(@checked) and @value="1"]')->length, 1, 'explicit confirmation with legend');
+    same($xpath->query('//label[@for=' . $selector . '/@id]')->length, 1, 'confirmation has a label');
+    if ($account) {
+        same($xpath->query('//button[contains(., "Room") and contains(., "09:00")]')->length, 1, 'specific action name for each booking');
+    }
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+    $_GET = [];
+    $_POST = $fields + [$field => '1'];
+    same(runFile($path), 'csrf-rejected', 'confirmation never replaces CSRF');
+    $_POST = ['csrf_token' => csrfToken()] + ($account ? ['booking_id' => [$visit]] : ['token' => ['a']]);
+    same(runFile($path), $account ? '/reservations/my.php?msg=cancel_error' : '/reservations/index.php', 'array identifier rejected');
+    $_POST = ['csrf_token' => csrfToken()] + $fields + [$field => ['1']];
+    $result = runFile($path);
+    if ($account) {
+        same($result, '/reservations/my.php?msg=cancel_error', 'account receives actionable error');
+        $_GET = ['msg' => 'cancel_error'];
+        $result = runFile($view);
+    }
+    $xpath = dom($result);
+    same($xpath->query($selector . '[@aria-invalid="true" and @aria-describedby and not(@checked)]')->length, 1, 'invalid consent stays unchecked and gets a linked error');
+    same($xpath->query('//*[@role="alert"]')->length, 1, 'cancellation error announced once');
+    same(snapshot($pdo), $before, 'no change before explicit confirmation');
+    same($GLOBALS['effects'], [], 'no mail before explicit confirmation');
+    $_POST[$field] = '1';
+    $GLOBALS['failNotice'] = true;
+    $result = runFile($path);
+    unset($GLOBALS['failNotice']);
+    if ($account) {
+        same($result, '/reservations/my.php?msg=cancelled', 'account redirects after success');
+        $_GET = ['msg' => 'cancelled'];
+        $result = runFile($view);
+        same(str_contains(runFile($view), 'Rezervace byla zrušena.'), false, 'account status is one use');
+    }
+    $xpath = dom($result);
+    same($xpath->query('//*[@role="status" and contains(.,"zrušena") and contains(.,"nepodařilo")]')->length, 1, 'mail failure does not mask cancellation');
+    $after = snapshot($pdo);
+    same($after['cms_res_bookings'][0]['status'], 'cancelled', 'cancellation committed');
+    same(count($after['cms_res_booking_events']), 1, 'event committed exactly once');
+    same($after['cms_res_booking_events'][0]['metadata_json'], json_encode(['source' => $source]), 'no personal link in history');
+    runFile($path);
+    same(snapshot($pdo), $after, 'cancellation replay never adds history');
+    same(count($GLOBALS['effects']), 1, 'no second mail after replay');
+}
+
+$pdo = fixture();
+$_GET = ['slug' => 'room-1', 'date' => tomorrow()];
+$_POST += ['start_time' => '09:00', 'end_time' => '09:30', 'party_size' => '1', 'notes' => ''];
+$GLOBALS['failNotice'] = true;
+same(runFile('reservations/book.php'), '/reservations/my.php?msg=ok', 'committed booking survives an exception in mail delivery');
+unset($GLOBALS['failNotice']);
+$_GET = ['msg' => 'ok'];
+same(str_contains(runFile('reservations/my.php'), 'Akci neopakujte'), true, 'account distinguishes creation from mail delivery');
+same(count(snapshot($pdo)['cms_res_booking_events']), 1, 'created event committed before mail');
 
 echo 'OK: ' . $checks . ' reservation audit checks; canonical isolated SQLite schema; no application DB/HTTP/mail.' . PHP_EOL;

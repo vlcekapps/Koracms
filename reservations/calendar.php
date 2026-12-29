@@ -10,8 +10,8 @@ if (!isModuleEnabled('reservations')) {
     sendReadOnlyNotFoundResponse('Kalendářová pozvánka nebyla nalezena.', $requestMethod === 'HEAD');
 }
 
-$token = trim((string)($_GET['token'] ?? ''));
-if ($token === '' || preg_match('/^[a-f0-9]{32}$/', $token) !== 1) {
+$token = $_GET['token'] ?? '';
+if (!is_string($token) || strlen($token) !== 32 || preg_match('/^[a-f0-9]{32}$/', $token) !== 1) {
     sendReadOnlyNotFoundResponse('Kalendářová pozvánka nebyla nalezena.', $requestMethod === 'HEAD');
 }
 
@@ -20,11 +20,15 @@ if ($booking === null) {
     sendReadOnlyNotFoundResponse('Kalendářová pozvánka nebyla nalezena.', $requestMethod === 'HEAD');
 }
 
-$ics = reservationBuildIcs($booking);
-$downloadName = safeDownloadName(reservationIcsFilename($booking), 'rezervace.ics');
+$attachment = reservationBookingIcsAttachment($booking);
+if ($attachment === null) {
+    sendReadOnlyNotFoundResponse('Kalendářová pozvánka nebyla nalezena.', $requestMethod === 'HEAD');
+}
+$ics = $attachment['content'];
+$downloadName = safeDownloadName($attachment['filename'], 'rezervace.ics');
 
 sendContentTypeNoSniffHeaders(
-    'text/calendar; charset=UTF-8; method=PUBLISH',
+    $attachment['content_type'],
     storedFileContentDisposition('attachment', $downloadName),
     'noindex, nofollow, noarchive'
 );

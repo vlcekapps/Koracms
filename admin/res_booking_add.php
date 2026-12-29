@@ -118,6 +118,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ]);
 
                 $newId = (int)$pdo->lastInsertId();
+                reservationRecordBookingEvent($pdo, $newId, 'created', 'Rezervace byla vytvořena administrátorem.', currentUserId(), [], true);
                 $pdo->commit();
             }
         } catch (Throwable $exception) {
@@ -130,7 +131,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($err === '' && $newId !== null) {
-        reservationRecordBookingEvent($pdo, $newId, 'created', 'Rezervace byla vytvořena administrátorem.', currentUserId());
         $notificationBooking = reservationBookingForNotification($pdo, $newId);
         if ($notificationBooking !== null && reservationBookingContactEmail($notificationBooking) !== '') {
             $body = "Dobrý den,\n\n"

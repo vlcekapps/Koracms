@@ -9,8 +9,9 @@ verifyCsrf();
 $pdo       = db_connect();
 $bookingId = inputInt('post', 'booking_id');
 $action    = $_POST['action'] ?? '';
-$adminNote = trim($_POST['admin_note'] ?? '');
-$listRedirect = internalRedirectTarget(trim($_POST['redirect'] ?? ''), BASE_URL . '/admin/res_bookings.php');
+$adminNote = is_string($_POST['admin_note'] ?? null) ? trim($_POST['admin_note']) : '';
+$returnPath = is_string($_POST['redirect'] ?? null) ? trim($_POST['redirect']) : '';
+$listRedirect = internalRedirectTarget($returnPath, BASE_URL . '/admin/res_bookings.php');
 
 if ($bookingId === null || !in_array($action, ['approve', 'reject', 'cancel', 'complete', 'no_show'], true)) {
     header('Location: ' . $listRedirect);
@@ -35,7 +36,7 @@ if (!$booking) {
 }
 
 $detailRedirect = internalRedirectTarget(
-    trim($_POST['redirect'] ?? ''),
+    $returnPath,
     BASE_URL . '/admin/res_booking_detail.php?id=' . $bookingId
 );
 
@@ -54,7 +55,7 @@ $allowed = [
     'approve'  => ['pending'],
     'reject'   => ['pending'],
     'cancel'   => ['confirmed'],
-    'complete' => ['pending', 'confirmed'],
+    'complete' => ['confirmed'],
     'no_show'  => ['confirmed', 'completed'],
 ];
 
@@ -81,8 +82,7 @@ if ($action === 'no_show' && (string)$booking['booking_date'] >= date('Y-m-d')) 
 }
 
 $statusActionConfirmationField = 'confirm_reservation_status_' . $action;
-$statusActionConfirmed = isset($_POST[$statusActionConfirmationField])
-    && (string)$_POST[$statusActionConfirmationField] === '1';
+$statusActionConfirmed = ($_POST[$statusActionConfirmationField] ?? null) === '1';
 if (!$statusActionConfirmed) {
     header('Location: ' . appendUrlQuery($detailRedirect, [
         'error' => 'status_confirm_required',
@@ -106,42 +106,51 @@ if ($action === 'approve' && trim((string)($booking['calendar_token'] ?? '')) ==
     $calendarToken = reservationCalendarToken();
 }
 
-if (!reservationCompareAndSetBookingStatus(
-    $pdo,
-    $bookingId,
-    (string)$booking['status'],
-    $newStatus,
-    $adminNote,
-    $calendarToken
-)) {
-    $redirectStatusConflict();
+$pdo->beginTransaction();
+try {
+    if (!reservationCompareAndSetBookingStatus(
+        $pdo,
+        $bookingId,
+        (string)$booking['status'],
+        $newStatus,
+        $adminNote,
+        $calendarToken
+    )) {
+        $pdo->rollBack();
+        $redirectStatusConflict();
+    }
+
+    $eventTypes = [
+        'approve' => 'approved',
+        'reject' => 'rejected',
+        'cancel' => 'cancelled',
+        'complete' => 'completed',
+        'no_show' => 'no_show',
+    ];
+    $eventDescriptions = [
+        'approve' => 'Rezervace byla schválena.',
+        'reject' => 'Rezervace byla zamítnuta.',
+        'cancel' => 'Rezervace byla zrušena administrátorem.',
+        'complete' => 'Rezervace byla označena jako dokončená.',
+        'no_show' => 'Rezervace byla označena jako neomluvená absence.',
+    ];
+    reservationRecordBookingEvent(
+        $pdo,
+        $bookingId,
+        $eventTypes[$action],
+        $eventDescriptions[$action],
+        currentUserId(),
+        ['from_status' => (string)$booking['status'], 'to_status' => $newStatus],
+        true
+    );
+    $pdo->commit();
+} catch (Throwable $e) {
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    throw $e;
 }
-
 logAction('booking_' . $action, "id={$bookingId}, new_status={$newStatus}");
-
-// ── E-mail notifikace ──
-$eventTypes = [
-    'approve' => 'approved',
-    'reject' => 'rejected',
-    'cancel' => 'cancelled',
-    'complete' => 'completed',
-    'no_show' => 'no_show',
-];
-$eventDescriptions = [
-    'approve' => 'Rezervace byla schválena.',
-    'reject' => 'Rezervace byla zamítnuta.',
-    'cancel' => 'Rezervace byla zrušena administrátorem.',
-    'complete' => 'Rezervace byla označena jako dokončená.',
-    'no_show' => 'Rezervace byla označena jako neomluvená absence.',
-];
-reservationRecordBookingEvent(
-    $pdo,
-    $bookingId,
-    $eventTypes[$action],
-    $eventDescriptions[$action],
-    currentUserId(),
-    ['from_status' => (string)$booking['status'], 'to_status' => $newStatus]
-);
 
 $notificationBooking = reservationBookingForNotification($pdo, $bookingId);
 if ($notificationBooking !== null && reservationBookingContactEmail($notificationBooking) !== '') {

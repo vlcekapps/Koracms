@@ -1,5 +1,8 @@
 <?php
 
+const KORA_OPERATIONAL_CRON_AGE = 86400;
+const KORA_OPERATIONAL_BACKUP_AGE = 2 * 86400;
+
 /**
  * Cron zapisuje DATE_ATOM. Na rozdíl od strtotime zde nechceme relativní
  * časy ani automatické přetečení neexistujícího dne do dalšího měsíce.
@@ -57,21 +60,24 @@ function koraOperationalBackupDirectory(bool $createStorage): ?string
         }
     }
 
-    $root = realpath($path);
-    if ($root === false || $root === dirname($root) || !koraDirectoryOutsideWebRoot($root) || !is_writable($root)) {
+    $root = @realpath($path);
+    if ($root === false || $root === dirname($root) || !@koraDirectoryOutsideWebRoot($root) || !@is_writable($root)) {
         return null;
     }
     $backups = koraStoragePath('backups');
-    if (is_link($backups)) {
+    if (@is_link($backups)) {
         return null;
     }
-    if (!file_exists($backups)) {
+    if (!@file_exists($backups)) {
+        if (@realpath(dirname($backups)) !== $root || basename($backups) !== 'backups') {
+            return null;
+        }
         return $backups;
     }
 
-    $resolved = realpath($backups);
-    if ($resolved === false || dirname($resolved) !== $root || !is_dir($resolved) || !koraDirectoryOutsideWebRoot($resolved)
-        || !is_readable($resolved) || !is_writable($resolved)) {
+    $resolved = @realpath($backups);
+    if ($resolved === false || dirname($resolved) !== $root || !@is_dir($resolved) || !@koraDirectoryOutsideWebRoot($resolved)
+        || !@is_readable($resolved) || !@is_writable($resolved)) {
         return null;
     }
     return $resolved;
@@ -79,10 +85,12 @@ function koraOperationalBackupDirectory(bool $createStorage): ?string
 
 function koraOperationalLatestBackup(string $directory, int $now): ?int
 {
-    if (is_link($directory) || !is_dir($directory)) {
+    if (@is_link($directory) || !@is_dir($directory)) {
         return null;
     }
     $today = date('Y-m-d', $now);
+    $cutoff = $now - KORA_OPERATIONAL_BACKUP_AGE;
+    $oldestRecentDay = date('Y-m-d', $cutoff);
     $candidates = [];
     foreach (@scandir($directory, SCANDIR_SORT_NONE) ?: [] as $name) {
         if (!koraIsDailyBackupPath($name)) {
@@ -93,21 +101,31 @@ function koraOperationalLatestBackup(string $directory, int $now): ?int
             continue;
         }
         $backupFile = $directory . DIRECTORY_SEPARATOR . $name;
-        if (is_link($backupFile) || !is_file($backupFile)) {
+        if (@is_link($backupFile) || !@is_file($backupFile)) {
             continue;
         }
         $modified = @filemtime($backupFile);
-        if ($modified !== false && $modified > 0 && $modified <= $now) {
-            $candidates[$backupFile] = $modified;
+        if ($modified === false || $modified <= 0 || $modified > $now) {
+            continue;
         }
+        // Po obnově může mít stará záloha dnešní čas zápisu. Rozporný
+        // údaj nesmí zakrýt jinou doloženou zálohu ani potvrdit čerstvost.
+        if ($day > date('Y-m-d', $modified) || ($modified >= $cutoff && $day < $oldestRecentDay)) {
+            continue;
+        }
+        $candidates[$backupFile] = $modified;
     }
 
     // Pořadí určuje čas zápisu jako v původním monitoringu. Obsah starších
     // souborů po nalezení první dokončené zálohy už neotvíráme.
     arsort($candidates, SORT_NUMERIC);
     foreach ($candidates as $backupFile => $modified) {
-        if (koraDailyBackupComplete($backupFile)) {
-            return $modified;
+        try {
+            if (@koraDailyBackupComplete($backupFile)) {
+                return $modified;
+            }
+        } catch (Throwable $e) {
+            // Jeden nečitelný soubor nevylučuje starší dokončenou zálohu.
         }
     }
     return null;
@@ -121,8 +139,9 @@ function koraOperationalLatestBackup(string $directory, int $now): ?int
  *     cron: array{status:'unknown'}|array{status:'ok'|'stale',last_run:string}
  * }
  */
-function koraOperationalHealthChecks(bool $createStorage = true): array
+function koraOperationalHealthChecks(bool $createStorage = true, ?int $now = null): array
 {
+    $now ??= time();
     $checks = [
         'database' => ['status' => 'fail'],
         'storage' => ['status' => 'fail'],
@@ -138,15 +157,14 @@ function koraOperationalHealthChecks(bool $createStorage = true): array
         // I při výpadku databáze má monitoring vrátit stav úložiště.
     }
 
-    $now = time();
     try {
         $backupDirectory = koraOperationalBackupDirectory($createStorage);
         if ($backupDirectory !== null) {
-            $latestBackupTimestamp = koraOperationalLatestBackup($backupDirectory, $now);
             $checks['storage']['status'] = 'ok';
+            $latestBackupTimestamp = koraOperationalLatestBackup($backupDirectory, $now);
             if ($latestBackupTimestamp !== null) {
                 $checks['backup'] = [
-                    'status' => $latestBackupTimestamp >= $now - 2 * 86400 ? 'ok' : 'stale',
+                    'status' => $latestBackupTimestamp >= $now - KORA_OPERATIONAL_BACKUP_AGE ? 'ok' : 'stale',
                     'last_backup' => date(DATE_ATOM, $latestBackupTimestamp),
                 ];
             }
@@ -160,7 +178,7 @@ function koraOperationalHealthChecks(bool $createStorage = true): array
             $cronLastRunTimestamp = koraOperationalCronTimestamp(getSetting('cron_last_run_at', ''), $now);
             if ($cronLastRunTimestamp !== null) {
                 $checks['cron'] = [
-                    'status' => $cronLastRunTimestamp >= $now - 86400 ? 'ok' : 'stale',
+                    'status' => $cronLastRunTimestamp >= $now - KORA_OPERATIONAL_CRON_AGE ? 'ok' : 'stale',
                     'last_run' => date(DATE_ATOM, $cronLastRunTimestamp),
                 ];
             }

@@ -13462,12 +13462,18 @@ try {
                  1, 'HTTP reservation resource delete guard', 'pending', ?, NULL, NOW(), NOW())"
     )->execute([$reservationResourceDeleteId, $reservationResourceDeleteDate, $reservationResourceDeleteToken]);
     $reservationResourceDeleteBookingId = (int)$pdo->lastInsertId();
+    $preservedBookingIds = [];
+    foreach (['rejected', 'completed', 'no_show', 'cancelled'] as $terminalStatus) {
+        $pdo->prepare("INSERT INTO cms_res_bookings (resource_id, booking_date, start_time, end_time, status)
+            VALUES (?, CURDATE(), '09:00:00', '10:00:00', ?)")->execute([$reservationResourceDeleteId, $terminalStatus]);
+        $preservedBookingIds[(int)$pdo->lastInsertId()] = $terminalStatus;
+    }
 
     $reservationResourceDeletePage = fetchUrl($baseUrl . BASE_URL . '/admin/res_resources.php', $adminSession['cookie'], 0);
     if (httpIntegrationStatusCode($reservationResourceDeletePage) !== 200
         || !str_contains($reservationResourceDeletePage['body'], 'confirm_res_resource_delete_' . $reservationResourceDeleteId)
         || !str_contains($reservationResourceDeletePage['body'], 'res-resource-delete-review-' . $reservationResourceDeleteId)
-        || !str_contains($reservationResourceDeletePage['body'], 'budoucí nezrušené rezervace 1,')
+        || !str_contains($reservationResourceDeletePage['body'], 'rezervace ke zrušení 1,')
         || !str_contains($reservationResourceDeletePage['body'], 'vazby na místa 1,')
         || !str_contains($reservationResourceDeletePage['body'], 'pravidla otevírací doby 1,')) {
         $reservationIssues[] = 'správa rezervačních zdrojů nevykreslila review checkbox pro smazání zdroje';
@@ -13539,16 +13545,46 @@ try {
         $reservationIssues[] = 'smazání rezervačního zdroje bez potvrzení nezobrazilo text-backed alert a field-level chybu';
     }
 
-    $reservationResourceConfirmedDeleteResponse = postUrl(
+    $reviewName = 'resource_review_' . $reservationResourceDeleteId;
+    $originalReview = extractHiddenInputValue($reservationResourceDeleteErrorPage['body'], $reviewName);
+    $pdo->prepare("UPDATE cms_res_bookings SET status = 'confirmed' WHERE id = ?")->execute([$reservationResourceDeleteBookingId]);
+    $deleteResource = static fn (string $review): array => postUrl(
         $baseUrl . BASE_URL . '/admin/res_resource_delete.php',
         [
-            'csrf_token' => extractHiddenInputValue($reservationResourceDeleteErrorPage['body'], 'csrf_token'),
+            'csrf_token' => $adminSession['csrf'],
             'id' => (string)$reservationResourceDeleteId,
             'confirm_res_resource_delete_' . $reservationResourceDeleteId => '1',
+            $reviewName => $review,
         ],
         $adminSession['cookie'],
         0
     );
+    $changedReviewResponse = $deleteResource($originalReview);
+    $reservationResourceBookingStatusStmt->execute([$reservationResourceDeleteBookingId]);
+    $reservationResourceExistsStmt->execute([$reservationResourceDeleteId]);
+    $changedReviewPage = fetchUrl($baseUrl . BASE_URL . '/admin/res_resources.php?delete_error=changed&delete_error_id='
+        . $reservationResourceDeleteId, $adminSession['cookie'], 0);
+    $freshReview = extractHiddenInputValue($changedReviewPage['body'], $reviewName);
+    if (!str_contains(httpIntegrationHeaderValue($changedReviewResponse, 'Location'), 'delete_error=changed')
+        || $originalReview === '' || $freshReview === $originalReview
+        || !str_contains($changedReviewPage['body'], 'Nic se nesmazalo.')
+        || $reservationResourceBookingStatusStmt->fetchColumn() !== 'confirmed'
+        || (int)$reservationResourceExistsStmt->fetchColumn() !== 1) {
+        $reservationIssues[] = 'změna stavu rezervace při stejném počtu čekajících a potvrzených musí vynutit nové potvrzení smazání zdroje';
+    }
+    $reservationResourceConfirmedDeleteResponse = $deleteResource($freshReview);
+    foreach ($preservedBookingIds as $preservedId => $terminalStatus) {
+        $reservationResourceBookingStatusStmt->execute([$preservedId]);
+        if ($reservationResourceBookingStatusStmt->fetchColumn() !== $terminalStatus) {
+            $reservationIssues[] = 'smazání zdroje přepsalo uzavřenou rezervaci ve stavu ' . $terminalStatus;
+        }
+    }
+    $resourceChanges = $pdo->prepare("SELECT e.event_type FROM cms_res_booking_events e
+        JOIN cms_res_bookings b ON b.id=e.booking_id WHERE b.resource_id=?");
+    $resourceChanges->execute([$reservationResourceDeleteId]);
+    if ($resourceChanges->fetchAll(PDO::FETCH_COLUMN) !== ['cancelled']) {
+        $reservationIssues[] = 'smazání zdroje nezapsalo přesně jedno skutečné zrušení do historie';
+    }
     $reservationResourceExistsStmt->execute([$reservationResourceDeleteId]);
     $reservationResourceBookingStatusStmt->execute([$reservationResourceDeleteBookingId]);
     $reservationResourceBookingStatusAfterConfirm = (string)$reservationResourceBookingStatusStmt->fetchColumn();
@@ -13794,6 +13830,15 @@ try {
     }
     if (!str_contains($calendarResponse['body'], 'BEGIN:VCALENDAR') || !str_contains($calendarResponse['body'], 'SUMMARY:Rezervace: HTTP Resource')) {
         $reservationIssues[] = 'kalendářový endpoint nevrátil očekávaný ICS obsah';
+    }
+
+    $calendarHead = requestRawUrl('HEAD', $baseUrl . BASE_URL . '/reservations/calendar.php?token=' . rawurlencode($calendarToken), '', 'text/plain', '', 0);
+    if (httpIntegrationStatusCode($calendarHead) !== 200 || $calendarHead['body'] !== ''
+        || !httpIntegrationHeaderContains($calendarHead, 'Content-Type', 'text/calendar')
+        || !httpIntegrationHeaderContains($calendarHead, 'Cache-Control', 'no-store')
+        || !httpIntegrationHeaderContains($calendarResponse, 'Referrer-Policy', 'no-referrer')
+        || str_contains($calendarResponse['body'], $calendarToken)) {
+        $reservationIssues[] = 'kalendář rezervace nechrání odkaz nebo má chybnou HEAD odpověď';
     }
 
     $missingCalendarResponse = fetchUrl(
@@ -15069,7 +15114,7 @@ try {
                 'organizer_email' => '',
                 'registration_url' => '',
                 'price_note' => '',
-                'accessibility_note' => '',
+                'accessibility_note' => 'Výtah u vstupu',
                 'event_date' => $eventDate,
                 'event_time' => '18:00',
                 'event_end_date' => $eventDate,
@@ -15116,6 +15161,27 @@ try {
         }
 
         if ($event) {
+            $calendarUrl = $baseUrl . eventIcsPath($event);
+            $eventCalendar = fetchUrl($calendarUrl, '', 0);
+            $eventCalendarHead = requestRawUrl('HEAD', $calendarUrl, '', 'text/plain', '', 0);
+            $document = str_replace("\r\n ", '', $eventCalendar['body']);
+            if (httpIntegrationStatusCode($eventCalendar) !== 200 || httpIntegrationStatusCode($eventCalendarHead) !== 200
+                || $eventCalendarHead['body'] !== '' || !httpIntegrationHeaderContains($eventCalendarHead, 'Content-Type', 'text/calendar')
+                || !str_contains($document, 'LOCATION:') || !str_contains($document, 'HTTP místo konání')
+                || !str_contains($document, 'Přístupnost: Výtah u vstupu')
+                || !preg_match('/^DTSTART:\d{8}T\d{6}Z\r?$/m', $document)) {
+                $eventIssues[] = 'ICS neobsahuje skutečný termín, veřejné místo a poznámku k přístupnosti nebo nesouhlasí HEAD';
+            }
+            $pdo->prepare('UPDATE cms_places SET is_published=0 WHERE id=?')->execute([$placeId]);
+            try {
+                $hiddenCalendar = fetchUrl($calendarUrl, '', 0);
+                if (httpIntegrationStatusCode($hiddenCalendar) !== 200 || str_contains($hiddenCalendar['body'], 'HTTP místo konání')
+                    || !str_contains($hiddenCalendar['body'], 'LOCATION:Sál 1')) {
+                    $eventIssues[] = 'ICS pro skryté místo musí použít pouze ručně zadané místo události';
+                }
+            } finally {
+                $pdo->prepare('UPDATE cms_places SET is_published=1 WHERE id=?')->execute([$placeId]);
+            }
             $eventDetailResponse = fetchUrl($baseUrl . eventPublicPath($event), '', 0);
             if (httpIntegrationStatusCode($eventDetailResponse) !== 200
                 || !str_contains($eventDetailResponse['body'], 'Místo konání')

@@ -5457,15 +5457,16 @@ foreach ($pages as $page) {
         if (!$contentTypeOk) {
             $issues[] = 'event ICS response is missing text/calendar content type';
         }
+        $unfoldedCalendar = str_replace("\r\n ", '', $result['body']);
         foreach ([
             'BEGIN:VCALENDAR',
             'BEGIN:VEVENT',
             'SUMMARY:' . $eventFutureTitle,
             'END:VCALENDAR',
         ] as $expectedFragment) {
-            if ($expectedFragment !== 'SUMMARY:' && !str_contains($result['body'], $expectedFragment)) {
+            if ($expectedFragment !== 'SUMMARY:' && !str_contains($unfoldedCalendar, $expectedFragment)) {
                 $issues[] = 'event ICS response is missing fragment: ' . $expectedFragment;
-            } elseif ($expectedFragment === 'SUMMARY:' . $eventFutureTitle && $eventFutureTitle !== '' && !str_contains($result['body'], $expectedFragment)) {
+            } elseif ($expectedFragment === 'SUMMARY:' . $eventFutureTitle && $eventFutureTitle !== '' && !str_contains($unfoldedCalendar, $expectedFragment)) {
                 $issues[] = 'event ICS response is missing summary title';
             }
         }
@@ -9496,7 +9497,7 @@ $foundationChecks = [
     'health endpoint is minimal JSON' => str_contains($healthSource, 'sendOperationalJsonHeaders();')
         && str_contains($healthSource, "\$requestMethod = requireJsonHttpMethods(['GET', 'HEAD']);")
         && str_contains($healthSource, "if (\$isHeadRequest)")
-        && str_contains($healthSource, 'koraOperationalHealthChecks();')
+        && str_contains($healthSource, 'koraOperationalHealthChecks(true, $checkedAt);')
         && !str_contains($operationalHealthSource, 'cron_last_result')
         && str_contains($operationalHealthSource, "db_connect()->query('SELECT 1')")
         && str_contains($healthSource, 'sendJsonResponse(')
@@ -9509,15 +9510,16 @@ $foundationChecks = [
         && str_contains($operationalHealthSource, "'backup' => ['status' => 'unknown']")
         && str_contains($operationalHealthSource, 'koraDailyBackupComplete($backupFile)'),
     'admin overview isolates activity, integrity, updates and cron results' => str_contains($adminIndexSource, 'adminAuditLogProjection($canManageUsers)')
-        && str_contains($adminIndexSource, 'koraOperationalHealthChecks(false)')
-        && str_contains($adminIndexSource, 'adminOperationalSummary(')
+        && str_contains($adminIndexSource, 'koraOperationalHealthChecks(false, $operationsCheckedAt)')
+        && str_contains($adminIndexSource, 'adminLoadOperationalSummary(')
         && str_contains($adminIndexSource, 'adminAvailableUpdate()')
         && str_contains($adminIndexSource, 'aria-labelledby="update-heading"')
         && str_contains($adminIndexSource, '<h2 id="update-heading"')
         && !str_contains($adminIndexSource, 'api.github.com')
         && str_contains($adminIndexSource, 'aria-labelledby="recent-activity-caption"')
         && str_contains($adminIndexSource, '<caption id="recent-activity-caption"')
-        && str_contains($adminIndexSource, "koraStoragePath('integrity/snapshot.json')")
+        && str_contains($adminIndexSource, "'/lib/admin_operations.php'")
+        && str_contains((string)file_get_contents(dirname(__DIR__) . '/lib/admin_operations.php'), "koraStoragePath('integrity/snapshot.json')")
         && !str_contains($adminIndexSource, '.integrity_snapshot.json')
         && !str_contains($adminIndexSource, 'uploads/tmp/.update_check')
         && str_contains($cronSource, 'integrityMonitoringState(')
@@ -9667,8 +9669,9 @@ $foundationChecks = [
         && str_contains($commentsSource, "mailLogFailure('notification_failed'")
         && str_contains($passwordResetSource, "mailLogFailure('notification_failed'")
         && str_contains($reservationsBookSource, 'reservationSendMail(')
-        && str_contains($reservationsCancelSource, "mailLogFailure('notification_failed'")
-        && str_contains($reservationsCancelBookingSource, "mailLogFailure('notification_failed'")
+        && str_contains($reservationsCancelSource, 'reservationSendCancellationNotice($booking)')
+        && str_contains($reservationsCancelBookingSource, 'reservationSendCancellationNotice($booking)')
+        && str_contains((string)file_get_contents(__DIR__ . '/../lib/reservation_booking_validation.php'), 'return reservationSendMail($booking,')
         && str_contains($adminResBookingSaveSource, 'reservationSendMail(')
         && str_contains($presentationSource, 'function reservationSendMail(')
         && str_contains($presentationSource, "mailLogFailure('notification_failed'"),
@@ -9954,6 +9957,14 @@ if (
     || !str_contains($presentationSource, 'function reservationBookingForCalendarToken(')
     || !str_contains($presentationSource, 'function reservationReminderIsDue(')
     || !str_contains($cronSource, 'function cronProcessReservationReminders(')
+    || !str_contains($cronSource, '$expiredBookings = cronCloseExpiredBookings($pdo);')
+    || !str_contains($cronSource, '$update->rowCount() !== 1')
+    || !str_contains($adminReservationBookingsSource, 'reservationReminderStateSql()')
+    || !str_contains($adminReservationBookingDetailSource, 'reservationReminderLabel($booking)')
+    || !str_contains($adminReservationBookingsSource, '<option value="failed"')
+    || str_contains($adminReservationBookingsSource . $adminReservationBookingDetailSource, 'autoCompleteBookings(')
+    || !str_contains($eventIcsSource, 'calendarIcsEventDocument(')
+    || !str_contains($composerSource, 'php build/rc_calendar_export_selftest.php')
     || !str_contains($cronSource, 'reservationSendMail(')
     || !str_contains($adminReservationResourceFormSource, '<legend>Připomínky a kalendář</legend>')
     || !str_contains($adminReservationBookingsSource, '<label for="reminder">Připomínka</label>')
@@ -15945,11 +15956,11 @@ foreach ([
     ],
     'reservations admin reflow anchors' => [
         $adminMobileReservationsSource,
-        ['<div class="table-responsive">', '<caption>Přehled rezervací', 'class="actions"'],
+        ['<div class="table-responsive" tabindex="0" role="region" aria-labelledby="bookings-caption">', '<caption id="bookings-caption">Přehled rezervací', 'class="actions"'],
     ],
     'reservation resources admin reflow anchors' => [
         $adminMobileReservationResourcesSource,
-        ['<div class="table-responsive">', '<caption>Přehled zdrojů rezervací</caption>', 'class="actions"'],
+        ['<div class="table-responsive" tabindex="0" role="region" aria-labelledby="resources-caption">', '<caption id="resources-caption">Přehled zdrojů rezervací</caption>', 'class="actions"'],
     ],
     'food admin reflow anchors' => [
         $adminMobileFoodSource,
@@ -17682,10 +17693,12 @@ foreach ([
             'class="admin-input-auto"',
             'class="table-meta"',
             '<td class="actions">',
-            '$deleteConfirmError = trim((string)($_GET[\'delete_error\'] ?? \'\')) === \'confirm_required\';',
+            '$deleteConfirmError = in_array($deleteError, [\'confirm_required\', \'changed\'], true);',
             '$deleteConfirmField = \'confirm_res_resource_delete_\' . $resourceId;',
             'res-resource-delete-review-',
-            'Smazání zruší budoucí nezrušené rezervace tohoto zdroje',
+            'Smazání zruší pouze čekající a potvrzené rezervace',
+            'reservationResourceDeleteReview(',
+            'name="resource_review_',
             'adminFieldAttributes($deleteConfirmField, $deleteErrorFields, [], [$deleteReviewId], $deleteFieldErrorId)',
             'adminRenderFieldError($deleteConfirmField, $deleteErrorFields',
         ],
@@ -19252,6 +19265,9 @@ if (!str_contains($reservationResourceDeleteSource, "\$confirmFieldName = 'confi
     || !str_contains($reservationResourceDeleteSource, "'delete_error' => 'confirm_required'")
     || !str_contains($reservationResourceDeleteSource, '$pdo->beginTransaction();')
     || !str_contains($reservationResourceDeleteSource, "SET status = 'cancelled', cancelled_at = COALESCE(cancelled_at, NOW()), updated_at = NOW()")
+    || !str_contains($reservationResourceDeleteSource, 'reservationLockBookingResource($pdo, $id)')
+    || !str_contains($reservationResourceDeleteSource, 'reservationResourceOpenBookings($pdo, $id)')
+    || !str_contains($reservationResourceDeleteSource, 'reservationRecordBookingEvent(')
     || !str_contains($reservationResourceDeleteSource, "DELETE FROM cms_res_resource_locations WHERE resource_id = ?")
     || !str_contains($reservationResourceDeleteSource, "logAction(\n        'res_resource_delete'")) {
     $adminFieldErrorIssues[] = 'reservation resource delete handler is missing server-side review-and-confirm guardrails';
@@ -19635,7 +19651,7 @@ foreach ([
         'source' => $adminResBookingSaveSource,
         'required' => [
             '$statusActionConfirmationField = \'confirm_reservation_status_\' . $action;',
-            '$statusActionConfirmed = isset($_POST[$statusActionConfirmationField])',
+            '$statusActionConfirmed = ($_POST[$statusActionConfirmationField] ?? null) === \'1\';',
             '!$statusActionConfirmed',
             '\'error\' => \'status_confirm_required\'',
             '\'action\' => $action',
@@ -23003,8 +23019,11 @@ foreach ([
         $themeLayoutIssues[] = 'shared public core CSS is missing helper fragment: ' . $themeSharedCssFragment;
     }
 }
-if (!str_contains($themeAccountReservationsViewSource, 'data-confirm="Opravdu chcete zrušit tuto rezervaci?"')) {
-    $themeLayoutIssues[] = 'account reservations view is missing data-confirm reservation cancellation';
+if (!str_contains($themeAccountReservationsViewSource, 'name="confirm_cancel_<?= (int)$booking[\'id\'] ?>" value="1" required')
+    || !str_contains($themeAccountReservationsViewSource, '<label for="confirm-cancel-')
+    || !str_contains($reservationsCancelSource, "verifyCsrf();")
+    || !str_contains($reservationsCancelSource, "(\$_POST['confirm_cancel_' . \$bookingId] ?? null) !== '1'")) {
+    $themeLayoutIssues[] = 'account cancellation must require confirmation of the specific booking on the server';
 }
 if (!str_contains($themeAccountReservationsViewSource, 'role="status" aria-atomic="true" aria-labelledby="my-reservations-flash-message"')
     || !str_contains($themeAccountReservationsViewSource, '<p id="my-reservations-flash-message"><?= h($flashMessage) ?></p>')) {
@@ -23163,7 +23182,8 @@ foreach ([
         'source' => $themeReservationsResourceViewSource,
         'fragments' => [
             'role="status" aria-atomic="true" aria-labelledby="reservation-resource-success-message"',
-            '<p id="reservation-resource-success-message">Rezervace byla úspěšně odeslána. Potvrzení jsme zaslali na váš e-mail.</p>',
+            '<p id="reservation-resource-success-message">',
+            'Rezervaci neopakujte, kontaktujte provozovatele.',
         ],
     ],
     'reservation booking errors message' => [
@@ -23399,8 +23419,11 @@ foreach ([
         }
     }
 }
-if (!str_contains($themeReservationCancelBookingViewSource, 'data-confirm="Opravdu zrušit rezervaci?"')) {
-    $themeLayoutIssues[] = 'reservation cancellation view is missing data-confirm submit guard';
+if (!str_contains($themeReservationCancelBookingViewSource, 'name="confirm_cancel" value="1" required')
+    || !str_contains($themeReservationCancelBookingViewSource, '<label for="confirm-cancel">')
+    || !str_contains($reservationsCancelBookingSource, 'verifyCsrf();')
+    || !str_contains($reservationsCancelBookingSource, "(\$_POST['confirm_cancel'] ?? null) !== '1'")) {
+    $themeLayoutIssues[] = 'token cancellation must require explicit server-checked confirmation';
 }
 if (!str_contains($themeFoodCardViewSource, 'js-print-page')) {
     $themeLayoutIssues[] = 'food card view is missing shared print button hook';

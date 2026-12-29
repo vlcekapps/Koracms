@@ -6720,7 +6720,7 @@ function foodCardPublicUrl(array $card, array $query = []): string
  */
 function reservationResourcePublicRequestPath(array $resource): string
 {
-    $slug = reservationResourceSlug((string)($resource['slug'] ?? ''));
+    $slug = reservationResourceSlug((string)($resource['resource_slug'] ?? $resource['slug'] ?? ''));
     if ($slug !== '') {
         return '/reservations/resource.php?slug=' . rawurlencode($slug);
     }
@@ -6782,41 +6782,15 @@ function reservationCalendarToken(): string
  */
 function reservationCalendarUrl(array $booking): string
 {
-    $token = trim((string)($booking['calendar_token'] ?? ''));
-    if ($token === '') {
+    require_once __DIR__ . '/calendar_export.php';
+    $token = $booking['calendar_token'] ?? '';
+    if (!is_string($token) || !preg_match('/^[a-f0-9]{32}$/D', $token)
+        || ($booking['status'] ?? '') !== 'confirmed' || (int)($booking['id'] ?? 0) <= 0
+        || calendarIcsBookingTimes($booking) === null) {
         return '';
     }
 
     return siteUrl('/reservations/calendar.php?token=' . rawurlencode($token));
-}
-
-function reservationIcsEscape(string $value): string
-{
-    $value = str_replace(["\r\n", "\r"], "\n", $value);
-    $value = str_replace('\\', '\\\\', $value);
-    $value = str_replace(';', '\;', $value);
-    $value = str_replace(',', '\,', $value);
-    return str_replace("\n", '\n', $value);
-}
-
-function reservationIcsFoldLine(string $line): string
-{
-    if (strlen($line) <= 73) {
-        return $line;
-    }
-
-    $chunks = [];
-    $remaining = $line;
-    while ($remaining !== '') {
-        $chunk = mb_strcut($remaining, 0, 73, 'UTF-8');
-        if ($chunk === '') {
-            $chunk = substr($remaining, 0, 73);
-        }
-        $chunks[] = $chunk;
-        $remaining = substr($remaining, strlen($chunk));
-    }
-
-    return implode("\r\n ", $chunks);
 }
 
 /**
@@ -6824,7 +6798,10 @@ function reservationIcsFoldLine(string $line): string
  */
 function reservationIcsFilename(array $booking): string
 {
-    $date = preg_replace('/[^0-9]+/', '', (string)($booking['booking_date'] ?? '')) ?: date('Ymd');
+    $date = str_replace('-', '', (string)($booking['booking_date'] ?? ''));
+    if (!preg_match('/^\d{8}$/D', $date)) {
+        return 'rezervace.ics';
+    }
     $resourceSlug = reservationResourceSlug((string)($booking['resource_slug'] ?? $booking['resource_name'] ?? 'rezervace'));
     if ($resourceSlug === '') {
         $resourceSlug = 'rezervace';
@@ -6851,19 +6828,22 @@ function reservationBookingLocationLabel(array $booking): string
  */
 function reservationBuildIcs(array $booking): string
 {
+    require_once __DIR__ . '/calendar_export.php';
+    $times = calendarIcsBookingTimes($booking);
+    $bookingId = (int)($booking['id'] ?? 0);
+    if ($times === null || $bookingId <= 0 || ($booking['status'] ?? 'confirmed') !== 'confirmed') {
+        return '';
+    }
     $resourceName = trim((string)($booking['resource_name'] ?? $booking['name'] ?? 'Rezervace'));
     if ($resourceName === '') {
         $resourceName = 'Rezervace';
     }
-    $start = new DateTime((string)$booking['booking_date'] . ' ' . (string)$booking['start_time']);
-    $end = new DateTime((string)$booking['booking_date'] . ' ' . (string)$booking['end_time']);
-    $token = trim((string)($booking['calendar_token'] ?? ''));
-    $uidToken = $token !== '' ? $token : ('booking-' . (int)($booking['id'] ?? 0));
     $host = (string)(parse_url(siteUrl('/'), PHP_URL_HOST) ?: 'localhost');
     $location = reservationBookingLocationLabel($booking);
     $contactName = reservationBookingContactName($booking);
-    $cancelUrl = trim((string)($booking['confirmation_token'] ?? '')) !== ''
-        ? siteUrl('/reservations/cancel_booking.php?token=' . rawurlencode((string)$booking['confirmation_token']))
+    $cancelToken = $booking['confirmation_token'] ?? '';
+    $cancelUrl = is_string($cancelToken) && preg_match('/^[a-f0-9]{32}$/D', $cancelToken)
+        ? siteUrl('/reservations/cancel_booking.php?token=' . $cancelToken)
         : '';
 
     $description = 'Rezervace: ' . $resourceName;
@@ -6884,36 +6864,40 @@ function reservationBuildIcs(array $booking): string
         'CALSCALE:GREGORIAN',
         'METHOD:PUBLISH',
         'BEGIN:VEVENT',
-        'UID:' . reservationIcsEscape($uidToken . '@' . $host),
+        'UID:' . calendarIcsText('booking-' . $bookingId . '@' . $host),
         'DTSTAMP:' . gmdate('Ymd\THis\Z'),
-        'DTSTART:' . $start->format('Ymd\THis'),
-        'DTEND:' . $end->format('Ymd\THis'),
-        'SUMMARY:' . reservationIcsEscape('Rezervace: ' . $resourceName),
-        'DESCRIPTION:' . reservationIcsEscape($description),
+        'DTSTART:' . $times['start'],
+        'DTEND:' . $times['end'],
+        'SUMMARY:' . calendarIcsText('Rezervace: ' . $resourceName),
+        'DESCRIPTION:' . calendarIcsText($description),
         'STATUS:CONFIRMED',
     ];
     if ($location !== '') {
-        $lines[] = 'LOCATION:' . reservationIcsEscape($location);
+        $lines[] = 'LOCATION:' . calendarIcsText($location);
     }
     if ($cancelUrl !== '') {
-        $lines[] = 'URL:' . reservationIcsEscape($cancelUrl);
+        $lines[] = 'URL:' . $cancelUrl;
     }
     $lines[] = 'END:VEVENT';
     $lines[] = 'END:VCALENDAR';
 
-    return implode("\r\n", array_map('reservationIcsFoldLine', $lines)) . "\r\n";
+    return calendarIcsSerialize($lines);
 }
 
 /**
  * @param array<string, mixed> $booking
- * @return array{filename:string, content_type:string, content:string}
+ * @return array{filename:string, content_type:string, content:string}|null
  */
-function reservationBookingIcsAttachment(array $booking): array
+function reservationBookingIcsAttachment(array $booking): ?array
 {
+    $content = reservationBuildIcs($booking);
+    if ($content === '') {
+        return null;
+    }
     return [
         'filename' => reservationIcsFilename($booking),
         'content_type' => 'text/calendar; charset=UTF-8; method=PUBLISH',
-        'content' => reservationBuildIcs($booking),
+        'content' => $content,
     ];
 }
 
@@ -6945,7 +6929,8 @@ function reservationRecordBookingEvent(
     string $eventType,
     string $description = '',
     ?int $actorUserId = null,
-    array $metadata = []
+    array $metadata = [],
+    bool $required = false
 ): void {
     if ($bookingId <= 0) {
         return;
@@ -6972,6 +6957,9 @@ function reservationRecordBookingEvent(
         );
         $stmt->execute([$bookingId, $eventType, $description, $actorUserId, $metadataJson]);
     } catch (\PDOException $e) {
+        if ($required) {
+            throw $e;
+        }
         // Historie nesmí rozbít hlavní rezervační operaci při deployi před migrací.
     }
 }
@@ -7011,8 +6999,7 @@ function reservationBookingForNotification(PDO $pdo, int $bookingId, bool $forUp
  */
 function reservationBookingForCalendarToken(PDO $pdo, string $token): ?array
 {
-    $token = trim($token);
-    if ($token === '' || preg_match('/^[a-f0-9]{32}$/', $token) !== 1) {
+    if (preg_match('/^[a-f0-9]{32}$/D', $token) !== 1) {
         return null;
     }
 
@@ -7034,9 +7021,10 @@ function reservationBookingForCalendarToken(PDO $pdo, string $token): ?array
          LEFT JOIN cms_users u ON u.id = b.user_id
          WHERE b.calendar_token = ?
            AND b.status = 'confirmed'
+           AND TIMESTAMP(b.booking_date, b.start_time) > ?
          LIMIT 1"
     );
-    $stmt->execute([$token]);
+    $stmt->execute([$token, date('Y-m-d H:i:s')]);
     $booking = $stmt->fetch();
 
     return is_array($booking) ? $booking : null;
@@ -7079,11 +7067,13 @@ function reservationMailAttachments(array $booking): array
     if ((string)($booking['status'] ?? '') !== 'confirmed') {
         return [];
     }
-    if (trim((string)($booking['calendar_token'] ?? '')) === '') {
+    $token = $booking['calendar_token'] ?? '';
+    if (!is_string($token) || !preg_match('/^[a-f0-9]{32}$/D', $token)) {
         return [];
     }
 
-    return [reservationBookingIcsAttachment($booking)];
+    $attachment = reservationBookingIcsAttachment($booking);
+    return $attachment === null ? [] : [$attachment];
 }
 
 /**
@@ -8835,6 +8825,15 @@ function faqFeedbackVisitorHash(int $faqId): string
 /**
  * @param array<string, mixed> $event
  */
+function eventIcsAvailable(array $event): bool
+{
+    require_once __DIR__ . '/calendar_export.php';
+    return (int)($event['id'] ?? 0) > 0 && calendarIcsEventTimes($event) !== null;
+}
+
+/**
+ * @param array<string, mixed> $event
+ */
 function eventIcsFilename(array $event): string
 {
     $slug = eventSlug((string)($event['slug'] ?? ''));
@@ -8850,50 +8849,8 @@ function eventIcsFilename(array $event): string
  */
 function eventIcsContent(array $event): string
 {
-    $siteHost = (string)(parse_url(siteUrl('/'), PHP_URL_HOST) ?: 'localhost');
-    $uid = 'event-' . (int)($event['id'] ?? 0) . '@' . $siteHost;
-    $dtStamp = gmdate('Ymd\THis\Z');
-
-    $escape = static function (string $value): string {
-        return str_replace(
-            ["\\", ';', ',', "\r\n", "\n", "\r"],
-            ['\\\\', '\;', '\,', '\n', '\n', '\n'],
-            $value
-        );
-    };
-
-    $toUtc = static function (string $value): string {
-        return (new \DateTimeImmutable($value))->setTimezone(new \DateTimeZone('UTC'))->format('Ymd\THis\Z');
-    };
-
-    $lines = [
-        'BEGIN:VCALENDAR',
-        'VERSION:2.0',
-        'PRODID:-//Kora CMS//Events//CS',
-        'CALSCALE:GREGORIAN',
-        'BEGIN:VEVENT',
-        'UID:' . $uid,
-        'DTSTAMP:' . $dtStamp,
-        'DTSTART:' . $toUtc((string)($event['event_date'] ?? '')),
-        'SUMMARY:' . $escape(trim((string)($event['title'] ?? 'Událost'))),
-        'DESCRIPTION:' . $escape(eventExcerpt($event, 800)),
-        'URL:' . eventPublicUrl($event),
-    ];
-
-    $endRaw = trim((string)($event['event_end'] ?? ''));
-    if ($endRaw !== '') {
-        $lines[] = 'DTEND:' . $toUtc($endRaw);
-    }
-
-    $location = trim((string)($event['location_display'] ?? $event['location'] ?? ''));
-    if ($location !== '') {
-        $lines[] = 'LOCATION:' . $escape($location);
-    }
-
-    $lines[] = 'END:VEVENT';
-    $lines[] = 'END:VCALENDAR';
-
-    return implode("\r\n", $lines) . "\r\n";
+    require_once __DIR__ . '/calendar_export.php';
+    return calendarIcsEventDocument($event, eventPublicUrl($event), eventExcerpt($event, 800));
 }
 
 function uniqueArticleSlug(PDO $pdo, string $candidate, ?int $excludeId = null, int $blogId = 1): string

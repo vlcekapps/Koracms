@@ -8,7 +8,8 @@ sendOperationalJsonHeaders();
 $requestMethod = requireJsonHttpMethods(['GET', 'HEAD']);
 $isHeadRequest = $requestMethod === 'HEAD';
 
-$checks = koraOperationalHealthChecks();
+$checkedAt = time();
+$checks = koraOperationalHealthChecks(true, $checkedAt);
 
 $overallStatus = 'ok';
 foreach (['database', 'storage'] as $requiredCheck) {
@@ -26,7 +27,7 @@ sendJsonResponse(
     [
         'status' => $overallStatus,
         'version' => KORA_VERSION,
-        'time' => date(DATE_ATOM),
+        'time' => date(DATE_ATOM, $checkedAt),
         'checks' => $checks,
     ],
     $statusCode

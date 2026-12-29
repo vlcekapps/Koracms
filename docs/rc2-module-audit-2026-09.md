@@ -1,5 +1,15 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Kalendáře, provoz a životní cyklus rezervací, 2026-12-29
+
+- RC2-477: [Události](accessibility/modules/events.md) a [Rezervace](accessibility/modules/reservations.md) sdílejí sestavení ICS. Kontrola data, UTC, zalamování podle bajtů bez porušení UTF-8, platnost osobního stažení jen před začátkem, rozpoznatelné názvy odkazů a žádná adresa ze skrytého místa. Starší pozvánka může po změně UID vyžadovat ruční odstranění duplikátu.
+- RC2-478: [Přehled provozu](accessibility/modules/operational-health.md) nepovažuje neověřitelný údaj za úspěch a odliší čas zápisu zálohy, běhu cronu a porovnání souborů. Částečný výpadek nezruší celý panel, veřejné JSON neobsahuje podrobnosti úloh.
+- RC2-479: stav po termínu už nemění otevření účtu, fronty, detailu ani dashboardu. Čas webu rozhoduje o zobrazení i plánování připomínky. Cron zpracuje nejvýše 250 termínů v transakcích po 25. Podmíněný zápis stavu a povinná historie tvoří celek. Nelze potvrdit prošlý termín ze staré karty.
+- RC2-480: rezervace zůstávají v účtu v den ukončení i po smazání zdroje. Přehledy odliší výsledek připomínky od dnešního nastavení zdroje. Kontrola rozsahu dat a stránkování s více filtry, doslovné hledání a správný cíl odkazu na zdroj.
+- RC2-481: před smazáním správce znovu potvrzuje změněný rozsah otevřených termínů. Zámek zdroje předchází zámkům rezervací. Zrušení má vlastní historii; již uzavřené stavy ani uplynulé termíny mazání nepřepisuje.
+- RC2-482: vytvoření a storno z účtu i z osobního odkazu se zapisují společně s historií. Zaškrtnutí správného termínu kontroluje i server. Neúspěch e-mailu už nezaměníme za neuloženou rezervaci; hlášení účtu a hosta po přesměrování vyžaduje jednorázovou informaci z relace.
+- Důkazy: `rc_calendar_export_selftest.php`, `rc_event_integrity_selftest.php`, `rc_operational_health_selftest.php`, `rc_admin_operations_selftest.php`, `rc_reservations_audit_selftest.php`, `rc_reservation_reminder_mysql_selftest.php`, `rc_restore_mysql_selftest.php --isolated`, HTTP a runtime. Bez změny schématu. [Ruční scénáře](accessibility/manual-test-protocol.md) počítají s hostingem až po nasazení.
+
 ## Ověření nasazení, Galerie a knihovna médií, 2026-12-29
 
 - RC2-472: [Instalace](accessibility/modules/setup.md) zapisuje dokončenou verzi. Zámek databáze a kontrola před zápisem brání souběhu a návratu přes novější schéma. Záznam pokusu přežije přerušení DDL. Klíče `migration_version` a `migration_attempt` patří instalaci, ne přenosu JSON.

@@ -14,23 +14,27 @@ if (!isModuleEnabled('reservations')) {
 
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
-$token = trim($_GET['token'] ?? $_POST['token'] ?? '');
+$token = $requestMethod === 'POST' ? ($_POST['token'] ?? '') : ($_GET['token'] ?? '');
 
-if ($token === '' || !preg_match('/^[a-f0-9]{32}$/', $token)) {
+if (!is_string($token) || !preg_match('/^[a-f0-9]{32}$/D', $token)) {
     header('Location: ' . BASE_URL . '/reservations/index.php');
     exit;
 }
 
 $stmt = $pdo->prepare(
-    "SELECT b.*, r.cancellation_hours, r.name AS resource_name
+    "SELECT b.*, r.cancellation_hours, r.name AS resource_name, u.email AS user_email
      FROM cms_res_bookings b
      JOIN cms_res_resources r ON r.id = b.resource_id
+     LEFT JOIN cms_users u ON u.id = b.user_id
      WHERE b.confirmation_token = ?"
 );
 $stmt->execute([$token]);
 $booking = $stmt->fetch();
 
 if (!$booking) {
+    $error = 'Rezervace nebyla nalezena.';
+} elseif (!hash_equals((string)$booking['confirmation_token'], $token)) {
+    $booking = null;
     $error = 'Rezervace nebyla nalezena.';
 } elseif (!in_array($booking['status'], ['pending', 'confirmed'], true)) {
     $error = 'Tato rezervace již byla zrušena nebo dokončena.';
@@ -50,47 +54,24 @@ if ($error === null) {
 }
 
 $success = false;
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && $canCancel) {
+$noticeSent = false;
+$confirmError = false;
+if ($requestMethod === 'POST' && $canCancel) {
     verifyCsrf();
-
-    if (!reservationCancelBooking($pdo, $booking, null, $token)) {
-        $error = 'Rezervaci již nelze zrušit. Stav nebo lhůta pro zrušení se mezitím změnily.';
+    if (($_POST['confirm_cancel'] ?? null) !== '1') {
+        $confirmError = true;
     } else {
-        reservationRecordBookingEvent(
-            $pdo,
-            (int)$booking['id'],
-            'cancelled',
-            'Rezervace byla zrušena přes veřejný storno odkaz.',
-            null,
-            ['source' => 'public_token']
-        );
-
-        $email = $booking['guest_email'] ?: '';
-        if ($email === '' && $booking['user_id']) {
-            $userStmt = $pdo->prepare("SELECT email FROM cms_users WHERE id = ?");
-            $userStmt->execute([$booking['user_id']]);
-            $userRow = $userStmt->fetch();
-            if ($userRow) {
-                $email = $userRow['email'];
+        try {
+            if (!reservationCancelBooking($pdo, $booking, null, $token)) {
+                $error = 'Rezervaci již nelze zrušit. Stav nebo lhůta pro zrušení se mezitím změnily.';
+            } else {
+                $success = true;
+                $noticeSent = reservationSendCancellationNotice($booking);
             }
+        } catch (\PDOException $exception) {
+            koraLog('warning', 'Guest reservation cancellation failed', ['booking_id' => (int)$booking['id']]);
+            $error = 'Zrušení se nepodařilo uložit. Zkontrolujte stav rezervace u provozovatele.';
         }
-        if ($email !== '') {
-            $mailBody = "Dobrý den,\n\n"
-                . "vaše rezervace byla úspěšně zrušena:\n\n"
-                . "Zdroj: " . $booking['resource_name'] . "\n"
-                . "Datum: " . $booking['booking_date'] . "\n"
-                . "Čas: " . substr($booking['start_time'], 0, 5) . " – " . substr($booking['end_time'], 0, 5) . "\n\n"
-                . "Pokud máte dotazy, kontaktujte nás.";
-            if (!sendMail($email, 'Rezervace zrušena – ' . $booking['resource_name'], $mailBody)) {
-                mailLogFailure('notification_failed', [
-                    'notification' => 'reservation_cancelled_token',
-                    'booking_id' => (int)$booking['id'],
-                    'recipient_domain' => mailEmailDomain((string)$email),
-                ]);
-            }
-        }
-
-        $success = true;
     }
 }
 
@@ -104,6 +85,8 @@ renderPublicPage([
     'view_data' => [
         'pageTitle' => 'Zrušení rezervace',
         'success' => $success,
+        'noticeSent' => $noticeSent,
+        'confirmError' => $confirmError,
         'error' => $error,
         'booking' => $booking ?: null,
         'token' => $token,

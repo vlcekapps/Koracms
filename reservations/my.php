@@ -13,19 +13,9 @@ if (!isModuleEnabled('reservations')) {
 $currentUrl = BASE_URL . '/reservations/my.php';
 requirePublicLogin($currentUrl);
 
-/**
- * @param array<string, mixed> $booking
- */
-function canCancelBooking(array $booking, int $nowTs): bool
-{
-    return reservationBookingCanBeCancelled($booking, $nowTs);
-}
-
 $pdo = db_connect();
-autoCompleteBookings();
 $siteName = getSetting('site_name', 'Kora CMS');
 $userId = currentUserId();
-$todayStr = date('Y-m-d');
 $nowTs = time();
 $msg = $_GET['msg'] ?? '';
 
@@ -38,39 +28,32 @@ $statusLabels = [
     'no_show' => 'Nedostavil se',
 ];
 
-$upcomingStmt = $pdo->prepare(
-    "SELECT b.*, r.name AS resource_name, r.slug AS resource_slug, r.cancellation_hours
+// Read one snapshot: a concurrent cron cannot put the same visit in two sections.
+$accountBookings = $pdo->prepare(
+    "SELECT b.id, b.booking_date, b.start_time, b.end_time, b.status, b.party_size, b.calendar_token,
+            r.name AS resource_name, r.slug AS resource_slug, r.is_active AS resource_active, r.cancellation_hours
      FROM cms_res_bookings b
-     JOIN cms_res_resources r ON r.id = b.resource_id
-     WHERE b.user_id = ? AND b.booking_date >= ? AND b.status IN ('pending', 'confirmed')
-     ORDER BY b.booking_date, b.start_time"
+     LEFT JOIN cms_res_resources r ON r.id = b.resource_id
+     WHERE b.user_id = ?
+     ORDER BY b.booking_date, b.start_time, b.id"
 );
-$upcomingStmt->execute([$userId, $todayStr]);
-$upcoming = $upcomingStmt->fetchAll();
-
-$pastStmt = $pdo->prepare(
-    "SELECT b.*, r.name AS resource_name, r.slug AS resource_slug
-     FROM cms_res_bookings b
-     JOIN cms_res_resources r ON r.id = b.resource_id
-     WHERE b.user_id = ? AND b.booking_date < ? AND b.status = 'completed'
-     ORDER BY b.booking_date DESC, b.start_time DESC"
-);
-$pastStmt->execute([$userId, $todayStr]);
-$past = $pastStmt->fetchAll();
-
-$cancelledStmt = $pdo->prepare(
-    "SELECT b.*, r.name AS resource_name, r.slug AS resource_slug
-     FROM cms_res_bookings b
-     JOIN cms_res_resources r ON r.id = b.resource_id
-     WHERE b.user_id = ? AND b.status IN ('cancelled', 'rejected', 'no_show')
-     ORDER BY b.booking_date DESC, b.start_time DESC"
-);
-$cancelledStmt->execute([$userId]);
-$cancelled = $cancelledStmt->fetchAll();
-
-foreach ($upcoming as &$booking) {
+$accountBookings->execute([$userId]);
+$upcoming = $past = $cancelled = [];
+while ($booking = $accountBookings->fetch(PDO::FETCH_ASSOC)) {
+    $ended = (string)$booking['booking_date'] . ' ' . (string)$booking['end_time'] <= date('Y-m-d H:i:s', $nowTs);
+    if ($ended && in_array($booking['status'], ['pending', 'confirmed'], true)) {
+        $booking['status'] = $booking['status'] === 'confirmed' ? 'completed' : 'cancelled';
+    }
     $booking['status_label'] = $statusLabels[$booking['status']] ?? $booking['status'];
-    $booking['can_cancel'] = canCancelBooking($booking, $nowTs);
+    if ($booking['status'] === 'completed') {
+        $past[] = $booking;
+        continue;
+    }
+    if (!in_array($booking['status'], ['pending', 'confirmed'], true)) {
+        $cancelled[] = $booking;
+        continue;
+    }
+    $booking['can_cancel'] = $booking['resource_name'] !== null && reservationBookingCanBeCancelled($booking, $nowTs);
     $bookingTs = strtotime($booking['booking_date'] . ' ' . $booking['start_time']);
     $booking['calendar_url'] = '';
     if (
@@ -81,24 +64,35 @@ foreach ($upcoming as &$booking) {
     ) {
         $booking['calendar_url'] = reservationCalendarUrl($booking);
     }
+    $upcoming[] = $booking;
 }
-unset($booking);
+$past = array_reverse($past);
+$cancelled = array_reverse($cancelled);
 
-foreach ($past as &$booking) {
-    $booking['status_label'] = $statusLabels[$booking['status']] ?? $booking['status'];
+$notice = $_SESSION['reservation_account_notice'] ?? null;
+unset($_SESSION['reservation_account_notice']);
+$flashMessage = $cancelError = $confirmBooking = null;
+if (is_array($notice) && $notice['user_id'] === $userId) {
+    if ($msg === 'cancel_error') {
+        $cancelError = match ($notice['message']) {
+            'confirm' => 'Zaškrtněte potvrzení u rezervace, kterou chcete zrušit.',
+            'failed' => 'Zrušení se nepodařilo uložit. Zkontrolujte stav rezervace u provozovatele.',
+            default => 'Rezervaci nelze zrušit. Zkontrolujte její stav a lhůtu pro zrušení.',
+        };
+        if ($notice['message'] === 'confirm') {
+            $confirmBooking = $notice['booking_id'];
+        }
+    } elseif ($notice['message'] === $msg) {
+        $flashMessage = match ($msg) {
+            'ok' => $notice['status'] === 'confirmed' ? 'Rezervace byla potvrzena.' : 'Rezervace byla uložena a čeká na schválení.',
+            'cancelled' => 'Rezervace byla zrušena.',
+            default => null,
+        };
+        if ($flashMessage !== null && !$notice['sent']) {
+            $flashMessage .= ' Odeslání e-mailu se nepodařilo ověřit. Akci neopakujte, v případě potřeby kontaktujte provozovatele.';
+        }
+    }
 }
-unset($booking);
-
-foreach ($cancelled as &$booking) {
-    $booking['status_label'] = $statusLabels[$booking['status']] ?? $booking['status'];
-}
-unset($booking);
-
-$flashMessage = match ($msg) {
-    'ok' => 'Rezervace byla úspěšně vytvořena.',
-    'cancelled' => 'Rezervace byla zrušena.',
-    default => null,
-};
 
 renderPublicPage([
     'title' => 'Moje rezervace – ' . $siteName,
@@ -109,6 +103,8 @@ renderPublicPage([
     'view' => 'account/reservations',
     'view_data' => [
         'flashMessage' => $flashMessage,
+        'cancelError' => $cancelError,
+        'confirmBooking' => $confirmBooking,
         'sections' => [
             [
                 'heading_id' => 'reservations-upcoming',

@@ -1,29 +1,42 @@
 <?php
 require_once __DIR__ . '/layout.php';
+require_once __DIR__ . '/../lib/reservation_booking_validation.php';
 requireCapability('bookings_manage', 'Přístup odepřen. Pro správu rezervací nemáte potřebné oprávnění.');
 requireModuleEnabled('reservations');
 
 $pdo = db_connect();
-autoCompleteBookings();
-
-$q = trim($_GET['q'] ?? '');
+$q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
 $filterResource = inputInt('get', 'resource_id');
 $filterStatus = in_array($_GET['status'] ?? '', ['pending', 'confirmed', 'cancelled', 'rejected', 'completed', 'no_show'], true)
     ? (string)$_GET['status']
     : '';
-$filterReminder = in_array($_GET['reminder'] ?? '', ['sent', 'waiting', 'off'], true)
+$filterReminder = in_array($_GET['reminder'] ?? '', ['sent', 'waiting', 'failed', 'off', 'inactive'], true)
     ? (string)$_GET['reminder']
     : '';
-$dateFrom = trim($_GET['date_from'] ?? '');
-$dateTo = trim($_GET['date_to'] ?? '');
+$dateErrors = [];
+$filterDate = static function (string $field) use (&$dateErrors): string {
+    $value = $_GET[$field] ?? '';
+    if (!is_string($value) || ($value !== '' && (reservationBookingDate($value) === null || $value < '1000-01-01'))) {
+        $dateErrors[$field] = 'Zadejte platné datum.';
+        return '';
+    }
+    return $value;
+};
+$dateFrom = $filterDate('date_from');
+$dateTo = $filterDate('date_to');
+if ($dateFrom !== '' && $dateTo !== '' && $dateFrom > $dateTo) {
+    $dateErrors['date_to'] = 'Datum do nesmí být dříve než datum od.';
+}
 
-$where = [];
+$statusSql = reservationEffectiveStatusSql();
+$reminderSql = reservationReminderStateSql();
+$where = $dateErrors === [] ? [] : ['1 = 0'];
 $params = [];
 
 if ($q !== '') {
-    $where[] = "(r.name LIKE ? OR b.guest_name LIKE ? OR b.guest_email LIKE ? OR b.guest_phone LIKE ? OR b.notes LIKE ? OR b.admin_note LIKE ? OR CONCAT_WS(' ', u.first_name, u.last_name) LIKE ? OR u.email LIKE ?)";
+    $where[] = "(r.name LIKE ? ESCAPE '!' OR b.guest_name LIKE ? ESCAPE '!' OR b.guest_email LIKE ? ESCAPE '!' OR b.guest_phone LIKE ? ESCAPE '!' OR b.notes LIKE ? ESCAPE '!' OR b.admin_note LIKE ? ESCAPE '!' OR CONCAT_WS(' ', u.first_name, u.last_name) LIKE ? ESCAPE '!' OR u.email LIKE ? ESCAPE '!')";
     for ($i = 0; $i < 8; $i++) {
-        $params[] = '%' . $q . '%';
+        $params[] = siteSearchLikePattern($q);
     }
 }
 
@@ -33,20 +46,13 @@ if ($filterResource !== null) {
 }
 
 if ($filterStatus !== '') {
-    $where[] = 'b.status = ?';
+    $where[] = "({$statusSql}) = ?";
     $params[] = $filterStatus;
 }
 
-if ($filterReminder === 'sent') {
-    $where[] = 'b.reminder_sent_at IS NOT NULL';
-} elseif ($filterReminder === 'waiting') {
-    $where[] = "r.reminders_enabled = 1
-        AND b.status = 'confirmed'
-        AND b.reminder_sent_at IS NULL
-        AND COALESCE(b.reminder_last_error, '') = ''
-        AND TIMESTAMP(b.booking_date, b.start_time) > NOW()";
-} elseif ($filterReminder === 'off') {
-    $where[] = 'r.reminders_enabled = 0';
+if ($filterReminder !== '') {
+    $where[] = "({$reminderSql}) = ?";
+    $params[] = $filterReminder;
 }
 
 if ($dateFrom !== '') {
@@ -59,9 +65,10 @@ if ($dateTo !== '') {
     $params[] = $dateTo;
 }
 
-$defaultFilter = ($q === '' && $filterStatus === '' && $filterReminder === '' && $dateFrom === '' && $dateTo === '' && $filterResource === null);
+$defaultFilter = ($dateErrors === [] && $q === '' && $filterStatus === '' && $filterReminder === '' && $dateFrom === '' && $dateTo === '' && $filterResource === null);
+$hiddenSql = "({$statusSql}) IN ('cancelled','rejected') AND b.booking_date < DATE_SUB(CURDATE(), INTERVAL 30 DAY)";
 if ($defaultFilter) {
-    $where[] = "(b.status IN ('pending','confirmed','completed','no_show') OR (b.status IN ('cancelled','rejected') AND b.booking_date >= DATE_SUB(CURDATE(), INTERVAL 30 DAY)))";
+    $where[] = "NOT ({$hiddenSql})";
 }
 
 $whereSql = $where !== [] ? 'WHERE ' . implode(' AND ', $where) : '';
@@ -81,7 +88,8 @@ $page = max(1, min($pages, (int)($_GET['strana'] ?? 1)));
 $offset = ($page - 1) * $perPage;
 
 $rowsStmt = $pdo->prepare(
-    "SELECT b.*, r.name AS resource_name, r.slug AS resource_slug, r.reminders_enabled,
+    "SELECT b.*, r.name AS resource_name, r.slug AS resource_slug, r.is_active AS resource_active,
+            {$reminderSql} AS reminder_state, {$statusSql} AS effective_status,
             COALESCE(NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)), ''), u.email) AS user_name
      FROM cms_res_bookings b
      LEFT JOIN cms_res_resources r ON r.id = b.resource_id
@@ -117,7 +125,9 @@ $filterBaseQuery = $filterParams !== [] ? http_build_query($filterParams) : '';
 
 adminHeader('Rezervace');
 ?>
-<?php if (isset($_GET['ok'])): ?>
+<?php if ($dateErrors !== []): ?>
+  <p class="error" role="alert" aria-atomic="true">Opravte datum ve filtru rezervací. <?= h(implode(' ', array_unique($dateErrors))) ?></p>
+<?php elseif (isset($_GET['ok'])): ?>
   <p class="success" role="status">Rezervace byla úspěšně aktualizována.</p>
 <?php endif; ?>
 <p class="button-row res-bookings-toolbar">
@@ -157,20 +167,28 @@ adminHeader('Rezervace');
           <option value="">– Všechny –</option>
           <option value="sent"<?= $filterReminder === 'sent' ? ' selected' : '' ?>>Odeslána</option>
           <option value="waiting"<?= $filterReminder === 'waiting' ? ' selected' : '' ?>>Čeká</option>
+          <option value="failed"<?= $filterReminder === 'failed' ? ' selected' : '' ?>>Odeslání selhalo</option>
           <option value="off"<?= $filterReminder === 'off' ? ' selected' : '' ?>>Vypnuto</option>
+          <option value="inactive"<?= $filterReminder === 'inactive' ? ' selected' : '' ?>>Neplánuje se</option>
         </select>
       </div>
       <div>
         <label for="date_from">Datum od</label>
-        <input type="date" id="date_from" name="date_from" value="<?= h($dateFrom) ?>" class="res-bookings-filter-select">
+        <input type="date" id="date_from" name="date_from" value="<?= h($dateFrom) ?>" class="res-bookings-filter-select"<?= isset($dateErrors['date_from']) ? ' aria-invalid="true" aria-describedby="date_from-error"' : '' ?>>
+        <?php if (isset($dateErrors['date_from'])): ?>
+          <p id="date_from-error" class="field-error"><?= h($dateErrors['date_from']) ?></p>
+        <?php endif; ?>
       </div>
       <div>
         <label for="date_to">Datum do</label>
-        <input type="date" id="date_to" name="date_to" value="<?= h($dateTo) ?>" class="res-bookings-filter-select">
+        <input type="date" id="date_to" name="date_to" value="<?= h($dateTo) ?>" class="res-bookings-filter-select"<?= isset($dateErrors['date_to']) ? ' aria-invalid="true" aria-describedby="date_to-error"' : '' ?>>
+        <?php if (isset($dateErrors['date_to'])): ?>
+          <p id="date_to-error" class="field-error"><?= h($dateErrors['date_to']) ?></p>
+        <?php endif; ?>
       </div>
       <div>
         <button type="submit" class="btn">Použít filtr</button>
-        <?php if ($filterParams !== []): ?>
+        <?php if (!$defaultFilter): ?>
           <a href="res_bookings.php" class="btn">Zrušit filtr</a>
         <?php endif; ?>
       </div>
@@ -180,8 +198,7 @@ adminHeader('Rezervace');
 
 <?php if ($defaultFilter):
     $hiddenCount = (int)$pdo->query(
-        "SELECT COUNT(*) FROM cms_res_bookings
-         WHERE status IN ('cancelled','rejected') AND booking_date < DATE_SUB(CURDATE(), INTERVAL 30 DAY)"
+        "SELECT COUNT(*) FROM cms_res_bookings b WHERE {$hiddenSql}"
     )->fetchColumn();
     if ($hiddenCount > 0): ?>
   <p class="res-bookings-hidden-note">
@@ -189,12 +206,14 @@ adminHeader('Rezervace');
   </p>
 <?php endif; endif; ?>
 
-<?php if ($bookings === []): ?>
+<?php if ($dateErrors !== []): ?>
+  <p><a href="#<?= h((string)array_key_first($dateErrors)) ?>">Přejít na datum k opravě</a></p>
+<?php elseif ($bookings === []): ?>
   <p><?= $filterParams !== [] ? 'Pro zvolený filtr tu teď nejsou žádné rezervace.' : 'Zatím tu nejsou žádné rezervace.' ?></p>
 <?php else: ?>
-  <div class="table-responsive">
+  <div class="table-responsive" tabindex="0" role="region" aria-labelledby="bookings-caption">
   <table>
-    <caption>Přehled rezervací (celkem <?= $total ?>)</caption>
+    <caption id="bookings-caption">Přehled rezervací (celkem <?= $total ?>)</caption>
     <thead>
       <tr>
         <th scope="col">ID</th>
@@ -219,23 +238,14 @@ adminHeader('Rezervace');
         }
 
         $resourcePublicPath = '';
-        if (!empty($booking['resource_slug'])) {
+        if (!empty($booking['resource_active']) && !empty($booking['resource_slug'])) {
             $resourcePublicPath = reservationResourcePublicPath($booking);
         }
 
         $detailHref = 'res_booking_detail.php?id=' . (int)$booking['id'];
         $detailHref .= '&redirect=' . rawurlencode($currentRedirect);
-        $statusKey = preg_replace('/[^a-z0-9_-]/', '', (string)($booking['status'] ?? '')) ?: 'unknown';
-        $reminderLabel = '–';
-        if ((int)($booking['reminders_enabled'] ?? 0) !== 1) {
-            $reminderLabel = 'Vypnuto';
-        } elseif (!empty($booking['reminder_sent_at'])) {
-            $reminderLabel = 'Odeslána ' . (string)$booking['reminder_sent_at'];
-        } elseif (trim((string)($booking['reminder_last_error'] ?? '')) !== '') {
-            $reminderLabel = 'Chyba: ' . (string)$booking['reminder_last_error'];
-        } elseif ((string)$booking['status'] === 'confirmed') {
-            $reminderLabel = 'Čeká';
-        }
+        $statusKey = (string)$booking['effective_status'];
+        $reminderLabel = reservationReminderLabel($booking);
         ?>
       <tr>
         <td><?= (int)$booking['id'] ?></td>
@@ -253,12 +263,15 @@ adminHeader('Rezervace');
         <td><?= (int)$booking['party_size'] ?></td>
         <td>
           <strong class="res-booking-status--<?= h($statusKey) ?>">
-            <?= h((string)($statusLabels[$booking['status']] ?? $booking['status'])) ?>
+            <?= h((string)($statusLabels[$statusKey] ?? $statusKey)) ?>
           </strong>
+          <?php if ($statusKey !== $booking['status']): ?>
+            <br><small>Po termínu, čeká na zápis cronem.</small>
+          <?php endif; ?>
         </td>
         <td><?= h($reminderLabel) ?></td>
         <td class="actions">
-          <a href="<?= h($detailHref) ?>" class="btn"><span class="sr-only">Rezervace #<?= (int)$booking['id'] ?>: </span><?= $booking['status'] === 'pending' ? 'Zkontrolovat a rozhodnout' : 'Zobrazit detail' ?></a>
+          <a href="<?= h($detailHref) ?>" class="btn"><span class="sr-only">Rezervace #<?= (int)$booking['id'] ?>: </span><?= $statusKey === 'pending' ? 'Zkontrolovat a rozhodnout' : 'Zobrazit detail' ?></a>
         </td>
       </tr>
     <?php endforeach; ?>
@@ -271,19 +284,19 @@ adminHeader('Rezervace');
     <h2 id="reservation-bookings-pager-heading" class="sr-only">Stránkování rezervací</h2>
     <ul class="res-bookings-pager-list">
       <?php if ($page > 1): ?>
-        <li><a href="?<?= h($filterBaseQuery !== '' ? $filterBaseQuery . '&amp;' : '') ?>strana=<?= $page - 1 ?>" rel="prev"><span aria-hidden="true">‹</span> Předchozí stránka</a></li>
+        <li><a href="?<?= h($filterBaseQuery !== '' ? $filterBaseQuery . '&' : '') ?>strana=<?= $page - 1 ?>" rel="prev"><span aria-hidden="true">‹</span> Předchozí stránka</a></li>
       <?php endif; ?>
       <?php for ($p = 1; $p <= $pages; $p++): ?>
         <li>
           <?php if ($p === $page): ?>
             <span aria-current="page"><strong><?= $p ?></strong></span>
           <?php else: ?>
-            <a href="?<?= h($filterBaseQuery !== '' ? $filterBaseQuery . '&amp;' : '') ?>strana=<?= $p ?>"><?= $p ?></a>
+            <a href="?<?= h($filterBaseQuery !== '' ? $filterBaseQuery . '&' : '') ?>strana=<?= $p ?>"><?= $p ?></a>
           <?php endif; ?>
         </li>
       <?php endfor; ?>
       <?php if ($page < $pages): ?>
-        <li><a href="?<?= h($filterBaseQuery !== '' ? $filterBaseQuery . '&amp;' : '') ?>strana=<?= $page + 1 ?>" rel="next">Další stránka <span aria-hidden="true">›</span></a></li>
+        <li><a href="?<?= h($filterBaseQuery !== '' ? $filterBaseQuery . '&' : '') ?>strana=<?= $page + 1 ?>" rel="next">Další stránka <span aria-hidden="true">›</span></a></li>
       <?php endif; ?>
     </ul>
   </nav>

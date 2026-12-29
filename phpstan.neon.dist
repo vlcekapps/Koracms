@@ -83,6 +83,7 @@ parameters:
         - lib/redirects.php
         - lib/session_security.php
         - lib/reservation_booking_validation.php
+        - lib/calendar_export.php
         - admin/content_reference_picker.php
         - admin/layout.php
         - admin/settings_shared.php

@@ -1479,13 +1479,15 @@ function pendingReviewSources(): array
         ];
     }
     if (isModuleEnabled('reservations') && currentUserHasCapability('bookings_manage')) {
+        require_once __DIR__ . '/reservation_booking_validation.php';
+        $notEnded = reservationNotEndedSql('item');
         $sources['reservations'] = [
             'label' => 'Rezervace', 'category' => 'reservations', 'edit' => '', 'manage' => 'res_bookings.php?status=pending',
             'fields' => "item.booking_date, item.start_time, item.end_time, item.party_size, r.name AS resource_name,
                          COALESCE(NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),''), NULLIF(item.guest_name,''), u.email, item.guest_email) AS customer_name",
-            'from' => "FROM cms_res_bookings item WHERE item.status = 'pending'",
+            'from' => "FROM cms_res_bookings item WHERE item.status = 'pending' AND {$notEnded}",
             'details' => "FROM cms_res_bookings item LEFT JOIN cms_res_resources r ON r.id = item.resource_id
-                          LEFT JOIN cms_users u ON u.id = item.user_id WHERE item.status = 'pending'",
+                          LEFT JOIN cms_users u ON u.id = item.user_id WHERE item.status = 'pending' AND {$notEnded}",
         ];
     }
 

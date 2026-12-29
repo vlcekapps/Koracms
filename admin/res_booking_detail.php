@@ -2,9 +2,9 @@
 require_once __DIR__ . '/layout.php';
 require_once __DIR__ . '/../lib/reservation_booking_validation.php';
 requireCapability('bookings_manage', 'Přístup odepřen. Pro správu rezervací nemáte potřebné oprávnění.');
+requireModuleEnabled('reservations');
 
 $pdo = db_connect();
-autoCompleteBookings();
 $id = inputInt('get', 'id');
 
 if ($id === null) {
@@ -12,8 +12,9 @@ if ($id === null) {
     exit;
 }
 
+$reminderSql = reservationReminderStateSql();
 $stmt = $pdo->prepare(
-    "SELECT b.*, r.name AS resource_name, r.slug AS resource_slug,
+    "SELECT b.*, r.name AS resource_name, r.slug AS resource_slug, r.is_active AS resource_active, {$reminderSql} AS reminder_state,
             u.email AS user_email, u.first_name AS user_first_name,
             u.last_name AS user_last_name, u.phone AS user_phone
      FROM cms_res_bookings b
@@ -34,7 +35,7 @@ $redirect = internalRedirectTarget(is_string($_GET['redirect'] ?? null) ? trim($
 $backLabel = parse_url($redirect, PHP_URL_PATH) === BASE_URL . '/admin/review_queue.php'
     ? 'Zpět do fronty ke schválení'
     : 'Zpět na přehled rezervací';
-$resourcePublicPath = !empty($booking['resource_slug']) ? reservationResourcePublicPath($booking) : '';
+$resourcePublicPath = !empty($booking['resource_active']) && !empty($booking['resource_slug']) ? reservationResourcePublicPath($booking) : '';
 
 $contactName = '';
 $contactEmail = '';
@@ -51,22 +52,23 @@ if (!empty($booking['user_id'])) {
 }
 
 $bookingEndDt = new DateTime((string)$booking['booking_date'] . ' ' . (string)$booking['end_time']);
-$canComplete = in_array($booking['status'], ['pending', 'confirmed'], true) && $bookingEndDt <= new DateTime();
+$ended = $bookingEndDt <= new DateTime();
+$canComplete = $booking['status'] === 'confirmed' && $ended;
 $statusKey = preg_replace('/[^a-z0-9_-]/', '', (string)($booking['status'] ?? '')) ?: 'unknown';
 $eventLabels = reservationBookingEventLabels();
 $bookingEvents = [];
-$statusActionErrorCode = trim((string)($_GET['error'] ?? ''));
+$statusActionErrorCode = is_string($_GET['error'] ?? null) ? trim($_GET['error']) : '';
 $statusActionError = $statusActionErrorCode === 'status_confirm_required';
 $statusConflict = $statusActionErrorCode === 'status_conflict';
 $statusConflictFlash = $statusConflict ? reservationTakeStatusConflict($id) : null;
 $statusConflictNote = $statusConflictFlash['admin_note'] ?? '';
-$statusActionErrorParam = trim((string)($_GET['action'] ?? ''));
+$statusActionErrorParam = is_string($_GET['action'] ?? null) ? trim($_GET['action']) : '';
 $statusActionErrorAction = in_array($statusActionErrorParam, ['approve', 'reject', 'cancel', 'complete', 'no_show'], true)
     ? $statusActionErrorParam
     : '';
 $statusActionErrorMessage = match ($statusActionErrorCode) {
     'status_confirm_required' => 'Změnu stavu rezervace nejde provést bez potvrzení kontroly rezervace, nového stavu a případného e-mailového oznámení.',
-    'status_conflict' => 'Rezervace byla mezitím změněna. Požadovaná změna se neprovedla a žádné oznámení se neodeslalo. Zkontrolujte aktuální stav níže; případnou další akci znovu potvrďte.',
+    'status_conflict' => 'Rezervace byla mezitím změněna nebo její termín uplynul. Požadovaná změna se neprovedla a žádné oznámení se neodeslalo. Zkontrolujte aktuální stav níže; případnou další akci znovu potvrďte.',
     'no_show_not_available' => 'Neomluvenou absenci lze označit až následující den po termínu rezervace. Stav se nezměnil a žádné oznámení se neodeslalo.',
     default => '',
 };
@@ -156,6 +158,7 @@ adminHeader('Detail rezervace #' . (int)$booking['id']);
         </strong>
       </td>
     </tr>
+    <tr><th scope="row">Připomínka</th><td><?= h(reservationReminderLabel($booking)) ?></td></tr>
     <tr><th scope="row">Poznámka administrátora</th><td><?= h((string)($booking['admin_note'] ?: '–')) ?></td></tr>
     <tr><th scope="row">Vytvořeno</th><td><?= h((string)$booking['created_at']) ?></td></tr>
     <?php if (!empty($booking['cancelled_at'])): ?>
@@ -198,7 +201,13 @@ adminHeader('Detail rezervace #' . (int)$booking['id']);
 
 <h2>Co můžete udělat</h2>
 
-<?php if ($booking['status'] === 'pending'): ?>
+<?php if ($ended && in_array($booking['status'], ['pending', 'confirmed'], true)): ?>
+  <p><?= $booking['status'] === 'pending'
+      ? 'Termín uplynul bez schválení. Při dalším spuštění cronu se rezervace automaticky zruší.'
+      : 'Termín uplynul. Při dalším spuštění cronu se rezervace automaticky dokončí.' ?></p>
+<?php endif; ?>
+
+<?php if (!$ended && $booking['status'] === 'pending'): ?>
   <div class="button-row button-row--top res-booking-actions">
     <form action="res_booking_save.php" method="post"<?= $statusActionFormErrorAttributes('approve') ?>>
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
@@ -233,7 +242,7 @@ adminHeader('Detail rezervace #' . (int)$booking['id']);
   </div>
 <?php endif; ?>
 
-<?php if ($booking['status'] === 'confirmed'): ?>
+<?php if (!$ended && $booking['status'] === 'confirmed'): ?>
   <form action="res_booking_save.php" method="post" class="res-booking-form"<?= $statusActionFormErrorAttributes('cancel') ?>>
     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
     <input type="hidden" name="booking_id" value="<?= (int)$booking['id'] ?>">
@@ -260,13 +269,13 @@ adminHeader('Detail rezervace #' . (int)$booking['id']);
     <input type="hidden" name="redirect" value="<?= h(BASE_URL . '/admin/res_booking_detail.php?id=' . (int)$booking['id'] . '&redirect=' . rawurlencode($redirect)) ?>">
     <fieldset class="res-booking-fieldset">
       <legend>Dokončení rezervace</legend>
-      <?php $renderStatusConfirmation('complete', 'Dokončení změní stav na Dokončená a zapíše změnu do historie rezervace. Použijte ho až po skutečném konci termínu.'); ?>
+      <?php $renderStatusConfirmation('complete', 'Dokončení změní stav na Dokončená a zapíše změnu do historie rezervace. Pokud je k dispozici e-mail, zákazníkovi přijde oznámení. Použijte ho až po skutečném konci termínu.'); ?>
       <div class="res-booking-action-row">
         <button type="submit" class="btn res-booking-complete-button">Označit jako dokončenou</button>
       </div>
     </fieldset>
   </form>
-<?php elseif (in_array($booking['status'], ['pending', 'confirmed'], true)): ?>
+<?php elseif (!$ended && $booking['status'] === 'confirmed'): ?>
   <p class="res-booking-pending-note">Označit jako dokončenou bude možné po <?= h($bookingEndDt->format('d.m.Y H:i')) ?>.</p>
 <?php endif; ?>
 

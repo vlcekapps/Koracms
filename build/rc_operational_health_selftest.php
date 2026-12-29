@@ -142,7 +142,34 @@ try {
     healthCheck(koraOperationalHealthChecks(false) === $ready, 'Prázdný adresář záloh.');
     HealthFixture::$backupOverride = $root;
     healthCheck(koraOperationalHealthChecks(false) === $empty, 'Adresář záloh mimo úložiště.');
+    HealthFixture::$backupOverride = $public . DIRECTORY_SEPARATOR . 'backups';
+    healthCheck(koraOperationalHealthChecks(false) === $empty, 'Neexistující složka záloh mimo úložiště.');
     HealthFixture::$backupOverride = null;
+
+    $reference = strtotime('2026-09-11 12:00:00');
+    $boundary = $reference - 172800;
+    $atLimit = healthBackup($backups, date('Y-m-d', $boundary), $boundary);
+    HealthFixture::$cron = date(DATE_ATOM, $reference - 86400);
+    $limits = $ready;
+    $limits['backup'] = ['status' => 'ok', 'last_backup' => date(DATE_ATOM, $boundary)];
+    $limits['cron'] = ['status' => 'ok', 'last_run' => HealthFixture::$cron];
+    healthCheck(koraOperationalHealthChecks(false, $reference) === $limits, 'Platnost přesně 24 a 48 hodin.');
+    $limits['backup']['status'] = 'stale';
+    $limits['cron']['status'] = 'stale';
+    healthCheck(koraOperationalHealthChecks(false, $reference + 1) === $limits, 'Jedna sekunda po hranici stáří.');
+    $restored = healthBackup($backups, '2026-09-01', $reference - 10 * 86400);
+    touch($restored, $reference);
+    clearstatcache(true, $restored);
+    $impossible = healthBackup($backups, '2026-09-11', $reference - 86400);
+    healthCheck(koraOperationalHealthChecks(false, $reference + 1) === $limits,
+        'Obnovená stará záloha ani zápis před datem v názvu nesmí zakrýt doloženou zálohu.');
+    unlink($atLimit);
+    HealthFixture::$cron = date(DATE_ATOM, $reference + 1);
+    healthCheck(koraOperationalHealthChecks(false, $reference) === $ready,
+        'Bez jiného dokladu zůstávají časově rozporné údaje neznámé.');
+    unlink($impossible);
+    unlink($restored);
+    HealthFixture::$cron = '';
 
     $today = date('Y-m-d', $now);
     $yesterday = date('Y-m-d', $now - 36 * 3600);

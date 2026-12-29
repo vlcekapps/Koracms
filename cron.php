@@ -114,10 +114,77 @@ function cronDeleteOldFiles(string $directory, array $patterns, int $maxAgeSecon
     return $deletedFiles;
 }
 
+/** @return array{completed:int, cancelled:int} */
+function cronCloseExpiredBookings(PDO $pdo): array
+{
+    $counts = ['completed' => 0, 'cancelled' => 0];
+    if (!isModuleEnabled('reservations')) {
+        return $counts;
+    }
+
+    // One cutoff for selection and compare-and-set, in the booking form's local time.
+    $now = new DateTimeImmutable();
+    $expiry = '(booking_date < ? OR (booking_date = ? AND end_time <= ?))';
+    $cutoff = [$now->format('Y-m-d'), $now->format('Y-m-d'), $now->format('H:i:s')];
+    $candidates = $pdo->prepare(
+        "SELECT id, status FROM cms_res_bookings
+         WHERE status IN ('pending', 'confirmed') AND {$expiry}
+         ORDER BY booking_date, id LIMIT 250"
+    );
+    $candidates->execute($cutoff);
+    $rows = $candidates->fetchAll(PDO::FETCH_ASSOC);
+    if ($rows === []) {
+        return $counts;
+    }
+
+    $complete = $pdo->prepare(
+        "UPDATE cms_res_bookings SET status = 'completed', updated_at = NOW()
+         WHERE id = ? AND status = 'confirmed' AND {$expiry}"
+    );
+    $cancel = $pdo->prepare(
+        "UPDATE cms_res_bookings SET status = 'cancelled', updated_at = NOW(), cancelled_at = NOW(),
+             admin_note = COALESCE(NULLIF(admin_note, ''), 'Automaticky zrušeno – termín vypršel bez schválení')
+         WHERE id = ? AND status = 'pending' AND {$expiry}"
+    );
+    foreach (array_chunk($rows, 25) as $batch) {
+        $pdo->beginTransaction();
+        try {
+            foreach ($batch as $row) {
+                $id = (int)$row['id'];
+                $confirmed = $row['status'] === 'confirmed';
+                $update = $confirmed ? $complete : $cancel;
+                $update->execute([$id, ...$cutoff]);
+                if ($update->rowCount() !== 1) {
+                    continue;
+                }
+                reservationRecordBookingEvent(
+                    $pdo,
+                    $id,
+                    $confirmed ? 'auto_completed' : 'auto_cancelled',
+                    $confirmed ? 'Rezervace byla automaticky dokončena po uplynutí termínu.'
+                        : 'Rezervace byla automaticky zrušena, protože termín vypršel bez schválení.',
+                    null,
+                    [],
+                    true
+                );
+                $counts[$confirmed ? 'completed' : 'cancelled']++;
+            }
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+    }
+
+    return $counts;
+}
+
 /**
  * @return array{sent:int, failed:int, missing_schema?:true}
  */
-function cronProcessReservationReminders(PDO $pdo, ?int $onlyBookingId = null): array
+function cronProcessReservationReminders(PDO $pdo, ?int $onlyBookingId = null, ?DateTimeImmutable $now = null): array
 {
     $result = ['sent' => 0, 'failed' => 0];
     if (!isModuleEnabled('reservations')) {
@@ -155,14 +222,15 @@ function cronProcessReservationReminders(PDO $pdo, ?int $onlyBookingId = null): 
            AND b.reminder_sent_at IS NULL
            AND COALESCE(b.reminder_last_error, '') = ''
            AND r.reminders_enabled = 1
-           AND TIMESTAMP(b.booking_date, b.start_time) > NOW()
-           AND TIMESTAMPDIFF(SECOND, NOW(), TIMESTAMP(b.booking_date, b.start_time))
+           AND TIMESTAMP(b.booking_date, b.start_time) > ?
+           AND TIMESTAMPDIFF(SECOND, ?, TIMESTAMP(b.booking_date, b.start_time))
                <= GREATEST(1, TRUNCATE(COALESCE(r.reminder_hours_before, 24), 0)) * 3600
            AND (? IS NULL OR b.id = ?)
          ORDER BY b.booking_date, b.start_time, b.id
          LIMIT 100"
     );
-    $stmt->execute([$onlyBookingId, $onlyBookingId]);
+    $siteTime = ($now ?? new DateTimeImmutable())->format('Y-m-d H:i:s');
+    $stmt->execute([$siteTime, $siteTime, $onlyBookingId, $onlyBookingId]);
     $bookingIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
 
     foreach ($bookingIds as $bookingId) {
@@ -178,7 +246,7 @@ function cronProcessReservationReminders(PDO $pdo, ?int $onlyBookingId = null): 
             $booking = $resource->fetchColumn() === false ? null : reservationBookingForNotification($pdo, $bookingId, true);
             if ($booking === null || (int)$booking['resource_id'] !== $resourceId
                 || trim((string)($booking['reminder_last_error'] ?? '')) !== ''
-                || !reservationReminderIsDue($booking)) {
+                || !reservationReminderIsDue($booking, $now)) {
                 $pdo->commit();
                 continue;
             }
@@ -591,6 +659,18 @@ function runKoraCron(PDO $pdo, ?string $backupDirectory = null): array
         $issues[] = 'cleanup';
         cronAppendLog($log, 'Chyba čištění zámků obsahu. Zkontrolujte provozní log.');
         koraLog('error', 'Chyba čištění zámků obsahu', ['code' => $e->getCode()]);
+    }
+
+    try {
+        $expiredBookings = cronCloseExpiredBookings($pdo);
+        if (array_sum($expiredBookings) > 0) {
+            cronAppendLog($log, 'Rezervace po termínu: dokončeno ' . $expiredBookings['completed']
+                . ', zrušeno bez schválení ' . $expiredBookings['cancelled'] . '.');
+        }
+    } catch (Throwable $e) {
+        $issues[] = 'booking_expiry';
+        cronAppendLog($log, 'Chyba uzavírání rezervací po termínu. Ověřte migraci a provozní log.');
+        koraLog('error', 'Chyba uzavírání rezervací po termínu', ['code' => $e->getCode()]);
     }
 
     try {

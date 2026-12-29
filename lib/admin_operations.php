@@ -5,11 +5,13 @@ declare(strict_types=1);
 /**
  * @return list<string>|null null znamená neznámý výsledek, prázdný seznam běh bez hlášených potíží.
  */
-function adminCronIssues(string $json, ?string $lastRun): ?array
+function adminCronIssues(string $json, ?string $lastRun, ?int $now = null): ?array
 {
+    $now ??= time();
+    $timestamp = $lastRun === null ? null : koraOperationalCronTimestamp($lastRun, $now);
     $result = json_decode($json, false, 4);
-    if ($lastRun === null || !is_object($result) || !is_string($result->at ?? null)
-        || koraOperationalCronTimestamp($result->at, PHP_INT_MAX) !== strtotime($lastRun)
+    if ($timestamp === null || !is_object($result) || !is_string($result->at ?? null)
+        || koraOperationalCronTimestamp($result->at, $now) !== $timestamp
         || !is_array($result->issues ?? null)) {
         return null;
     }
@@ -18,6 +20,7 @@ function adminCronIssues(string $json, ?string $lastRun): ?array
         'backup' => 'záloha databáze',
         'cleanup' => 'úklid starých záznamů',
         'reservations' => 'připomínky rezervací',
+        'booking_expiry' => 'ukončování rezervací',
         'shop' => 'obchod',
         'shop_payments' => 'kontrola bankovních plateb',
         'shop_mail' => 'odesílání objednávek',
@@ -34,53 +37,138 @@ function adminCronIssues(string $json, ?string $lastRun): ?array
     return array_values(array_unique($issues));
 }
 
-/**
- * @param array{database:array{status:string},storage:array{status:string},cron:array{status:string,last_run?:string},backup:array{status:string,last_backup?:string}} $checks
- * @param array{status:string,checked_at?:int,changes?:int} $integrity
- * @return list<array{label:string,text:string,at:?string,attention:bool}>
- */
-function adminOperationalSummary(array $checks, array $integrity, string $cronResult): array
+/** @return array{string,?string} */
+function adminOperationalReading(mixed $check, string $key, int $maxAge, int $now): array
 {
-    $lastRun = $checks['cron']['last_run'] ?? null;
-    $issues = adminCronIssues($cronResult, $lastRun);
-    $cron = match ($checks['cron']['status']) {
+    $status = is_array($check) ? ($check['status'] ?? null) : null;
+    $at = is_array($check) ? ($check[$key] ?? null) : null;
+    $timestamp = is_string($at) ? koraOperationalCronTimestamp($at, $now) : null;
+    if ($timestamp === null || !in_array($status, ['ok', 'stale'], true)) {
+        return ['unknown', null];
+    }
+    if ($timestamp < $now - $maxAge) {
+        return ['stale', $at];
+    }
+    return $status === 'ok' ? ['ok', $at] : ['unknown', null];
+}
+
+/**
+ * @param array<string,mixed> $integrity
+ * @return array{string,?string,bool}
+ */
+function adminIntegrityReading(array $integrity, int $now): array
+{
+    $status = $integrity['status'] ?? null;
+    $at = null;
+    if (in_array($status, ['ok', 'changed', 'stale'], true)) {
+        $checkedAt = $integrity['checked_at'] ?? null;
+        $changes = $integrity['changes'] ?? null;
+        $validTime = is_int($checkedAt) && $checkedAt > 0 && $checkedAt <= $now;
+        $validCount = is_int($changes) && $changes >= 0;
+        if ($status === 'changed' && $validCount && $changes > 0 && !$validTime) {
+            return ['Počet hlášených změn: ' . $changes . '. Čas kontroly nelze ověřit. Zkontrolujte rozdíly.', null, true];
+        }
+        if (!$validTime || !$validCount || ($status === 'ok' && $changes !== 0)
+            || ($status === 'changed' && $changes === 0)) {
+            $status = 'unknown';
+        } elseif ($checkedAt < $now - 86400) {
+            $status = 'stale';
+        } elseif ($status === 'stale') {
+            $status = 'unknown';
+        }
+        if ($status !== 'unknown') {
+            $at = date(DATE_ATOM, $checkedAt);
+        }
+    }
+    $text = match ($status) {
+        'missing' => 'Chybí výchozí snímek. Po ověření souborů jej může vytvořit administrátor.',
+        'pending' => 'Soubory zatím nebyly porovnány s aktuálním snímkem.',
+        'invalid' => 'Snímek je poškozený. Ověřte soubory před jeho nahrazením.',
+        'unreadable' => 'Snímek nelze přečíst. Prověřte privátní úložiště.',
+        'ok' => 'Při poslední kontrole odpovídaly soubory snímku.',
+        'changed' => 'Počet změn proti snímku: ' . $changes . '. Zkontrolujte rozdíly.',
+        'stale' => 'Kontrola je starší než 24 hodin. Tehdejší počet změn: ' . $changes . '.',
+        default => 'Výsledek kontroly nelze ověřit. Zkuste ruční porovnání.',
+    };
+    return [$text, $at, $status !== 'ok'];
+}
+
+/**
+ * @param array<string,mixed> $checks
+ * @param array<string,mixed> $integrity
+ * @return list<array{label:string,text:string,at:?string,timeLabel:string,attention:bool}>
+ */
+function adminOperationalSummary(array $checks, array $integrity, string $cronResult, ?int $now = null): array
+{
+    $now ??= time();
+    [$cronStatus, $lastRun] = adminOperationalReading(
+        ($checks['database']['status'] ?? null) === 'ok' ? ($checks['cron'] ?? null) : null,
+        'last_run',
+        KORA_OPERATIONAL_CRON_AGE,
+        $now
+    );
+    $issues = adminCronIssues($cronResult, $lastRun, $now);
+    $cron = match ($cronStatus) {
         'ok' => 'Poslední běh v uplynulých 24 hodinách.',
-        'stale' => 'Přes 24 hodin bez dokončeného běhu. Ověřte plánování cronu.',
+        'stale' => 'Poslední doložený běh je starší než 24 hodin. Ověřte plánování cronu.',
         default => 'Čas posledního běhu není znám. Ověřte plánování cronu.',
     };
     if ($issues === null && $lastRun !== null) {
         $cron .= ' Výsledek běhu není k dispozici.';
+    } elseif ($issues === []) {
+        $cron .= $cronStatus === 'stale' ? ' Při tomto běhu nebyly hlášeny potíže.' : ' Bez hlášených potíží.';
     } elseif ($issues !== null) {
-        $cron .= $issues === [] ? ' Bez hlášených potíží.' : ' Prověřte: ' . implode(', ', $issues) . '.';
+        $cron .= ' Prověřte: ' . implode(', ', $issues) . '.';
     }
-    $backup = $checks['storage']['status'] !== 'ok' ? 'Prověřte přístup k privátnímu úložišti.' : match ($checks['backup']['status']) {
+    $storageReady = ($checks['storage']['status'] ?? null) === 'ok';
+    [$backupStatus, $lastBackup] = adminOperationalReading(
+        $storageReady ? ($checks['backup'] ?? null) : null,
+        'last_backup',
+        KORA_OPERATIONAL_BACKUP_AGE,
+        $now
+    );
+    $backup = !$storageReady ? 'Prověřte přístup k privátnímu úložišti.' : match ($backupStatus) {
         'ok' => 'Dokončená denní záloha v uplynulých 48 hodinách.',
         'stale' => 'Poslední dokončená denní záloha je starší než 48 hodin.',
-        default => 'Dokončená denní záloha zatím nebyla nalezena.',
+        default => 'Čas poslední dokončené denní zálohy nelze ověřit.',
     };
-    $files = match ($integrity['status']) {
-        'missing' => 'Chybí výchozí snímek. Po ověření souborů jej může vytvořit administrátor.',
-        'pending' => 'Porovnání s aktuálním snímkem proběhne při dalším běhu cronu.',
-        'invalid' => 'Snímek je poškozený. Ověřte soubory před jeho nahrazením.',
-        'unreadable' => 'Snímek nelze přečíst. Prověřte privátní úložiště.',
-        'ok' => 'Při poslední kontrole odpovídaly soubory snímku.',
-        'changed' => 'Počet změn proti snímku: ' . $integrity['changes'] . '. Zkontrolujte rozdíly.',
-        'stale' => 'Kontrola je starší než 24 hodin. Tehdejší počet změn: ' . $integrity['changes'] . '.',
-        default => 'Kontrola se nezdařila. Zkuste ruční porovnání.',
-    };
+    [$files, $checkedAt, $checkFiles] = adminIntegrityReading($integrity, $now);
     return [
         [
             'label' => 'Plánované úlohy (cron)', 'text' => $cron, 'at' => $lastRun,
-            'attention' => $checks['cron']['status'] !== 'ok' || $issues !== [],
+            'timeLabel' => 'Čas posledního běhu', 'attention' => $cronStatus !== 'ok' || $issues !== [],
         ],
         [
-            'label' => 'Záloha databáze', 'text' => $backup, 'at' => $checks['backup']['last_backup'] ?? null,
-            'attention' => $checks['storage']['status'] !== 'ok' || $checks['backup']['status'] !== 'ok',
+            'label' => 'Záloha databáze', 'text' => $backup, 'at' => $lastBackup,
+            'timeLabel' => 'Čas zápisu zálohy', 'attention' => $backupStatus !== 'ok',
         ],
         [
-            'label' => 'Integrita souborů', 'text' => $files,
-            'at' => isset($integrity['checked_at']) ? date(DATE_ATOM, $integrity['checked_at']) : null,
-            'attention' => !in_array($integrity['status'], ['ok', 'missing', 'pending'], true),
+            'label' => 'Integrita souborů', 'text' => $files, 'at' => $checkedAt,
+            'timeLabel' => 'Čas porovnání', 'attention' => $checkFiles,
         ],
     ];
+}
+
+/**
+ * @param array<string,mixed> $checks
+ * @return list<array{label:string,text:string,at:?string,timeLabel:string,attention:bool}>
+ */
+function adminLoadOperationalSummary(array $checks, int $now, callable $logError): array
+{
+    $integrity = [];
+    try {
+        $integrity = integrityMonitoringState(dirname(__DIR__), koraStoragePath('integrity/snapshot.json'), $now);
+    } catch (Throwable $exception) {
+        $logError('operations_integrity', $exception);
+    }
+
+    $cronResult = '';
+    if (($checks['database']['status'] ?? null) === 'ok' && isset($checks['cron']['last_run'])) {
+        try {
+            $cronResult = getSetting('cron_last_result', '');
+        } catch (Throwable $exception) {
+            $logError('operations_cron', $exception);
+        }
+    }
+    return adminOperationalSummary($checks, $integrity, $cronResult, $now);
 }

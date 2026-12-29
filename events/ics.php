@@ -11,10 +11,10 @@ if (!isModuleEnabled('events')) {
 }
 
 $id = inputInt('get', 'id');
-$slug = eventSlug(trim((string)($_GET['slug'] ?? '')));
-if ($id === null && $slug === '') {
-    header('Location: ' . BASE_URL . '/events/index.php');
-    exit;
+$rawSlug = $_GET['slug'] ?? '';
+$slug = is_string($rawSlug) ? eventSlug($rawSlug) : '';
+if (!is_string($rawSlug) || ($id === null && $slug === '')) {
+    sendReadOnlyNotFoundResponse('Událost nebyla nalezena.', $isHeadRequest);
 }
 
 $pdo = db_connect();
@@ -56,13 +56,18 @@ if ($slug !== '') {
 $event = $stmt->fetch() ?: null;
 if (!$event) {
     sendReadOnlyNotFoundResponse('Událost nebyla nalezena.', $isHeadRequest);
+    exit;
 }
-
+require_once __DIR__ . '/../lib/calendar_export.php';
 $event = hydrateEventPresentation($event);
+$ics = calendarIcsEventDocument($event, eventPublicUrl($event), eventExcerpt($event, 800));
+if ($ics === '') {
+    sendReadOnlyNotFoundResponse('Kalendář události nelze vytvořit z uložených údajů.', $isHeadRequest);
+}
 
 sendReadOnlyContentHeaders(
     'text/calendar; charset=utf-8',
     $isHeadRequest,
     'attachment; filename="' . eventIcsFilename($event) . '"'
 );
-echo eventIcsContent($event);
+echo $ics;

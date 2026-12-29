@@ -1229,7 +1229,7 @@ $reservationTestBooking = [
     'reminder_sent_at' => null,
     'status' => 'confirmed',
 ];
-$reservationIcs = reservationBuildIcs($reservationTestBooking);
+$reservationIcs = str_replace("\r\n ", '', reservationBuildIcs($reservationTestBooking));
 assert_equals('rezervace-masaz-zad-20260402.ics', reservationIcsFilename($reservationTestBooking), 'reservation ICS filename is stable');
 assert_contains('BEGIN:VCALENDAR', $reservationIcs, 'reservation ICS starts calendar');
 assert_contains('SUMMARY:Rezervace: Masáž zad', $reservationIcs, 'reservation ICS contains resource summary');

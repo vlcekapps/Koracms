@@ -484,8 +484,12 @@ if (isModuleEnabled('reservations')) {
     }
 
     try {
+        require_once __DIR__ . '/../lib/reservation_booking_validation.php';
+        $statusSql = reservationEffectiveStatusSql();
         $resStatus = $pdo->query(
-            "SELECT status, COUNT(*) AS cnt FROM cms_res_bookings GROUP BY status ORDER BY cnt DESC"
+            "SELECT effective_status AS status, COUNT(*) AS cnt
+             FROM (SELECT {$statusSql} AS effective_status FROM cms_res_bookings b) bookings
+             GROUP BY effective_status ORDER BY cnt DESC, effective_status"
         )->fetchAll();
     } catch (\PDOException $e) {
         statisticsLogSectionError('reservations_status', $e);

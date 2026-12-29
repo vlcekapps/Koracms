@@ -416,7 +416,7 @@ try {
     $rcReminderMail = [];
     rcModuleSame(count($expectedLegacyIds) < 100, true, 'Legacy normalization matrix fits one due batch');
     rcModuleSame(
-        cronProcessReservationReminders($pdo),
+        cronProcessReservationReminders($pdo, null, $now),
         ['sent' => count($expectedLegacyIds), 'failed' => 0],
         'SQL due predicate matches the production PHP predicate for malformed and boundary values'
     );
@@ -431,7 +431,7 @@ try {
     $insertBooking->execute([2100, 2, $laterDue->format('Y-m-d'), $laterDue->format('H:i:s')]);
     $rcReminderMail = [];
     rcModuleSame(
-        cronProcessReservationReminders($pdo),
+        cronProcessReservationReminders($pdo, null, $now),
         ['sent' => 1, 'failed' => 0],
         '100 fractional legacy lead times cannot starve a later due reminder'
     );

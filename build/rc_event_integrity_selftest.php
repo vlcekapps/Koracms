@@ -9,6 +9,7 @@ use RuntimeException;
 use Throwable;
 
 require_once __DIR__ . '/test_sqlite.php';
+require_once dirname(__DIR__) . '/lib/calendar_export.php';
 
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);

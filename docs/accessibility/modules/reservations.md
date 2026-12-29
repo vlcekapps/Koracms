@@ -1,5 +1,18 @@
 # Rezervace: modulová příloha ACR
 
+## Termíny, připomínky a smazání zdroje (RC2-477, RC2-479 až RC2-482)
+
+RC2-482: potvrzení storna je povinné i bez JavaScriptu. V účtu odlišuje legenda, popisek i tlačítko zdroj, den a čas. Server váže chybu na nezaškrtnutou volbu. Stavové hlášení odlišuje výsledek uložení od výsledku odesílání pošty; samotná URL úspěch nepotvrdí. `rc_reservations_audit_selftest.php` vykresluje oba formuláře, odmítá chybné potvrzení i CSRF a simuluje nedostupnou poštu. `rc_reservations_selftest.php` ověřuje návrat stavu při chybě historie. Zbývá ruční kontrola obou cest s NVDA.
+
+| WCAG 2.2 | Kontrolované chování | Automatický podklad |
+|---|---|---|
+| 1.3.1, 2.4.4, 2.5.3, 4.1.2 | Název stažení začíná viditelným „Stáhnout do kalendáře (ICS)“ a rozlišuje zdroj, den a hodiny. Obsah souboru zachovává češtinu i při zalomení. | `rc_calendar_export_selftest.php`, HTTP GET/HEAD |
+| 1.3.1, 1.4.1, 2.4.6 | Dnešní již ukončený termín patří do historie. Odstraněný zdroj není odkaz. Tabulky správy mají popisky, posuvné oblasti název a fokus, výsledek připomínky je textový. | `rc_reservations_audit_selftest.php`, `runtime_audit.php` |
+| 3.3.1, 3.3.3, 4.1.3 | Opačný rozsah dat vrací popsanou chybu u pole, odkaz k opravě a žádnou matoucí sadu výsledků. Další stránka zachová výběr. | `rc_reservations_audit_http.php` |
+| 3.3.4, 4.1.2 | Aktuální dopad smazání, vlastní potvrzení a nová kontrola při změně rezervace. Neplatný přechod nebo neúplný zápis nezmění historii ani nevyvolá e-mail. | `http_integration.php`, `rc_reservations_audit_selftest.php`, `rc_restore_mysql_selftest.php --isolated` |
+
+Jde o dílčí důkazy. Oznámení chyb s NVDA, navigaci v posuvných tabulkách, import do kalendáře a reálné doručení je nutné ověřit [ručně](../manual-test-protocol.md).
+
 RC2-454: na [přehledu](operational-health.md) je přeskočení připomínek kvůli neúplnému schématu zapnutých Rezervací odlišeno od běhu bez splatných připomínek. Záznam cronu nabízí další postup textem, bez údajů zákazníků (1.4.1). Test: `build/rc_restore_mysql_selftest.php --isolated` porovnává zapnutý a vypnutý modul.
 
 ## Oddělení testovacích připomínek (RC2-441)

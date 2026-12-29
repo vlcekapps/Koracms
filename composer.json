@@ -95,6 +95,7 @@
       "php build/rate_limit_expiry_selftest.php",
       "php build/rc_session_security_selftest.php",
       "php build/rc_reservations_selftest.php",
+      "php build/rc_calendar_export_selftest.php",
       "php build/rc_module_state_selftest.php",
       "php build/rc_audit_log_selftest.php",
       "php build/rc_sitemap_selftest.php",

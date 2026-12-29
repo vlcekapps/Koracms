@@ -165,6 +165,8 @@ Změny jednotlivých verzí najdete na **/changelog**. Starší verze rozbalíte
 
 ## Provoz webu na přehledu
 
+Časové údaje u cronu, zálohy a integrity čtěte samostatně. Nedostupný výsledek není potvrzením úspěchu. Pokud čas nesouhlasí s výsledkem posledního běhu nebo leží v budoucnosti, ověřte hodiny a časové pásmo PHP na hostingu. Čerstvé datum kopírování starého souboru samo nestačí jako doklad nové denní zálohy. Veřejný stav webu neukazuje seznam interních potíží cronu.
+
 S oprávněním ke správě nastavení otevřete **Přehled → Provoz webu**. Podrobnosti rozbalíte klávesou Enter nebo mezerníkem. Když je potřeba něco prověřit, jsou rovnou otevřené. Čtěte zvlášť tyto tři údaje:
 
 - **Plánované úlohy (cron).** Po prvním dokončeném běhu nové verze uvidíte vedle času také výsledek. Po více než 24 hodinách zkontrolujte plánování na hostingu. Pokud úloha hlásí potíže, otevřete **Záznamy cronu**. Chybu bankovní kontroly prověřte v nastavení plateb obchodu, nedoručené zprávy v přehledu objednávek. Panel popisuje jen poslední běh, ne stav všech objednávek. Další běh může na opakování pošty teprve čekat.
@@ -1654,6 +1656,8 @@ Obrázek, který sdílí více míst, se nesmaže, dokud jej potřebuje jiná po
 
 Modul **Události** slouží pro veřejný kalendář akcí. Vedle původního výpisu, detailu a ICS exportu umí spravované typy akcí, napojení na modul Místa a jednorázové vytvoření opakovaných termínů.
 
+Odkaz **Přidat do kalendáře (stáhnout ICS)** rozlišuje i stejně pojmenované termíny. Pozvánka obsahuje veřejný odkaz, poznámku k přístupnosti a adresu veřejného místa, pokud jsou k dispozici. Skrytím místa se nesmaže ruční upřesnění v události. Při opravě soukromé adresy tedy zkontrolujte také toto pole. Změny na webu neupraví již stažený soubor.
+
 ### Typy akcí
 
 Typy akcí se spravují v administraci událostí přes odkaz **Typy akcí**. U každého typu lze nastavit název, slug, popis, `meta title`, `meta description`, aktivní stav a pořadí. Veřejná adresa typu má tvar `/events/typ/slug-typu` a zobrazuje jen publikované události daného typu. Starší interní hodnota `event_kind` zůstává kompatibilní fallback pro importy a starší data.
@@ -1717,7 +1721,26 @@ Cron znovu ověří aktuální rezervaci pod zámkem a po dobu odesílání blok
 
 ### Administrace rezervací
 
-Přehled rezervací nabízí filtr **Připomínka**, který rozlišuje odeslané, čekající a vypnuté připomínky. U jednotlivých řádků je vidět i případná chyba posledního pokusu, aby správce poznal, proč připomínka neodešla.
+V přehledu rezervací můžete filtrovat zdroj, stav, připomínku i období. Hledání chápe znaky `%` a `_` doslova. Chybný rozsah dat opravte u označeného pole. Filtry se zachovají i na další stránce.
+
+- **Odeslána** a **Odeslání selhalo** popisují výsledek minulého pokusu, i pokud připomínky později vypnete. Po chybě ověřte doručení a provozní log, další běh e-mail sám neopakuje.
+- **Čeká** označuje budoucí potvrzený termín se zapnutou připomínkou. **Vypnuto** znamená, že zdroj připomínky neposílá. **Neplánuje se** zahrnuje například nepotvrzený nebo už zahájený termín bez pokusu o odeslání.
+
+#### Potvrzení rezervace a storna
+
+Po vytvoření rezervace návštěvník uvidí, zda je potvrzená, nebo čeká na schválení. Pokud nelze ověřit odeslání e-mailu, řiďte se stavem v přehledu. Rezervaci nezadávejte znovu. Když host nedostal odkaz na storno, pomozte mu po ověření totožnosti přímo ve správě rezervací.
+
+V **Moje rezervace** vyberte správný termín, zaškrtněte **Potvrzuji zrušení** a použijte **Zrušit**. Při stornu z osobního odkazu zkontrolujte údaje, zaškrtněte potvrzení a použijte **Zrušit rezervaci**. Samotné otevření odkazu stav nemění. Storno i vytvoření se ukládají společně se záznamem historie, e-mail se odesílá až poté.
+
+#### Konec termínu a smazání zdroje
+
+Spouštějte `cron.php` pravidelně, například po pěti minutách, se stejným časovým pásmem PHP jako na webu. Po konci termínu cron dokončí potvrzenou rezervaci a zruší neschválenou. Jeden běh zpracuje nejvýše 250 záznamů, další pokračuje. Automatické uzavření neposílá e-mail. Pokud selže zápis historie, ověřte migraci a stav **Provoz webu → Plánované úlohy** a po nápravě nechte cron doběhnout.
+
+Mezi koncem termínu a zápisem cronem už v **Moje rezervace** uvidíte proběhlou nebo zrušenou rezervaci. Přehled správce tento mezistav označí textem, detail ukazuje uložený stav a vysvětluje, co následuje. Starý otevřený formulář nedovolí prošlý termín dodatečně schválit.
+
+Při smazání zdroje zkontrolujte počet otevřených rezervací. Zruší se jen čekající a potvrzené, které ještě neskončily, **včetně právě probíhajících**. Informujte zákazníky předem, hromadné smazání jim neposílá e-mail. Pokud se mezitím změní název zdroje nebo dotčené rezervace, přehled vyžádá novou kontrolu. Historii zákazník najde v účtu pod označením „Odstraněný zdroj“, bez nefunkčního odkazu.
+
+#### Změny stavu
 
 Detail rezervace obsahuje sekci **Historie rezervace**. Zapisuje vytvoření, schválení, zamítnutí, zrušení, dokončení, no-show, automatické dokončení a odeslání nebo chybu připomínky. Historie je provozní audit pro administraci; není to veřejná časová osa.
 
@@ -1726,6 +1749,8 @@ Změny stavů v detailu rezervace mají ochranu před nechtěným dopadem na zá
 U čekajícího řádku přehledu použijte `Zkontrolovat a rozhodnout`, které otevře tuto rekapitulaci. No-show je možné pouze pro termín před dnešním dnem, stejně v rozhraní i při přímém POSTu. Ruční rezervace dovoluje volitelné prázdné kontakty a blokovaný den nevyžaduje vyplněný důvod. Interval lze ukončit přesně tam, kde začíná sousední obsazená rezervace; překryv dál ověřuje server.
 
 ### Veřejný kalendářový soubor
+
+Stažení je osobní a funguje jen do začátku potvrzené rezervace. Pozvánka může obsahovat jméno i odkaz na storno. Nepřeposílejte ji do veřejných kalendářů. Dříve uložený soubor nelze zneplatnit zpětně. Při prvním importu po této aktualizaci může kalendář rozlišit starou a novou pozvánku jako dvě položky. Poté identifikátor nezávisí na výměně tokenu.
 
 V části **Moje rezervace** se u budoucích potvrzených rezervací zobrazí odkaz **Stáhnout do kalendáře**. Odkaz vede na tokenový endpoint `/reservations/calendar.php?token=...`, který vrací `.ics` soubor s názvem zdroje, datem, časem, lokalitou, jménem zákazníka a bezpečným storno odkazem, pokud existuje.
 

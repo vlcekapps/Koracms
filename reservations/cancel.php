@@ -18,68 +18,48 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 verifyCsrf();
 
-$pdo       = db_connect();
-$userId    = currentUserId();
-$bookingId = (int)($_POST['booking_id'] ?? 0);
-
-if ($bookingId < 1) {
-    header('Location: ' . BASE_URL . '/reservations/my.php');
+$pdo = db_connect();
+$userId = currentUserId();
+$bookingId = inputInt('post', 'booking_id');
+$accountUrl = BASE_URL . '/reservations/my.php';
+$problem = static function (string $message) use ($accountUrl, $userId, $bookingId): void {
+    $_SESSION['reservation_account_notice'] = ['user_id' => $userId, 'message' => $message, 'booking_id' => $bookingId];
+    header('Location: ' . $accountUrl . '?msg=cancel_error');
     exit;
-}
+};
 
-// Load booking + resource cancellation_hours
+if ($bookingId === null) {
+    $problem('unavailable');
+}
 $stmt = $pdo->prepare(
-    "SELECT b.*, r.cancellation_hours, r.name AS resource_name
+    "SELECT b.*, r.cancellation_hours, r.name AS resource_name, u.email AS user_email
      FROM cms_res_bookings b
      JOIN cms_res_resources r ON r.id = b.resource_id
+     JOIN cms_users u ON u.id = b.user_id
      WHERE b.id = ? AND b.user_id = ? AND b.status IN ('pending','confirmed')"
 );
 $stmt->execute([$bookingId, $userId]);
 $booking = $stmt->fetch();
-
-if (!$booking) {
-    header('Location: ' . BASE_URL . '/reservations/my.php');
-    exit;
+if (!$booking || !reservationBookingCanBeCancelled($booking)) {
+    $problem('unavailable');
+}
+if (($_POST['confirm_cancel_' . $bookingId] ?? null) !== '1') {
+    $problem('confirm');
 }
 
-if (!reservationBookingCanBeCancelled($booking)) {
-    // Too late to cancel
-    header('Location: ' . BASE_URL . '/reservations/my.php');
-    exit;
-}
-
-// Cancel the booking
-if (!reservationCancelBooking($pdo, $booking, $userId)) {
-    header('Location: ' . BASE_URL . '/reservations/my.php');
-    exit;
-}
-reservationRecordBookingEvent($pdo, $bookingId, 'cancelled', 'Rezervace byla zrušena přihlášeným uživatelem.', $userId);
-
-// Send cancellation email
-$email = $booking['guest_email'] ?? '';
-if ($email === '' && $booking['user_id']) {
-    $uStmt = $pdo->prepare("SELECT email FROM cms_users WHERE id = ?");
-    $uStmt->execute([$booking['user_id']]);
-    $uRow = $uStmt->fetch();
-    if ($uRow) {
-        $email = $uRow['email'];
+try {
+    if (!reservationCancelBooking($pdo, $booking, $userId)) {
+        $problem('unavailable');
     }
-}
-if ($email !== '') {
-    $mailBody = "Dobrý den,\n\n"
-        . "vaše rezervace byla zrušena:\n\n"
-        . "Prostor: " . $booking['resource_name'] . "\n"
-        . "Datum: " . $booking['booking_date'] . "\n"
-        . "Čas: " . substr($booking['start_time'], 0, 5) . " – " . substr($booking['end_time'], 0, 5) . "\n\n"
-        . "Pokud máte dotazy, kontaktujte nás.";
-    if (!sendMail($email, 'Rezervace zrušena – ' . $booking['resource_name'], $mailBody)) {
-        mailLogFailure('notification_failed', [
-            'notification' => 'reservation_cancelled',
-            'booking_id' => $bookingId,
-            'recipient_domain' => mailEmailDomain((string)$email),
-        ]);
-    }
+} catch (\PDOException $exception) {
+    koraLog('warning', 'Account reservation cancellation failed', ['booking_id' => $bookingId]);
+    $problem('failed');
 }
 
-header('Location: ' . BASE_URL . '/reservations/my.php?msg=cancelled');
+$_SESSION['reservation_account_notice'] = [
+    'user_id' => $userId,
+    'message' => 'cancelled',
+    'sent' => reservationSendCancellationNotice($booking),
+];
+header('Location: ' . $accountUrl . '?msg=cancelled');
 exit;

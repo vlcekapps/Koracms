@@ -248,6 +248,12 @@ if ($descriptionSummary !== '' && mb_strlen($descriptionSummary, 'UTF-8') > 160)
     $descriptionSummary = mb_substr($descriptionSummary, 0, 157, 'UTF-8') . '...';
 }
 
+$created = null;
+if (($_GET['msg'] ?? '') === 'ok' && ($_SESSION['reservation_created_guest']['resource_id'] ?? null) === (int)$resource['id']) {
+    $created = $_SESSION['reservation_created_guest'];
+    unset($_SESSION['reservation_created_guest']);
+}
+
 renderPublicPage([
     'title' => $resource['name'] . ' – Rezervace – ' . $siteName,
     'meta' => [
@@ -270,7 +276,9 @@ renderPublicPage([
         'nextMonthUrl' => BASE_URL . '/reservations/resource.php?slug=' . rawurlencode($slug) . '&month=' . $nextMonth->format('Y-m'),
         'prevMonthLabel' => $monthNames[(int)$prevMonth->format('n')],
         'nextMonthLabel' => $monthNames[(int)$nextMonth->format('n')],
-        'successMessage' => (($_GET['msg'] ?? '') === 'ok'),
+        'successMessage' => $created !== null,
+        'creationStatus' => $created['status'] ?? '',
+        'noticeSent' => $created['sent'] ?? false,
     ],
     'current_nav' => 'reservations',
     'body_class' => 'page-reservations-resource',

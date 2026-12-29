@@ -6,7 +6,7 @@
     <?php if ($success): ?>
       <div class="status-message status-message--success" role="status" aria-atomic="true" aria-labelledby="reservation-cancel-success-message">
         <p id="reservation-cancel-success-message"><strong>Rezervace byla úspěšně zrušena.</strong></p>
-        <p>Potvrzení jsme zaslali na váš e-mail.</p>
+        <p><?= !empty($noticeSent) ? 'Potvrzení jsme odeslali e-mailem.' : 'Odeslání e-mailu se nepodařilo ověřit. Rezervace je přesto zrušena.' ?></p>
       </div>
       <div class="button-row button-row--start">
         <a class="button-secondary" href="<?= BASE_URL ?>/reservations/index.php">Zpět na přehled zdrojů</a>
@@ -39,8 +39,16 @@
       <form method="post" action="<?= BASE_URL ?>/reservations/cancel_booking.php" class="form-stack">
         <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
         <input type="hidden" name="token" value="<?= h($token) ?>">
+        <fieldset class="form-fieldset">
+          <legend>Zrušení rezervace</legend>
+          <input type="checkbox" id="confirm-cancel" name="confirm_cancel" value="1" required autocomplete="off"<?= !empty($confirmError) ? ' aria-invalid="true" aria-describedby="confirm-cancel-error"' : '' ?>>
+          <label for="confirm-cancel">Potvrzuji zrušení uvedené rezervace</label>
+          <?php if (!empty($confirmError)): ?>
+            <p class="error" id="confirm-cancel-error" role="alert">Zaškrtněte potvrzení zrušení rezervace.</p>
+          <?php endif; ?>
+        </fieldset>
         <div class="button-row button-row--start">
-          <button type="submit" class="button-danger" data-confirm="Opravdu zrušit rezervaci?">Zrušit rezervaci</button>
+          <button type="submit" class="button-danger">Zrušit rezervaci</button>
           <a class="button-secondary" href="<?= BASE_URL ?>/reservations/index.php">Zpět</a>
         </div>
       </form>

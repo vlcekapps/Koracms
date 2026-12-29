@@ -262,6 +262,8 @@ final class FixturePdo extends PDO
     {
         parent::__construct(...connectionArguments());
         configureConnection($this);
+        // Fixtures use UTC; the worker's MySQL clock deliberately runs ahead.
+        parent::exec("SET SESSION time_zone = '+04:00'");
         assertOwner($this, $resourceId, $bookingId, $slug);
         $this->connectionId = (int)parent::query('SELECT CONNECTION_ID()')->fetchColumn();
         $this->resourceId = $resourceId;
@@ -383,7 +385,8 @@ final class FixtureStatement extends PDOStatement
         $valid = false;
         if ($role === 'candidates') {
             // Exercise the scheduled (all due) path inside the extra SQL fixture boundary.
-            $valid = $values === [null, null];
+            $valid = count($values) === 4 && is_string($values[0]) && $values[0] === $values[1]
+                && abs((int)strtotime($values[0]) - time()) <= 60 && array_slice($values, 2) === [null, null];
         } elseif ($role === 'schema') {
             $valid = count($values) === 1 && in_array(
                 $values[0],

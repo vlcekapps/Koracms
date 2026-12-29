@@ -349,6 +349,14 @@ Podle [scénářů přesměrování](modules/redirects.md) projít hledání, dr
 2. S NVDA a Firefoxem projděte záhlaví, výběr stránky, názvy akcí a přechod 25. snímku dolů na další stránku. Zkontrolujte cíl a čtecí kurzor. S filtrem má být vysvětleno, jak se k řazení vrátit.
 3. Vraťte starou kartu po souběžné úpravě. Zkuste i chybu pořadí a společné nahrání platného a chybného obrázku. Ověřte srozumitelnost zprávy, vazbu chyby na pole a možnost opravit jen chybný soubor. Opakujte při 200 % a 400 % a šířce 320 CSS px. [Rozsah a důkazy](modules/gallery.md).
 
+### Termíny a provoz po nasazení (RC2-477 až RC2-482)
+
+1. Jen s testovacím účtem a zdrojem otevřete s NVDA seznam odkazů. Rozlište dva stejnojmenné termíny podle času a formátu ICS. Importujte jeden soubor a porovnejte místní čas, diakritiku, místo a poznámku k přístupnosti. Osobní pozvánku ani token nesdílejte.
+2. V administraci klávesnicí při zvětšení 200 a 400 % vyvolejte obrácené období. Ověřte jediné srozumitelné upozornění, přechod na pole a čitelnost chyby. Po opravě zkontrolujte filtr připomínek, přechod na další stránku a posun tabulky bez uváznutí fokusu.
+3. Na testovacím zdroji změňte v jiné kartě stav čekající rezervace. Původní potvrzení nesmí smazat zdroj, chyba musí být ohlášená a souhlas znovu nezaškrtnutý. Na zdroji skutečných zákazníků smazání nezkoušejte.
+4. Po konci testovacího termínu ověřte v účtu historii ještě týž den. Po dvou bězích cronu zkontrolujte jedinou událost automatického uzavření, stav připomínky a české popisky časů v Provozu webu. Ověřte shodu časového pásma webu a CLI. Zapište výsledek bez jmen, e-mailů a tokenů.
+5. Na dvou zkušebních termínech bez JavaScriptu vyzkoušejte storno z účtu a z odkazu v e-mailu. V seznamu tlačítek musí jít rozlišit termíny. Bez zaškrtnutí se nic nezruší. Po potvrzení ověřte shodu hlášky, stavu a jednoho zápisu historie. Doručení kontrolujte ve zkušební schránce, nevyvolávejte poruchu pošty na hostingu.
+
 ### Aktualizace a obrázky po obnově (RC2-472 až RC2-476)
 
 1. Před nasazením ověřte zálohu a možnost návratu. Ponechte si aktivní relaci správce. Zkuste přečíst s NVDA a Firefoxem obě verze, legendu, varování a popis nezaškrtnuté volby. Na živém webu migraci neopakujte jen kvůli testu.

@@ -111,7 +111,9 @@ $backUrl = (string)($backUrl ?? (BASE_URL . '/events/index.php'));
             <?php if (!empty($event['has_registration_url'])): ?>
               <a class="btn" href="<?= h((string)$event['registration_url']) ?>" target="_blank" rel="noopener noreferrer">Registrovat se<?= newWindowLinkSrOnlySuffix() ?></a>
             <?php endif; ?>
-            <a class="btn btn-secondary" href="<?= h(eventIcsPath($event)) ?>">Přidat do kalendáře</a>
+            <?php if (eventIcsAvailable($event)): ?>
+              <a class="btn btn-secondary" href="<?= h(eventIcsPath($event)) ?>" type="text/calendar">Přidat do kalendáře (stáhnout ICS)<span class="sr-only">: <?= h((string)$event['title']) ?>, <?= h(formatCzechDate($event['event_date'])) ?></span></a>
+            <?php endif; ?>
           </div>
         </section>
 

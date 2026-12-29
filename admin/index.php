@@ -5,7 +5,6 @@ requireHttpMethods(['GET', 'HEAD']);
 sendAdminNoStoreHeaders();
 
 $pdo = db_connect();
-autoCompleteBookings();
 
 $accountLabel = isSuperAdmin() ? 'Superadmin' : userRoleLabel(currentUserRole());
 $accountName = trim(currentUserDisplayName()) !== '' ? currentUserDisplayName() : $accountLabel;
@@ -173,6 +172,8 @@ if ($canManageComments && isModuleEnabled('blog')) {
     }
 }
 
+$newContactCount = 0;
+$newChatCount = 0;
 if ($canManageMessages) {
     $newContactCount = isModuleEnabled('contact') ? unreadContactCount() : 0;
     $newChatCount = isModuleEnabled('chat') ? unreadChatCount() : 0;
@@ -313,16 +314,17 @@ if ($canManageSharedContent && isModuleEnabled('events')) {
 
 $reservationSummary = null;
 if ($canManageBookings && isModuleEnabled('reservations')) {
+    require_once __DIR__ . '/../lib/reservation_booking_validation.php';
+    $notEnded = reservationNotEndedSql('cms_res_bookings');
+    $weekEnd = (new DateTimeImmutable('+7 days'))->format('Y-m-d');
     $upcoming = $safeCount(
         $pdo,
         "SELECT COUNT(*) FROM cms_res_bookings
-         WHERE status IN ('pending','confirmed')
-           AND booking_date >= CURDATE()
-           AND booking_date <= DATE_ADD(CURDATE(), INTERVAL 7 DAY)"
+         WHERE status IN ('pending','confirmed') AND {$notEnded} AND booking_date <= '{$weekEnd}'"
     );
     $pending = $safeCount(
         $pdo,
-        "SELECT COUNT(*) FROM cms_res_bookings WHERE status = 'pending'"
+        "SELECT COUNT(*) FROM cms_res_bookings WHERE status = 'pending' AND {$notEnded}"
     );
     if ($upcoming !== null && $pending !== null) {
         $reservationSummary = [
@@ -516,10 +518,11 @@ if ($showOperationalOverview && $canManageSettings) {
     require_once dirname(__DIR__) . '/lib/admin_operations.php';
 
     try {
-        $operations = adminOperationalSummary(
-            koraOperationalHealthChecks(false),
-            integrityMonitoringState(dirname(__DIR__), koraStoragePath('integrity/snapshot.json'), time()),
-            getSetting('cron_last_result', '')
+        $operationsCheckedAt = time();
+        $operations = adminLoadOperationalSummary(
+            koraOperationalHealthChecks(false, $operationsCheckedAt),
+            $operationsCheckedAt,
+            'adminDashboardLogSectionError'
         );
     } catch (Throwable $exception) {
         adminDashboardLogSectionError('operations', $exception);
@@ -559,7 +562,8 @@ if (!empty($_SESSION['blog_team_access_ended'])) {
 <section class="admin-panel <?= $needsAttention ? 'admin-panel--warning' : 'admin-panel--info' ?>" aria-labelledby="operational-heading">
   <h2 id="operational-heading" class="admin-panel__heading">Provoz webu</h2>
   <details<?= $needsAttention ? ' open' : '' ?>>
-    <summary><?= $needsAttention ? 'Provoz vyžaduje kontrolu' : 'Zobrazit stav aktualizace, cronu, zálohy a souborů' ?></summary>
+    <summary><?= $needsAttention ? 'Provoz vyžaduje kontrolu' : ($migrationAssessment !== null
+        ? 'Zobrazit stav aktualizace, cronu, zálohy a souborů' : 'Zobrazit stav cronu, zálohy a souborů') ?></summary>
     <?php if ($migrationAssessment !== null): ?>
     <section aria-labelledby="deployment-heading">
       <h3 id="deployment-heading">Stav aktualizace</h3>
@@ -597,7 +601,8 @@ if (!empty($_SESSION['blog_team_access_ended'])) {
           <dd>
             <?= h($operation['text']) ?>
             <?php if ($operation['at'] !== null): ?>
-              <time datetime="<?= h($operation['at']) ?>"><?= h(formatCzechDateTime($operation['at'])) ?></time>
+              <?= h($operation['timeLabel']) ?>:
+              <time datetime="<?= h($operation['at']) ?>"><?= h(formatCzechDateTime($operation['at'])) ?></time>.
             <?php endif; ?>
           </dd>
         <?php endforeach; ?>

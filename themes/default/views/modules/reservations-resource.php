@@ -9,7 +9,10 @@
 
     <?php if ($successMessage): ?>
       <div class="status-message status-message--success" role="status" aria-atomic="true" aria-labelledby="reservation-resource-success-message">
-        <p id="reservation-resource-success-message">Rezervace byla úspěšně odeslána. Potvrzení jsme zaslali na váš e-mail.</p>
+        <p id="reservation-resource-success-message">
+          <?= $creationStatus === 'confirmed' ? 'Rezervace byla potvrzena.' : 'Rezervace byla uložena a čeká na schválení.' ?>
+          <?= $noticeSent ? 'Podrobnosti jsme odeslali e-mailem.' : 'Odeslání e-mailu se nepodařilo ověřit. Rezervaci neopakujte, kontaktujte provozovatele.' ?>
+        </p>
       </div>
     <?php endif; ?>
 

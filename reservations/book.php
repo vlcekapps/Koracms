@@ -235,44 +235,51 @@ if ($isPostRequest) {
                 ]);
                 $bookingId = (int)$pdo->lastInsertId();
 
-                $pdo->commit();
-
                 reservationRecordBookingEvent(
                     $pdo,
                     $bookingId,
                     'created',
                     $status === 'confirmed' ? 'Rezervace byla vytvořena a potvrzena.' : 'Rezervace byla vytvořena a čeká na schválení.',
-                    null,
-                    ['status' => $status]
+                    $userId,
+                    ['status' => $status],
+                    true
                 );
+                $pdo->commit();
 
-                $notificationBooking = reservationBookingForNotification($pdo, $bookingId);
+                $sent = false;
+                try {
+                    $notificationBooking = reservationBookingForNotification($pdo, $bookingId);
 
-                if ($guestEmail !== '' && $notificationBooking !== null) {
-                    $statusLabel = $status === 'confirmed' ? 'potvrzena' : 'čeká na schválení';
-                    $cancelUrl = siteUrl('/reservations/cancel_booking.php?token=' . $token);
-                    $mailBody = "Dobrý den,\n\n"
-                        . "vaše rezervace byla vytvořena:\n\n"
-                        . "Zdroj: " . $resource['name'] . "\n"
-                        . "Datum: " . $dateStr . "\n"
-                        . "Čas: " . substr($startTime, 0, 5) . " – " . substr($endTime, 0, 5) . "\n"
-                        . "Počet osob: " . $partySize . "\n"
-                        . "Stav: " . $statusLabel . "\n\n"
-                        . "Pokud chcete rezervaci zrušit, klikněte na tento odkaz:\n"
-                        . $cancelUrl . "\n\n"
-                        . "Děkujeme za rezervaci.";
-                    reservationSendMail(
-                        $notificationBooking,
-                        'Rezervace – ' . $resource['name'],
-                        $mailBody,
-                        'reservation_created',
-                        $status === 'confirmed'
-                    );
+                    if ($guestEmail !== '' && $notificationBooking !== null) {
+                        $statusLabel = $status === 'confirmed' ? 'potvrzena' : 'čeká na schválení';
+                        $cancelUrl = siteUrl('/reservations/cancel_booking.php?token=' . $token);
+                        $mailBody = "Dobrý den,\n\n"
+                            . "vaše rezervace byla vytvořena:\n\n"
+                            . "Zdroj: " . $resource['name'] . "\n"
+                            . "Datum: " . $dateStr . "\n"
+                            . "Čas: " . substr($startTime, 0, 5) . " – " . substr($endTime, 0, 5) . "\n"
+                            . "Počet osob: " . $partySize . "\n"
+                            . "Stav: " . $statusLabel . "\n\n"
+                            . "Pokud chcete rezervaci zrušit, klikněte na tento odkaz:\n"
+                            . $cancelUrl . "\n\n"
+                            . "Děkujeme za rezervaci.";
+                        $sent = reservationSendMail(
+                            $notificationBooking,
+                            'Rezervace – ' . $resource['name'],
+                            $mailBody,
+                            'reservation_created',
+                            $status === 'confirmed'
+                        );
+                    }
+                } catch (Throwable $exception) {
+                    koraLog('warning', 'Reservation notice failed after creation', ['booking_id' => $bookingId]);
                 }
 
                 if ($isGuest) {
+                    $_SESSION['reservation_created_guest'] = ['resource_id' => $resId, 'sent' => $sent, 'status' => $status];
                     header('Location: ' . BASE_URL . '/reservations/resource.php?slug=' . rawurlencode($slug) . '&msg=ok');
                 } else {
+                    $_SESSION['reservation_account_notice'] = ['user_id' => $userId, 'message' => 'ok', 'sent' => $sent, 'status' => $status];
                     header('Location: ' . BASE_URL . '/reservations/my.php?msg=ok');
                 }
                 exit;

@@ -1,5 +1,81 @@
 <?php
 
+/** The site clock is authoritative even when MySQL uses a different time zone. */
+function reservationNotEndedSql(string $alias = 'b', ?DateTimeImmutable $now = null): string
+{
+    if (!in_array($alias, ['b', 'item', 'cms_res_bookings'], true)) {
+        throw new LogicException('Invalid booking alias.');
+    }
+    $now ??= new DateTimeImmutable();
+    $day = $now->format('Y-m-d');
+    $time = $now->format('H:i:s');
+    return "({$alias}.booking_date > '{$day}' OR ({$alias}.booking_date = '{$day}' AND {$alias}.end_time > '{$time}'))";
+}
+
+/**
+ * The review and the write use the same set, including in-progress bookings.
+ * Lock the resource before requesting a locked review for deletion.
+ * @return array<int, array<int,string>>
+ */
+function reservationResourceOpenBookings(PDO $pdo, ?int $lockedResource = null): array
+{
+    if ($lockedResource !== null && !$pdo->inTransaction()) {
+        throw new LogicException('A locked review requires a transaction.');
+    }
+    $notEnded = reservationNotEndedSql();
+    $scope = $lockedResource !== null ? ' AND b.resource_id = ?' : '';
+    $lock = $lockedResource !== null ? ' FOR UPDATE' : '';
+    $stmt = $pdo->prepare(
+        "SELECT b.resource_id, b.id, b.status, b.booking_date, b.start_time, b.end_time
+         FROM cms_res_bookings b
+         WHERE b.status IN ('pending', 'confirmed') AND {$notEnded}{$scope}
+         ORDER BY b.resource_id, b.id{$lock}"
+    );
+    $stmt->execute($lockedResource === null ? [] : [$lockedResource]);
+    $open = [];
+    while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+        $open[(int)$row['resource_id']][(int)$row['id']] = $row['status'] . ':' . $row['booking_date']
+            . ':' . $row['start_time'] . ':' . $row['end_time'];
+    }
+    return $open;
+}
+
+/** @param array<int,string> $open */
+function reservationResourceDeleteReview(int $id, string $name, array $open): string
+{
+    return hash('sha256', json_encode([$id, $name, $open], JSON_THROW_ON_ERROR));
+}
+
+function reservationEffectiveStatusSql(): string
+{
+    $notEnded = reservationNotEndedSql();
+    return "CASE WHEN b.status = 'pending' AND NOT {$notEnded} THEN 'cancelled'
+        WHEN b.status = 'confirmed' AND NOT {$notEnded} THEN 'completed' ELSE b.status END";
+}
+
+function reservationReminderStateSql(): string
+{
+    $now = date('Y-m-d H:i:s');
+    return "CASE
+        WHEN b.reminder_sent_at IS NOT NULL THEN 'sent'
+        WHEN COALESCE(b.reminder_last_error, '') <> '' THEN 'failed'
+        WHEN COALESCE(r.reminders_enabled, 0) <> 1 THEN 'off'
+        WHEN b.status = 'confirmed' AND CONCAT(b.booking_date, ' ', b.start_time) > '{$now}' THEN 'waiting'
+        ELSE 'inactive' END";
+}
+
+/** @param array<string,mixed> $booking */
+function reservationReminderLabel(array $booking): string
+{
+    return match ($booking['reminder_state'] ?? '') {
+        'sent' => 'Odeslána ' . (string)$booking['reminder_sent_at'],
+        'failed' => 'Odeslání selhalo',
+        'off' => 'Vypnuto',
+        'waiting' => 'Čeká',
+        default => 'Neplánuje se',
+    };
+}
+
 function reservationBookingDate(string $value): ?DateTimeImmutable
 {
     if (!preg_match('/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/D', $value)) {
@@ -195,8 +271,16 @@ function reservationDayOptions(
     $rangeStart = $rangeEnd = '';
     foreach ($candidates as $candidate) {
         $term = reservationValidateBookingTime(
-            $resource, $hours, [$candidate], false, $date,
-            (string)$candidate['start_time'], (string)$candidate['end_time'], 1, true, $now
+            $resource,
+            $hours,
+            [$candidate],
+            false,
+            $date,
+            (string)$candidate['start_time'],
+            (string)$candidate['end_time'],
+            1,
+            true,
+            $now
         );
         if ($term['error'] !== '') {
             if ($term['error'] === 'advance' && $result['status'] === 'closed') {
@@ -343,7 +427,7 @@ function reservationCompareAndSetBookingStatus(
     ?string $calendarToken = null
 ): bool {
     $allowed = [
-        'pending' => ['confirmed', 'rejected', 'cancelled', 'completed'],
+        'pending' => ['confirmed', 'rejected', 'cancelled'],
         'confirmed' => ['cancelled', 'completed', 'no_show'],
         'completed' => ['no_show'],
     ];
@@ -365,7 +449,13 @@ function reservationCompareAndSetBookingStatus(
     }
     $params[] = $bookingId;
     $params[] = $fromStatus;
-    $stmt = $pdo->prepare('UPDATE cms_res_bookings SET ' . implode(', ', $set) . ' WHERE id = ? AND status = ?');
+    $notEnded = reservationNotEndedSql('cms_res_bookings');
+    $timeGuard = match ($toStatus) {
+        'completed' => ' AND NOT ' . $notEnded,
+        'no_show' => '',
+        default => ' AND ' . $notEnded,
+    };
+    $stmt = $pdo->prepare('UPDATE cms_res_bookings SET ' . implode(', ', $set) . ' WHERE id = ? AND status = ?' . $timeGuard);
     $stmt->execute($params);
     return $stmt->rowCount() === 1;
 }
@@ -427,6 +517,15 @@ function reservationCancelBooking(PDO $pdo, array $booking, ?int $userId = null,
             $pdo->rollBack();
             return false;
         }
+        reservationRecordBookingEvent(
+            $pdo,
+            (int)$current['id'],
+            'cancelled',
+            $token === null ? 'Rezervace byla zrušena přihlášeným uživatelem.' : 'Rezervace byla zrušena přes veřejný storno odkaz.',
+            $userId,
+            ['source' => $token === null ? 'account' : 'public_token'],
+            true
+        );
         $pdo->commit();
         return true;
     } catch (Throwable $exception) {
@@ -434,5 +533,21 @@ function reservationCancelBooking(PDO $pdo, array $booking, ?int $userId = null,
             $pdo->rollBack();
         }
         throw $exception;
+    }
+}
+
+/** @param array<string,mixed> $booking */
+function reservationSendCancellationNotice(array $booking): bool
+{
+    $name = (string)$booking['resource_name'];
+    $body = "Dobrý den,\n\nvaše rezervace byla zrušena:\n\n"
+        . "Zdroj: " . $name . "\nDatum: " . $booking['booking_date'] . "\n"
+        . "Čas: " . substr($booking['start_time'], 0, 5) . ' – ' . substr($booking['end_time'], 0, 5) . "\n\n"
+        . "Pokud máte dotazy, kontaktujte nás.";
+    try {
+        return reservationSendMail($booking, 'Rezervace zrušena – ' . $name, $body, 'reservation_cancelled', false);
+    } catch (Throwable $exception) {
+        koraLog('warning', 'Reservation cancellation notice failed', ['booking_id' => (int)$booking['id']]);
+        return false;
     }
 }

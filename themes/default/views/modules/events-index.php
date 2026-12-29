@@ -174,7 +174,9 @@ $listingQuery = is_array($listingQuery ?? null) ? $listingQuery : [];
 
               <div class="card__actions">
                 <a class="section-link" href="<?= h(eventPublicPath($event, $listingQuery)) ?>">Zobrazit detail <span aria-hidden="true">→</span></a>
-                <a class="section-link" href="<?= h(eventIcsPath($event)) ?>">Přidat do kalendáře <span aria-hidden="true">→</span></a>
+                <?php if (eventIcsAvailable($event)): ?>
+                  <a class="section-link" href="<?= h(eventIcsPath($event)) ?>" type="text/calendar">Přidat do kalendáře (stáhnout ICS)<span class="sr-only">: <?= h((string)$event['title']) ?>, <?= h(formatCzechDate($event['event_date'])) ?></span> <span aria-hidden="true">→</span></a>
+                <?php endif; ?>
               </div>
             </div>
           </article>
