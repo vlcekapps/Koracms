@@ -6,22 +6,26 @@ require_once __DIR__ . '/layout.php';
 requireCapability('content_manage_shared', 'Přístup odepřen.');
 
 $pdo = db_connect();
-$success = match ((string)($_GET['ok'] ?? '')) {
+$success = match ($_GET['ok'] ?? '') {
     'restored' => 'Položka byla obnovena.',
     'purged' => 'Položka byla trvale smazána.',
     default => '',
 };
-$purgeConfirmError = trim((string)($_GET['err'] ?? '')) === 'confirm_purge';
-$purgeErrorModule = trim((string)($_GET['purge_module'] ?? ''));
-$purgeErrorItemId = inputInt('get', 'purge_id');
-$error = match ((string)($_GET['err'] ?? '')) {
+$error = match ($_GET['err'] ?? '') {
     'confirm_purge' => 'Před trvalým smazáním potvrďte, že položku už nebude možné obnovit.',
     'podcast_parent' => 'Nejdřív obnovte podcastový pořad. Epizoda zůstala v Koši.',
     'gallery_parent' => 'Nejdřív obnovte nadřazené album. Položka zůstala v Koši.',
     'gallery_contents' => 'Album stále obsahuje fotografie nebo podalba. Nejdřív je vyřešte v Koši. Album nebylo smazáno.',
+    'restore_failed' => 'Položku se nepodařilo obnovit. Zkuste to znovu.',
     'invalid_action' => 'Akci se nepodařilo provést. Vyberte položku z koše znovu.',
     default => '',
 };
+$purgeConfirmError = ($_GET['err'] ?? '') === 'confirm_purge';
+$purgeErrorModule = $purgeConfirmError && is_string($_GET['purge_module'] ?? null) ? trim($_GET['purge_module']) : '';
+$purgeErrorItemId = inputInt('get', 'purge_id');
+if ($error !== '') {
+    $success = '';
+}
 
 // Akce: obnovit nebo trvale smazat
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -112,7 +116,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $pdo->rollBack();
                         $redirectQuery = $module === 'podcasts' ? 'err=podcast_parent' : 'err=gallery_parent';
                     } else {
-                        $pdo->prepare("UPDATE {$cfg['table']} SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL")->execute([$itemId]);
+                        $restoreChild = $pdo->prepare("UPDATE {$cfg['table']} SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL");
+                        $restoreChild->execute([$itemId]);
+                        if ($restoreChild->rowCount() !== 1) {
+                            throw new RuntimeException('Podřízenou položku se nepodařilo obnovit.');
+                        }
                         $pdo->commit();
                         logAction('trash_restore', "module={$module} id={$itemId}");
                         $redirectQuery = 'ok=restored';
@@ -122,17 +130,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
                 }
+                $redirectQuery = 'err=restore_failed';
                 koraLog('warning', 'Child item restore failed', ['exception' => $exception, 'id' => $itemId]);
             }
         } elseif ($action === 'restore') {
-            $restoreStmt = $pdo->prepare("UPDATE {$cfg['table']} SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL");
-            $restoreStmt->execute([$itemId]);
-            if ($restoreStmt->rowCount() !== 1) {
-                $redirectQuery = 'err=invalid_action';
-            }
-            if ($restoreStmt->rowCount() === 1) {
-                logAction('trash_restore', "module={$module} id={$itemId}");
-                $redirectQuery = 'ok=restored';
+            try {
+                if ($module === 'pages') {
+                    $pdo->beginTransaction();
+                }
+                $restoreStmt = $pdo->prepare("UPDATE {$cfg['table']} SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL");
+                $restoreStmt->execute([$itemId]);
+                if ($restoreStmt->rowCount() === 1) {
+                    if ($module === 'pages') {
+                        // Při přesunu do Koše se původní pozice mohla přidělit jiné stránce nebo odkazu.
+                        $scope = $pdo->prepare('SELECT blog_id FROM cms_pages WHERE id = ?');
+                        $scope->execute([$itemId]);
+                        $blogId = $scope->fetchColumn();
+                        if ($blogId === null) {
+                            normalizePageNavigationOrder($pdo);
+                        } else {
+                            normalizeBlogPageNavigationOrder($pdo, (int)$blogId);
+                        }
+                        $pdo->commit();
+                    }
+                    logAction('trash_restore', "module={$module} id={$itemId}");
+                    $redirectQuery = 'ok=restored';
+                } elseif ($module === 'pages') {
+                    $pdo->rollBack();
+                }
+            } catch (Throwable $exception) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                $redirectQuery = 'err=restore_failed';
+                koraLog('warning', 'trash restore failed', ['module' => $module, 'id' => $itemId, 'exception' => $exception]);
             }
         } elseif ($action === 'purge') {
             $confirmedPermanentDelete = isset($_POST['confirm_permanent_delete'])
@@ -227,6 +258,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 $pdo->prepare("DELETE FROM cms_article_related WHERE article_id = ? OR related_article_id = ?")->execute([$itemId, $itemId]);
                                 $pdo->prepare("DELETE FROM cms_blog_series_items WHERE article_id = ?")->execute([$itemId]);
                                 $pdo->prepare("DELETE FROM cms_comments WHERE article_id = ?")->execute([$itemId]);
+                                $pdo->prepare("DELETE FROM cms_content_locks WHERE entity_type = 'article' AND entity_id = ?")->execute([$itemId]);
                                 $pdo->prepare("DELETE FROM cms_revisions WHERE entity_type = 'article' AND entity_id = ?")->execute([$itemId]);
                                 $deleteArticleStmt = $pdo->prepare("DELETE FROM cms_articles WHERE id = ? AND deleted_at IS NOT NULL");
                                 $deleteArticleStmt->execute([$itemId]);
@@ -438,6 +470,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 // Načtení smazaných položek
 $trashItems = [];
+$trashTitleCounts = [];
+$unavailableModules = [];
 
 $modules = [
     'articles'       => ['table' => 'cms_articles',       'label' => 'Článek',              'title_col' => 'title',    'edit_url' => 'blog_form.php?id='],
@@ -458,38 +492,57 @@ $modules = [
 
 foreach ($modules as $moduleKey => $cfg) {
     try {
+        $parentColumn = match ($moduleKey) {
+            'gallery_albums' => 'parent_id',
+            'gallery_photos' => 'album_id',
+            'podcasts' => 'show_id',
+            default => 'NULL',
+        };
         $stmt = $pdo->query(
-            "SELECT id, {$cfg['title_col']} AS title, deleted_at FROM {$cfg['table']} WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC"
+            "SELECT id, {$cfg['title_col']} AS title, deleted_at, {$parentColumn} AS parent_id
+             FROM {$cfg['table']} WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC, id"
         );
         foreach ($stmt->fetchAll() as $row) {
-            $trashItems[] = [
+            $title = trim((string)$row['title']);
+            $trashTitleCounts[$moduleKey][$title] = ($trashTitleCounts[$moduleKey][$title] ?? 0) + 1;
+            $trashItems[$moduleKey . '-' . (int)$row['id']] = [
                 'module'     => $moduleKey,
                 'label'      => $cfg['label'],
                 'id'         => (int)$row['id'],
-                'title'      => (string)$row['title'],
+                'title'      => $title,
+                'parent_id'  => (int)$row['parent_id'],
                 'deleted_at' => (string)$row['deleted_at'],
                 'edit_url'   => $cfg['edit_url'] . (int)$row['id'],
             ];
         }
     } catch (\PDOException $e) {
-        // Sloupec deleted_at ještě neexistuje
+        $unavailableModules[] = $cfg['label'];
+        koraLog('warning', 'trash listing failed', ['module' => $moduleKey, 'exception' => $e]);
     }
 }
 
-usort($trashItems, fn ($a, $b) => $b['deleted_at'] <=> $a['deleted_at']);
+uasort($trashItems, fn ($a, $b) => $b['deleted_at'] <=> $a['deleted_at']);
+$purgeErrorKey = $purgeErrorModule . '-' . $purgeErrorItemId;
 
 adminHeader('Koš');
 ?>
 <?php if ($success !== ''): ?><p class="success" role="status"><?= h($success) ?></p><?php endif; ?>
 <?php if ($error !== ''): ?><p id="trash-purge-error" class="error" role="alert" aria-atomic="true"><?= h($error) ?></p><?php endif; ?>
+<?php if ($purgeConfirmError && isset($trashItems[$purgeErrorKey])): ?>
+  <p><a href="#trash-<?= h($purgeErrorKey) ?>-purge-confirm">Přejít k chybějícímu potvrzení: <?= h($trashItems[$purgeErrorKey]['label']) ?> (ID <?= $purgeErrorItemId ?>)</a></p>
+<?php endif; ?>
+<?php if ($unavailableModules !== []): ?>
+  <p class="error" role="alert">Výpis Koše není úplný. Nepodařilo se načíst tyto typy položek: <?= h(implode(', ', $unavailableModules)) ?>. Zkuste stránku načíst znovu.</p>
+<?php endif; ?>
 
-<p class="admin-description">Smazané položky lze obnovit nebo trvale odstranit. Položky v koši se nezobrazují na veřejném webu ani v admin přehledech. Trvalé smazání je nevratné a před odesláním vyžaduje samostatné potvrzení u konkrétní položky.</p>
+<p class="admin-description">Obnova zachová nastavení zveřejnění. Položka se proto může ihned znovu zobrazit na webu. Trvalé smazání je nevratné a před odesláním vyžaduje samostatné potvrzení u konkrétní položky.</p>
 
-<?php if (empty($trashItems)): ?>
+<?php if ($trashItems === [] && $unavailableModules === []): ?>
   <p>Koš je prázdný.</p>
-<?php else: ?>
+<?php elseif ($trashItems !== []): ?>
+  <div class="table-responsive" tabindex="0" role="region" aria-labelledby="trash-caption">
   <table>
-    <caption>Smazané položky</caption>
+    <caption id="trash-caption">Smazané položky</caption>
     <thead>
       <tr>
         <th scope="col">Typ</th>
@@ -499,21 +552,36 @@ adminHeader('Koš');
       </tr>
     </thead>
     <tbody>
-    <?php foreach ($trashItems as $item): ?>
+    <?php foreach ($trashItems as $itemKey => $item): ?>
       <?php
-        $trashItemDomId = 'trash-' . preg_replace('/[^a-z0-9_-]+/i', '-', (string)$item['module'] . '-' . (string)$item['id']);
-        $trashItemTitle = trim((string)$item['title']) !== '' ? (string)$item['title'] : ('ID ' . (string)$item['id']);
+        $trashItemDomId = 'trash-' . $itemKey;
+        $trashItemTitle = $item['title'] !== '' ? $item['title'] : 'Bez názvu';
+        if ($item['title'] === '' || $trashTitleCounts[$item['module']][$item['title']] > 1) {
+            $trashItemTitle .= ' (ID ' . $item['id'] . ')';
+        }
         $trashItemContext = (string)$item['label'] . ' „' . $trashItemTitle . '“';
+        $parentKey = ($item['module'] === 'podcasts' ? 'podcast_shows-' : 'gallery_albums-') . $item['parent_id'];
+        $parentItem = $item['parent_id'] > 0 ? ($trashItems[$parentKey] ?? null) : null;
+        $restoreHint = match ($item['module']) {
+            'gallery_albums' => 'Obnoví se jen album. Podalba a fotografie je potřeba obnovit zvlášť.',
+            'podcast_shows' => 'S pořadem se vrátí i jeho epizody kromě těch, které jsou samostatně v Koši.',
+            'board' => 'Při opětovném zveřejnění mohou odběratelé dostat oznámení.',
+            default => '',
+        };
+        $hasRestoreHint = $parentItem !== null || $restoreHint !== '';
         $purgeReviewId = $trashItemDomId . '-purge-review';
         $purgeImpact = match ($item['module']) {
+            'articles' => 'Odstraní se také komentáře, revize, vazby na štítky, série a související články i nesdílený obrázek.',
+            'places' => 'Události zůstanou zachované, ale ztratí vazbu na místo. Odstraní se i revize místa a nesdílený obrázek.',
+            'faq' => 'Odstraní se také zpětná vazba k této otázce.',
             'food_cards' => 'Odstraní se také sekce, položky, varianty a všechny objednávky tohoto lístku.',
             'polls' => 'Odstraní se také možnosti a všechny hlasy této ankety.',
             'downloads' => 'Odstraní se také nesdílený místní soubor a obrázek položky.',
             'board' => 'Odstraní se také evidence zveřejnění a nesdílené soubory dokumentu.',
-            'gallery_albums' => 'Obnova vrátí jen album, ne jeho obsah. Trvale smazat lze pouze prázdné album.',
+            'gallery_albums' => 'Trvale smazat lze pouze prázdné album.',
             'podcast_shows' => 'Trvalým smazáním pořadu odstraníte i všechny epizody včetně těch v koši, kapitoly, osoby, odkazy, revize a nesdílené soubory.',
-            'podcasts' => 'Nejdřív obnovte pořad. Trvalé smazání epizody odstraní kapitoly, osoby, revize a nesdílené soubory.',
-            'gallery_photos' => 'Před obnovou fotografie obnovte její album. Trvalé smazání odstraní i nesdílený originál a náhled.',
+            'podcasts' => 'Trvalé smazání epizody odstraní kapitoly, osoby, revize a nesdílené soubory.',
+            'gallery_photos' => 'Trvalé smazání odstraní i nesdílený originál a náhled.',
             default => '',
         };
         $purgeConfirmField = 'confirm_permanent_delete';
@@ -526,7 +594,7 @@ adminHeader('Koš');
         ?>
       <tr>
         <td><?= h($item['label']) ?></td>
-        <td><?= h($item['title']) ?></td>
+        <th scope="row"><?= h($trashItemTitle) ?></th>
         <td><time datetime="<?= h(str_replace(' ', 'T', $item['deleted_at'])) ?>"><?= h($item['deleted_at']) ?></time></td>
         <td class="actions admin-trash-actions">
           <form method="post" class="admin-trash-action-form admin-trash-action-form--restore">
@@ -536,11 +604,20 @@ adminHeader('Koš');
               <input type="hidden" name="module" value="<?= h($item['module']) ?>">
               <input type="hidden" name="id" value="<?= $item['id'] ?>">
               <input type="hidden" name="action" value="restore">
-              <button type="submit" class="btn">Obnovit<span class="sr-only"> položku <?= h($trashItemContext) ?></span></button>
+              <?php if ($hasRestoreHint): ?>
+                <p id="<?= h($trashItemDomId) ?>-restore-hint" class="admin-description admin-copy--compact">
+                  <?php if ($parentItem !== null): ?>
+                    Nejdřív obnovte <?= $item['module'] === 'podcasts' ? 'pořad' : 'album' ?>
+                    <a href="#trash-<?= h($parentKey) ?>-restore"><?= h($parentItem['title'] !== '' ? $parentItem['title'] : 'Bez názvu') ?> (ID <?= $parentItem['id'] ?>)</a>.
+                  <?php endif; ?>
+                  <?= h($restoreHint) ?>
+                </p>
+              <?php endif; ?>
+              <button type="submit" id="<?= h($trashItemDomId) ?>-restore" class="btn"<?= $hasRestoreHint ? ' aria-describedby="' . h($trashItemDomId) . '-restore-hint"' : '' ?>>Obnovit<span class="sr-only"> položku <?= h($trashItemContext) ?></span></button>
             </fieldset>
           </form>
           <form method="post" class="admin-trash-action-form admin-trash-action-form--purge"
-                novalidate<?= $purgeHasError ? ' aria-describedby="trash-purge-error"' : '' ?>
+                autocomplete="off"<?= $purgeHasError ? ' aria-describedby="trash-purge-error"' : '' ?>
                 data-confirm="<?= h('Trvale smazat položku ' . $trashItemContext . '? Tuto akci nelze vrátit zpět.') ?>">
             <fieldset class="admin-filter-fieldset">
               <legend class="sr-only">Trvale smazat položku <?= h($trashItemContext) ?></legend>
@@ -551,7 +628,7 @@ adminHeader('Koš');
               <p id="<?= h($purgeReviewId) ?>" class="admin-description admin-description--muted admin-copy--compact">Zkontrolujte typ, název a datum smazání v tomto řádku. Trvalé smazání nejde vrátit zpět.<?= $purgeImpact !== '' ? ' ' . h($purgeImpact) : '' ?></p>
               <label for="<?= h($purgeConfirmId) ?>" class="admin-checkbox-label">
                 <input type="checkbox" id="<?= h($purgeConfirmId) ?>" name="<?= h($purgeConfirmField) ?>" value="1" required aria-required="true"<?= adminFieldAttributes($purgeConfirmField, $purgeErrorFields, [], [$purgeReviewId], $purgeConfirmErrorId) ?>>
-                Rozumím, že položku nepůjde obnovit.
+                Rozumím, že položku nepůjde obnovit.<span class="sr-only"> <?= h($trashItemContext) ?></span>
               </label>
               <?php adminRenderFieldError($purgeConfirmField, $purgeErrorFields, [], 'Před trvalým smazáním potvrďte, že jste zkontrolovali typ, název a datum smazání této položky.', $purgeConfirmErrorId); ?>
               <button type="submit" class="btn btn-danger">Trvale smazat<span class="sr-only"> položku <?= h($trashItemContext) ?></span></button>
@@ -562,6 +639,7 @@ adminHeader('Koš');
     <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
 <?php endif; ?>
 
 <?php adminFooter(); ?>

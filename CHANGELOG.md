@@ -18,6 +18,13 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- **Widgety po aktualizaci:** opakovaná migrace už nevrací odebrané vyhledávání, newsletter ani ostatní výchozí widgety a nepřepisuje záměrně prázdný úvodní text.
+
+- Instalace hlídá obsazenou databázi a používá stejná pravidla hesla jako účty. Souhrn chyb odkazuje na příslušná pole. Nový účet správce už nemá druhou kopii hesla v nastavení webu.
+- Migrace při chybě nehlásí úspěch a nezapisuje cílovou verzi. Chrání rozdílné kopie příloh a záloh a zachovává shodné adresy článků v různých blozích. Cron odmítne uložit zálohu do veřejné složky CMS.
+- Koš opravuje pořadí menu obnovené stránky, rozlišuje stejnojmenné položky a hlásí neúplný výpis. Po trvalém odstranění článku nezůstane redakční zámek.
+- Společný RSS kanál řadí novinky a články podle času vydání, odděluje odstavce výpisu a nepřimíchává obsah cizí kategorie nebo odstraněného blogu.
+
 - Ruční a automatické SQL zálohy zachovají definici počítaných sloupců, ale nevkládají do nich hodnoty. Cron dokončuje zápis před přejmenováním a po selhání nemaže starší zálohy. Kontrola stavu nepočítá přerušený soubor jako hotovou zálohu.
 - Statistiky slučují návštěvy stejného obsahu po změně adresy. Přepočet před úklidem chrání nedokončené dny. Chybný filtr ani nedokončený přepočet nevedou k exportu CSV. Správa modulů odmítne neplatný počet dní bez změny ostatních voleb. Měsíční grafy pokrývají šest kalendářních měsíců do dneška a čtečkám poskytují tabulky bez zdvojených údajů.
 - Odkaz na články autora už není omezen na výchozí blog. Autorské profily, odkazy a mapa webu respektují potvrzení účtu a veřejnost profilu. Odkazy rozlišují jména a titulky i při čtení mimo kontext.

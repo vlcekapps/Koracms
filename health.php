@@ -22,12 +22,15 @@ try {
 }
 
 $storageDirectory = koraStorageDirectory();
-if (koraEnsureDirectory($storageDirectory) && is_writable($storageDirectory)) {
+$backupPath = koraStoragePath('backups');
+if (koraEnsureDirectory($storageDirectory, 0700) && is_writable($storageDirectory)
+    && koraDirectoryOutsideWebRoot($storageDirectory) && !is_link($backupPath)
+    && (!file_exists($backupPath) || (koraDirectoryOutsideWebRoot($backupPath) && is_writable($backupPath)))) {
     $checks['storage']['status'] = 'ok';
 }
 
-$backupDirectory = rtrim(koraStoragePath('backups'), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
-$backupFiles = glob($backupDirectory . 'kora_backup_*.sql') ?: [];
+$backupDirectory = rtrim($backupPath, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+$backupFiles = $checks['storage']['status'] === 'ok' ? (glob($backupDirectory . 'kora_backup_*.sql') ?: []) : [];
 $latestBackupTimestamp = 0;
 foreach ($backupFiles as $backupFile) {
     if (!koraDailyBackupComplete($backupFile)) {

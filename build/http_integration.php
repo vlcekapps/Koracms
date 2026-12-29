@@ -2877,6 +2877,7 @@ try {
         || !responseHasLocationHeader($trashMissingConfirmResponse['headers'], $trashMissingConfirmLocation, $baseUrl)
         || !str_contains($trashMissingConfirmPage['body'], 'id="trash-purge-error" class="error" role="alert" aria-atomic="true">Před trvalým smazáním potvrďte, že položku už nebude možné obnovit.')
         || !str_contains($trashMissingConfirmPage['body'], 'id="' . $trashDomPrefix . '-purge-confirm-error"')
+        || !str_contains($trashMissingConfirmPage['body'], 'href="#' . $trashDomPrefix . '-purge-confirm"')
         || !str_contains($trashMissingConfirmPage['body'], 'Před trvalým smazáním potvrďte, že jste zkontrolovali typ, název a datum smazání této položky.')
         || !httpIntegrationInputHasAttributes($trashMissingConfirmPage['body'], $trashDomPrefix . '-purge-confirm', [
             'name' => 'confirm_permanent_delete',

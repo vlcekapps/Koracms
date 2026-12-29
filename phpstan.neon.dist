@@ -117,6 +117,7 @@ parameters:
         - lib/admin_accounts.php
         - lib/appmarket.php
         - lib/backup.php
+        - lib/migration.php
         - lib/comments.php
         - lib/content.php
         - lib/definitions.php

@@ -232,6 +232,8 @@ RC2-209 až RC2-213: [Přesměrování](modules/redirects.md). Správa použív�
 
 RC2-204 až RC2-208: [Galerie](modules/gallery.md). Odkazy mezi fotografiemi respektují hledání a stránku alba. Administrace pojmenovává výběr aktuální stránky, chrání pořadí před neaktuální změnou a při částečném nahrání rozlišuje úspěchy a chyby. Dílčí důkaz, nikoli změna celkového hodnocení či ověření kvality autorských popisů.
 
+RC2-432 až RC2-437: [Instalace a migrace](modules/setup.md), [Koš](modules/trash.md), [RSS](modules/feeds.md) a [widgety po aktualizaci](modules/widgets.md). Dílčí důkazy o identifikaci chyby, opravě konkrétního pole, prevenci ztráty dat a pořadí čtení. Posouzení se nevztahuje na ovládání externích RSS čteček. Změny samy nezvyšují celkové hodnocení.
+
 RC2-428 až RC2-431: [Záloha](modules/backups.md), [statistiky a nastavení](modules/statistics.md), [profily autorů](modules/authors.md). Automatické kontroly sledují prevenci chyb, kontext odkazů, záhlaví tabulek a textovou alternativu grafu. Ruční kontrola se čtečkou a zvětšením zůstává otevřená; nejde o zvýšení celkového hodnocení shody.
 
 RC2-424 až RC2-427: [Účty](modules/accounts.md), [hledání](modules/search.md), [command centrum](modules/command.md). Popisky a stav formulářů, rozlišení odkazů, potvrzení odhlášení a ovládání dialogu mají automatizované scénáře. Zůstává ruční ověření čtečkou a při zvětšení; celkové hodnocení se tím nemění.

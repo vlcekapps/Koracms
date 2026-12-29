@@ -4,12 +4,15 @@ require_once __DIR__ . '/db.php';
 $isHeadRequest = requireReadOnlyHttpMethod();
 checkMaintenanceMode('text');
 
-$siteName = getSetting('site_name', 'Kora CMS');
+$siteName = trim(getSetting('site_name', 'Kora CMS'));
+if ($siteName === '') {
+    $siteName = 'Kora CMS';
+}
 $siteDesc = getSetting('site_description', '');
 $pdo = db_connect();
 
 foreach (['blog', 'category', 'tag'] as $parameter) {
-    if (isset($_GET[$parameter]) && !is_string($_GET[$parameter])) {
+    if (array_key_exists($parameter, $_GET) && (!is_string($_GET[$parameter]) || trim($_GET[$parameter]) === '')) {
         sendReadOnlyNotFoundResponse('Požadovaný RSS kanál nebyl nalezen.', $isHeadRequest);
     }
 }
@@ -39,12 +42,11 @@ if ($feedBlogSlug !== '') {
     if (!$feedBlog) {
         $legacyBlog = getBlogByLegacySlug($feedBlogSlug);
         if ($legacyBlog) {
-            header(
-                'Location: ' . blogFeedPath($legacyBlog, $feedCategorySlug, $feedTagSlug),
-                true,
-                301
-            );
-            exit;
+            $target = internalRedirectTarget(blogFeedPath($legacyBlog, $feedCategorySlug, $feedTagSlug));
+            if ($target !== '') {
+                header('Location: ' . $target, true, 301);
+                exit;
+            }
         }
 
         sendReadOnlyNotFoundResponse('Blog nebyl nalezen.', $isHeadRequest);
@@ -135,20 +137,16 @@ if ($isHeadRequest) {
     exit;
 }
 
-echo '<?xml version="1.0" encoding="UTF-8"?>';
-?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
-<channel>
-  <title><?= feedXml($channelTitle) ?></title>
-  <link><?= feedXml($channelLink) ?></link>
-  <description><?= feedXml($channelDescription) ?></description>
-  <language>cs</language>
-  <atom:link href="<?= feedXml($selfUrl) ?>" rel="self" type="application/rss+xml"/>
-
-<?php if (isModuleEnabled('blog')): ?>
-<?php
+// Před odstraněním značek oddělíme odstavce a řádky, nikoli slova uvnitř zvýraznění.
+$separateBlocks = static function (string $html): string {
+    return preg_replace('~</(?:p|div|li|h[1-6]|blockquote|td|th|tr)>|<br\s*/?>~i', ' ', $html) ?? $html;
+};
+$feedItems = [];
+if (isModuleEnabled('blog')) {
     $articleWhere = [
         "a.status = 'published'",
         'a.deleted_at IS NULL',
+        "TRIM(b.slug) <> ''",
         '(a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())',
     ];
     $articleParams = [];
@@ -164,7 +162,10 @@ echo '<?xml version="1.0" encoding="UTF-8"?>';
             $categoryIds = [(int)$feedCategory['id']];
         }
         $categoryPlaceholders = implode(',', array_fill(0, count($categoryIds), '?'));
-        $articleWhere[] = "a.category_id IN ({$categoryPlaceholders})";
+        $articleWhere[] = "a.category_id IN (
+            SELECT c.id FROM cms_categories c
+            WHERE c.blog_id = a.blog_id AND c.id IN ({$categoryPlaceholders})
+        )";
         foreach ($categoryIds as $categoryId) {
             $articleParams[] = $categoryId;
         }
@@ -177,54 +178,73 @@ echo '<?xml version="1.0" encoding="UTF-8"?>';
         $articleParams[] = (int)$feedTag['id'];
     }
 
-$articleStmt = $pdo->prepare(
-    "SELECT a.id, a.title, a.slug, a.perex, a.content, a.created_at, a.publish_at, b.slug AS blog_slug
+    $articleStmt = $pdo->prepare(
+        "SELECT a.id, a.title, a.slug, a.perex, a.content, a.blog_id, b.slug AS blog_slug,
+                UNIX_TIMESTAMP(COALESCE(a.publish_at, a.created_at)) AS published_ts
          FROM cms_articles a
-         LEFT JOIN cms_blogs b ON b.id = a.blog_id
+         INNER JOIN cms_blogs b ON b.id = a.blog_id
          WHERE " . implode(' AND ', $articleWhere) . "
          ORDER BY COALESCE(a.publish_at, a.created_at) DESC, a.id DESC
          LIMIT ?"
-);
-$articleParams[] = $feedItemLimit;
-$articleStmt->execute($articleParams);
-$articles = $articleStmt->fetchAll();
-?>
-<?php foreach ($articles as $article): ?>
-  <item>
-    <title><?= feedXml((string)$article['title']) ?></title>
-    <link><?= feedXml(articlePublicUrl($article)) ?></link>
-    <guid isPermaLink="true"><?= feedXml(articlePublicUrl($article)) ?></guid>
-    <pubDate><?= date('r', strtotime((string)($article['publish_at'] ?? $article['created_at']))) ?></pubDate>
-    <?php $articleDescription = trim((string)($article['perex'] ?? '')) !== '' ? (string)$article['perex'] : articleExcerpt((string)($article['content'] ?? ''), 300); ?>
-    <?php if ($articleDescription !== ''): ?>
-    <description><?= feedXml($articleDescription) ?></description>
-    <?php endif; ?>
-  </item>
-<?php endforeach; ?>
-<?php endif; ?>
+    );
+    $articleParams[] = $feedItemLimit;
+    $articleStmt->execute($articleParams);
+    foreach ($articleStmt as $article) {
+        $perex = trim((string)($article['perex'] ?? ''));
+        $title = trim((string)$article['title']);
+        $feedItems[] = [
+            'title' => $title !== '' ? $title : 'Článek č. ' . (int)$article['id'],
+            'link' => articlePublicUrl($article),
+            'published' => (int)$article['published_ts'],
+            'description' => $perex !== '' ? $perex : articleExcerpt($separateBlocks((string)$article['content']), 300),
+        ];
+    }
+}
 
-<?php if (!$isBlogFeed && isModuleEnabled('news')): ?>
-<?php
+if (!$isBlogFeed && isModuleEnabled('news')) {
     $newsStmt = $pdo->prepare(
-        "SELECT id, title, slug, content, created_at
+        "SELECT id, title, slug, content, UNIX_TIMESTAMP(COALESCE(publish_at, created_at)) AS published_ts
          FROM cms_news
          WHERE " . newsPublicVisibilitySql() . "
-         ORDER BY created_at DESC, id DESC
+         ORDER BY COALESCE(publish_at, created_at) DESC, id DESC
          LIMIT ?"
     );
     $newsStmt->execute([20]);
-    $newsItems = $newsStmt->fetchAll();
-    ?>
-<?php foreach ($newsItems as $newsItem): ?>
+    foreach ($newsStmt as $newsItem) {
+        $content = $separateBlocks((string)$newsItem['content']);
+        $feedItems[] = [
+            'title' => newsTitleCandidate((string)$newsItem['title'], $content),
+            'link' => newsPublicUrl($newsItem),
+            'published' => (int)$newsItem['published_ts'],
+            'description' => newsExcerpt($content, 300),
+        ];
+    }
+    // Limit platí pro každý modul zvlášť. Při shodě času zachová PHP 8 pořadí z SQL.
+    usort($feedItems, static fn (array $a, array $b): int => $b['published'] <=> $a['published']);
+}
+
+echo '<?xml version="1.0" encoding="UTF-8"?>';
+?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+<channel>
+  <title><?= feedXml($channelTitle) ?></title>
+  <link><?= feedXml($channelLink) ?></link>
+  <description><?= feedXml($channelDescription) ?></description>
+  <language>cs</language>
+  <atom:link href="<?= feedXml($selfUrl) ?>" rel="self" type="application/rss+xml"/>
+
+<?php foreach ($feedItems as $item): ?>
   <item>
-    <title><?= feedXml(newsTitleCandidate((string)($newsItem['title'] ?? ''), (string)($newsItem['content'] ?? ''))) ?></title>
-    <link><?= feedXml(newsPublicUrl($newsItem)) ?></link>
-    <guid isPermaLink="true"><?= feedXml(newsPublicUrl($newsItem)) ?></guid>
-    <pubDate><?= date('r', strtotime((string)$newsItem['created_at'])) ?></pubDate>
-    <description><?= feedXml(newsExcerpt((string)$newsItem['content'], 300)) ?></description>
+    <title><?= feedXml($item['title']) ?></title>
+    <link><?= feedXml($item['link']) ?></link>
+    <guid isPermaLink="true"><?= feedXml($item['link']) ?></guid>
+    <?php if ($item['published'] > 0): ?>
+    <pubDate><?= gmdate(DATE_RSS, $item['published']) ?></pubDate>
+    <?php endif; ?>
+    <?php if ($item['description'] !== ''): ?>
+    <description><?= feedXml($item['description']) ?></description>
+    <?php endif; ?>
   </item>
 <?php endforeach; ?>
-<?php endif; ?>
 
 </channel>
 </rss>

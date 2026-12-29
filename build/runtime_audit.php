@@ -10642,7 +10642,11 @@ echo "=== migrate_confirm ===\n";
 if (!str_contains($migrateConfirm['status'], '200')) {
     echo "- unexpected status: {$migrateConfirm['status']}\n";
     $failures++;
-} elseif (!str_contains($migrateConfirm['body'], 'Spustit migraci') || str_contains($migrateConfirm['body'], 'Hotovo.')) {
+} elseif (!str_contains($migrateConfirm['body'], 'Spustit migraci')
+    || !str_contains($migrateConfirm['body'], '<legend>Aktualizace databáze')
+    || !str_contains($migrateConfirm['body'], 'id="migrate-help"')
+    || !str_contains($migrateConfirm['body'], 'aria-describedby="migrate-help"')
+    || str_contains($migrateConfirm['body'], 'Migrace proběhla úspěšně.')) {
     echo "- migrate.php GET does not show confirmation screen safely\n";
     $failures++;
 } else {
@@ -18027,8 +18031,9 @@ foreach ([
     'class="admin-description"',
     '<td class="actions admin-trash-actions">',
     'Trvalé smazání je nevratné a před odesláním vyžaduje samostatné potvrzení u konkrétní položky.',
-    '$purgeConfirmError = trim((string)($_GET[\'err\'] ?? \'\')) === \'confirm_purge\';',
-    '$purgeErrorModule = trim((string)($_GET[\'purge_module\'] ?? \'\'));',
+    '$purgeConfirmError = ($_GET[\'err\'] ?? \'\') === \'confirm_purge\';',
+    'is_string($_GET[\'purge_module\'] ?? null) ? trim($_GET[\'purge_module\'])',
+    'href="#trash-<?= h($purgeErrorKey) ?>-purge-confirm"',
     '$confirmedPermanentDelete = isset($_POST[\'confirm_permanent_delete\'])',
     '\'purge_module\' => $module,',
     '$purgeConfirmField = \'confirm_permanent_delete\';',
@@ -21797,8 +21802,10 @@ if (!str_contains($blogStaticMigrateSource, 'cms_pages.blog_id') || !str_contain
 }
 if (!str_contains($blogStaticMigrateSource, 'cms_pages.slug_scope_id')
     || !str_contains($blogStaticMigrateSource, 'uq_pages_scope_slug')
-    || !str_contains($blogStaticMigrateSource, 'ALTER TABLE cms_pages DROP INDEX slug')
-    || !str_contains($blogStaticMigrateSource, 'ALTER TABLE cms_pages DROP INDEX uq_cms_pages_slug')) {
+    || !str_contains($blogStaticMigrateSource, "\$dropLegacySlugIndexes('cms_pages')")
+    || !str_contains($blogStaticMigrateSource, "['slug', 'uq_' . \$table . '_slug']")
+    || !str_contains($blogStaticMigrateSource, "' DROP INDEX ' . koraSqlQuoteIdentifier(\$legacy)")
+    || str_contains($blogStaticMigrateSource, 'ADD UNIQUE KEY uq_cms_articles_slug (slug)')) {
     $blogStaticPageIssues[] = 'migration is missing scoped cms_pages slug uniqueness migration';
 }
 if (!str_contains($blogStaticMigrateSource, 'cms_nav_links') || !str_contains($blogStaticMigrateSource, 'idx_nav_links_scope')) {

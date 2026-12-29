@@ -103,6 +103,22 @@ try {
             throw new PDOException('private-diagnostic');
         }
     };
+    $check(!koraDirectoryOutsideWebRoot(dirname(__DIR__)), 'CMS directory accepted as private');
+    $documentRoot = $_SERVER['DOCUMENT_ROOT'] ?? null;
+    try {
+        $_SERVER['DOCUMENT_ROOT'] = dirname($directory);
+        $publicLog = [];
+        cronDailyBackup($unavailable, $directory, $publicLog);
+        $check(count($publicLog) === 1 && str_contains($publicLog[0], 'mimo veřejnou složku')
+            && !file_exists($lockPath) && !file_exists($today . '.part')
+            && file_get_contents($today) === $header . 'Incomplete', 'Public backup destination not rejected before writing');
+    } finally {
+        if ($documentRoot === null) {
+            unset($_SERVER['DOCUMENT_ROOT']);
+        } else {
+            $_SERVER['DOCUMENT_ROOT'] = $documentRoot;
+        }
+    }
     $lock = fopen($lockPath, 'cb');
     $check($lock && flock($lock, LOCK_EX | LOCK_NB), 'Cannot simulate concurrent writer');
     try {

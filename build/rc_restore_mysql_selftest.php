@@ -1,0 +1,232 @@
+<?php
+
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+if (($argv[1] ?? '') !== '--isolated') {
+    fwrite(STDERR, "Run with --isolated on a local test server with create/drop privileges.\n");
+    exit(2);
+}
+
+require_once dirname(__DIR__) . '/lib/backup.php';
+
+function rehearsalCheck(bool $ok, string $step): void
+{
+    if (!$ok) {
+        throw new RuntimeException($step);
+    }
+}
+
+/** @return array{int,string,string} */
+function rehearsalRun(string $root, string $schema, string $code): array
+{
+    $env = getenv();
+    $env['KORA_REHEARSAL_DB'] = $schema;
+    $process = proc_open([PHP_BINARY, '-d', 'display_errors=0', '-d', 'log_errors=1', '-d', 'error_log=', '-r', $code],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $root . '/web', $env);
+    if (!is_resource($process)) {
+        throw new RuntimeException('Cannot start test process.');
+    }
+    fclose($pipes[0]);
+    $html = (string)stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    $errors = (string)stream_get_contents($pipes[2]);
+    fclose($pipes[2]);
+    return [proc_close($process), $html, $errors];
+}
+
+function rehearsalClean(string $root): void
+{
+    $entries = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS),
+        RecursiveIteratorIterator::CHILD_FIRST
+    );
+    foreach ($entries as $entry) {
+        $path = $entry->getPathname();
+        if ($entry->isLink() || !$entry->isDir()) {
+            unlink($path);
+        } else {
+            rmdir($path);
+        }
+    }
+    rmdir($root);
+}
+
+$dsn = 'mysql:host=127.0.0.1;port=3306;charset=utf8mb4';
+$login = getenv('KORA_REHEARSAL_USER') ?: 'root';
+$secret = (string)getenv('KORA_REHEARSAL_PASSWORD');
+$connection = new PDO($dsn, $login, $secret, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$prefix = 'kora_rc_' . bin2hex(random_bytes(10));
+$root = sys_get_temp_dir() . DIRECTORY_SEPARATOR . $prefix;
+$web = $root . '/web';
+$owned = [];
+rehearsalCheck(mkdir($root, 0700), 'Cannot create private workspace');
+try {
+    foreach (['web/lib/third-party/shop', 'web/themes/default', 'private/backups'] as $folder) {
+        rehearsalCheck(mkdir($root . '/' . $folder, 0700, true), 'Cannot create workspace directories');
+    }
+    $repo = dirname(__DIR__);
+    $files = ['VERSION', 'auth.php', 'db.php', 'install.php', 'migrate.php', 'themes/default/theme.json', 'lib/third-party/shop/QrCode.php'];
+    foreach (glob($repo . '/lib/*.php') ?: [] as $library) {
+        $files[] = 'lib/' . basename($library);
+    }
+    foreach ($files as $file) {
+        rehearsalCheck(copy($repo . '/' . $file, $web . '/' . $file), 'Missing fixture ' . $file);
+    }
+
+    // Only the disposable copy has this configuration. No credentials in files or arguments.
+    $config = <<<'PHP'
+<?php
+$GLOBALS['server'] = '127.0.0.1;port=3306';
+$GLOBALS['user'] = getenv('KORA_REHEARSAL_USER') ?: 'root';
+$GLOBALS['pass'] = (string)getenv('KORA_REHEARSAL_PASSWORD');
+$GLOBALS['database'] = getenv('KORA_REHEARSAL_DB');
+if (!is_string($GLOBALS['database']) || !preg_match('/^kora_rc_[a-f0-9]{20}_(source|target)$/D', $GLOBALS['database'])) {
+    exit(2);
+}
+define('BASE_URL', '');
+define('KORA_STORAGE_DIR', dirname(__DIR__) . '/private');
+PHP;
+    rehearsalCheck(file_put_contents($web . '/config.php', $config) === strlen($config), 'Incomplete test configuration');
+    $schemas = [];
+    foreach (['source', 'target'] as $suffix) {
+        $schema = $prefix . '_' . $suffix;
+        $connection->exec('CREATE DATABASE ' . koraSqlQuoteIdentifier($schema) . ' CHARACTER SET utf8mb4');
+        $owned[] = $schema;
+        $schemas[] = new PDO($dsn . ';dbname=' . $schema, $login, $secret, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    }
+    [$source, $target] = $schemas;
+    $install = <<<'PHP'
+$_SERVER['REQUEST_METHOD'] = 'POST';
+require 'db.php';
+$_POST = [
+    'csrf_token' => csrfToken(), 'admin_email' => 'admin@example.test', 'site_profile' => 'custom',
+    'site_name' => 'Test & obnova', 'admin_pass' => 'TestOnly-1234', 'admin_pass2' => 'TestOnly-1234',
+];
+PHP;
+    $invalid = <<<'PHP'
+$_POST['site_profile'] = [];
+$_POST['admin_pass'] = 'čččč';
+$_POST['admin_email'] = ['invalid'];
+require 'install.php';
+PHP;
+    [$code, $html, $errors] = rehearsalRun($root, $owned[0], $install . $invalid);
+    rehearsalCheck($code === 0 && $errors === '' && str_contains($html, 'Test &amp; obnova')
+        && !str_contains($html, 'TestOnly-1234') && !str_contains($html, 'čččč'), 'Invalid installation request');
+    foreach (['site_profile', 'admin_pass', 'admin_pass2', 'admin_email'] as $key) {
+        rehearsalCheck(str_contains($html, 'id="install-error-' . $key . '"')
+            && str_contains($html, 'href="#' . $key)
+            && preg_match('/<input[^>]*name="' . $key . '"[^>]*aria-invalid="true"[^>]*aria-describedby="[^"]*install-error-' . $key . '"/', $html),
+            'Missing field error ' . $key);
+    }
+    rehearsalCheck(koraBackupTableNames($source) === ['cms_rate_limit'], 'Invalid setup created application data');
+    [$code, $html, $errors] = rehearsalRun($root, $owned[0], $install . "require 'install.php';");
+    rehearsalCheck($code === 0 && $errors === '' && str_contains($html, 'class="standalone-success"'), 'Installation failed: ' . $errors);
+    $tables = koraBackupTableNames($source);
+    rehearsalCheck(count($tables) > 80 && in_array('cms_users', $tables, true), 'Incomplete installation');
+    rehearsalCheck(!(int)$source->query("SELECT COUNT(*) FROM cms_settings WHERE `key` = 'admin_password'")->fetchColumn(), 'Legacy password copied');
+    $source->exec("INSERT INTO cms_blogs (id, name, slug) VALUES (2, 'Druhý', 'druhy')");
+    foreach (['cms_articles', 'cms_pages'] as $table) {
+        $insert = $source->prepare("INSERT INTO $table (blog_id, title, slug, content) VALUES (?, ?, 'stejna-adresa', ?)");
+        foreach ([1, 2] as $blog) {
+            $insert->execute([$blog, "Blog $blog", "Čtení; O'Brien\nPříloha \\ soubor\0"]);
+        }
+    }
+    $source->exec("CREATE TABLE unrelated (id INT)");
+    $target->exec('CREATE TABLE cms_settings (`key` VARCHAR(80) PRIMARY KEY, value TEXT)');
+    [$code, $html, $errors] = rehearsalRun($root, $owned[1], $install . "require 'install.php';");
+    rehearsalCheck($code === 0 && $errors === '' && str_contains($html, 'Databáze už obsahuje')
+        && !str_contains($html, 'name="admin_pass"') && koraBackupTableNames($target) === ['cms_settings'],
+        'Partial installation not protected: ' . $errors);
+    $target->exec('DROP TABLE cms_settings');
+    $handle = tmpfile();
+    rehearsalCheck(is_resource($handle), 'Cannot open test stream');
+    koraWriteDatabaseBackup($source, $handle, koraBackupTableNames($source));
+    rewind($handle);
+    $sql = (string)stream_get_contents($handle);
+    fclose($handle);
+    rehearsalCheck(!str_contains($sql, 'unrelated') && str_ends_with($sql, KORA_BACKUP_END), 'Unexpected dump contents');
+    // Execute the unmodified output only on the newly created target.
+    $target->exec($sql);
+    rehearsalCheck(koraBackupTableNames($target) === $tables && (int)$target->query('SELECT @@FOREIGN_KEY_CHECKS')->fetchColumn() === 1,
+        'Incomplete replay');
+    $rows = 0;
+    foreach ($tables as $table) {
+        rehearsalCheck(koraSqlCreateTableStatement($source, $table) === koraSqlCreateTableStatement($target, $table), 'Schema changed: ' . $table);
+        $select = 'SELECT * FROM ' . koraSqlQuoteIdentifier($table);
+        $before = $source->query($select)->fetchAll(PDO::FETCH_NUM);
+        $after = $target->query($select)->fetchAll(PDO::FETCH_NUM);
+        sort($before);
+        sort($after);
+        rehearsalCheck($before === $after, 'Rows changed: ' . $table);
+        $rows += count($before);
+    }
+    echo 'Restore: ' . count($tables) . ' tables, ' . $rows . " rows matched.\n";
+    $hash = (string)$target->query("SELECT password FROM cms_users WHERE is_superadmin = 1")->fetchColumn();
+    rehearsalCheck(password_verify('TestOnly-1234', $hash), 'Restored administrator not usable');
+    $migration = "require 'migrate.php';";
+    $version = static fn(): string => (string)$target->query("SELECT value FROM cms_settings WHERE `key` = 'migration_version'")->fetchColumn();
+    // A site installed without migration_version may already have deliberately empty zones.
+    $target->exec("UPDATE cms_settings SET value = 'Starý úvod' WHERE `key` = 'home_intro'");
+    $target->exec("UPDATE cms_settings SET value = '1' WHERE `key` = 'visitor_counter_enabled'");
+    $widgetCount = static fn(): int => (int)$target->query("SELECT COUNT(*) FROM cms_widgets")->fetchColumn();
+    [$code, $output, $errors] = rehearsalRun($root, $owned[1], $migration);
+    rehearsalCheck($code === 0 && $errors === '' && $widgetCount() === 0, 'Unversioned widget configuration changed: ' . $errors);
+    $target->exec("UPDATE cms_settings SET value = '3.2.0' WHERE `key` = 'migration_version'");
+    $target->exec('DROP TABLE cms_widgets');
+    $legacy = $web . '/uploads/backups';
+    mkdir($legacy, 0700, true);
+    file_put_contents($legacy . '/same.sql', 'earlier');
+    $private = $root . '/private/backups/same.sql';
+    file_put_contents($private, 'different');
+    [$code, $output, $errors] = rehearsalRun($root, $owned[1], $migration);
+    rehearsalCheck($code === 1 && str_contains($errors, 'uploads/backups') && $version() === '3.2.0'
+        && file_get_contents($private) === 'different' && file_get_contents($legacy . '/same.sql') === 'earlier',
+        'Conflicting file was not preserved: ' . $errors);
+    file_put_contents($private, 'earlier');
+    file_put_contents($legacy . '/other.sql', 'new');
+    $target->exec('ALTER TABLE cms_tags DROP INDEX uq_tags_blog_slug,
+        ADD UNIQUE KEY slug (slug), ADD INDEX uq_tags_blog_slug (blog_id, slug)');
+    $target->exec('ALTER TABLE cms_pages DROP INDEX uq_pages_scope_slug');
+    $target->exec("INSERT INTO cms_pages (blog_id, title, slug) VALUES (2, 'Test duplicate', 'stejna-adresa')");
+    $duplicate = (int)$target->lastInsertId();
+    [$code, $output, $errors] = rehearsalRun($root, $owned[1], $migration);
+    rehearsalCheck($code === 1 && str_contains($errors, '1062') && !str_contains($errors, 'stejna-adresa')
+        && $version() === '3.2.0' && !str_contains($output, 'úspěšně'), 'Index failure not handled: ' . $errors);
+    rehearsalCheck(str_contains($errors, 'uq_tags_blog_slug')
+        && $target->query("SHOW INDEX FROM cms_tags WHERE Key_name = 'slug'")->fetch() !== false,
+        'Global slug constraint removed before verifying scoped uniqueness');
+    $target->exec('ALTER TABLE cms_tags DROP INDEX uq_tags_blog_slug');
+    $target->exec('DELETE FROM cms_pages WHERE id = ' . $duplicate);
+    foreach ([1, 2] as $attempt) {
+        [$code, $output, $errors] = rehearsalRun($root, $owned[1], $migration);
+        rehearsalCheck($code === 0 && $errors === '' && $version() === trim((string)file_get_contents($web . '/VERSION')),
+            'Migration attempt ' . $attempt . ': ' . $errors);
+        rehearsalCheck($target->query("SHOW INDEX FROM cms_tags WHERE Key_name = 'slug'")->fetch() === false
+            && $target->query("SHOW INDEX FROM cms_tags WHERE Key_name = 'uq_tags_blog_slug' AND Non_unique = 0")->fetch() !== false,
+            'Legacy index not replaced after repair');
+        if ($attempt === 1) {
+            $types = $target->query("SELECT widget_type FROM cms_widgets")->fetchAll(PDO::FETCH_COLUMN);
+            foreach (['intro', 'visitor_stats', 'search'] as $type) {
+                rehearsalCheck(count(array_keys($types, $type, true)) === 1, 'Expected one legacy widget: ' . $type);
+            }
+            $target->exec('DELETE FROM cms_widgets');
+        } else {
+            rehearsalCheck($widgetCount() === 0, 'Repeat migration reintroduced removed widgets');
+        }
+        foreach (['cms_articles', 'cms_pages'] as $table) {
+            rehearsalCheck((int)$target->query("SELECT COUNT(*) FROM $table WHERE slug = 'stejna-adresa'")->fetchColumn() === 2, 'Cross-blog slug changed');
+        }
+    }
+    rehearsalCheck(!is_file($legacy . '/same.sql') && !is_file($legacy . '/other.sql')
+        && file_get_contents($private) === 'earlier' && file_get_contents(dirname($private) . '/other.sql') === 'new', 'Incomplete transfer');
+    echo "Installation, restore, conflict recovery and repeat migration OK.\n";
+} finally {
+    foreach ($owned as $schema) {
+        $connection->exec('DROP DATABASE ' . koraSqlQuoteIdentifier($schema));
+    }
+    rehearsalClean($root);
+}

@@ -152,6 +152,27 @@ function koraEnsureDirectory(string $path, int $permissions = 0755): bool
     return @mkdir($path, $permissions, true) || is_dir($path);
 }
 
+function koraDirectoryOutsideWebRoot(string $path): bool
+{
+    $resolved = realpath($path);
+    if ($resolved === false || !is_dir($resolved)) {
+        return false;
+    }
+
+    $normalize = static function (string $directory): string {
+        $directory = rtrim(str_replace('\\', '/', $directory), '/') . '/';
+        return PHP_OS_FAMILY === 'Windows' ? strtolower($directory) : $directory;
+    };
+    $target = $normalize($resolved);
+    $documentRoot = (string)($_SERVER['DOCUMENT_ROOT'] ?? '');
+    foreach ([__DIR__, $documentRoot] as $root) {
+        if ($root !== '' && ($web = realpath($root)) !== false && str_starts_with($target, $normalize($web))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 function resetAutoIncrementIfEmpty(PDO $pdo, string $tableName): void
 {
     static $allowedTables = [

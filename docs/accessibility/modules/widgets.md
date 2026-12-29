@@ -1,5 +1,11 @@
 # Widgety, seznam blogů a výběr obsahu
 
+## Aktualizace a pořadí obsahu (RC2-437)
+
+Migrace zachová i záměrně prázdnou zónu. Odebraný formulář vyhledávání ani odkaz na odběr se tak po aktualizaci nevrátí do pořadí klávesnice nebo do seznamu oblastí čtečky. `build/rc_restore_mysql_selftest.php --isolated` dokládá stav dat před převodem a po opakování, nikoli odezvu čtečky. Ručně ověřit pořadí čtení a fokusu (1.3.2, 2.4.3) podle [protokolu](../manual-test-protocol.md).
+
+## Správa widgetů
+
 RC2-220 až RC2-227. Rozsah: správa zón, nastavení a odebrání widgetu, řazení blogů, změna loga a sdílený výběr obsahu. Kvalita vloženého HTML, alternativních textů a odkazovaných stránek nadále závisí na autorovi.
 
 ## Automatické důkazy

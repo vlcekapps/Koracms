@@ -148,7 +148,17 @@ V **Obecných nastaveních → Provoz webu** můžete vyplnit zprávu pro návš
 
 Během údržby jsou pro veřejnost dočasně nedostupné i mapa webu, oba druhy RSS a služby App Marketu včetně aktualizací a publikování. Odpověď 503 doporučuje opakovat požadavek za hodinu. Nejde o časovač vypnutí údržby. Po dokončení prací ji vypněte a v anonymním okně ověřte web i kanály. Cron se tímto přepínačem nezastaví.
 
+## Instalace a kontrola výsledku migrace
+
+Pro nový web použijte prázdnou databázi. Heslo administrátora má mít alespoň 8 znaků a nejvýše 72 bajtů. Po chybě v souhrnu zvolte odkaz na pole. Zkontrolujte zvolený profil a obě hesla zadejte znovu. Při neúplné instalaci nejprve prověřte databázi, nepřepisujte existující web novou instalací.
+
+Při [aktualizaci](../README.md#aktualizace) nejprve ověřte zálohy databáze i souborů a pozastavte zápisy včetně cronu. Po potvrzení superadministrátorem přečtěte výsledek nad přehledem kroků. Při neúspěchu se číslo migrace nezapíše, ale jednotlivé kroky už mohou být dokončené. Uschovejte označení kroku a případný kód SQL pro podporu. Nezveřejňujte obsah databáze, soubory ani přihlašovací údaje.
+
+Pokud se liší stejnojmenné soubory v původním `uploads/forms` nebo `uploads/backups` a v odpovídající složce pod `KORA_STORAGE_DIR`, migrace je ponechá oba. Zabraňte veřejnému přístupu ke starým složkám. Zajistěte obě kopie mimo web, ověřte jejich obsah a vazbu na konkrétní záznam a ponechte v privátním cíli správný soubor. Teprve potom odstraňte konflikt a migraci zopakujte. Denní SQL zálohu cron do veřejné složky CMS nezapíše. U instalace v podadresáři ověřte i skutečný kořen webu na hostingu.
+
 ## Hromadné akce a obnova z Koše
+
+Před obnovením ověřte název, typ a případné ID položky. Obnovená stránka se vrátí do pořadí příslušného menu podle svého nastavení. U fotografie nebo epizody nejdříve obnovte její nadřazené album či pořad. U chybějícího potvrzení trvalého smazání vede odkaz přímo k příslušnému políčku. Hlášení o neúplném výpisu neznamená, že je Koš prázdný.
 
 U stránek, událostí, dokumentů Vývěsky, položek Ke stažení, jídelních lístků, anket, Galerie, FAQ a Novinek můžete odebraný obsah obnovit z Koše. Neplatí to pro všechny akce v CMS. Například odstranění kategorií blogu zůstává trvalé.
 
@@ -405,7 +415,8 @@ Platí tato pravidla:
 - widget `Úvodní text` umí HTML a stejné snippety jako ostatní obsahové bloky
 - pokud obsah widgetu zůstane prázdný, na webu se vůbec nevykreslí
 - na homepage má widget skrytý nadpis pro čtečky obrazovky, takže se dá najít i navigací po nadpisech bez vizuální změny stránky
-- po aktualizaci starší instalace `migrate.php` automaticky převede původní `home_intro` do intro widgetu na homepage
+- při prvním vytvoření tabulky widgetů převede `migrate.php` původní nastavení domovské stránky včetně `home_intro`. U existujících widgetů se starý obsah patičky převádí jen při doložené verzi migrace před 3.3.0 a úvod před 3.3.1.
+- Opakovaná aktualizace nevrátí odebrané widgety ani nezaplní prázdné zóny. Pokud má velmi starý web tabulku widgetů, ale neznámou verzi migrace, zkontrolujte po aktualizaci úvod a patičku ve správě widgetů. Přednost má vaše nastavení.
 
 Prakticky to znamená, že stejného výsledku jako dřívější pole v nastavení webu nově dosáhnete tím, že intro widget umístíte na homepage na požadovanou pozici.
 
@@ -804,7 +815,7 @@ Veřejný přehled blogu vytváří pro měsíce s publikovanými články sekci
 
 ## Blog RSS feedy
 
-Kora CMS poskytuje globální RSS feed i samostatné feedy jednotlivých blogů.
+Kora CMS poskytuje globální RSS feed i samostatné feedy jednotlivých blogů. Ve společném odběru se články a novinky řadí podle data vydání od nejnovějších, nejvýše 20 položek z každého modulu. Nepoužité filtry vynechte: prázdný parametr neznamená odběr celého webu.
 
 - Globální feed: `feed.php`
 - Feed konkrétního blogu: `feed.php?blog=slug-blogu`

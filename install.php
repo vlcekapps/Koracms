@@ -1,48 +1,81 @@
 <?php
 require_once __DIR__ . '/db.php';
 
-// Pokud je systém již nainstalován, přesměruj
-try {
-    db_connect()->query("SELECT 1 FROM cms_settings LIMIT 1");
-    header('Location: ' . BASE_URL . '/admin/index.php');
-    exit;
-} catch (\PDOException $e) {
-    // Tabulky ještě neexistují – pokračujeme v instalaci
-}
-
+sendAdminNoStoreHeaders();
+$method = requireHttpMethods(['GET', 'HEAD', 'POST']);
 $errors = [];
+$setupError = '';
 $success = false;
 $siteProfiles = siteProfileDefinitions();
 $selectedSiteProfile = defaultSiteProfileKey();
+$siteName = $siteDesc = $adminEmail = '';
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    rateLimit('install', 5, 300);
-    verifyCsrf();
-
-    $siteName = trim($_POST['site_name'] ?? '');
-    $siteDesc = trim($_POST['site_desc'] ?? '');
-    $siteProfile = trim($_POST['site_profile'] ?? $selectedSiteProfile);
-    $adminEmail = trim($_POST['admin_email'] ?? '');
-    $adminPass = $_POST['admin_pass'] ?? '';
-    $adminPass2 = $_POST['admin_pass2'] ?? '';
-
-    if (!isset($siteProfiles[$siteProfile])) {
-        $errors[] = 'Vyberte platný profil webu.';
-        $siteProfile = defaultSiteProfileKey();
+try {
+    $pdo = db_connect();
+    $existingTables = $pdo->query(
+        "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES
+         WHERE TABLE_SCHEMA = DATABASE() AND LEFT(TABLE_NAME, 4) = 'cms_'"
+    )->fetchAll(PDO::FETCH_COLUMN);
+    if (in_array('cms_settings', $existingTables, true)
+        && $pdo->query("SELECT 1 FROM cms_settings LIMIT 1")->fetchColumn() !== false) {
+        header('Location: ' . BASE_URL . '/admin/index.php');
+        exit;
     }
-    $selectedSiteProfile = $siteProfile;
+    if (array_diff($existingTables, ['cms_rate_limit']) !== []) {
+        http_response_code(409);
+        $setupError = 'Databáze už obsahuje tabulky Kora CMS, ale chybí nastavení. Nejdříve ověřte databázi a její zálohu. Pro novou instalaci použijte prázdnou databázi.';
+    }
+} catch (PDOException $e) {
+    http_response_code(503);
+    $setupError = 'Databázi nelze zkontrolovat. Ověřte připojení a oprávnění v souboru config.php.';
+}
 
-    if ($siteName === '')   $errors[] = 'Název webu je povinný.';
-    if ($adminEmail === '' || !filter_var($adminEmail, FILTER_VALIDATE_EMAIL))
-        $errors[] = 'Zadejte platnou e-mailovou adresu administrátora.';
-    if (strlen($adminPass) < 8) $errors[] = 'Heslo musí mít alespoň 8 znaků.';
-    if ($adminPass !== $adminPass2)  $errors[] = 'Hesla se neshodují.';
+if ($setupError === '' && $method === 'POST') {
+    verifyCsrf();
+    // The limiter needs its table even before the first installation.
+    $pdo->exec("CREATE TABLE IF NOT EXISTS cms_rate_limit (
+        id           VARCHAR(64) NOT NULL PRIMARY KEY,
+        attempts     INT         NOT NULL DEFAULT 1,
+        window_start DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        expires_at   DATETIME    NULL DEFAULT NULL,
+        INDEX idx_rate_limit_expires_at (expires_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    rateLimit('install', 5, 300);
 
-    if (empty($errors)) {
-        $pdo = db_connect();
+    $field = static fn(string $name): string => is_string($_POST[$name] ?? null) ? $_POST[$name] : '';
+    $siteName = trim($field('site_name'));
+    $siteDesc = trim($field('site_desc'));
+    $selectedSiteProfile = trim($field('site_profile'));
+    $adminEmail = trim($field('admin_email'));
+    $adminPass = $field('admin_pass');
+    $adminPass2 = $field('admin_pass2');
+
+    if ($siteName === '' || mb_strlen($siteName, 'UTF-8') > 255) {
+        $errors['site_name'] = 'Zadejte název webu o délce 1 až 255 znaků.';
+    }
+    if ((isset($_POST['site_desc']) && !is_string($_POST['site_desc'])) || strlen($siteDesc) > 65535) {
+        $errors['site_desc'] = 'Popis webu zadejte jako text do 65 535 bajtů.';
+    }
+    if (!isset($siteProfiles[$selectedSiteProfile])) {
+        $errors['site_profile'] = 'Vyberte platný profil webu.';
+    }
+    if (!filter_var($adminEmail, FILTER_VALIDATE_EMAIL)) {
+        $errors['admin_email'] = 'Zadejte platnou e-mailovou adresu administrátora.';
+    }
+    $passwordError = accountPasswordError($adminPass);
+    if ($passwordError !== '') {
+        $errors['admin_pass'] = $passwordError;
+    }
+    if ($adminPass2 === '' || $adminPass !== $adminPass2) {
+        $errors['admin_pass2'] = 'Zopakujte stejné heslo administrátora.';
+    }
+
+    if (!$errors) {
+        $siteProfile = $selectedSiteProfile;
 
         // ── Tabulky ──────────────────────────────────────────────────────────
-        $pdo->exec("CREATE TABLE IF NOT EXISTS cms_settings (
+        // Only one concurrent installer can claim a fresh database.
+        $pdo->exec("CREATE TABLE cms_settings (
             id    INT          NOT NULL AUTO_INCREMENT PRIMARY KEY,
             `key` VARCHAR(100) NOT NULL UNIQUE,
             value TEXT
@@ -384,14 +417,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             PRIMARY KEY (series_id, article_id),
             INDEX idx_blog_series_items_article (article_id),
             INDEX idx_blog_series_items_order (series_id, sort_order)
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
-
-        $pdo->exec("CREATE TABLE IF NOT EXISTS cms_rate_limit (
-            id           VARCHAR(64) NOT NULL PRIMARY KEY,
-            attempts     INT         NOT NULL DEFAULT 1,
-            window_start DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            expires_at   DATETIME    NULL DEFAULT NULL,
-            INDEX idx_rate_limit_expires_at (expires_at)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
         $pdo->exec("CREATE TABLE IF NOT EXISTS cms_log (
@@ -1651,7 +1676,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'site_profile'    => $siteProfile,
             'admin_email'     => $adminEmail,
             'contact_email'   => $adminEmail,
-            'admin_password'  => password_hash($adminPass, PASSWORD_BCRYPT),
         ], moduleDefaultSettings(), [
             'home_blog_count' => '5',
             'home_news_count' => '5',
@@ -1697,8 +1721,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'home_intro'               => '',
             'nav_module_order'         => '',
         ]);
-        $stmt = $pdo->prepare("INSERT INTO cms_settings (`key`, value) VALUES (?, ?)
-                               ON DUPLICATE KEY UPDATE value = VALUES(value)");
+        $pdo->beginTransaction();
+        $stmt = $pdo->prepare("INSERT INTO cms_settings (`key`, value) VALUES (?, ?)");
         foreach ($defaults as $k => $v) {
             $stmt->execute([$k, $v]);
         }
@@ -1707,14 +1731,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $adminPasswordHash = password_hash($adminPass, PASSWORD_BCRYPT);
         $pdo->prepare(
             "INSERT INTO cms_users (email, password, role, is_superadmin, author_slug)
-             VALUES (?, ?, 'admin', 1, ?)
-             ON DUPLICATE KEY UPDATE password = VALUES(password), role = 'admin', is_superadmin = 1"
+             VALUES (?, ?, 'admin', 1, ?)"
         )->execute([
             $adminEmail,
             $adminPasswordHash,
             uniqueAuthorSlug($pdo, 'autor'),
         ]);
         applySiteProfilePreset($siteProfile);
+        $pdo->commit();
 
         // ── Adresáře pro nahrávání souborů ──────────────────────────────────
         $uploadDirs = [
@@ -1735,81 +1759,101 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'uploads/podcasts/covers',
             'uploads/podcasts/images',
         ];
+        $unavailableDirectories = [];
         foreach ($uploadDirs as $dir) {
-            $path = __DIR__ . '/' . $dir;
-            if (!is_dir($path)) {
-                mkdir($path, 0755, true);
+            if (!koraEnsureDirectory(__DIR__ . '/' . $dir)) {
+                $unavailableDirectories[] = $dir;
             }
         }
 
         $success = true;
     }
 }
+
+$attributes = static function (string $key, string $help = '') use ($errors): string {
+    $invalid = isset($errors[$key]);
+    $ids = trim($help . ($invalid ? ' install-error-' . $key : ''));
+    return ($invalid ? ' aria-invalid="true"' : '') . ($ids === '' ? '' : ' aria-describedby="' . h($ids) . '"');
+};
+$installTitle = $setupError !== '' || $errors ? 'Chyba instalace Kora CMS' : 'Instalace Kora CMS';
 ?>
 <!DOCTYPE html>
 <html lang="cs">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Instalace Kora CMS</title>
+  <title><?= h($installTitle) ?></title>
 <?= standaloneStylesheetTag() ?>
 </head>
 <body class="standalone-page standalone-page--install">
 <a href="#obsah" class="skip-link">Přeskočit na obsah</a>
 <main id="obsah" tabindex="-1">
   <h1>Instalace Kora CMS</h1>
-
-  <?php if ($success): ?>
-    <p class="standalone-success" role="status"><strong>Instalace proběhla úspěšně.</strong><br>
-    Smažte nebo přejmenujte soubor <code>install.php</code>.</p>
-    <p><a href="<?= BASE_URL ?>/admin/login.php">Přejít do administrace →</a></p>
+  <?php if ($setupError !== ''): ?>
+    <p class="standalone-error" role="alert"><?= h($setupError) ?></p>
+  <?php elseif ($success): ?>
+    <p class="standalone-success" role="status"><strong>Databáze Kora CMS byla vytvořena.</strong> Smažte soubor <code>install.php</code>.</p>
+    <?php if ($unavailableDirectories): ?>
+      <p class="standalone-error" role="alert">Nelze vytvořit složky pro nahrávání. Před použitím zkontrolujte oprávnění: <?= h(implode(', ', $unavailableDirectories)) ?>.</p>
+    <?php endif; ?>
+    <p><a href="<?= h(BASE_URL) ?>/admin/login.php">Přejít do administrace</a></p>
   <?php else: ?>
-
-    <?php if (!empty($errors)): ?>
-      <ul id="install-errors" class="standalone-error" role="alert">
-        <?php foreach ($errors as $e): ?><li><?= h($e) ?></li><?php endforeach; ?>
-      </ul>
+    <?php if ($errors): ?>
+      <div id="install-errors" class="standalone-error" role="alert">
+        <p>Opravte označená pole a zadejte obě hesla znovu.</p>
+        <ul>
+          <?php foreach ($errors as $key => $message): ?>
+            <?php $target = $key === 'site_profile' ? 'site_profile_' . defaultSiteProfileKey() : $key; ?>
+            <li><a id="install-error-<?= h($key) ?>" href="#<?= h($target) ?>"><?= h($message) ?></a></li>
+          <?php endforeach; ?>
+        </ul>
+      </div>
     <?php endif; ?>
 
-    <form method="post" novalidate<?php if (!empty($errors)): ?> aria-describedby="install-errors"<?php endif; ?>>
+    <form method="post" novalidate<?= $errors ? ' aria-describedby="install-errors"' : '' ?>>
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
-      <label for="site_name">Název webu <span aria-hidden="true">*</span></label>
-      <input type="text" id="site_name" name="site_name" required
-             value="<?= h($_POST['site_name'] ?? '') ?>">
-
-      <label for="site_desc">Popis webu</label>
-      <input type="text" id="site_desc" name="site_desc"
-             value="<?= h($_POST['site_desc'] ?? '') ?>">
       <fieldset>
-        <legend>Profil webu</legend>
-        <p>Vyberte výchozí směr webu. Instalace podle něj přednastaví moduly, domovskou stránku i doporučenou šablonu.</p>
+        <legend>Nastavení webu</legend>
+        <label for="site_name">Název webu (povinné)</label>
+        <input type="text" id="site_name" name="site_name" required maxlength="255"
+               value="<?= h($siteName) ?>"<?= $attributes('site_name') ?>>
+
+        <label for="site_desc">Popis webu (volitelné)</label>
+        <input type="text" id="site_desc" name="site_desc"
+               value="<?= h($siteDesc) ?>"<?= $attributes('site_desc') ?>>
+      </fieldset>
+      <fieldset>
+        <legend>Profil webu (povinné)</legend>
+        <p>Instalace podle profilu přednastaví moduly, domovskou stránku i doporučenou šablonu.</p>
         <?php foreach ($siteProfiles as $profileKey => $profile): ?>
           <div class="install-profile-option">
-            <input type="radio" id="site_profile_<?= h($profileKey) ?>" name="site_profile" value="<?= h($profileKey) ?>"
-                   <?= $selectedSiteProfile === $profileKey ? 'checked' : '' ?>>
+            <input type="radio" id="site_profile_<?= h($profileKey) ?>" name="site_profile" value="<?= h($profileKey) ?>" required
+                   <?= $selectedSiteProfile === $profileKey ? 'checked' : '' ?><?= $attributes('site_profile', 'profile-description-' . $profileKey) ?>>
             <label for="site_profile_<?= h($profileKey) ?>">
               <?= h($profile['label']) ?><?= $profileKey === defaultSiteProfileKey() ? ' (Doporučeno)' : '' ?>
             </label>
-            <p><?= h($profile['description']) ?></p>
+            <p id="profile-description-<?= h($profileKey) ?>"><?= h($profile['description']) ?></p>
           </div>
         <?php endforeach; ?>
       </fieldset>
 
-      <label for="admin_email">E-mail administrátora <span aria-hidden="true">*</span></label>
-      <input type="email" id="admin_email" name="admin_email" required
-             value="<?= h($_POST['admin_email'] ?? '') ?>">
+      <fieldset>
+        <legend>Účet administrátora (všechna pole jsou povinná)</legend>
+        <label for="admin_email">E-mail administrátora</label>
+        <input type="email" id="admin_email" name="admin_email" required autocomplete="email"
+               value="<?= h($adminEmail) ?>"<?= $attributes('admin_email') ?>>
 
-      <label for="admin_pass">Heslo administrátora (min. 8 znaků) <span aria-hidden="true">*</span></label>
-      <input type="password" id="admin_pass" name="admin_pass" required
-             minlength="8" autocomplete="new-password">
+        <label for="admin_pass">Heslo administrátora</label>
+        <p id="install-password-help">Alespoň 8 znaků, nejvýše 72 bajtů. Znaky s diakritikou zabírají více bajtů.</p>
+        <input type="password" id="admin_pass" name="admin_pass" required
+               minlength="8" autocomplete="new-password"<?= $attributes('admin_pass', 'install-password-help') ?>>
 
-      <label for="admin_pass2">Heslo znovu <span aria-hidden="true">*</span></label>
-      <input type="password" id="admin_pass2" name="admin_pass2" required
-             minlength="8" autocomplete="new-password">
-
+        <label for="admin_pass2">Heslo znovu</label>
+        <input type="password" id="admin_pass2" name="admin_pass2" required
+               minlength="8" autocomplete="new-password"<?= $attributes('admin_pass2') ?>>
+      </fieldset>
       <button type="submit">Nainstalovat</button>
     </form>
-
   <?php endif; ?>
 </main>
 </body>

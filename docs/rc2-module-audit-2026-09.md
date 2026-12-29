@@ -1,5 +1,16 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Instalace, aktualizace, Koš a odběry, 2026-12-29
+
+- RC2-432: [Instalátor](accessibility/modules/setup.md) chrání před záměnou neúplné a nové instalace, vytváří tabulku před vyhodnocením limitu a nespoléhá se na délku hesla v bajtech jako počet znaků. Nová instalace ukládá heslo jen u účtu. Kontrola chyb nevrací hesla do HTML.
+- RC2-433: neúspěšný krok migrace již nezapíše cílovou verzi. Výstup označí problém, v CLI končí chybou. Sjednocení indexů nejdřív zajistí cílovou unikátnost, články kontrolují sloupec `blog_id`. Před odebráním starého indexu se kontroluje také unikátnost, úplnost a pořadí sloupců náhrady, nejen její název.
+- RC2-434: přenos příloh a záloh ověřuje shodu obsahu, při konfliktu nemaže ani nenahrazuje soubory. Denní záloha a kontrola stavu ověřují umístění mimo veřejnou složku. Zkouška `build/rc_restore_mysql_selftest.php --isolated` na lokálním MySQL 8.4.3 obnovila všech 101 tabulek a shodných 94 řádků testovací instalace, ověřila dvě selhání a následné opakované spuštění. Produkční data ani soubory se nepoužily.
+- RC2-435: [Koš](accessibility/modules/trash.md) obnoví pořadí navigace stránky ve stejné transakci, odstraní zámek trvale smazaného článku, pojmenuje akce a rozliší neúplný výpis. Důkaz: `build/rc_trash_selftest.php`, `trash_error_prevention_http`.
+- RC2-436: [RSS](accessibility/modules/feeds.md) řadí společný odběr podle zveřejnění, nevydává osiřelé články a drží filtr v blogu. Důkaz: `build/rc_feed_selftest.php` a HTTP testy kanálů.
+- RC2-437: [Widgety](accessibility/modules/widgets.md) se ze starších nastavení nepřidávají při každé aktualizaci. Izolovaná zkouška ověřuje prázdné zóny bez uložené verze, první převod ze starého schématu a další migraci po odebrání všech widgetů.
+
+Bez nových tabulek či sloupců. Před ostrým vydáním ještě ověřit obnovu kopie existujícího webu včetně médií, průběh aktualizace na cílovém hostingu a [ruční scénáře](accessibility/manual-test-protocol.md).
+
 ## Obnova, návštěvnost a profily, 2026-12-29
 
 - RC2-428: zálohy obsahovaly hodnotu generovaného `cms_pages.slug_scope_id`, kterou nelze při obnově běžně vložit. [SQL export](accessibility/modules/backups.md) přenáší definici, nikoli vypočtené hodnoty. Ruční soubor se nejprve dokončí. Denní zápis pod zámkem používá přejmenování, kontrolu konce a teprve poté úklid. Runtime audit má vlastní adresář. Test: `build/rc_backup_mysql_selftest.php`, HTTP a runtime audit.

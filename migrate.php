@@ -6,11 +6,14 @@
  * Po dokončení tento soubor smažte nebo přejmenujte.
  */
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/lib/migration.php';
 
 $isCli = PHP_SAPI === 'cli';
 
 if (!$isCli) {
+    sendAdminNoStoreHeaders();
     requireSuperAdmin();
+    requireHttpMethods(['GET', 'HEAD', 'POST']);
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         ?>
@@ -28,9 +31,13 @@ if (!$isCli) {
   <h1>Migrace databáze</h1>
   <p class="migrate-warning"><strong>Tato akce upraví databázové schéma a výchozí nastavení.</strong> Spouštějte ji jen po aktualizaci systému a pouze jako superadmin.</p>
   <p>Odstraní také technické záznamy náhledových tokenů z historie stránek. Obsah revizí ani odkazy na náhled se nezmění.</p>
+  <p id="migrate-help">Nejdříve ověřte, že máte zálohu databáze i souborů. Během migrace neprovádějte další změny. Jednotlivé kroky nelze automaticky vrátit.</p>
   <form method="post" class="migrate-form">
     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
-    <button type="submit">Spustit migraci</button>
+    <fieldset>
+      <legend>Aktualizace databáze na <?= h(KORA_VERSION) ?></legend>
+      <button type="submit" aria-describedby="migrate-help">Spustit migraci</button>
+    </fieldset>
   </form>
   <p><a href="<?= BASE_URL ?>/admin/index.php">Zpět do administrace</a></p>
 </main>
@@ -45,11 +52,16 @@ if (!$isCli) {
 
 $pdo = db_connect();
 $log = [];
+$migrationErrors = [];
+// Driver messages can contain actual row values. Report the step and stable codes instead.
+$migrationErrorCode = static function (Throwable $e): string {
+    if (!$e instanceof PDOException) {
+        return 'neočekávaná chyba';
+    }
+    return 'SQLSTATE ' . h((string)$e->getCode()) . ' / ' . (int)($e->errorInfo[1] ?? 0);
+};
 
-// ── Verzování migrace ──────────────────────────────────────────────────────
-// Ukládá do cms_settings klíč 'migration_version'. Pokud je aktuální verze
-// shodná s cílovou, migrace se přeskočí. Díky tomu je opakované spuštění
-// bezpečné a zbytečné re-runy se neprovedou.
+// Even a database at the target version must pass all consistency checks.
 $migrationTargetVersion = KORA_VERSION;
 $migrationCurrentVersion = '';
 try {
@@ -1635,7 +1647,13 @@ $tables = [
 
 ];
 
-// Capture the original schema before CREATE/ALTER. An empty catalogue may be intentional.
+// Capture the original schema before CREATE/ALTER. Empty catalogues and widget zones may be intentional.
+$widgetsWereMissing = (int)$pdo->query(
+    "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cms_widgets'"
+)->fetchColumn() === 0;
+$legacyFooter = $widgetsWereMissing || ($migrationCurrentVersion !== '' && version_compare($migrationCurrentVersion, '3.3.0', '<'));
+$legacyIntro = $widgetsWereMissing || ($migrationCurrentVersion !== '' && version_compare($migrationCurrentVersion, '3.3.1', '<'));
 $eventTypesWereMissing = (int)$pdo->query(
     "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES
      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cms_event_types'"
@@ -1645,7 +1663,7 @@ foreach ($tables as $name => $sql) {
         $pdo->exec($sql);
         $log[] = "✓ Tabulka <code>{$name}</code> – OK";
     } catch (\PDOException $e) {
-        $log[] = "✗ Tabulka <code>{$name}</code> – CHYBA: " . h($e->getMessage());
+        $migrationErrors[] = "Tabulka <code>{$name}</code>: " . $migrationErrorCode($e);
     }
 }
 
@@ -1653,7 +1671,7 @@ try {
     seedRecipeCategories($pdo);
     $log[] = "✓ Výchozí kategorie receptů – OK";
 } catch (\PDOException $e) {
-    $log[] = "✗ Výchozí kategorie receptů – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Výchozí kategorie receptů: " . $migrationErrorCode($e);
 }
 
 // ── 2. Sloupce přidané v novějších verzích ────────────────────────────────────
@@ -2100,7 +2118,7 @@ foreach ($addColumns as $tableCol => $sql) {
             $log[] = "· Sloupec <code>{$tableCol}</code> již existuje – přeskočeno";
         }
     } catch (\PDOException $e) {
-        $log[] = "✗ Sloupec <code>{$tableCol}</code> – CHYBA: " . h($e->getMessage());
+        $migrationErrors[] = "Sloupec <code>{$tableCol}</code>: " . $migrationErrorCode($e);
     }
 }
 
@@ -2116,7 +2134,7 @@ try {
         $log[] = 'Snapshot produktu rozšířen na MEDIUMTEXT.';
     }
 } catch (\PDOException $e) {
-    $log[] = 'CHYBA: Rozšíření snapshotu produktu: ' . h($e->getMessage());
+    $migrationErrors[] = 'Rozšíření snapshotu produktu: ' . $migrationErrorCode($e);
 }
 
 // Legacy rows contain no window length (the key is a hash). Current bundled
@@ -2133,7 +2151,7 @@ try {
         $log[] = 'Expirace starších rate-limit záznamů doplněna s ochranným oknem 7 dní.';
     }
 } catch (\PDOException $e) {
-    $log[] = 'CHYBA: Doplnění expirace rate-limit záznamů: ' . h($e->getMessage());
+    $migrationErrors[] = 'Doplnění expirace rate-limit záznamů: ' . $migrationErrorCode($e);
 }
 
 try {
@@ -2149,7 +2167,7 @@ try {
         $log[] = '✓ Přesná číselná množství ingrediencí receptů převedena bez odhadů – OK';
     }
 } catch (\PDOException $e) {
-    $log[] = '✗ Převod přesných množství receptů – CHYBA: ' . h($e->getMessage());
+    $migrationErrors[] = 'Převod přesných množství receptů: ' . $migrationErrorCode($e);
 }
 
 try {
@@ -2200,7 +2218,7 @@ try {
         }
     }
 } catch (\PDOException $e) {
-    $log[] = '✗ Appmarket publisher attestation – CHYBA: ' . h($e->getMessage());
+    $migrationErrors[] = 'Appmarket publisher attestation: ' . $migrationErrorCode($e);
 }
 
 // Podcastové GUID jsou trvalé identifikátory RSS. Nesmí se měnit se slugem ani veřejnou URL.
@@ -2225,7 +2243,7 @@ foreach (['cms_podcast_shows' => 'uq_podcast_shows_feed_guid', 'cms_podcasts' =>
             }
         }
     } catch (\PDOException $e) {
-        $log[] = "✗ RSS GUID pro <code>{$podcastTable}</code> – CHYBA: " . h($e->getMessage());
+        $migrationErrors[] = "RSS GUID pro <code>{$podcastTable}</code>: " . $migrationErrorCode($e);
     }
 }
 
@@ -2261,7 +2279,7 @@ try {
     }
     $log[] = '· cms_categories: slugs kategorií zkontrolovány a doplněny';
 } catch (\PDOException $e) {
-    $log[] = '· cms_categories slugs – přeskočeno: ' . h($e->getMessage());
+    $migrationErrors[] = 'cms_categories slugs: ' . $migrationErrorCode($e);
 }
 
 try {
@@ -2296,7 +2314,7 @@ try {
     }
     $log[] = '· cms_tags: slugs štítků zkontrolovány a doplněny';
 } catch (\PDOException $e) {
-    $log[] = '· cms_tags slugs – přeskočeno: ' . h($e->getMessage());
+    $migrationErrors[] = 'cms_tags slugs: ' . $migrationErrorCode($e);
 }
 
 // Starý text není po přechodu na spravované kategorie zdrojem pravdy.
@@ -2311,7 +2329,7 @@ try {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
-    $log[] = "✗ Migrace kategorií ke stažení – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Migrace kategorií ke stažení: " . $migrationErrorCode($e);
 }
 
 // ── 4. Migrace rolí stávajících uživatelů ────────────────────────────────────
@@ -2346,7 +2364,7 @@ try {
         }
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Migrace rolí – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Migrace rolí: " . $migrationErrorCode($e);
 }
 
 // ── 4b. Rozšíření ENUM stavu rezervací o 'no_show' ──────────────────────────
@@ -2370,7 +2388,7 @@ try {
         $log[] = "· ENUM <code>cms_res_bookings.status</code> již obsahuje 'no_show' – přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Rozšíření ENUM stavu rezervací – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Rozšíření ENUM stavu rezervací: " . $migrationErrorCode($e);
 }
 
 // ── 4c. Rozšíření ENUM statusu o 'draft' (články, novinky, stránky) ─────────
@@ -2396,7 +2414,7 @@ foreach ($draftEnumTables as $draftTable) {
             $log[] = "· ENUM <code>{$draftTable}.status</code> již obsahuje 'draft' – přeskočeno";
         }
     } catch (\PDOException $e) {
-        $log[] = "✗ Rozšíření ENUM <code>{$draftTable}.status</code> – CHYBA: " . h($e->getMessage());
+        $migrationErrors[] = "Rozšíření ENUM <code>{$draftTable}.status</code>: " . $migrationErrorCode($e);
     }
 }
 
@@ -2415,7 +2433,7 @@ try {
         $log[] = "· Podcast show již existuje – přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Výchozí podcast show – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Výchozí podcast show: " . $migrationErrorCode($e);
 }
 
 // ── 6. Chybějící nastavení (existující hodnoty NEPŘEPISUJE) ───────────────────
@@ -2428,7 +2446,7 @@ try {
     $slugColumnCheck->execute();
 
     if ((int)$slugColumnCheck->fetchColumn() > 0) {
-        $articleRows = $pdo->query("SELECT id, title, slug FROM cms_articles ORDER BY id")->fetchAll();
+        $articleRows = $pdo->query("SELECT id, blog_id, title, slug FROM cms_articles ORDER BY id")->fetchAll();
         $updateSlugStmt = $pdo->prepare("UPDATE cms_articles SET slug = ? WHERE id = ?");
 
         foreach ($articleRows as $articleRow) {
@@ -2436,7 +2454,8 @@ try {
             $resolvedSlug = uniqueArticleSlug(
                 $pdo,
                 $existingSlug !== '' ? $existingSlug : (string)$articleRow['title'],
-                (int)$articleRow['id']
+                (int)$articleRow['id'],
+                (int)$articleRow['blog_id']
             );
             if ($existingSlug !== $resolvedSlug) {
                 $updateSlugStmt->execute([$resolvedSlug, (int)$articleRow['id']]);
@@ -2454,24 +2473,11 @@ try {
         } else {
             $log[] = "· Sloupec <code>cms_articles.slug</code> už je NOT NULL – přeskočeno";
         }
-
-        $slugIndexCheck = $pdo->prepare(
-            "SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
-             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'cms_articles'
-               AND COLUMN_NAME = 'slug' AND NON_UNIQUE = 0"
-        );
-        $slugIndexCheck->execute();
-        if ((int)$slugIndexCheck->fetchColumn() === 0) {
-            $pdo->exec("ALTER TABLE cms_articles ADD UNIQUE KEY uq_cms_articles_slug (slug)");
-            $log[] = "✓ Unikátní index <code>uq_cms_articles_slug</code> přidán – OK";
-        } else {
-            $log[] = "· Unikátní index pro <code>cms_articles.slug</code> již existuje – přeskočeno";
-        }
     } else {
         $log[] = "· Slugy článků – sloupec <code>cms_articles.slug</code> neexistuje, přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Slugy článků – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Slugy článků: " . $migrationErrorCode($e);
 }
 
 try {
@@ -2518,7 +2524,7 @@ try {
         $log[] = "· Slugy autorů – sloupec <code>cms_users.author_slug</code> neexistuje, přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Slugy autorů – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Slugy autorů: " . $migrationErrorCode($e);
 }
 
 try {
@@ -2579,7 +2585,7 @@ try {
         $log[] = "· Slugy novinek – potřebné sloupce v <code>cms_news</code> neexistují, přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Slugy novinek – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Slugy novinek: " . $migrationErrorCode($e);
 }
 
 try {
@@ -2621,7 +2627,7 @@ try {
         $log[] = "· Slugy kategorií FAQ – sloupec <code>cms_faq_categories.slug</code> neexistuje, přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Slugy kategorií FAQ – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Slugy kategorií FAQ: " . $migrationErrorCode($e);
 }
 
 try {
@@ -2675,7 +2681,7 @@ try {
         $log[] = "· Slugy FAQ – sloupec <code>cms_faqs.slug</code> neexistuje, přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Slugy FAQ – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Slugy FAQ: " . $migrationErrorCode($e);
 }
 
 try {
@@ -2731,7 +2737,7 @@ try {
         $log[] = "· Slugy podcastových epizod – sloupec <code>cms_podcasts.slug</code> neexistuje, přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Slugy podcastových epizod – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Slugy podcastových epizod: " . $migrationErrorCode($e);
 }
 
 try {
@@ -2785,19 +2791,19 @@ try {
         $log[] = "· Slugy událostí – sloupec <code>cms_events.slug</code> neexistuje, přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Slugy událostí – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Slugy událostí: " . $migrationErrorCode($e);
 }
 
 try {
     if (!$columnExists('cms_event_types', 'legacy_key') || !$columnExists('cms_events', 'event_type_id')) {
-        $log[] = '✗ Spravované typy akcí – chybí tabulka nebo sloupec, převod vazeb nelze provést.';
+        $migrationErrors[] = 'Spravované typy akcí – chybí tabulka nebo sloupec, převod vazeb nelze provést.';
     } elseif (migrateLegacyEventTypes($pdo, $eventTypesWereMissing, $eventTypeIdWasMissing)) {
         $log[] = '✓ Výchozí typy akcí a vazby <code>cms_events.event_type_id</code> – OK';
     } else {
         $log[] = '· Spravované typy akcí už existují, vlastní výběr a odpojené vazby ponechány.';
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Výchozí typy akcí – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Výchozí typy akcí: " . $migrationErrorCode($e);
 }
 
 try {
@@ -2851,7 +2857,7 @@ try {
         $log[] = "· Slugy souborů ke stažení – sloupec <code>cms_downloads.slug</code> neexistuje, přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Slugy souborů ke stažení – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Slugy souborů ke stažení: " . $migrationErrorCode($e);
 }
 
 try {
@@ -2905,7 +2911,7 @@ try {
         $log[] = "· Slugy galerií – sloupec <code>cms_gallery_albums.slug</code> neexistuje, přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Slugy galerií – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Slugy galerií: " . $migrationErrorCode($e);
 }
 
 try {
@@ -2964,7 +2970,7 @@ try {
         $log[] = "· Slugy fotografií – sloupec <code>cms_gallery_photos.slug</code> neexistuje, přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Slugy fotografií – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Slugy fotografií: " . $migrationErrorCode($e);
 }
 
 try {
@@ -3018,7 +3024,7 @@ try {
         $log[] = "· Slugy jídelních lístků – sloupec <code>cms_food_cards.slug</code> neexistuje, přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Slugy jídelních lístků – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Slugy jídelních lístků: " . $migrationErrorCode($e);
 }
 
 try {
@@ -3072,7 +3078,7 @@ try {
         $log[] = "· Slugy anket – sloupec <code>cms_polls.slug</code> neexistuje, přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Slugy anket – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Slugy anket: " . $migrationErrorCode($e);
 }
 
 try {
@@ -3126,7 +3132,7 @@ try {
         $log[] = "· Slugy míst – sloupec <code>cms_places.slug</code> neexistuje, přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Slugy míst – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Slugy míst: " . $migrationErrorCode($e);
 }
 
 try {
@@ -3169,7 +3175,7 @@ try {
         $log[] = "· Slugy kategorií vývěsky – sloupec <code>cms_board_categories.slug</code> neexistuje, přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Slugy kategorií vývěsky – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Slugy kategorií vývěsky: " . $migrationErrorCode($e);
 }
 
 try {
@@ -3212,7 +3218,7 @@ try {
         $log[] = "· Slugy kategorií ke stažení – sloupec <code>cms_dl_categories.slug</code> neexistuje, přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Slugy kategorií ke stažení – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Slugy kategorií ke stažení: " . $migrationErrorCode($e);
 }
 
 try {
@@ -3247,7 +3253,7 @@ try {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
-    $log[] = "✗ Série položek ke stažení – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Série položek ke stažení: " . $migrationErrorCode($e);
 }
 
 try {
@@ -3302,7 +3308,7 @@ try {
         $log[] = "· Slugy úřední desky – sloupec <code>cms_board.slug</code> neexistuje, přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Slugy úřední desky – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Slugy úřední desky: " . $migrationErrorCode($e);
 }
 
 $newSettings = array_merge(moduleDefaultSettings(), [
@@ -3369,7 +3375,7 @@ foreach ($newSettings as $k => $v) {
         $stmt->execute([$k, $v]);
         $log[] = "· Nastavení <code>{$k}</code> – OK";
     } catch (\PDOException $e) {
-        $log[] = "✗ Nastavení <code>{$k}</code> – CHYBA: " . h($e->getMessage());
+        $migrationErrors[] = "Nastavení <code>{$k}</code>: " . $migrationErrorCode($e);
     }
 }
 
@@ -3389,15 +3395,15 @@ try {
                 $adminHash,
                 uniqueAuthorSlug($pdo, 'autor'),
             ]);
-            $log[] = "✓ Superadmin <code>{$adminEmail}</code> migrován do cms_users – OK";
+            $log[] = '✓ Superadmin migrován do cms_users – OK';
         } else {
-            $log[] = "⚠ Superadmin nebyl migrován – admin_email nebo admin_password v nastavení chybí.";
+            $migrationErrors[] = "Superadmin nebyl migrován – admin_email nebo admin_password v nastavení chybí.";
         }
     } else {
         $log[] = "· cms_users již obsahuje uživatele – migrace superadmina přeskočena";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Migrace superadmina – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Migrace superadmina: " . $migrationErrorCode($e);
 }
 
 // ── 8. Adresáře pro nahrávání souborů ────────────────────────────────────────
@@ -3423,10 +3429,10 @@ $uploadDirs = [
 foreach ($uploadDirs as $dir) {
     $path = __DIR__ . '/' . $dir;
     if (!is_dir($path)) {
-        if (mkdir($path, 0755, true)) {
+        if (koraEnsureDirectory($path)) {
             $log[] = "✓ Adresář <code>{$dir}</code> vytvořen – OK";
         } else {
-            $log[] = "✗ Adresář <code>{$dir}</code> – nepodařilo se vytvořit";
+            $migrationErrors[] = "Adresář <code>{$dir}</code> – nepodařilo se vytvořit";
         }
     } else {
         $log[] = "· Adresář <code>{$dir}</code> již existuje – přeskočeno";
@@ -3453,7 +3459,7 @@ try {
         $log[] = "· Migrace komentářů na stavový model – sloupec <code>status</code> neexistuje, přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Migrace komentářů na stavový model – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Migrace komentářů na stavový model: " . $migrationErrorCode($e);
 }
 
 try {
@@ -3471,7 +3477,7 @@ try {
         $log[] = "· Migrace stavů kontaktů – stavový model již existuje, přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Migrace stavů kontaktů – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Migrace stavů kontaktů: " . $migrationErrorCode($e);
 }
 
 try {
@@ -3486,7 +3492,7 @@ try {
         $log[] = "· Migrace stavů chat zpráv – stavový model již existuje, přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Migrace stavů chat zpráv – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Migrace stavů chat zpráv: " . $migrationErrorCode($e);
 }
 
 try {
@@ -3511,7 +3517,7 @@ try {
         }
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Migrace veřejné viditelnosti chat zpráv – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Migrace veřejné viditelnosti chat zpráv: " . $migrationErrorCode($e);
 }
 
 try {
@@ -3523,7 +3529,7 @@ try {
                 thread_revision = thread_revision + 1, updated_at = updated_at
                 WHERE public_visibility <> 'approved' AND (is_pinned <> 0 OR pinned_at IS NOT NULL OR pinned_by_user_id IS NOT NULL OR pinned_until IS NOT NULL)");
 } catch (\PDOException $e) {
-    $log[] = '✗ Sjednocení viditelnosti a připnutí chatu – CHYBA: ' . h($e->getMessage());
+    $migrationErrors[] = 'Sjednocení viditelnosti a připnutí chatu: ' . $migrationErrorCode($e);
 }
 
 try {
@@ -3624,14 +3630,14 @@ try {
 
     $log[] = "✓ Workflow odpovědí formulářů sjednocen – OK ({$normalizedSubmissionCount} upravených záznamů, {$historySeededCount} inicializovaných historií)";
 } catch (\PDOException $e) {
-    $log[] = "✗ Workflow odpovědí formulářů – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Workflow odpovědí formulářů: " . $migrationErrorCode($e);
 }
 
 // ── 6. Widgety – migrace existujících homepage nastavení ─────────────────────
 
 try {
     $widgetCount = (int)$pdo->query("SELECT COUNT(*) FROM cms_widgets")->fetchColumn();
-    if ($widgetCount === 0) {
+    if ($widgetsWereMissing && $widgetCount === 0) {
         $wOrder = 1;
         $wInsert = $pdo->prepare("INSERT INTO cms_widgets (zone, widget_type, title, settings, sort_order) VALUES ('homepage', ?, ?, ?, ?)");
 
@@ -3673,12 +3679,12 @@ try {
         $log[] = '· Vytvořeno ' . ($wOrder - 1) . ' výchozích widgetů z aktuálního nastavení homepage';
     }
 } catch (\PDOException $e) {
-    $log[] = '· Widgety – přeskočeno: ' . h($e->getMessage());
+    $migrationErrors[] = 'Widgety: ' . $migrationErrorCode($e);
 }
 
 try {
     $homeIntro = trim(getSetting('home_intro', ''));
-    if ($homeIntro !== '') {
+    if ($legacyIntro && $homeIntro !== '') {
         $introWidgets = $pdo->query(
             "SELECT id, zone, sort_order, settings
              FROM cms_widgets
@@ -3725,11 +3731,11 @@ try {
         }
     }
 } catch (\PDOException $e) {
-    $log[] = '· Převod legacy úvodního textu do widgetu – přeskočeno: ' . h($e->getMessage());
+    $migrationErrors[] = 'Převod legacy úvodního textu do widgetu: ' . $migrationErrorCode($e);
 }
 
 try {
-    if (getSetting('visitor_counter_enabled', '0') === '1') {
+    if ($legacyFooter && getSetting('visitor_counter_enabled', '0') === '1') {
         $hasVisitorStatsWidget = (int)$pdo->query(
             "SELECT COUNT(*) FROM cms_widgets WHERE widget_type = 'visitor_stats'"
         )->fetchColumn() > 0;
@@ -3748,7 +3754,7 @@ try {
         }
     }
 } catch (\PDOException $e) {
-    $log[] = '· Veřejné statistiky – přeskočeno: ' . h($e->getMessage());
+    $migrationErrors[] = 'Veřejné statistiky: ' . $migrationErrorCode($e);
 }
 
 // ── 7. Multiblog – výchozí blog a přeindexování ──────────────────────────────
@@ -3758,7 +3764,7 @@ try {
         "SELECT COUNT(*) FROM cms_widgets WHERE widget_type = 'social_links'"
     )->fetchColumn() > 0;
 
-    if (!$hasSocialLinksWidget) {
+    if ($legacyFooter && !$hasSocialLinksWidget) {
         $socialLinksSettings = [];
         foreach ([
             'social_facebook',
@@ -3796,7 +3802,7 @@ try {
         }
     }
 } catch (\PDOException $e) {
-    $log[] = '· Sociální sítě – přeskočeno: ' . h($e->getMessage());
+    $migrationErrors[] = 'Sociální sítě: ' . $migrationErrorCode($e);
 }
 
 try {
@@ -3814,7 +3820,7 @@ try {
         $log[] = '· U stávajících widgetů sociálních sítí byl opraven zkomolený výchozí název';
     }
 } catch (\PDOException $e) {
-    $log[] = '· Oprava názvu widgetu sociálních sítí – přeskočeno: ' . h($e->getMessage());
+    $migrationErrors[] = 'Oprava názvu widgetu sociálních sítí: ' . $migrationErrorCode($e);
 }
 
 try {
@@ -3822,7 +3828,7 @@ try {
         "SELECT COUNT(*) FROM cms_widgets WHERE widget_type = 'search' AND zone = 'footer'"
     )->fetchColumn() > 0;
 
-    if (!$hasFooterSearchWidget) {
+    if ($legacyFooter && !$hasFooterSearchWidget) {
         $footerSortOrder = (int)$pdo->query(
             "SELECT COALESCE(MAX(sort_order), 0) + 1 FROM cms_widgets WHERE zone = 'footer'"
         )->fetchColumn();
@@ -3840,11 +3846,11 @@ try {
         $log[] = '· Ve footer zóně byl doplněn widget „Vyhledávání“ místo dřívějšího natvrdo vloženého odkazu';
     }
 } catch (\PDOException $e) {
-    $log[] = '· Vyhledávací widget ve footeru – přeskočeno: ' . h($e->getMessage());
+    $migrationErrors[] = 'Vyhledávací widget ve footeru: ' . $migrationErrorCode($e);
 }
 
 try {
-    if (isModuleEnabled('newsletter')) {
+    if ($legacyFooter && isModuleEnabled('newsletter')) {
         $hasFooterNewsletterWidget = (int)$pdo->query(
             "SELECT COUNT(*) FROM cms_widgets WHERE widget_type = 'newsletter' AND zone = 'footer'"
         )->fetchColumn() > 0;
@@ -3868,7 +3874,7 @@ try {
         }
     }
 } catch (\PDOException $e) {
-    $log[] = '· Newsletter widget ve footeru – přeskočeno: ' . h($e->getMessage());
+    $migrationErrors[] = 'Newsletter widget ve footeru: ' . $migrationErrorCode($e);
 }
 
 try {
@@ -3878,7 +3884,7 @@ try {
         $log[] = '· Vytvořen výchozí blog „Blog" (slug: blog)';
     }
 } catch (\PDOException $e) {
-    $log[] = '· Tabulka cms_blogs – přeskočeno: ' . h($e->getMessage());
+    $migrationErrors[] = 'Tabulka cms_blogs: ' . $migrationErrorCode($e);
 }
 
 // Removing the last account must not implicitly reopen a previously restricted blog.
@@ -3889,92 +3895,8 @@ try {
     );
     $log[] = '· Blogy: zachováno omezení zápisu podle týmu, doplněno ' . (int)$changedTeams . '.';
 } catch (PDOException $e) {
-    $log[] = '· Omezení zápisu do blogů – chyba: ' . h($e->getMessage());
+    $migrationErrors[] = 'Omezení zápisu do blogů: ' . $migrationErrorCode($e);
 }
-
-// Přeindexování: slug unikátní v rámci blogu (ne globálně)
-try {
-    $idxCheck = $pdo->query("SHOW INDEX FROM cms_articles WHERE Key_name = 'uq_articles_blog_slug'")->fetch();
-    if (!$idxCheck) {
-        try { $pdo->exec("ALTER TABLE cms_articles DROP INDEX slug"); } catch (\PDOException $e) {}
-        try { $pdo->exec("ALTER TABLE cms_articles DROP INDEX uq_cms_articles_slug"); } catch (\PDOException $e) {}
-        $pdo->exec("ALTER TABLE cms_articles ADD UNIQUE KEY uq_articles_blog_slug (blog_id, slug)");
-        $log[] = '· cms_articles: UNIQUE index změněn na (blog_id, slug)';
-    }
-} catch (\PDOException $e) {
-    $log[] = '· cms_articles index – přeskočeno: ' . h($e->getMessage());
-}
-
-try {
-    $idxCheck = $pdo->query("SHOW INDEX FROM cms_tags WHERE Key_name = 'uq_tags_blog_slug'")->fetch();
-    if (!$idxCheck) {
-        try { $pdo->exec("ALTER TABLE cms_tags DROP INDEX slug"); } catch (\PDOException $e) {}
-        try { $pdo->exec("ALTER TABLE cms_tags DROP INDEX uq_cms_tags_slug"); } catch (\PDOException $e) {}
-        $pdo->exec("ALTER TABLE cms_tags ADD UNIQUE KEY uq_tags_blog_slug (blog_id, slug)");
-        $log[] = '· cms_tags: UNIQUE index změněn na (blog_id, slug)';
-    }
-} catch (\PDOException $e) {
-    $log[] = '· cms_tags index – přeskočeno: ' . h($e->getMessage());
-}
-
-try {
-    $idxCheck = $pdo->query("SHOW INDEX FROM cms_categories WHERE Key_name = 'uq_categories_blog_slug'")->fetch();
-    if (!$idxCheck) {
-        try { $pdo->exec("ALTER TABLE cms_categories DROP INDEX slug"); } catch (\PDOException $e) {}
-        try { $pdo->exec("ALTER TABLE cms_categories DROP INDEX uq_cms_categories_slug"); } catch (\PDOException $e) {}
-        $pdo->exec("ALTER TABLE cms_categories ADD UNIQUE KEY uq_categories_blog_slug (blog_id, slug)");
-        $log[] = '· cms_categories: přidán UNIQUE index (blog_id, slug)';
-    }
-} catch (\PDOException $e) {
-    $log[] = '· cms_categories unique index – přeskočeno: ' . h($e->getMessage());
-}
-
-try {
-    $idxCheck = $pdo->query("SHOW INDEX FROM cms_articles WHERE Key_name = 'idx_articles_blog_id'")->fetch();
-    if (!$idxCheck) {
-        $pdo->exec("ALTER TABLE cms_articles ADD INDEX idx_articles_blog_id (blog_id)");
-        $log[] = '· cms_articles: přidán index idx_articles_blog_id';
-    }
-} catch (\PDOException $e) {}
-
-try {
-    $idxCheck = $pdo->query("SHOW INDEX FROM cms_categories WHERE Key_name = 'idx_categories_blog_id'")->fetch();
-    if (!$idxCheck) {
-        $pdo->exec("ALTER TABLE cms_categories ADD INDEX idx_categories_blog_id (blog_id)");
-        $log[] = '· cms_categories: přidán index idx_categories_blog_id';
-    }
-} catch (\PDOException $e) {}
-
-try {
-    $idxCheck = $pdo->query("SHOW INDEX FROM cms_tags WHERE Key_name = 'idx_tags_blog_id'")->fetch();
-    if (!$idxCheck) {
-        $pdo->exec("ALTER TABLE cms_tags ADD INDEX idx_tags_blog_id (blog_id)");
-        $log[] = '· cms_tags: přidán index idx_tags_blog_id';
-    }
-} catch (\PDOException $e) {}
-
-try {
-    $idxCheck = $pdo->query("SHOW INDEX FROM cms_pages WHERE Key_name = 'idx_pages_blog_nav'")->fetch();
-    if (!$idxCheck) {
-        $pdo->exec("ALTER TABLE cms_pages ADD INDEX idx_pages_blog_nav (blog_id, blog_nav_order)");
-        $log[] = '· cms_pages: přidán index idx_pages_blog_nav';
-    }
-} catch (\PDOException $e) {}
-
-try {
-    try { $pdo->exec("ALTER TABLE cms_pages DROP INDEX slug"); } catch (\PDOException $e) {}
-    try { $pdo->exec("ALTER TABLE cms_pages DROP INDEX uq_cms_pages_slug"); } catch (\PDOException $e) {}
-
-    $idxCheck = $pdo->query("SHOW INDEX FROM cms_pages WHERE Key_name = 'uq_pages_scope_slug'")->fetch();
-    if (!$idxCheck && $columnExists('cms_pages', 'slug_scope_id')) {
-        $pdo->exec("ALTER TABLE cms_pages ADD UNIQUE KEY uq_pages_scope_slug (slug_scope_id, slug)");
-        $log[] = '· cms_pages: UNIQUE index změněn na kontextový (slug_scope_id, slug)';
-    }
-} catch (\PDOException $e) {
-    $log[] = '· cms_pages kontextový slug index – přeskočeno: ' . h($e->getMessage());
-}
-
-// ── 7. FULLTEXT indexy pro vyhledávání ────────────────────────────────────────
 
 $indexExists = static function (string $tableName, string $indexName) use ($pdo): bool {
     $stmt = $pdo->prepare(
@@ -3985,6 +3907,121 @@ $indexExists = static function (string $tableName, string $indexName) use ($pdo)
     return (int)$stmt->fetchColumn() > 0;
 };
 
+// Keep the old constraint until the scoped one is in place, also on retry.
+$dropLegacySlugIndexes = static function (string $table) use ($pdo, &$migrationErrors): void {
+    $scoped = match ($table) {
+        'cms_articles' => 'uq_articles_blog_slug',
+        'cms_tags' => 'uq_tags_blog_slug',
+        'cms_categories' => 'uq_categories_blog_slug',
+        'cms_pages' => 'uq_pages_scope_slug',
+        default => throw new InvalidArgumentException('Neznámá tabulka pro převod adres blogu.'),
+    };
+    $scope = $table === 'cms_pages' ? 'slug_scope_id' : 'blog_id';
+    $stmt = $pdo->prepare(
+        "SELECT INDEX_NAME, COLUMN_NAME, SUB_PART FROM INFORMATION_SCHEMA.STATISTICS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND NON_UNIQUE = 0
+         ORDER BY INDEX_NAME, SEQ_IN_INDEX"
+    );
+    $stmt->execute([$table]);
+    $indexes = [];
+    foreach ($stmt->fetchAll(PDO::FETCH_NUM) as [$name, $column, $prefix]) {
+        $indexes[$name][] = $prefix === null ? $column : null;
+    }
+    if (($indexes[$scoped] ?? []) !== [$scope, 'slug']) {
+        $migrationErrors[] = "Tabulka {$table}: ověřte unikátní index {$scoped} na sloupcích ({$scope}, slug).";
+        return;
+    }
+    foreach (['slug', 'uq_' . $table . '_slug'] as $legacy) {
+        if (($indexes[$legacy] ?? []) === ['slug']) {
+            $pdo->exec('ALTER TABLE ' . koraSqlQuoteIdentifier($table) . ' DROP INDEX ' . koraSqlQuoteIdentifier($legacy));
+        }
+    }
+};
+
+// Přeindexování: slug unikátní v rámci blogu (ne globálně)
+try {
+    $idxCheck = $pdo->query("SHOW INDEX FROM cms_articles WHERE Key_name = 'uq_articles_blog_slug'")->fetch();
+    if (!$idxCheck) {
+        $pdo->exec("ALTER TABLE cms_articles ADD UNIQUE KEY uq_articles_blog_slug (blog_id, slug)");
+        $log[] = '· cms_articles: UNIQUE index změněn na (blog_id, slug)';
+    }
+    $dropLegacySlugIndexes('cms_articles');
+} catch (\PDOException $e) {
+    $migrationErrors[] = 'Index cms_articles: ' . $migrationErrorCode($e);
+}
+
+try {
+    $idxCheck = $pdo->query("SHOW INDEX FROM cms_tags WHERE Key_name = 'uq_tags_blog_slug'")->fetch();
+    if (!$idxCheck) {
+        $pdo->exec("ALTER TABLE cms_tags ADD UNIQUE KEY uq_tags_blog_slug (blog_id, slug)");
+        $log[] = '· cms_tags: UNIQUE index změněn na (blog_id, slug)';
+    }
+    $dropLegacySlugIndexes('cms_tags');
+} catch (\PDOException $e) {
+    $migrationErrors[] = 'Index cms_tags: ' . $migrationErrorCode($e);
+}
+
+try {
+    $idxCheck = $pdo->query("SHOW INDEX FROM cms_categories WHERE Key_name = 'uq_categories_blog_slug'")->fetch();
+    if (!$idxCheck) {
+        $pdo->exec("ALTER TABLE cms_categories ADD UNIQUE KEY uq_categories_blog_slug (blog_id, slug)");
+        $log[] = '· cms_categories: přidán UNIQUE index (blog_id, slug)';
+    }
+    $dropLegacySlugIndexes('cms_categories');
+} catch (\PDOException $e) {
+    $migrationErrors[] = 'Index cms_categories: ' . $migrationErrorCode($e);
+}
+
+try {
+    $idxCheck = $pdo->query("SHOW INDEX FROM cms_articles WHERE Key_name = 'idx_articles_blog_id'")->fetch();
+    if (!$idxCheck) {
+        $pdo->exec("ALTER TABLE cms_articles ADD INDEX idx_articles_blog_id (blog_id)");
+        $log[] = '· cms_articles: přidán index idx_articles_blog_id';
+    }
+} catch (\PDOException $e) {
+    $migrationErrors[] = 'Index idx_articles_blog_id: ' . $migrationErrorCode($e);
+}
+
+try {
+    $idxCheck = $pdo->query("SHOW INDEX FROM cms_categories WHERE Key_name = 'idx_categories_blog_id'")->fetch();
+    if (!$idxCheck) {
+        $pdo->exec("ALTER TABLE cms_categories ADD INDEX idx_categories_blog_id (blog_id)");
+        $log[] = '· cms_categories: přidán index idx_categories_blog_id';
+    }
+} catch (\PDOException $e) {
+    $migrationErrors[] = 'Index idx_categories_blog_id: ' . $migrationErrorCode($e);
+}
+
+try {
+    $idxCheck = $pdo->query("SHOW INDEX FROM cms_tags WHERE Key_name = 'idx_tags_blog_id'")->fetch();
+    if (!$idxCheck) {
+        $pdo->exec("ALTER TABLE cms_tags ADD INDEX idx_tags_blog_id (blog_id)");
+        $log[] = '· cms_tags: přidán index idx_tags_blog_id';
+    }
+} catch (\PDOException $e) {
+    $migrationErrors[] = 'Index idx_tags_blog_id: ' . $migrationErrorCode($e);
+}
+
+try {
+    $idxCheck = $pdo->query("SHOW INDEX FROM cms_pages WHERE Key_name = 'idx_pages_blog_nav'")->fetch();
+    if (!$idxCheck) {
+        $pdo->exec("ALTER TABLE cms_pages ADD INDEX idx_pages_blog_nav (blog_id, blog_nav_order)");
+        $log[] = '· cms_pages: přidán index idx_pages_blog_nav';
+    }
+} catch (\PDOException $e) {
+    $migrationErrors[] = 'Index idx_pages_blog_nav: ' . $migrationErrorCode($e);
+}
+
+try {
+    if (!$indexExists('cms_pages', 'uq_pages_scope_slug')) {
+        $pdo->exec("ALTER TABLE cms_pages ADD UNIQUE KEY uq_pages_scope_slug (slug_scope_id, slug)");
+        $log[] = '· cms_pages: UNIQUE index změněn na kontextový (slug_scope_id, slug)';
+    }
+    $dropLegacySlugIndexes('cms_pages');
+} catch (\PDOException $e) {
+    $migrationErrors[] = 'Index stránek v rámci blogu: ' . $migrationErrorCode($e);
+}
+
 require_once __DIR__ . '/lib/redirect_schema.php';
 
 try {
@@ -3992,7 +4029,7 @@ try {
         $log[] = 'Přesměrování rozlišují celé staré adresy včetně velikosti písmen.';
     }
 } catch (\PDOException $e) {
-    $log[] = 'CHYBA: Index cest přesměrování: ' . h($e->getMessage());
+    $migrationErrors[] = 'Index cest přesměrování: ' . $migrationErrorCode($e);
 }
 
 try {
@@ -4001,7 +4038,7 @@ try {
         $log[] = 'Index expirace rate-limit záznamů přidán.';
     }
 } catch (\PDOException $e) {
-    $log[] = 'CHYBA: Index expirace rate-limit záznamů: ' . h($e->getMessage());
+    $migrationErrors[] = 'Index expirace rate-limit záznamů: ' . $migrationErrorCode($e);
 }
 
 try {
@@ -4023,7 +4060,7 @@ try {
         $log[] = "✓ Hlasování anket převedeno na hlasovací relace – OK";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Převod hlasování anket na hlasovací relace – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Převod hlasování anket na hlasovací relace: " . $migrationErrorCode($e);
 }
 
 try {
@@ -4047,7 +4084,7 @@ try {
         }
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Indexy vícevýběrových anket – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Indexy vícevýběrových anket: " . $migrationErrorCode($e);
 }
 
 try {
@@ -4066,7 +4103,7 @@ try {
         }
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Indexy rozšířeného chatu – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Indexy rozšířeného chatu: " . $migrationErrorCode($e);
 }
 
 foreach ([
@@ -4079,7 +4116,7 @@ foreach ([
             $log[] = "✓ Přidán index komentářů <code>{$commentIndex}</code>";
         }
     } catch (\PDOException $e) {
-        $log[] = "✗ Index komentářů <code>{$commentIndex}</code> – CHYBA: " . h($e->getMessage());
+        $migrationErrors[] = "Index komentářů <code>{$commentIndex}</code>: " . $migrationErrorCode($e);
     }
 }
 
@@ -4091,7 +4128,7 @@ try {
         $log[] = "· Index <code>idx_media_visibility</code> pro knihovnu médií již existuje – přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Index <code>idx_media_visibility</code> pro knihovnu médií – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Index <code>idx_media_visibility</code> pro knihovnu médií: " . $migrationErrorCode($e);
 }
 
 try {
@@ -4102,7 +4139,7 @@ try {
         $log[] = "· Index <code>idx_media_collection</code> pro kolekce médií již existuje – přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Index <code>idx_media_collection</code> pro kolekce médií – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Index <code>idx_media_collection</code> pro kolekce médií: " . $migrationErrorCode($e);
 }
 
 try {
@@ -4113,7 +4150,7 @@ try {
         $log[] = "· Unikátní index <code>uq_res_calendar_token</code> již existuje – přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Unikátní index <code>uq_res_calendar_token</code> – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Unikátní index <code>uq_res_calendar_token</code>: " . $migrationErrorCode($e);
 }
 
 try {
@@ -4124,7 +4161,7 @@ try {
         $log[] = "· Index <code>idx_res_reminders</code> již existuje – přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Index <code>idx_res_reminders</code> – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Index <code>idx_res_reminders</code>: " . $migrationErrorCode($e);
 }
 
 try {
@@ -4141,7 +4178,7 @@ try {
         $log[] = "· Index <code>idx_res_booking_events_type</code> již existuje – přeskočeno";
     }
 } catch (\PDOException $e) {
-    $log[] = "✗ Indexy historie rezervací – CHYBA: " . h($e->getMessage());
+    $migrationErrors[] = "Indexy historie rezervací: " . $migrationErrorCode($e);
 }
 
 foreach ([
@@ -4158,7 +4195,7 @@ foreach ([
             $log[] = "· Index <code>{$contactIndexName}</code> pro {$contactIndexLabel} již existuje – přeskočeno";
         }
     } catch (\PDOException $e) {
-        $log[] = "✗ Index <code>{$contactIndexName}</code> pro {$contactIndexLabel} – CHYBA: " . h($e->getMessage());
+        $migrationErrors[] = "Index <code>{$contactIndexName}</code> pro {$contactIndexLabel}: " . $migrationErrorCode($e);
     }
 }
 
@@ -4173,7 +4210,7 @@ foreach ([
             $log[] = "· Index <code>{$foodIndexName}</code> pro {$foodIndexLabel} již existuje – přeskočeno";
         }
     } catch (\PDOException $e) {
-        $log[] = "✗ Index <code>{$foodIndexName}</code> pro {$foodIndexLabel} – CHYBA: " . h($e->getMessage());
+        $migrationErrors[] = "Index <code>{$foodIndexName}</code> pro {$foodIndexLabel}: " . $migrationErrorCode($e);
     }
 }
 
@@ -4200,97 +4237,37 @@ foreach ($fulltextIndexes as [$ftTable, $ftIndex, $ftColumns]) {
         $pdo->exec("ALTER TABLE {$ftTable} ADD FULLTEXT INDEX {$ftIndex} {$ftColumns}");
         $log[] = "✓ FULLTEXT index <code>{$ftIndex}</code> přidán – OK";
     } catch (\PDOException $e) {
-        $log[] = "✗ FULLTEXT index <code>{$ftIndex}</code> – CHYBA: " . h($e->getMessage());
+        $migrationErrors[] = "FULLTEXT index <code>{$ftIndex}</code>: " . $migrationErrorCode($e);
     }
 }
 
-// Přesun citlivých souborů do privátního úložiště mimo webroot
 try {
+    $eventFtColumns = $pdo->query(
+        "SELECT COLUMN_NAME
+         FROM INFORMATION_SCHEMA.STATISTICS
+         WHERE TABLE_SCHEMA = DATABASE()
+           AND TABLE_NAME = 'cms_events'
+           AND INDEX_NAME = 'ft_events_search'
+         ORDER BY SEQ_IN_INDEX"
+    )->fetchAll(PDO::FETCH_COLUMN);
+    $expectedEventFtColumns = ['title', 'excerpt', 'description', 'program_note', 'location', 'organizer_name'];
+
+    if ($eventFtColumns !== [] && $eventFtColumns !== $expectedEventFtColumns) {
+        $pdo->exec("ALTER TABLE cms_events DROP INDEX ft_events_search");
+        $pdo->exec("ALTER TABLE cms_events ADD FULLTEXT INDEX ft_events_search (title, excerpt, description, program_note, location, organizer_name)");
+        $log[] = '✅ FULLTEXT index <code>ft_events_search</code> aktualizován na nové sloupce pro vyhledávání událostí – OK';
+    }
+} catch (\PDOException $e) {
+    $migrationErrors[] = 'FULLTEXT index <code>ft_events_search</code> – CHYBA při aktualizaci: ' . $migrationErrorCode($e);
+}
+
+foreach (['forms' => 'Přílohy formulářů', 'backups' => 'SQL zálohy'] as $folder => $label) {
     try {
-        $eventFtColumns = $pdo->query(
-            "SELECT COLUMN_NAME
-             FROM INFORMATION_SCHEMA.STATISTICS
-             WHERE TABLE_SCHEMA = DATABASE()
-               AND TABLE_NAME = 'cms_events'
-               AND INDEX_NAME = 'ft_events_search'
-             ORDER BY SEQ_IN_INDEX"
-        )->fetchAll(PDO::FETCH_COLUMN);
-        $expectedEventFtColumns = ['title', 'excerpt', 'description', 'program_note', 'location', 'organizer_name'];
-
-        if ($eventFtColumns !== [] && $eventFtColumns !== $expectedEventFtColumns) {
-            $pdo->exec("ALTER TABLE cms_events DROP INDEX ft_events_search");
-            $pdo->exec("ALTER TABLE cms_events ADD FULLTEXT INDEX ft_events_search (title, excerpt, description, program_note, location, organizer_name)");
-            $log[] = '✅ FULLTEXT index <code>ft_events_search</code> aktualizován na nové sloupce pro vyhledávání událostí – OK';
-        }
-    } catch (\PDOException $e) {
-        $log[] = '✗ FULLTEXT index <code>ft_events_search</code> – CHYBA při aktualizaci: ' . h($e->getMessage());
+        $moved = migratePrivateFiles(__DIR__ . '/uploads/' . $folder, koraStoragePath($folder));
+        $log[] = $label . ': počet souborů přenesených do privátního úložiště: ' . $moved;
+    } catch (RuntimeException $e) {
+        $migrationErrors[] = $label . ' (uploads/' . $folder . '): ' . h($e->getMessage());
     }
-
-    $legacyFormDir = __DIR__ . '/uploads/forms/';
-    $privateFormDir = rtrim(koraStoragePath('forms'), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
-    $movedFormFiles = 0;
-
-    if (is_dir($legacyFormDir) && koraEnsureDirectory($privateFormDir)) {
-        foreach (glob($legacyFormDir . '*') ?: [] as $legacyFormFile) {
-            if (!is_file($legacyFormFile)) {
-                continue;
-            }
-
-            $targetFile = $privateFormDir . basename($legacyFormFile);
-            if (is_file($targetFile)) {
-                if (@unlink($legacyFormFile)) {
-                    $movedFormFiles++;
-                }
-                continue;
-            }
-
-            if (@rename($legacyFormFile, $targetFile) || (@copy($legacyFormFile, $targetFile) && @unlink($legacyFormFile))) {
-                $movedFormFiles++;
-            }
-        }
-    }
-
-    if ($movedFormFiles > 0) {
-        $log[] = "✓ Přesunuto {$movedFormFiles} příloh formulářů do privátního úložiště – OK";
-    } else {
-        $log[] = '· Přílohy formulářů již používají privátní úložiště – přeskočeno';
-    }
-} catch (\Throwable $e) {
-    $log[] = '✗ Přesun příloh formulářů – CHYBA: ' . h($e->getMessage());
-}
-
-try {
-    $legacyBackupDir = __DIR__ . '/uploads/backups/';
-    $privateBackupDir = rtrim(koraStoragePath('backups'), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
-    $movedBackupFiles = 0;
-
-    if (is_dir($legacyBackupDir) && koraEnsureDirectory($privateBackupDir)) {
-        foreach (glob($legacyBackupDir . '*') ?: [] as $legacyBackupFile) {
-            if (!is_file($legacyBackupFile)) {
-                continue;
-            }
-
-            $targetFile = $privateBackupDir . basename($legacyBackupFile);
-            if (is_file($targetFile)) {
-                if (@unlink($legacyBackupFile)) {
-                    $movedBackupFiles++;
-                }
-                continue;
-            }
-
-            if (@rename($legacyBackupFile, $targetFile) || (@copy($legacyBackupFile, $targetFile) && @unlink($legacyBackupFile))) {
-                $movedBackupFiles++;
-            }
-        }
-    }
-
-    if ($movedBackupFiles > 0) {
-        $log[] = "✓ Přesunuto {$movedBackupFiles} SQL záloh do privátního úložiště – OK";
-    } else {
-        $log[] = '· SQL zálohy již používají privátní úložiště – přeskočeno';
-    }
-} catch (\Throwable $e) {
-    $log[] = '✗ Přesun SQL záloh – CHYBA: ' . h($e->getMessage());
 }
 
 // ── Výkonnostní indexy pro veřejné dotazy ────────────────────────────────────
@@ -4315,10 +4292,10 @@ foreach ($visibilityIndexes as $tableName => $indexDef) {
         $pdo->exec("ALTER TABLE {$tableName} ADD INDEX {$indexDef}");
         $log[] = "✓ Index <code>{$indexName}</code> na <code>{$tableName}</code> – OK";
     } catch (\PDOException $e) {
-        if (str_contains($e->getMessage(), 'Duplicate key name')) {
+        if ((int)($e->errorInfo[1] ?? 0) === 1061) {
             $log[] = "· Index <code>{$indexName}</code> na <code>{$tableName}</code> – již existuje";
         } else {
-            $log[] = "✗ Index <code>{$indexName}</code> – CHYBA: " . h($e->getMessage());
+            $migrationErrors[] = "Index <code>{$indexName}</code>: " . $migrationErrorCode($e);
         }
     }
 }
@@ -4340,10 +4317,10 @@ foreach ($eventModuleIndexes as $tableName => $indexes) {
             $pdo->exec("ALTER TABLE {$tableName} ADD INDEX {$indexName} ({$indexColumns})");
             $log[] = "✓ Index <code>{$indexName}</code> na <code>{$tableName}</code> – OK";
         } catch (\PDOException $e) {
-            if (str_contains($e->getMessage(), 'Duplicate key name')) {
+            if ((int)($e->errorInfo[1] ?? 0) === 1061) {
                 $log[] = "· Index <code>{$indexName}</code> na <code>{$tableName}</code> – již existuje";
             } else {
-                $log[] = "✗ Index <code>{$indexName}</code> – CHYBA: " . h($e->getMessage());
+                $migrationErrors[] = "Index <code>{$indexName}</code>: " . $migrationErrorCode($e);
             }
         }
     }
@@ -4353,7 +4330,7 @@ try {
     $removedTokens = removePagePreviewTokenRevisions($pdo);
     $log[] = '✓ Odstraněné technické revize náhledových tokenů stránek: ' . $removedTokens;
 } catch (\PDOException $e) {
-    $log[] = '✗ Úklid historie stránek – CHYBA: ' . h($e->getMessage());
+    $migrationErrors[] = 'Úklid historie stránek: ' . $migrationErrorCode($e);
 }
 
 $foodModuleIndexes = [
@@ -4368,52 +4345,80 @@ foreach ($foodModuleIndexes as $tableName => $indexes) {
             $pdo->exec("ALTER TABLE {$tableName} ADD INDEX {$indexName} ({$indexColumns})");
             $log[] = "✓ Index <code>{$indexName}</code> na <code>{$tableName}</code> – OK";
         } catch (\PDOException $e) {
-            if (str_contains($e->getMessage(), 'Duplicate key name')) {
+            if ((int)($e->errorInfo[1] ?? 0) === 1061) {
                 $log[] = "· Index <code>{$indexName}</code> na <code>{$tableName}</code> – již existuje";
             } else {
-                $log[] = "✗ Index <code>{$indexName}</code> – CHYBA: " . h($e->getMessage());
+                $migrationErrors[] = "Index <code>{$indexName}</code>: " . $migrationErrorCode($e);
             }
         }
     }
 }
 
 // ── Uložení verze migrace ───────────────────────────────────────────────────
-try {
-    $pdo->prepare(
-        "INSERT INTO cms_settings (`key`, value) VALUES ('migration_version', ?)
-         ON DUPLICATE KEY UPDATE value = VALUES(value)"
-    )->execute([$migrationTargetVersion]);
-    $log[] = '✓ Verze migrace nastavena na ' . h($migrationTargetVersion);
-} catch (\Throwable $e) {
-    $log[] = '✗ Uložení verze migrace – CHYBA: ' . h($e->getMessage());
+if ($migrationErrors === []) {
+    try {
+        saveSetting('migration_version', $migrationTargetVersion);
+        $log[] = '✓ Verze migrace nastavena na ' . h($migrationTargetVersion);
+    } catch (Throwable $e) {
+        $migrationErrors[] = 'Uložení verze migrace: ' . $migrationErrorCode($e);
+    }
 }
+$failed = $migrationErrors !== [];
+$summary = $failed
+    ? 'Migrace nebyla dokončena. Počet chyb: ' . count($migrationErrors) . '.'
+    : 'Migrace proběhla úspěšně.';
+$nextStep = $failed
+    ? 'Verze migrace nebyla aktualizována. Některé změny již mohou být uložené. Před dalším použitím webu odstraňte příčinu chyb a migraci spusťte znovu.'
+    : 'Zkontrolujte web a odstraňte soubor migrate.php z veřejné složky.';
 
 if ($isCli) {
-    foreach ($log as $line) {
-        echo trim(strip_tags(html_entity_decode($line, ENT_QUOTES | ENT_HTML5, 'UTF-8'))) . PHP_EOL;
+    $stream = $failed ? STDERR : STDOUT;
+    fwrite($stream, $summary . PHP_EOL);
+    foreach ($migrationErrors as $line) {
+        fwrite(STDERR, 'Chyba: ' . html_entity_decode(strip_tags($line), ENT_QUOTES | ENT_HTML5, 'UTF-8') . PHP_EOL);
     }
-    echo 'Hotovo. Smazte nebo prejmenujte soubor migrate.php.' . PHP_EOL;
-    exit;
+    foreach ($log as $line) {
+        echo trim(html_entity_decode(strip_tags($line), ENT_QUOTES | ENT_HTML5, 'UTF-8')) . PHP_EOL;
+    }
+    fwrite($stream, $nextStep . PHP_EOL);
+    exit($failed ? 1 : 0);
+}
+if ($failed) {
+    http_response_code(500);
 }
 ?>
 <!DOCTYPE html>
 <html lang="cs">
 <head>
   <meta charset="utf-8">
-  <title>Migrace databáze</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><?= h($summary) ?> Kora CMS</title>
 <?= standaloneStylesheetTag() ?>
 </head>
 <body class="standalone-page standalone-page--migrate">
 <a href="#obsah" class="skip-link">Přeskočit na obsah</a>
 <main id="obsah" tabindex="-1">
   <h1>Migrace databáze</h1>
-  <ul class="migrate-log">
-    <?php foreach ($log as $line): ?>
-      <li><?= $line ?></li>
-    <?php endforeach; ?>
-  </ul>
-  <p><strong>Hotovo. Smažte nebo přejmenujte soubor <code>migrate.php</code>.</strong></p>
-  <p><a href="<?= BASE_URL ?>/admin/index.php">Přejít do administrace →</a></p>
+  <p class="<?= $failed ? 'standalone-error' : 'standalone-success' ?>" role="<?= $failed ? 'alert' : 'status' ?>"><strong><?= h($summary) ?></strong></p>
+  <p><?= h($nextStep) ?></p>
+  <?php if ($failed): ?>
+    <h2>Chyby migrace</h2>
+    <ul class="migrate-log">
+      <?php foreach ($migrationErrors as $line): ?>
+        <li><?= $line ?></li>
+      <?php endforeach; ?>
+    </ul>
+    <p><a href="<?= h(BASE_URL) ?>/migrate.php">Zpět na potvrzení migrace</a></p>
+  <?php endif; ?>
+  <p><a href="<?= h(BASE_URL) ?>/admin/index.php">Přejít do administrace</a></p>
+  <details>
+    <summary>Přehled ostatních kroků migrace</summary>
+    <ul class="migrate-log">
+      <?php foreach ($log as $line): ?>
+        <li><?= $line ?></li>
+      <?php endforeach; ?>
+    </ul>
+  </details>
 </main>
 </body>
 </html>

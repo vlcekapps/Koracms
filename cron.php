@@ -418,13 +418,13 @@ function cronProcessPublicationSchedules(PDO $pdo, array &$log): void
  */
 function cronDailyBackup(PDO $pdo, string $directory, array &$log): void
 {
-    if (!koraEnsureDirectory($directory, 0700)) {
-        cronAppendLog($log, 'Chyba zálohy: nepodařilo se vytvořit privátní adresář pro zálohy');
+    if (!koraEnsureDirectory($directory, 0700) || !koraDirectoryOutsideWebRoot($directory) || is_link(rtrim($directory, '/\\'))) {
+        cronAppendLog($log, 'Chyba zálohy: zkontrolujte privátní adresář mimo veřejnou složku webu.');
         return;
     }
     $directory = rtrim($directory, '/\\') . DIRECTORY_SEPARATOR;
     $today = $directory . 'kora_backup_' . date('Y-m-d') . '.sql';
-    $lock = @fopen($directory . '.kora-sql.lock', 'cb');
+    $lock = is_link($directory . '.kora-sql.lock') ? false : @fopen($directory . '.kora-sql.lock', 'cb');
     if (!$lock) {
         cronAppendLog($log, 'Chyba zálohy: nelze otevřít zámek pro zálohování');
         return;

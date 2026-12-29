@@ -638,8 +638,9 @@ $pdo->exec('UPDATE cms_blogs SET team_restricted = 1, updated_at = updated_at
 // cms_pages.slug_scope_id
 // cms_pages.blog_nav_order
 // uq_pages_scope_slug
-// DROP INDEX slug
-// DROP INDEX uq_cms_pages_slug
+// $dropLegacySlugIndexes('cms_pages')
+// ['slug', 'uq_' . $table . '_slug']
+// ' DROP INDEX ' . koraSqlQuoteIdentifier($legacy)
 // idx_pages_blog_nav
 // cms_nav_links
 // idx_nav_links_scope

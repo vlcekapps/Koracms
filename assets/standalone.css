@@ -10,6 +10,26 @@
   max-width: 32.5rem;
 }
 
+.standalone-page--install fieldset,
+.standalone-page--migrate fieldset {
+  min-width: 0;
+  margin: 1rem 0;
+}
+
+.standalone-page--install,
+.standalone-page--migrate {
+  overflow-wrap: anywhere;
+}
+
+.standalone-page--install [aria-invalid="true"] {
+  outline: 2px solid #a00000;
+}
+
+.standalone-page--install [aria-invalid="true"]:focus-visible {
+  outline: 3px solid #005fcc;
+  outline-offset: 3px;
+}
+
 .standalone-page--maintenance {
   max-width: none;
   display: flex;

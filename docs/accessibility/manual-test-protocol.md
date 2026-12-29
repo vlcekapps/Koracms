@@ -349,6 +349,14 @@ Podle [scénářů přesměrování](modules/redirects.md) projít hledání, dr
 2. S NVDA a Firefoxem projděte záhlaví, výběr stránky, názvy akcí a přechod 25. snímku dolů na další stránku. Zkontrolujte cíl a čtecí kurzor. S filtrem má být vysvětleno, jak se k řazení vrátit.
 3. Vraťte starou kartu po souběžné úpravě. Zkuste i chybu pořadí a společné nahrání platného a chybného obrázku. Ověřte srozumitelnost zprávy, vazbu chyby na pole a možnost opravit jen chybný soubor. Opakujte při 200 % a 400 % a šířce 320 CSS px. [Rozsah a důkazy](modules/gallery.md).
 
+### Instalace, přenos souborů, Koš, RSS a widgety (RC2-432 až RC2-437)
+
+1. Na oddělené instalaci s NVDA a Firefoxem vybrat profil, uvést chybný e-mail a neshodná hesla. Projít odkazy k polím, popisy profilů, viditelnost fokusu a zopakovat bez myši při zvětšení 200–400 %. Hesla se nesmějí obnovit ze stránky.
+2. V testovací kopii s různými soubory stejného jména ověřit, že první zazní informace o chybě migrace. Ověřit přístup k přehledu kroků a návrat k potvrzení bez spuštění nové migrace. Po vyřešení konfliktu ověřit oznámení úspěchu.
+3. V Koši rozlišit dvě stejně pojmenované stránky, použít návrat na chybějící potvrzení a přejít z fotografie k obnově alba. Ověřit čitelnost tabulky a její posouvání.
+4. V používané čtečce RSS porovnat pořadí naplánovaných novinek s články a přečíst výpis ze dvou odstavců.
+5. V testovací instalaci odebrat z patičky vyhledávání a odběr. Po opakované migraci zkontrolovat seznam oblastí v NVDA a projít patičku tabulátorem. Odebrané prvky se nemají vrátit, pořadí zachovaných prvků musí zůstat stejné.
+
 ### Zálohy, statistiky a autoři (RC2-428 až RC2-431)
 
 1. V testovací instalaci otevřít Zálohu databáze, odeslat bez potvrzení, ověřit vazbu chyby a po potvrzení stažení. Na izolované instanci bez zápisu do dočasného úložiště ověřit srozumitelnou chybu bez přílohy a bez zaškrtnutého souhlasu.

@@ -140,8 +140,10 @@ define('BASE_URL', '/koracms');
 ### 4. Spusťte instalaci
 
 ```text
-http://vas-web.cz/install.php
+https://vas-web.cz/install.php
 ```
+
+Použijte prázdnou databázi, zpřístupněte instalátor jen správci a zadejte heslo o alespoň 8 znacích a nejvýše 72 bajtech. Při chybě použijte odkazy v souhrnu a vyplňte obě hesla znovu. Pokud v databázi zůstaly tabulky z nedokončené instalace, nejdříve prověřte původ dat. Nová instalace nenahrazuje obnovu ani migraci.
 
 Při instalaci zvolte profil webu:
 
@@ -250,21 +252,23 @@ Podrobnosti viz [Plánované úlohy](#plánované-úlohy-cronphp).
 
 ### 1. Nahrajte nové soubory
 
-Přepište stávající soubory novou verzí. `config.php` nepřepisujte.
+Nejdříve nezávisle zálohujte databázi i soubory včetně konfigurace a privátního úložiště. Ověřte obnovu na oddělené instalaci. Po dobu aktualizace pozastavte zápisy včetně cronu. Přepište stávající soubory novou verzí. `config.php` nepřepisujte.
 
 ### 2. Spusťte migrace
 
 ```text
-http://vas-web.cz/migrate.php
+https://vas-web.cz/migrate.php
 ```
 
-Přihlaste se jako superadmin. Migrace doplní nové tabulky, sloupce a výchozí nastavení bez přepisu existujících dat. Čerstvá instalace přes `install.php` má aktuální schéma a `migrate.php` po ní není potřeba.
+Přihlaste se jako superadmin a potvrďte migraci. Alternativou je `php migrate.php` v CLI. Čerstvá instalace přes `install.php` má aktuální schéma a `migrate.php` po ní není potřeba.
+
+Při chybě migrace (HTTP 500 nebo nenulový návratový kód CLI) **nepokračujte v nasazení**. Zaznamenané chyby najdete nad přehledem ostatních kroků, v CLI na standardním chybovém výstupu. Verze se při chybě neposouvá, již provedené změny se ale automaticky nevracejí. Po vyřešení problému migraci spusťte znovu. Zkontrolujte vždy výsledek posledního běhu, nejen číslo verze.
 
 **Přesměrování:** po záloze spusťte migraci i na existujícím webu. V `cms_redirects` se jedním krokem nahradí index prvních 191 znaků indexem celé staré adresy (do 500 znaků). Zůstanou cíle i počty přístupů. Zkontrolujte varianty adres s odlišnou velikostí písmen a pravidla s parametry: přesná shoda včetně parametrů má přednost před samotnou cestou. Přehled v administraci nově podporuje hledání, filtr 301/302 a stránkování.
 
 ### 3. Smažte `migrate.php`
 
-Po dokončení migrace soubor odstraňte.
+Po úspěšném dokončení migrace soubor odstraňte. Prověřte funkce webu, obnovte zápisy a znovu spusťte cron.
 
 ---
 
@@ -855,6 +859,8 @@ Změny týmu blogu a jednorázové doplnění zakladatele používají stejný W
 ---
 
 ## Zálohování a údržba
+
+Pro vývojáře: zkouška `php build/rc_restore_mysql_selftest.php --isolated` na testovacím MySQL na `127.0.0.1:3306` vytvoří a nakonec odstraní dvě vlastní náhodně pojmenované databáze. Vyžaduje oprávnění k jejich vytvoření a odstranění. Používá `KORA_REHEARSAL_USER` a `KORA_REHEARSAL_PASSWORD` (výchozí lokální účet `root` bez hesla), nikoli konfiguraci webu. Spouští ji také Full CI. Porovnává celou čerstvou instalaci po obnově SQL a ověřuje opakování migrace po chybách. Neověřuje konkrétní zálohu provozního webu.
 
 **Přenos obsahu není úplná záloha.** Před importem uchovejte databázi i soubory. JSON verze 11 přenáší u stránek také publikační termíny a redakční poznámku. Vynechává články, stránky a komentáře v koši. Při chybě čtení se export nestáhne. Při přenosu mezi weby se samotné shodné číslo blogu nepovažuje za shodu blogů. Po importu zkontrolujte souhrn, viditelnost obsahu a členství týmů. Podrobnosti uvádí [příručka pro správce](docs/admin-guide.md#import--export-dat-a-utf-8).
 
