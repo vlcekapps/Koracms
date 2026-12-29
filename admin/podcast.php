@@ -198,6 +198,9 @@ adminHeader('Epizody podcastu: ' . (string)$show['title']);
           <?php endif; ?>
           <strong><?= h((string)$episode['title']) ?></strong><br>
           <small class="table-meta"><?= h((string)$episode['public_path']) ?></small>
+          <?php if ($episode['audio_unavailable']): ?>
+            <br><strong>Místní nahrávka není dostupná.</strong>
+          <?php endif; ?>
           <?php if ($episode['excerpt'] !== ''): ?>
             <br><small class="table-meta"><?= h((string)$episode['excerpt']) ?></small>
           <?php endif; ?>

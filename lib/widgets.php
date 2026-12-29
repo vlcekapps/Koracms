@@ -1136,7 +1136,11 @@ function renderWidget_latest_podcast_episodes(array $widget, array $settings, st
         $out .= widgetCardTitle($widget, $title) . '<ul class="widget-list">';
         foreach ($episodes as $episode) {
             $out .= '<li><a href="' . h(podcastEpisodePublicPath($episode)) . '">' . h($episode['title']) . '</a>';
-            $out .= '<br><small>' . h((string)$episode['show_title']) . ' · ' . h(formatCzechDate((string)$episode['display_date'])) . '</small></li>';
+            $out .= '<br><small>' . h((string)$episode['show_title']) . ' · ' . h(formatCzechDate((string)$episode['display_date'])) . '</small>';
+            if ($episode['audio_unavailable']) {
+                $out .= '<br><small>Nahrávka teď není dostupná.</small>';
+            }
+            $out .= '</li>';
         }
         $out .= '</ul></section>';
         return $out;
@@ -1148,7 +1152,10 @@ function renderWidget_latest_podcast_episodes(array $widget, array $settings, st
     foreach ($episodes as $episode) {
         $out .= '<li class="link-list__item">';
         $out .= '<a class="link-list__title" href="' . h(podcastEpisodePublicPath($episode)) . '">' . h($episode['title']) . '</a>';
-        $out .= '<p class="meta-row meta-row--tight"><span>' . h((string)$episode['show_title']) . '</span><time datetime="' . h(str_replace(' ', 'T', (string)$episode['display_date'])) . '">' . formatCzechDate((string)$episode['display_date']) . '</time></p>';
+        $out .= '<p class="meta-row meta-row--tight"><span>' . h((string)$episode['show_title']) . '</span> <time datetime="' . h(str_replace(' ', 'T', (string)$episode['display_date'])) . '">' . formatCzechDate((string)$episode['display_date']) . '</time></p>';
+        if ($episode['audio_unavailable']) {
+            $out .= '<p>Nahrávka teď není dostupná.</p>';
+        }
         if ($episode['excerpt'] !== '') {
             $out .= '<p>' . h(mb_substr((string)$episode['excerpt'], 0, 170)) . '</p>';
         }

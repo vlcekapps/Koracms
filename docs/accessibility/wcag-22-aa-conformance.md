@@ -267,6 +267,8 @@ RC2-209 až RC2-213: [Přesměrování](modules/redirects.md) doplňují dílč�
 
 RC2-204 až RC2-208: [Galerie](modules/gallery.md) doplňuje podklady k 1.3.1, 2.4.4, 2.4.6, 3.3.1, 3.3.3 a 4.1.2. HTTP scénář `rc_gallery_navigation_http` ověřuje návraty podle výběru, jmenovité odkazy, kontext řazení a vazbu chyby na výběr souborů. Čtení ve čtečce a přiblížení zbývá ověřit ručně.
 
+RC2-466 až RC2-471: [Podcasty](modules/podcasts.md) zachovají přepis i při výpadku zvuku, vložený přehrávač nese název epizody a editor vysvětlí volbu zdroje (1.2.1, 1.3.1, 2.4.4, 3.3.1, 3.3.2, 4.1.2). [Vývěska](modules/board.md), [výběr souborů](modules/downloads.md) a [soukromé přílohy](modules/forms.md) místo nefunkčních odkazů zachovají detail nebo textové vysvětlení (1.4.1, 2.4.4). Výsledek se čtečkou zbývá ověřit.
+
 RC2-461 až RC2-465: [kontrola souborů](modules/backups.md) přidává pojmenovaný výběr, chyby s vazbou na pole, nadpis výsledku a pokračování bez skriptů (1.3.1, 2.1.1, 2.4.6, 3.3.1, 3.3.2, 4.1.2). [Ke stažení](modules/downloads.md) rozlišuje stav místní kopie a cíl externí akce textem (1.3.2, 1.4.1, 2.4.4). Fokus po POST a čtení karet zbývá ověřit ručně.
 
 RC2-455 až RC2-460: [Systémové chyby](modules/system-errors.md) a [veřejná 404](modules/public-not-found.md) doplňují důkazy pro 1.3.1, 2.4.1, 2.4.2, 2.4.4 a 2.4.6. [Nápověda](modules/admin-help.md) a [paleta](modules/command.md) pokrývají konzistenci pomoci a srozumitelné zotavení (3.2.6, 3.3.1, 3.3.3, 4.1.3). Důkaz o vykreslení není důkazem chování odečítače.

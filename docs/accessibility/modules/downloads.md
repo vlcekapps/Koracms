@@ -1,5 +1,7 @@
 # Ke stažení: katalog, série a editor
 
+**RC2-469, výběr obsahu (2.1.1, 2.4.4):** při chybějícím souboru zůstává možnost vložit kartu nebo odkaz na detail. Ovládací prvek pro přímé stažení ani přehrávač neslibují chybějící místní soubor. Případná externí alternativa je samostatný cíl. HTTP integrace kontroluje nabídku akcí pro chybějící soubor, ovládání klávesnicí ověřit [ručně](../manual-test-protocol.md).
+
 Dílčí příloha ACR, 26. 12. 2026. RC2-284 až RC2-293. Rozsah: výchozí šablona, katalog, kategorie, detail, série, editor, odebrání zařazení a přenos dat. Nejde o potvrzení shody celého modulu.
 
 | WCAG 2.2 | Co ověřujeme | Automatický důkaz |

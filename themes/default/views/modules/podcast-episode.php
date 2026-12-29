@@ -41,11 +41,13 @@ $episodeHeroAlt = (string)($episode['image_url'] ?? '') !== ''
 
         <?php if ((string)$episode['audio_src'] !== ''): ?>
           <p id="podcast-episode-player-label" class="sr-only">Přehrávač epizody <?= h((string)$episode['title']) ?></p>
-          <audio id="podcast-episode-player" controls class="audio-player" aria-labelledby="podcast-episode-player-label">
+          <audio id="podcast-episode-player" controls preload="metadata" class="audio-player" aria-labelledby="podcast-episode-player-label">
             <source src="<?= h((string)$episode['audio_src']) ?>">
             Váš prohlížeč nepodporuje přehrávání audia.
-            <a href="<?= h((string)$episode['audio_src']) ?>">Stáhnout nebo otevřít audio</a>
           </audio>
+          <p><a href="<?= h((string)$episode['audio_src']) ?>">Stáhnout nebo otevřít audio<span class="sr-only">: <?= h((string)$episode['title']) ?></span></a></p>
+        <?php elseif (!empty($episode['audio_unavailable'])): ?>
+          <p>Nahrávka teď není dostupná. Zkuste to prosím později.</p>
         <?php endif; ?>
 
         <div class="button-row button-row--start">

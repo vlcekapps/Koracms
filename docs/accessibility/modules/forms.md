@@ -26,3 +26,17 @@ RC2-174 až RC2-181, 22. 12. 2026. Administrace a reakce CMS při souběžné zm
 | 2.4.4, 3.3.1, 3.3.4 | Odkaz s počtem rozliší formulář a otevře všechny stavy. Smazání celého formuláře po příchodu nové odpovědi potřebuje novou kontrolu. Při změně během ukládání formulář radí zachovat text před obnovením stránky. | `rc2_forms_inbox_http`, `form_delete_error_prevention_http`, test revize při stejném počtu, runtime kontrola transakcí. Souběžné veřejné odeslání zatím ověřit ručně. |
 
 Otevřeno: [ruční protokol](../manual-test-protocol.md), zejména skutečná čitelnost s NVDA, pořadí fokusu a posun tabulky při zvětšení. Automatická kontrola HTML sama toto nepotvrzuje.
+
+## Soukromé přílohy odpovědí
+
+**RC2-471 (3.3.4):** počet příloh v potvrzení smazání a samotné odstranění vycházejí ze stejných položek. Samotné jméno textového pole není důvod k odstranění souboru. Test `rc_form_attachments_selftest.php` ověřuje i oddělení soukromého a dřívějšího úložiště.
+
+Rozsah: tabulka odeslaných údajů v detailu odpovědi a stažení jedné přílohy v administraci. Nehodnotí přístupnost obsahu nahraných dokumentů.
+
+- **1.3.1, 1.4.1, 2.4.4:** přílohy jsou v seznamu u názvu pole. Odkaz obsahuje sloveso „Stáhnout“, název souboru a původní pořadí, čtečce navíc zpřístupňuje název pole. Stejnojmenné soubory lze rozlišit i v seznamu odkazů. Nevyplněné volitelné pole není hlášeno jako chyba.
+- **2.1.1, 2.4.3, 3.2.2:** funkční odkazy nevyžadují skript ani neotvírají novou kartu. Místo nefunkčního odkazu je u konkrétní položky text o nedostupnosti a doporučení požádat správce o kontrolu zálohy. Ostatní dostupné přílohy zůstávají na svých původních pozicích.
+- **4.1.3:** jde o stav při načtení stránky, ne o průběžnou změnu vyžadující živé oznámení. Pokud soubor mezitím zmizí nebo přestane odpovídat uložené velikosti, stažení vrátí obecnou textovou chybu bez interní cesty nebo údajů o dalších přílohách.
+
+[`php build/rc_form_attachments_selftest.php`](../../../build/rc_form_attachments_selftest.php) kontroluje HTML vykresleného seznamu i chování skriptu stažení v CLI se syntetickými soubory, náhradou databázového dotazu a hlaviček. Zahrnuje staré záznamy, neúplnou obnovu, původní indexy, shodu bajtů a prázdné tělo u HEAD. Neověřuje skutečné HTTP hlavičky, databázi ani práci čtečky.
+
+Ručně ověřit s NVDA a klávesnicí tabulku se dvěma stejně pojmenovanými přílohami a jednou chybějící mezi nimi. Zkontrolovat přiřazení hlášení k poli, názvy odkazů, viditelný fokus, pořadí tabulátoru a čitelnost dlouhých názvů při zvětšení. Po obnově ověřit, že přibude odpovídající odkaz bez záměny ostatních.

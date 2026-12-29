@@ -98,6 +98,10 @@ $audioUrl = normalizePodcastEpisodeAudioUrl($audioUrlInput);
 if ($audioUrlInput !== '' && $audioUrl === '') {
     $redirectWithError('url');
 }
+if ($audioUrl !== '' && !empty($existing['audio_file']) && !$deleteAudioFile && empty($_FILES['audio_file']['name'])
+    && $audioUrl !== normalizePodcastEpisodeAudioUrl((string)($existing['audio_url'] ?? ''))) {
+    $redirectWithError('audio_conflict');
+}
 $audioMimeType = normalizePodcastAudioMimeType($audioMimeTypeInput);
 if ($audioMimeTypeInput !== '' && $audioMimeType === '') {
     $redirectWithError('audio_mime');
@@ -146,7 +150,11 @@ if (!empty($_FILES['audio_file']['name'])) {
 
 if ($audioFilename !== '') {
     $audioMimeType = podcastAudioMimeType($audioFilename);
-    $audioFileSize = podcastEpisodeEnclosureLength(['audio_file' => $audioFilename]);
+    // Editing text must not turn a truncated or missing copy into the new reference size.
+    $audioFileSize = $audioUpload['uploaded'] ? 0 : (int)($existing['audio_file_size'] ?? 0);
+    if ($audioFileSize <= 0) {
+        $audioFileSize = podcastEpisodeEnclosureLength(['audio_file' => $audioFilename]);
+    }
 } elseif ($audioUrl === '') {
     $audioMimeType = '';
     $audioFileSize = 0;

@@ -384,7 +384,7 @@ function contentReferenceThumbnailUrl(array $row): string
         return podcastCoverUrl($row);
     }
     if ($type === 'download') {
-        return downloadImageUrl($row);
+        return downloadStoredFilePath((string)($row['image_file'] ?? ''), true) !== '' ? downloadImageUrl($row) : '';
     }
     if ($type === 'recipe') {
         $media = [
@@ -441,6 +441,9 @@ function contentReferenceDownloadMediaAction(array $row): ?array
         }
     }
 
+    if (downloadPublicSources($row)['size'] === 0) {
+        return null;
+    }
     $sourceName = trim((string)($row['original_name'] ?? ''));
     if ($sourceName === '') {
         $sourceName = trim((string)($row['filename'] ?? ''));
@@ -486,7 +489,7 @@ function contentReferenceDownloadDirectLinkAction(array $row): ?array
     $linkUrl = '';
     if (normalizeDownloadExternalUrl((string)($row['external_url'] ?? '')) !== '') {
         $linkUrl = normalizeDownloadExternalUrl((string)($row['external_url'] ?? ''));
-    } elseif ((int)($row['id'] ?? 0) > 0 && (trim((string)($row['filename'] ?? '')) !== '' || trim((string)($row['original_name'] ?? '')) !== '')) {
+    } elseif ((int)($row['id'] ?? 0) > 0 && downloadPublicSources($row)['size'] > 0) {
         $linkUrl = BASE_URL . '/downloads/file.php?id=' . (int)$row['id'];
     }
 
@@ -517,7 +520,7 @@ function contentReferencePodcastEpisodeMediaAction(array $row): ?array
         return null;
     }
 
-    $mimeType = contentEmbedMediaMimeType($audioSrc, 'audio');
+    $mimeType = contentEmbedMediaMimeType($audioSrc, 'audio', podcastEpisodeMediaType($row));
     if ($mimeType === '') {
         return null;
     }
@@ -949,7 +952,7 @@ if (($requestedType === 'all' || $requestedType === 'podcast') && isModuleEnable
         }
 
         $episodeStmt = $pdo->prepare(
-            "SELECT e.id, e.title, e.slug, e.description, e.audio_file, e.audio_url, e.created_at,
+            "SELECT e.id, e.title, e.slug, e.description, e.audio_file, e.audio_url, e.audio_file_size, e.audio_mime_type, e.created_at,
                     s.slug AS show_slug, s.title AS show_title, s.cover_image AS show_cover_image,
                     s.status AS show_status, s.is_published AS show_is_published,
                     'podcast_episode' AS type
@@ -972,7 +975,7 @@ if (($requestedType === 'all' || $requestedType === 'podcast') && isModuleEnable
 if (($requestedType === 'all' || $requestedType === 'download') && isModuleEnabled('downloads')) {
     try {
         $stmt = $pdo->prepare(
-            "SELECT id, title, slug, excerpt, description, external_url, filename, original_name, image_file, created_at, 'download' AS type
+            "SELECT id, title, slug, excerpt, description, external_url, filename, file_size, original_name, image_file, created_at, 'download' AS type
              FROM cms_downloads
              WHERE deleted_at IS NULL AND status = 'published'
                AND is_published = 1

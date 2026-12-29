@@ -21,7 +21,7 @@ $previewToken = trim($_GET['preview'] ?? '');
 if ($previewToken !== '') {
     if ($slug !== '') {
         $stmt = $pdo->prepare(
-            "SELECT b.*, COALESCE(c.name, '') AS category_name, COALESCE(c.slug, '') AS category_slug
+            "SELECT b.*, NOW() AS visibility_now, COALESCE(c.name, '') AS category_name, COALESCE(c.slug, '') AS category_slug
              FROM cms_board b
              LEFT JOIN cms_board_categories c ON c.id = b.category_id
              WHERE b.slug = ? AND b.preview_token = ? AND b.deleted_at IS NULL
@@ -30,7 +30,7 @@ if ($previewToken !== '') {
         $stmt->execute([$slug, $previewToken]);
     } else {
         $stmt = $pdo->prepare(
-            "SELECT b.*, COALESCE(c.name, '') AS category_name, COALESCE(c.slug, '') AS category_slug
+            "SELECT b.*, NOW() AS visibility_now, COALESCE(c.name, '') AS category_name, COALESCE(c.slug, '') AS category_slug
              FROM cms_board b
              LEFT JOIN cms_board_categories c ON c.id = b.category_id
              WHERE b.id = ? AND b.preview_token = ? AND b.deleted_at IS NULL
@@ -75,7 +75,11 @@ if (!$document) {
     ]);
 }
 
-$document = hydrateBoardPresentation($document);
+$canDownload = $previewToken === ''
+    || boardIsPubliclyReachable($document, (string)$document['visibility_now'])
+    || currentUserHasCapability('content_manage_shared')
+    || currentUserHasCapability('content_approve_shared');
+$document = hydrateBoardPresentation($document, $canDownload);
 $publicationEvents = boardPublicationEvents($pdo, (int)$document['id']);
 
 if ($slug === '' && !empty($document['slug'])) {

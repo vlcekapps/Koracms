@@ -152,7 +152,7 @@ function storePublicFormUploads(array $field, mixed $fileInput): array
         $uploadResult = storePublicFormUpload($field, $entry);
         if (isset($uploadResult['error'])) {
             foreach ($uploadedFiles as $uploadedFile) {
-                foreach (formCollectUploadedFilesFromSubmissionData($uploadedFile) as $storedName) {
+                foreach (formCollectUploadedFilesFromSubmissionData([$uploadedFile]) as $storedName) {
                     formDeleteUploadedFile($storedName);
                 }
             }
@@ -399,7 +399,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $storedValue = $uploadResult['value'] ?? '';
                 $submissionData[$name] = $storedValue;
                 $notificationData[$label] = formSubmissionDisplayValueForField($field, $storedValue);
-                foreach (formCollectUploadedFilesFromSubmissionData($storedValue) as $storedName) {
+                foreach (formCollectUploadedFilesFromSubmissionData([$storedValue]) as $storedName) {
                     $storedUploads[] = $storedName;
                 }
                 continue;

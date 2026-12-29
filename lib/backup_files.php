@@ -43,9 +43,9 @@ function backupFileReferences(string $group, array $record): Generator
                 if (++$attachments > 50) {
                     throw new UnexpectedValueException();
                 }
-                $name = is_string($item['stored_name'] ?? '') && is_string($item['url'] ?? '')
-                    ? formSubmissionStoredFileName($item) : '';
-                yield ['Příloha', 'private/forms', $name, (int)($item['file_size'] ?? 0), ''];
+                $size = formSubmissionExpectedFileSize($item);
+                $name = $size !== null ? formSubmissionStoredFileName($item) : '';
+                yield ['Příloha', 'private/forms', $name, $size ?? 0, ''];
             }
         }
         return;

@@ -189,16 +189,16 @@ $activeCategoryDescription = $activeCategory !== null ? trim((string)($activeCat
                       </p>
                     <?php endif; ?>
 
-                    <p class="meta-row meta-row--tight">
-                      <?php if ((int)($document['file_size'] ?? 0) > 0): ?>
-                        <span><?= h(formatFileSize((int)$document['file_size'])) ?></span>
-                      <?php endif; ?>
-                    </p>
+                    <?php if (!empty($document['has_attachment'])): ?>
+                      <p class="meta-row meta-row--tight"><?= h(formatFileSize((int)$document['file_size'])) ?></p>
+                    <?php elseif (!empty($document['attachment_notice'])): ?>
+                      <p><?= h((string)$document['attachment_notice']) ?></p>
+                    <?php endif; ?>
 
                     <div class="button-row button-row--start">
-                      <a class="section-link" href="<?= h($documentLink($document)) ?>">Zobrazit detail <span aria-hidden="true">→</span></a>
-                      <?php if ((string)($document['filename'] ?? '') !== ''): ?>
-                        <a class="section-link" href="<?= moduleFileUrl('board', (int)$document['id']) ?>" download="<?= h((string)($document['original_name'] ?? '')) ?>">Stáhnout přílohu <span aria-hidden="true">→</span></a>
+                      <a class="section-link" href="<?= h($documentLink($document)) ?>">Zobrazit detail<span class="sr-only">: <?= h((string)$document['title']) ?></span> <span aria-hidden="true">→</span></a>
+                      <?php if (!empty($document['has_attachment'])): ?>
+                        <a class="section-link" href="<?= h(moduleFileUrl('board', (int)$document['id'])) ?>" download="<?= h((string)$document['original_name']) ?>">Stáhnout přílohu<span class="sr-only">: <?= h((string)$document['title']) ?></span> <span aria-hidden="true">→</span></a>
                       <?php endif; ?>
                     </div>
                   </div>

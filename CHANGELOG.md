@@ -20,6 +20,10 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- **Podcasty:** neúplná místní nahrávka už nenabízí nefunkční přehrávač ani přílohu v RSS. Text a přepis zůstanou dostupné. Editor vysvětlí změnu zdroje a úprava popisu nepřepíše známou velikost souboru. Opraveno přehrávání po částech a vkládání místního audia.
+- **Vývěska a Ke stažení:** při výpadku souboru zůstane dostupný detail dokumentu. Vývěska zobrazí vysvětlení, výběr obsahu nenabídne přímé stažení chybějícího souboru.
+- **Formuláře:** odkazy na soukromé přílohy zachovají původní pořadí i mezi neúplnými soubory. Kontrola příloh a úklid při mazání rozlišují historické odkazy od soukromých souborů a běžných odpovědí.
+
 - **Ke stažení:** při chybějícím či neúplném místním souboru katalog, detail, série, widget a vložená karta vysvětlí nedostupnost. Externí alternativa zůstane použitelná. Neúspěšný přenos kvůli odlišné velikosti se nepočítá. Údaje ve vložených kartách mají mezery i pro odečítače.
 - **Zálohy:** zákaz funkce `set_time_limit` na hostingu už sám o sobě nezastaví ruční export SQL.
 

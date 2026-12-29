@@ -1055,14 +1055,7 @@ if (isModuleEnabled('board')) {
          WHERE " . boardPublicVisibilitySql() . "
            AND (removal_date IS NULL OR removal_date >= CURDATE())"
     )->fetchColumn();
-    $boardAttachmentId = $pdo->query(
-        "SELECT id FROM cms_board
-         WHERE " . boardPublicVisibilitySql() . "
-           AND (removal_date IS NULL OR removal_date >= CURDATE())
-           AND filename <> ''
-         ORDER BY posted_date DESC, id DESC
-         LIMIT 1"
-    )->fetchColumn();
+    $boardAttachmentId = $runtimeAuditBoardId;
 }
 
 $runtimeAuditDownloadStoredName = 'runtime_audit_' . bin2hex(random_bytes(6)) . '.txt';
@@ -1865,6 +1858,20 @@ if (isModuleEnabled('forms')) {
         ]);
     }
 
+    // One protected attachment exists, the other only has its original metadata.
+    $auditFormFileName = 'runtime-audit-' . bin2hex(random_bytes(12)) . '.txt';
+    $auditFormFilePath = formUploadDirectory() . $auditFormFileName;
+    if (!koraEnsureDirectory(formUploadDirectory()) || !koraDirectoryOutsideWebRoot(formUploadDirectory())
+        || !($auditFormFile = fopen($auditFormFilePath, 'xb'))) {
+        throw new RuntimeException('Cannot create private audit attachment');
+    }
+    register_shutdown_function(static function () use ($auditFormFilePath): void {
+        if (is_file($auditFormFilePath)) {
+            unlink($auditFormFilePath);
+        }
+    });
+    fwrite($auditFormFile, str_repeat('T', 128));
+    fclose($auditFormFile);
     $pdo->prepare(
         "INSERT INTO cms_form_submissions (form_id, data, ip_hash, priority, labels, created_at)
          VALUES (?, ?, ?, ?, ?, NOW())"
@@ -1882,13 +1889,13 @@ if (isModuleEnabled('forms')) {
             'priloha' => [
                 [
                     'original_name' => 'runtime-audit-log.txt',
-                    'stored_name' => 'runtime-audit-log.txt',
+                    'stored_name' => $auditFormFileName,
                     'mime_type' => 'text/plain',
                     'file_size' => 128,
                 ],
                 [
                     'original_name' => 'runtime-audit-shot.png',
-                    'stored_name' => 'runtime-audit-shot.png',
+                    'stored_name' => $auditFormFileName . '.missing.png',
                     'mime_type' => 'image/png',
                     'file_size' => 256,
                 ],
@@ -4048,6 +4055,7 @@ foreach ($pages as $page) {
             'Runtime audit workflow poznámka pro ověření detailu odpovědi.',
             'runtime-audit-log.txt',
             'runtime-audit-shot.png',
+            'Příloha není dostupná.',
             'Odpověď odesílateli',
             'runtime.audit@example.test',
             'Poslat odpověď',
@@ -6664,6 +6672,44 @@ if ($boardAttachmentId === false) {
         $failures++;
     } else {
         echo "OK\n";
+    }
+}
+
+if ($boardAttachmentId !== false && $boardCanonicalUrl !== '') {
+    echo "=== board_attachment_availability ===\n";
+    $boardProbePath = '/board/file.php?id=' . (int)$boardAttachmentId;
+    $boardProbeFile = $runtimeAuditBoardStorageDir . '/' . $runtimeAuditBoardStoredName;
+    $boardProbeBytes = (string)file_get_contents($boardProbeFile);
+    $boardAvailabilityIssues = [];
+    try {
+        foreach (['short', 'missing'] as $fault) {
+            if ($fault === 'short') {
+                file_put_contents($boardProbeFile, 'short');
+            } else {
+                unlink($boardProbeFile);
+            }
+            $detailProbe = fetchUrl($boardCanonicalUrl, '', 0);
+            $fileProbe = fetchUrl($baseUrl . $boardProbePath, '', 0);
+            $headProbe = requestRawUrl('HEAD', $baseUrl . $boardProbePath, '', 'text/plain', '', 0);
+            if (!str_contains($detailProbe['status'], '200') || !str_contains($detailProbe['body'], 'Příloha není dostupná ke stažení.')
+                || str_contains($detailProbe['body'], $boardProbePath) || !str_contains($fileProbe['status'], '404')
+                || !str_contains($headProbe['status'], '404') || $headProbe['body'] !== ''
+                || !runtimeAuditHeaderContains($fileProbe['headers'], 'Cache-Control', 'no-store')) {
+                $boardAvailabilityIssues[] = 'unexpected board attachment state: ' . $fault;
+            }
+        }
+    } finally {
+        file_put_contents($boardProbeFile, $boardProbeBytes);
+    }
+    if (!str_contains(fetchUrl($boardCanonicalUrl, '', 0)['body'], $boardProbePath)
+        || fetchUrl($baseUrl . $boardProbePath, '', 0)['body'] !== $boardProbeBytes) {
+        $boardAvailabilityIssues[] = 'restored board file not available';
+    }
+    if ($boardAvailabilityIssues === []) {
+        echo "OK\n";
+    } else {
+        echo '- ' . implode('; ', $boardAvailabilityIssues) . "\n";
+        $failures++;
     }
 }
 
@@ -9320,16 +9366,19 @@ $foundationChecks = [
         && str_contains($readOnlyPlacesImageSource, 'sendFileDownloadNotFound();')
         && !str_contains($readOnlyPlacesImageSource, 'http_response_code(404)')
         && str_contains($readOnlyPodcastAudioSource, '$isHeadRequest = requireReadOnlyHttpMethod();')
-        && str_contains($readOnlyPodcastAudioSource, 'sendFileDownloadNotFound();')
+        && str_contains($readOnlyPodcastAudioSource, "sendFileDownloadNotFound('Soubor nebyl nalezen.', \$isHeadRequest);")
+        && str_contains($readOnlyPodcastAudioSource, 'podcastAvailableAssetPath(')
         && str_contains($readOnlyPodcastAudioSource, 'sendNoSniffHeader();')
         && !str_contains($readOnlyPodcastAudioSource, 'http_response_code(404)')
         && str_contains($readOnlyPodcastImageSource, '$isHeadRequest = requireReadOnlyHttpMethod();')
         && str_contains($readOnlyPodcastImageSource, 'sendInlineStoredFileResponse(')
-        && str_contains($readOnlyPodcastImageSource, 'sendFileDownloadNotFound();')
+        && str_contains($readOnlyPodcastImageSource, "sendFileDownloadNotFound('Soubor nebyl nalezen.', \$isHeadRequest);")
+        && str_contains($readOnlyPodcastImageSource, 'podcastAvailableAssetPath(')
         && !str_contains($readOnlyPodcastImageSource, 'http_response_code(404)')
         && str_contains($readOnlyPodcastCoverSource, '$isHeadRequest = requireReadOnlyHttpMethod();')
         && str_contains($readOnlyPodcastCoverSource, 'sendInlineStoredFileResponse(')
-        && str_contains($readOnlyPodcastCoverSource, 'sendFileDownloadNotFound();')
+        && str_contains($readOnlyPodcastCoverSource, "sendFileDownloadNotFound('Soubor nebyl nalezen.', \$isHeadRequest);")
+        && str_contains($readOnlyPodcastCoverSource, 'podcastAvailableAssetPath(')
         && !str_contains($readOnlyPodcastCoverSource, 'http_response_code(404)'),
     'public HTML not-found pages use shared helper' => str_contains($themeSource, 'function renderPublicNotFoundPage(array $options = []): void')
         && str_contains($themeSource, 'sendNoStoreNoIndexHeaders();')
@@ -20897,7 +20946,11 @@ if (!str_contains($podcastAudioSource, "currentUserHasCapability('content_manage
 if (!str_contains($podcastAudioSource, 'storedFileContentDisposition(')
     || !str_contains($podcastAudioSource, 'storedFileEtag(')
     || !str_contains($podcastAudioSource, 'storedFileRequestValidatorsMatch(')
-    || !str_contains($podcastAudioSource, '$rangeHeader ===')
+    || !str_contains($podcastAudioSource, 'storedFileParseSingleRange(')
+    || !str_contains($podcastAudioSource, 'streamStoredFileRange(')
+    || !str_contains($podcastAudioSource, 'downloadUsableFileSize(')
+    || !str_contains($podcastAudioSource, 'HTTP_IF_RANGE')
+    || !str_contains($podcastEpisodeViewSource, "episode['audio_unavailable']")
     || !str_contains($podcastAudioSource, 'http_response_code(304)')
     || str_contains($podcastAudioSource, 'rawurlencode(basename($filePath))')) {
     $podcastSourceIssues[] = 'podcast audio endpoint is missing shared file cache/disposition helpers';

@@ -1,5 +1,15 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Dostupnost nahrávek a příloh, 2026-12-29
+
+- RC2-466: [Podcasty](accessibility/modules/podcasts.md) nevydají prázdnou či zkrácenou místní kopii. RSS při výpadku i po obnově přepočte ETag, epizoda neztratí GUID ani přepis. Obrázky se kontrolují před sestavením odkazu.
+- RC2-467: editor zachovává očekávanou velikost, diagnostika odlišuje nahrávku od externího zdroje. Přechod vyžaduje výslovné odebrání souboru.
+- RC2-468: místní audio používá typ nahrávky místo přípony PHP skriptu. Zahrnuty vložená karta, výběr obsahu, strukturovaná data, dílčí přenos a změna záznamu při pokračování poslechu.
+- RC2-469: [Ke stažení](accessibility/modules/downloads.md) ve výběru obsahu zachová přístup k detailu bez odkazu na chybějící kopii.
+- RC2-470: [Vývěska](accessibility/modules/board.md) odděluje historické údaje a dnešní dostupnost. Náhled sám nepovolí stažení neveřejného souboru. Runtime audit zkouší poškození i obnovu vlastního testovacího dokumentu.
+- RC2-471: [Formuláře](accessibility/modules/forms.md) zachovají číslo konkrétní přílohy a jednoznačný název odkazu. Soukromou přílohu nelze zaměnit se starší veřejnou kopií. Smazání nerozhoduje podle názvu textového pole. Kontrola obnovy hlásí neplatnou velikost přílohy.
+- Bez migrace, bez změny veřejných adres. Kontrola velikosti neodhalí záměnu za stejně dlouhý soubor. Ruční scénáře: [čtečka, klávesnice a zoom](accessibility/manual-test-protocol.md).
+
 ## Obnova souborů a dostupnost stahování, 2026-12-29
 
 - RC2-461: [kontrola po obnově](accessibility/modules/backups.md) odděluje čtení od exportu. Pevná sada 14 dotazů, povinná oprávnění a CSRF, stránkování podle ID, souhrn bez názvů souborů, cest a údajů zákazníků. Testy: `backup_file_check_http`, `build/rc_backup_mysql_selftest.php`.

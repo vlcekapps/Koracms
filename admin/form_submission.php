@@ -8,30 +8,6 @@ requireModuleEnabled('forms');
  */
 function renderAdminFormSubmissionValue(array $field, mixed $value): string
 {
-    $fieldType = normalizeFormFieldType((string)($field['field_type'] ?? 'text'));
-
-    if ($fieldType === 'file') {
-        $items = [];
-        if (is_array($value) && array_keys($value) === range(0, count($value) - 1)) {
-            $items = $value;
-        } elseif (is_array($value)) {
-            $items = [$value];
-        }
-
-        $links = [];
-        foreach ($items as $item) {
-            if (!is_array($item) || !isset($item['url'], $item['original_name'])) {
-                continue;
-            }
-            $links[] = '<a href="' . h((string)$item['url']) . '" target="_blank" rel="noopener noreferrer">'
-                . h((string)$item['original_name'])
-                . newWindowLinkSrOnlySuffix()
-                . '</a>';
-        }
-
-        return $links !== [] ? implode(', ', $links) : '–';
-    }
-
     $displayValue = trim(formSubmissionDisplayValueForField($field, $value));
     if ($displayValue === '') {
         return '–';
@@ -41,30 +17,35 @@ function renderAdminFormSubmissionValue(array $field, mixed $value): string
 }
 
 /**
- * @param array<string, mixed> $field
+ * @param array<string,mixed> $field
+ * @return array{html:string,available:array<int,array<string,mixed>>}
  */
-function renderAdminFormSubmissionFiles(array $field, mixed $value, int $submissionId): string
+function adminFormSubmissionFiles(array $field, mixed $value, int $submissionId): array
 {
-    $fieldName = trim((string)($field['name'] ?? ''));
-    if ($fieldName === '') {
-        return '–';
+    if ($value === null || $value === '' || $value === []) {
+        return ['html' => '–', 'available' => []];
     }
 
-    $links = [];
+    $fieldName = (string)($field['name'] ?? '');
+    $label = trim((string)($field['label'] ?? '')) ?: $fieldName;
+    $unavailable = 'Příloha není dostupná. Požádejte správce o kontrolu souboru v záloze.';
+    $rows = [];
+    $available = [];
     foreach (formSubmissionFileItems($value) as $index => $item) {
-        $storedName = formSubmissionStoredFileName($item);
-        $originalName = trim((string)($item['original_name'] ?? ''));
-        if ($storedName === '' || $originalName === '') {
+        $name = safeDownloadName(str_replace('\\', '/', $item['original_name'] ?? ''), 'Soubor bez názvu');
+        $number = $index + 1;
+        $path = formSubmissionFileDownloadPath($submissionId, $fieldName, $index);
+        if ($path === '' || formSubmissionAvailableFile($item) === null) {
+            $rows[] = '<li>' . h($name) . ' (příloha č. ' . $number . '): <strong>' . $unavailable . '</strong></li>';
             continue;
         }
 
-        $links[] = '<a href="' . h(formSubmissionFileDownloadPath($submissionId, $fieldName, (int)$index)) . '" target="_blank" rel="noopener noreferrer">'
-            . h($originalName)
-            . newWindowLinkSrOnlySuffix()
-            . '</a>';
+        $available[$index] = ['original_name' => $name] + $item;
+        $rows[] = '<li><a href="' . h(BASE_URL . $path) . '">Stáhnout ' . h($name)
+            . ' (<span class="sr-only">' . h($label) . ', </span>příloha č. ' . $number . ')</a></li>';
     }
 
-    return $links !== [] ? implode(', ', $links) : '–';
+    return ['html' => $rows === [] ? $unavailable : '<ul>' . implode('', $rows) . '</ul>', 'available' => $available];
 }
 
 $pdo = db_connect();
@@ -124,7 +105,34 @@ foreach ($fields as $field) {
         $fieldsByName[$fieldName] = $field;
     }
 }
-$submissionData = json_decode((string)($submission['data'] ?? ''), true) ?: [];
+$submissionData = json_decode((string)($submission['data'] ?? ''), true);
+$submissionDataInvalid = !is_array($submissionData);
+if ($submissionDataInvalid) {
+    $submissionData = [];
+}
+// Older submissions can contain attachments from a field that has since been removed.
+$displayFields = $fields;
+foreach ($submissionData as $fieldName => $value) {
+    if (!is_string($fieldName) || isset($fieldsByName[$fieldName])) {
+        continue;
+    }
+    foreach (formSubmissionFileItems($value) as $item) {
+        if (array_key_exists('stored_name', $item) || array_key_exists('url', $item)) {
+            $displayFields[] = ['field_type' => 'file', 'name' => $fieldName, 'label' => 'Původní přílohy: ' . $fieldName];
+            break;
+        }
+    }
+}
+$fileHtml = [];
+$issueData = $submissionData;
+foreach ($displayFields as $field) {
+    if (normalizeFormFieldType((string)($field['field_type'] ?? '')) === 'file') {
+        $fieldName = (string)$field['name'];
+        $files = adminFormSubmissionFiles($field, $submissionData[$fieldName] ?? null, $submissionId);
+        $fileHtml[$fieldName] = $files['html'];
+        $issueData[$fieldName] = $files['available'];
+    }
+}
 $assignableUsers = formSubmissionAssignableUsers($pdo);
 $assigneeLabel = trim((string)($submission['assigned_email'] ?? '')) !== ''
     ? formSubmissionAssigneeDisplayName([
@@ -170,8 +178,8 @@ $replyWebhookEnabled = githubIssueWebhookReview($formMeta, 'reply_sent', $submis
 $replyReview = formInboxReview($formMeta, $submission, (string)($replyRecipient['email'] ?? ''));
 $githubIssueDraftRepository = githubIssueBridgeRepository();
 $githubIssueDraftLabels = githubIssueLabelsCsv(githubIssueLabelsFromSubmission($submission));
-$githubIssueDraftTitle = githubIssueDefaultTitle($formMeta, $submission, $fieldsByName, $submissionData);
-$githubIssueDraftBody = githubIssueDefaultBody($formMeta, $submission, $fieldsByName, $submissionData);
+$githubIssueDraftTitle = githubIssueDefaultTitle($formMeta, $submission, $fieldsByName, $issueData);
+$githubIssueDraftBody = githubIssueDefaultBody($formMeta, $submission, $fieldsByName, $issueData);
 $linkedIssue = formSubmissionGitHubIssue($submission);
 $invalidIssueLink = $linkedIssue === null && formSubmissionHasGitHubIssueData($submission);
 $currentAdminUserId = currentUserId();
@@ -395,10 +403,13 @@ adminHeader('Detail odpovědi formuláře');
 </table>
 
 <h2>Odeslané údaje</h2>
+<?php if ($submissionDataInvalid): ?>
+  <p class="error">Údaje odpovědi nelze přečíst. Před dalším zpracováním požádejte správce o kontrolu zálohy.</p>
+<?php endif; ?>
 <table>
   <caption class="sr-only">Vyplněná pole odpovědi formuláře</caption>
   <tbody>
-    <?php foreach ($fields as $field): ?>
+    <?php foreach ($displayFields as $field): ?>
       <?php if (!formFieldStoresSubmissionValue($field)): ?>
         <?php continue; ?>
       <?php endif; ?>
@@ -406,8 +417,8 @@ adminHeader('Detail odpovědi formuláře');
       <tr>
         <th scope="row"><?= h((string)($field['label'] ?? $fieldName)) ?></th>
         <td>
-          <?php if (normalizeFormFieldType((string)($field['field_type'] ?? 'text')) === 'file'): ?>
-            <?= renderAdminFormSubmissionFiles($field, $submissionData[$fieldName] ?? '', (int)$submission['id']) ?>
+          <?php if (isset($fileHtml[$fieldName])): ?>
+            <?= $fileHtml[$fieldName] ?>
           <?php else: ?>
             <?= renderAdminFormSubmissionValue($field, $submissionData[$fieldName] ?? '') ?>
           <?php endif; ?>

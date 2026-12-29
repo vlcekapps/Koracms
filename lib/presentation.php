@@ -2602,7 +2602,7 @@ function podcastCoverUrl(array $show): string
 {
     $filename = trim((string)($show['cover_image'] ?? ''));
     $showId = isset($show['id']) ? (int)$show['id'] : 0;
-    if ($filename === '' || $showId < 1) {
+    if ($showId < 1 || podcastAvailableAssetPath('cover', $filename) === '') {
         return '';
     }
 
@@ -2616,7 +2616,7 @@ function podcastEpisodeImageUrl(array $episode): string
 {
     $filename = trim((string)($episode['image_file'] ?? ''));
     $episodeId = isset($episode['id']) ? (int)$episode['id'] : 0;
-    if ($filename === '' || $episodeId < 1) {
+    if ($episodeId < 1 || podcastAvailableAssetPath('image', $filename) === '') {
         return '';
     }
 
@@ -2628,13 +2628,35 @@ function podcastEpisodeImageUrl(array $episode): string
  */
 function podcastEpisodeAudioUrl(array $episode): string
 {
-    $audioFile = trim((string)($episode['audio_file'] ?? ''));
-    $episodeId = isset($episode['id']) ? (int)$episode['id'] : 0;
-    if ($audioFile !== '' && $episodeId > 0) {
-        return BASE_URL . '/podcast/audio.php?id=' . $episodeId;
+    if ((string)($episode['audio_file'] ?? '') === '') {
+        return normalizePodcastEpisodeAudioUrl((string)($episode['audio_url'] ?? ''));
     }
 
-    return trim((string)($episode['audio_url'] ?? ''));
+    $id = (int)($episode['id'] ?? 0);
+    // A previous external URL is not permission to publish it when a local copy is missing.
+    return $id > 0 && podcastEpisodeEnclosureLength($episode) > 0
+        ? BASE_URL . '/podcast/audio.php?id=' . $id : '';
+}
+
+function podcastAvailableAssetPath(string $kind, string $filename): string
+{
+    $filename = $kind === 'audio' ? podcastStoredAudioFilename($filename) : presentationStoredImageFilename($filename);
+    if ($filename === '' || preg_match('/\A(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|\z)/i', $filename)) {
+        return '';
+    }
+    $path = match ($kind) {
+        'audio' => podcastAudioFilePath($filename),
+        'image' => podcastEpisodeImageFilePath($filename),
+        'cover' => podcastCoverFilePath($filename),
+        default => '',
+    };
+    $root = dirname(__DIR__) . '/uploads/podcasts';
+    if ($path === '' || @is_link(dirname($root)) || @is_link($root) || @is_link(dirname($path)) || @is_link($path)) {
+        return '';
+    }
+    $real = @realpath($path);
+    return $real !== false && dirname($real) === @realpath(dirname($path)) && @is_file($real)
+        && @is_readable($real) && @filesize($real) > 0 ? $real : '';
 }
 
 function podcastAudioMimeType(string $filename): string
@@ -3092,32 +3114,32 @@ function podcastFeedManagingEditor(array $show): string
  */
 function podcastEpisodeEnclosureLength(array $episode): int
 {
-    $filename = trim((string)($episode['audio_file'] ?? ''));
-    if ($filename === '') {
-        return normalizePodcastAudioFileSize($episode['audio_file_size'] ?? 0);
-    }
-
-    $path = podcastAudioFilePath($filename);
-    if (!is_file($path)) {
-        return 0;
-    }
-
-    $size = filesize($path);
-    return $size === false ? 0 : (int)$size;
+    $filename = (string)($episode['audio_file'] ?? '');
+    $expected = normalizePodcastAudioFileSize($episode['audio_file_size'] ?? 0);
+    return $filename === '' ? $expected : downloadUsableFileSize(podcastAvailableAssetPath('audio', $filename), $expected);
 }
 
 /**
  * @param array<string, mixed> $episode
  */
-function podcastEpisodeEnclosureMimeType(array $episode): string
+function podcastEpisodeMediaType(array $episode): string
 {
-    $filename = trim((string)($episode['audio_file'] ?? ''));
+    $filename = (string)($episode['audio_file'] ?? '');
     if ($filename !== '') {
         return podcastAudioMimeType($filename);
     }
 
-    $mimeType = normalizePodcastAudioMimeType((string)($episode['audio_mime_type'] ?? ''));
-    return $mimeType !== '' ? $mimeType : 'audio/mpeg';
+    return contentEmbedMediaMimeType(
+        (string)($episode['audio_url'] ?? ''),
+        'audio',
+        normalizePodcastAudioMimeType((string)($episode['audio_mime_type'] ?? ''))
+    );
+}
+
+/** @param array<string,mixed> $episode */
+function podcastEpisodeEnclosureMimeType(array $episode): string
+{
+    return podcastEpisodeMediaType($episode) ?: 'audio/mpeg';
 }
 
 /**
@@ -3142,6 +3164,8 @@ function podcastFeedHealthIssues(array $show, array $episodes): array
     }
     if (trim((string)($show['cover_image'] ?? '')) === '') {
         $add('warning', 'Podcast nemá cover obrázek.');
+    } elseif (podcastAvailableAssetPath('cover', (string)$show['cover_image']) === '') {
+        $add('warning', 'Obrázek pořadu není dostupný. Obnovte ho ze zálohy nebo nahrajte nový.');
     }
     if ($episodes === []) {
         $add('warning', 'RSS feed zatím neobsahuje žádnou veřejnou epizodu.');
@@ -3153,14 +3177,16 @@ function podcastFeedHealthIssues(array $show, array $episodes): array
         if (normalizePodcastFeedGuid((string)($episode['feed_guid'] ?? '')) === '') {
             $add('error', $title . ': chybí trvalý RSS identifikátor.', $episodeId);
         }
-        if (podcastEpisodeAudioUrl($episode) === '') {
-            $add('error', $title . ': chybí audio soubor nebo externí audio odkaz.', $episodeId);
-            continue;
+        if ((string)($episode['image_file'] ?? '') !== '' && podcastAvailableAssetPath('image', (string)$episode['image_file']) === '') {
+            $add('warning', $title . ': obrázek epizody není dostupný. Obnovte ho nebo nahrajte nový.', $episodeId);
         }
-        if (trim((string)($episode['audio_file'] ?? '')) !== '' && !is_file(podcastAudioFilePath((string)$episode['audio_file']))) {
-            $add('error', $title . ': lokální audio soubor na disku neexistuje.', $episodeId);
-        }
-        if (trim((string)($episode['audio_url'] ?? '')) !== '') {
+        if ((string)($episode['audio_file'] ?? '') !== '') {
+            if (podcastEpisodeEnclosureLength($episode) === 0) {
+                $add('error', $title . ': místní nahrávka chybí, není čitelná nebo nemá správnou velikost. Obnovte ji nebo nahrajte novou.', $episodeId);
+            }
+        } elseif (podcastEpisodeAudioUrl($episode) === '') {
+            $add('error', $title . ': chybí audio soubor nebo platný externí audio odkaz.', $episodeId);
+        } else {
             if (normalizePodcastAudioMimeType((string)($episode['audio_mime_type'] ?? '')) === '') {
                 $add('error', $title . ': externí audio nemá platný MIME typ.', $episodeId);
             }
@@ -3255,8 +3281,9 @@ function podcastEpisodeStructuredData(array $show, array $episode): string
     if ($audioUrl !== '') {
         $data['associatedMedia'] = [
             '@type' => 'MediaObject',
-            'contentUrl' => siteUrl(str_starts_with($audioUrl, BASE_URL) ? substr($audioUrl, strlen(BASE_URL)) : $audioUrl),
-            'encodingFormat' => 'audio/mpeg',
+            'contentUrl' => (string)($episode['audio_file'] ?? '') === ''
+                ? $audioUrl : siteUrl('/podcast/audio.php?id=' . (int)$episode['id']),
+            'encodingFormat' => podcastEpisodeEnclosureMimeType($episode),
         ];
     }
 
@@ -6212,17 +6239,62 @@ function uploadBoardImage(array $file, string $existingFilename = ''): array
     ]);
 }
 
+// Cestu ověřuje boardStoredFilePath(). Pouze nula značí neznámou velikost starších příloh.
+function boardUsableAttachmentSize(string $storedPath, int $expectedSize): int
+{
+    return $storedPath === '' || $expectedSize < 0 ? 0 : downloadUsableFileSize($storedPath, $expectedSize);
+}
+
+/** @param array<string, mixed> $document */
+function boardAttachmentDownloadName(array $document): string
+{
+    $title = (string)($document['title'] ?? '');
+    $name = safeDownloadName((string)($document['original_name'] ?? ''), $title);
+    if ($name === trim($title)) {
+        $extension = pathinfo((string)$document['filename'], PATHINFO_EXTENSION);
+        if ($extension !== '' && !str_ends_with(strtolower($name), '.' . strtolower($extension))) {
+            $name .= '.' . $extension;
+        }
+    }
+
+    return $name;
+}
+
 /**
  * @param array<string, mixed> $document
  * @return array<string, mixed>
  */
-function hydrateBoardPresentation(array $document): array
+function hydrateBoardPresentation(array $document, bool $canDownload = true): array
 {
     $document['board_type'] = normalizeBoardType((string)($document['board_type'] ?? 'document'));
     $document['board_type_label'] = boardTypeLabel((string)$document['board_type']);
     $document['board_type_help'] = boardTypeHelp((string)$document['board_type']);
     $document['excerpt_plain'] = boardExcerpt($document);
     $document['image_url'] = boardImageUrl($document);
+    if ($document['image_url'] !== '') {
+        $imagePath = boardStoredFilePath((string)$document['image_file'], true);
+        if (downloadUsableFileSize($imagePath, 0) === 0) {
+            $document['image_url'] = '';
+        }
+    }
+
+    // Import může přenést jen metadata. Starší motivy odvozují odkaz přímo z filename.
+    $filename = (string)($document['filename'] ?? '');
+    $expectedSize = (int)($document['file_size'] ?? 0);
+    $attachmentExpected = $filename !== '' || $expectedSize !== 0 || trim((string)($document['original_name'] ?? '')) !== '';
+    $path = $canDownload ? boardStoredFilePath($filename) : '';
+    $document['file_size'] = boardUsableAttachmentSize($path, $expectedSize);
+    $document['has_attachment'] = $document['file_size'] > 0;
+    $document['attachment_notice'] = '';
+    if ($document['has_attachment']) {
+        $document['original_name'] = boardAttachmentDownloadName($document);
+    } else {
+        $document['filename'] = '';
+        if ($attachmentExpected) {
+            $document['attachment_notice'] = 'Příloha není dostupná ke stažení.';
+        }
+    }
+
     $document['contact_name'] = trim((string)($document['contact_name'] ?? ''));
     $document['contact_phone'] = trim((string)($document['contact_phone'] ?? ''));
     $document['contact_email'] = trim((string)($document['contact_email'] ?? ''));
@@ -9865,6 +9937,7 @@ function hydratePodcastEpisodePresentation(array $episode): array
     $episode['public_path'] = podcastEpisodePublicPath($episode);
     $episode['public_url'] = podcastEpisodePublicUrl($episode);
     $episode['audio_src'] = podcastEpisodeAudioUrl($episode);
+    $episode['audio_unavailable'] = (string)($episode['audio_file'] ?? '') !== '' && $episode['audio_src'] === '';
     $episode['image_url'] = podcastEpisodeImageUrl($episode);
     $fallbackShowCover = trim((string)($episode['show_cover_image'] ?? ''));
     $episode['display_image_url'] = $episode['image_url'] !== ''
@@ -11964,32 +12037,42 @@ function formUploadLegacyDirectory(): string
 
 function formUploadStoredName(string $storedName): string
 {
-    $storedName = trim($storedName);
-    if ($storedName === '' || preg_match('#[\\\\/]#', $storedName)) {
+    if ($storedName === '' || strlen($storedName) > 255 || trim($storedName, " .") !== $storedName
+        || preg_match('/[\x00-\x1f\x7f<>:"\/\\\\|?*]/', $storedName)
+        || preg_match('/\A(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|\z)/i', $storedName)) {
         return '';
     }
 
     return $storedName;
 }
 
-function formUploadFilePath(string $storedName): string
+function formUploadFilePath(string $storedName, bool $allowLegacy = true): string
 {
     $normalizedName = formUploadStoredName($storedName);
     if ($normalizedName === '') {
         return '';
     }
 
-    $privatePath = formUploadDirectory() . $normalizedName;
-    if (is_file($privatePath)) {
-        return $privatePath;
+    $directory = rtrim(formUploadDirectory(), '/\\');
+    $privatePath = $directory . DIRECTORY_SEPARATOR . $normalizedName;
+    clearstatcache(true, $privatePath);
+    if (@is_link($directory) || @is_link($privatePath)) {
+        return '';
+    }
+    if (@file_exists($privatePath)) {
+        if (!@koraDirectoryOutsideWebRoot($directory)) {
+            return '';
+        }
+    } elseif ($allowLegacy) {
+        $directory = rtrim(formUploadLegacyDirectory(), '/\\');
+        if (@is_link(dirname($directory)) || @is_link($directory)) {
+            return '';
+        }
+    } else {
+        return '';
     }
 
-    $legacyPath = formUploadLegacyDirectory() . $normalizedName;
-    if (is_file($legacyPath)) {
-        return $legacyPath;
-    }
-
-    return $privatePath;
+    return catalogStoredFilePath($normalizedName, false, $directory);
 }
 
 function formUploadPublicPath(string $storedName): string
@@ -11997,9 +12080,9 @@ function formUploadPublicPath(string $storedName): string
     return '';
 }
 
-function formDeleteUploadedFile(string $storedName): void
+function formDeleteUploadedFile(string $storedName, bool $allowLegacy = false): void
 {
-    $path = formUploadFilePath($storedName);
+    $path = formUploadFilePath($storedName, $allowLegacy);
     if ($path === '') {
         return;
     }
@@ -12014,57 +12097,103 @@ function formDeleteUploadedFile(string $storedName): void
  */
 function formSubmissionStoredFileName(array $item): string
 {
-    $storedName = formUploadStoredName((string)($item['stored_name'] ?? ''));
-    if ($storedName !== '') {
-        return $storedName;
+    // A malformed explicit reference must not select a different attachment via url.
+    if (array_key_exists('stored_name', $item) && $item['stored_name'] !== '') {
+        return is_string($item['stored_name']) ? formUploadStoredName($item['stored_name']) : '';
     }
 
-    $legacyUrl = trim((string)($item['url'] ?? ''));
-    if ($legacyUrl === '') {
+    $url = $item['url'] ?? null;
+    if (!is_string($url) || strpbrk($url, '?#') !== false) {
         return '';
     }
-
-    $legacyPath = parse_url($legacyUrl, PHP_URL_PATH);
-    if (!is_string($legacyPath) || !str_contains($legacyPath, '/uploads/forms/')) {
-        return '';
+    $base = defined('BASE_URL') ? rtrim(BASE_URL, '/') : '';
+    foreach (['', $base, (string)parse_url($base, PHP_URL_PATH)] as $prefix) {
+        $directory = $prefix . '/uploads/forms/';
+        if (str_starts_with($url, $directory)) {
+            return formUploadStoredName(rawurldecode(substr($url, strlen($directory))));
+        }
     }
-
-    return formUploadStoredName(rawurldecode((string)basename($legacyPath)));
+    return '';
 }
 
 /**
- * @return list<array<string, mixed>>
+ * Keep the original JSON keys: removing a broken item must not renumber downloads.
+ * @return array<int,array<string,mixed>>
  */
 function formSubmissionFileItems(mixed $value): array
 {
-    if (!is_array($value)) {
+    if (!is_array($value) || $value === []) {
         return [];
     }
-
-    if (array_keys($value) === range(0, count($value) - 1)) {
-        return array_values(array_filter($value, static fn (mixed $item): bool => is_array($item)));
+    if (array_key_exists('stored_name', $value) || array_key_exists('url', $value) || array_key_exists('original_name', $value)) {
+        $value = [$value];
     }
 
-    return [$value];
+    $files = [];
+    foreach ($value as $index => $item) {
+        if (!is_int($index) || $index < 0 || !is_array($item)) {
+            continue;
+        }
+        if (isset($item['original_name']) && !is_string($item['original_name'])) {
+            unset($item['original_name']);
+        }
+        $files[$index] = $item;
+    }
+    return $files;
+}
+
+/** @param array<string,mixed> $item */
+function formSubmissionExpectedFileSize(array $item): ?int
+{
+    $size = array_key_exists('file_size', $item) ? $item['file_size'] : 0;
+    if (!is_int($size) && !(is_string($size) && ctype_digit($size))) {
+        return null;
+    }
+    $expected = filter_var($size, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+    return $expected === false ? null : $expected;
+}
+
+/**
+ * @param array<string,mixed> $item
+ * @return array{path:string,size:int}|null
+ */
+function formSubmissionAvailableFile(array $item): ?array
+{
+    $name = formSubmissionStoredFileName($item);
+    $expected = formSubmissionExpectedFileSize($item);
+    if ($name === '' || $expected === null) {
+        return null;
+    }
+
+    // Only URL-based records predate private storage. Prefer a migrated original.
+    $path = formUploadFilePath($name, ($item['stored_name'] ?? '') === '');
+    if ($path === '') {
+        return null;
+    }
+    $actual = downloadUsableFileSize($path, $expected);
+    return $actual > 0 ? ['path' => $path, 'size' => $actual] : null;
 }
 
 function formSubmissionFileDownloadPath(int $submissionId, string $fieldName, int $index = 0): string
 {
+    if ($submissionId < 1 || $fieldName === '' || trim($fieldName) !== $fieldName || $index < 0) {
+        return '';
+    }
     return appendUrlQuery('/admin/form_submission_file.php', [
         'id' => $submissionId,
-        'field' => trim($fieldName),
-        'index' => max(0, $index),
+        'field' => $fieldName,
+        'index' => $index,
     ]);
 }
 
 function formSubmissionDisplayValue(mixed $value): string
 {
     if (is_array($value)) {
+        if (array_key_exists('original_name', $value) || array_key_exists('stored_name', $value) || array_key_exists('url', $value)) {
+            return is_string($value['original_name'] ?? null) ? trim($value['original_name']) : '';
+        }
         $isAssoc = array_keys($value) !== range(0, count($value) - 1);
         if ($isAssoc) {
-            if (isset($value['original_name'])) {
-                return trim((string)$value['original_name']);
-            }
             $parts = [];
             foreach ($value as $item) {
                 if (is_scalar($item) || $item === null) {
@@ -12110,35 +12239,38 @@ function formSubmissionDisplayValueForField(array $field, mixed $value): string
 }
 
 /**
- * @return list<string>
+ * The root is a map of field names, never a file. Fields named "url" or
+ * "stored_name" must not turn a plain answer into a storage reference.
+ * @return array<string|int,bool> Stored names and whether legacy storage is allowed.
  */
-function formCollectUploadedFilesFromSubmissionData(mixed $value): array
+function formSubmissionUploadReferences(mixed $value): array
 {
     $files = [];
-
-    if (is_array($value)) {
-        $isAssoc = array_keys($value) !== range(0, count($value) - 1);
-        if ($isAssoc) {
-            $storedName = formSubmissionStoredFileName($value);
-            if ($storedName !== '') {
-                $files[] = $storedName;
-            }
-        }
-
-        foreach ($value as $item) {
-            foreach (formCollectUploadedFilesFromSubmissionData($item) as $storedName) {
-                $files[] = $storedName;
+    if (!is_array($value)) {
+        return $files;
+    }
+    foreach ($value as $fieldValue) {
+        foreach (formSubmissionFileItems($fieldValue) as $item) {
+            $name = formSubmissionStoredFileName($item);
+            if ($name !== '') {
+                $files[$name] = ($files[$name] ?? true) && ($item['stored_name'] ?? '') === '';
             }
         }
     }
 
-    return array_values(array_unique($files));
+    return $files;
+}
+
+/** @return list<string> */
+function formCollectUploadedFilesFromSubmissionData(mixed $value): array
+{
+    return array_map('strval', array_keys(formSubmissionUploadReferences($value)));
 }
 
 function formDeleteUploadedFilesFromSubmissionData(mixed $value): void
 {
-    foreach (formCollectUploadedFilesFromSubmissionData($value) as $storedName) {
-        formDeleteUploadedFile($storedName);
+    foreach (formSubmissionUploadReferences($value) as $storedName => $allowLegacy) {
+        formDeleteUploadedFile((string)$storedName, $allowLegacy);
     }
 }
 

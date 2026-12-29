@@ -191,6 +191,10 @@ Pokud se liší stejnojmenné soubory v původním `uploads/forms` nebo `uploads
 
 ### Kontrola souborů po obnově
 
+**Vývěska:** chybějící nebo neúplná příloha nezablokuje čtení dokumentu. Údaje v evidenci zveřejnění popisují stav v době záznamu. Po obnově ověřte stažení z detailu bez přihlášení.
+
+**Formuláře:** přílohy v odpovědi si zachovávají původní čísla. U některých může být místo odkazu zpráva o nedostupnosti. Obnovte soukromé originály mimo web. Pouze starší záznamy bez soukromého názvu mohou odkazovat na původní umístění. Chybějící soukromou přílohu nenahrazujte stejnojmennou kopií ve veřejné složce.
+
 1. V oddělené instalaci obnovte databázi, konfiguraci, složku `uploads/` i soukromé úložiště ze stejné zálohy. Zkontrolujte umístění soukromého adresáře mimo veřejný web a dokončete případnou migraci.
 2. V administraci s oprávněním k importu a exportu otevřete **Záloha databáze**. Pod formulářem pro stažení SQL zvolte v části **Kontrola souborů po obnově** oblast a tlačítko **Zkontrolovat od začátku**. Export není třeba potvrzovat. Kontrola soubory nenahrává, neopravuje ani nemaže.
 3. Zapište si čísla záznamů s nálezem a pokračujte tlačítkem **Zkontrolovat další dávku**. Výsledek platí jen pro zobrazenou dávku (nejvýše 50 záznamů). Při změnách během kontroly ověření zopakujte od začátku.
@@ -553,6 +557,8 @@ Veřejný katalog podcastů nabízí hledání v názvu, autorovi, popisu a kate
 - Editor pořadu i epizody má odkaz na historii revizí.
 - Seznam pořadů i epizod v administraci používá stránkování a drží návrat do stejného filtrovaného kontextu.
 - Veřejné audio, cover a obrázky epizod už nejdou přímo z `/uploads/podcasts/...`, ale přes kontrolované endpointy.
+- Pokud se nahrávka neobjeví v přehrávači, otevřete kontrolu RSS pořadu. Chybějící, prázdný, nečitelný nebo velikostně odlišný soubor se nenabídne ani v RSS, ani jako zvuk ve výběru obsahu. Epizoda si zachová identifikátor, text a případný přepis. Obnovte originál nebo nahrajte náhradu; úprava textu nestačí. Po obnovení souboru není nutné epizodu znovu ukládat.
+- Pro změnu z místní nahrávky na externí zvolte **Odebrat stávající audio soubor**, vyplňte **Externí audio odkaz**, typ a velikost externí nahrávky. Ověřte adresu před uložením. Při chybě formuláře se odebrání nepotvrdí automaticky. Výpadek místní kopie sám o sobě dřívější externí adresu nezveřejní.
 - RSS feed pořadu publikuje přesnější metadata pro katalogy včetně správného `managingEditor` a délky lokálního `enclosure`.
 - RSS feed pořadu je čtecí veřejný endpoint a podporuje jen metody `GET` a `HEAD`.
 - Veřejný detail pořadu i epizody doplňuje structured data a epizody respektují i veřejnou viditelnost samotného pořadu.

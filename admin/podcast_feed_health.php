@@ -28,6 +28,7 @@ $episodesStmt = $pdo->prepare(
 $episodesStmt->execute([$showId]);
 $episodes = $episodesStmt->fetchAll();
 $issues = podcastFeedHealthIssues($show, $episodes);
+$episodeTitles = array_column($episodes, 'title', 'id');
 $errorCount = count(array_filter($issues, static fn (array $issue): bool => $issue['severity'] === 'error'));
 $warningCount = count($issues) - $errorCount;
 $feedUrl = BASE_URL . '/podcast/feed.php?slug=' . rawurlencode((string)$show['slug']);
@@ -57,7 +58,7 @@ adminHeader('Kontrola RSS feedu: ' . (string)$show['title']);
             <td><?= h($issue['message']) ?></td>
             <td>
               <?php if ($issue['episode_id'] > 0): ?>
-                <a href="podcast_form.php?id=<?= (int)$issue['episode_id'] ?>&amp;show_id=<?= (int)$showId ?>">Upravit epizodu</a>
+                <a href="podcast_form.php?id=<?= (int)$issue['episode_id'] ?>&amp;show_id=<?= (int)$showId ?>">Upravit epizodu<span class="sr-only">: <?= h((string)$episodeTitles[$issue['episode_id']]) ?></span></a>
               <?php else: ?>
                 <a href="podcast_show_form.php?id=<?= (int)$showId ?>">Upravit podcast</a>
               <?php endif; ?>

@@ -1780,7 +1780,7 @@ assert_equals(
     'podcast episode revision snapshot keeps transcript content'
 );
 $podcastHealthIssues = podcastFeedHealthIssues(
-    ['feed_guid' => 'show-guid', 'title' => 'Pořad', 'description' => 'Popis', 'author' => 'Autor', 'category' => 'Technology', 'cover_image' => 'cover.webp'],
+    ['feed_guid' => 'show-guid', 'title' => 'Pořad', 'description' => 'Popis', 'author' => 'Autor', 'category' => 'Technology', 'cover_image' => 'missing-' . bin2hex(random_bytes(8)) . '.webp'],
     [[
         'id' => 42,
         'title' => 'Externí epizoda',
@@ -1792,8 +1792,16 @@ $podcastHealthIssues = podcastFeedHealthIssues(
         'transcript' => 'Textový přepis.',
     ]]
 );
-assert_equals(2, count($podcastHealthIssues), 'podcast feed health reports missing external enclosure metadata');
-assert_contains('MIME typ', $podcastHealthIssues[0]['message'], 'podcast feed health explains missing external MIME type');
+assert_equals(3, count($podcastHealthIssues), 'podcast feed health reports missing cover and external enclosure metadata');
+assert_contains('Obrázek pořadu není dostupný', $podcastHealthIssues[0]['message'], 'podcast health checks the stored cover');
+assert_contains('MIME typ', $podcastHealthIssues[1]['message'], 'podcast feed health explains missing external MIME type');
+$missingRecording = ['id' => 42, 'audio_file' => 'missing-' . bin2hex(random_bytes(8)) . '.ogg',
+    'audio_file_size' => 123, 'audio_url' => 'https://cdn.example.test/old.mp3', 'audio_mime_type' => 'audio/mpeg'];
+assert_equals('', podcastAvailableAssetPath('audio', '../outside.mp3'), 'podcast assets reject paths');
+assert_equals(0, podcastEpisodeEnclosureLength($missingRecording), 'missing audio does not reuse stored file length');
+assert_equals('', podcastEpisodeAudioUrl($missingRecording), 'missing audio does not republish a previous external source');
+assert_equals('audio/ogg', podcastEpisodeEnclosureMimeType($missingRecording), 'local audio extension takes priority over stale metadata');
+assert_equals('https://cdn.example.test/old.mp3', podcastEpisodeAudioUrl(['audio_file' => ''] + $missingRecording), 'explicit external audio remains available');
 
 test_section('form field autocomplete purpose');
 

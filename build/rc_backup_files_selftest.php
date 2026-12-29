@@ -74,6 +74,8 @@ try {
     $insert->execute([json_encode(['large' => str_repeat('x', 262145)])]);
     $insert->execute([json_encode(['files' => array_fill(0, 51, $attachment)])]);
     $check(count(backupFileCheck($db, 'forms', 1)['issues']) === 3, 'Malformed and oversized submissions');
+    $insert->execute([json_encode(['files' => [['stored_name' => 'personal.pdf', 'file_size' => -1]]])]);
+    $check(count(backupFileCheck($db, 'forms', 4)['issues']) === 1, 'Invalid attachment size is not a legacy zero');
 
     mkdir($web . '/uploads/media', 0700);
     mkdir($private . '/media/files', 0700, true);

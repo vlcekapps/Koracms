@@ -2177,6 +2177,97 @@ try {
         || !str_contains($podcastFeedHealthResponse['body'], 'Nálezy kontroly RSS feedu')) {
         $podcastFeedIntegrityIssues[] = 'admin kontrola podcastového RSS feedu není dostupná nebo přístupně pojmenovaná';
     }
+    $pickerMatches = static function (string $type, string $title, string $uniquePath) use ($baseUrl, $adminSession): string {
+        $url = $baseUrl . BASE_URL . '/admin/content_reference_search.php?' . http_build_query(['type' => $type, 'q' => $title]);
+        $json = json_decode(fetchUrl($url, $adminSession['cookie'], 0)['body'], true);
+        foreach ($json['results'] ?? [] as $result) {
+            if (str_contains($result['path'] ?? '', $uniquePath)) {
+                return (string)json_encode($result, JSON_UNESCAPED_SLASHES);
+            }
+        }
+        return '';
+    };
+    $recordingName = 'http-audio-' . bin2hex(random_bytes(8)) . '.ogg';
+    $recordingPath = podcastAudioFilePath($recordingName);
+    $recordingBytes = 'OggS0123456789ab';
+    if (!is_dir(dirname($recordingPath))) {
+        mkdir(dirname($recordingPath), 0755, true);
+    }
+    $recordingHandle = fopen($recordingPath, 'xb');
+    if ($recordingHandle === false) {
+        throw new RuntimeException('Nepodařilo se vytvořit testovací nahrávku.');
+    }
+    fwrite($recordingHandle, $recordingBytes);
+    fclose($recordingHandle);
+    $changeRecording = $pdo->prepare('UPDATE cms_podcasts SET audio_file = ?, audio_file_size = ? WHERE id = ?');
+    try {
+        $changeRecording->execute([$recordingName, strlen($recordingBytes), $podcastFeedEpisodeId]);
+        $audioPath = '/podcast/audio.php?id=' . $podcastFeedEpisodeId;
+        $audioUrl = $baseUrl . BASE_URL . $audioPath;
+        $publicEpisodeUrl = $baseUrl . BASE_URL . '/podcast/' . $podcastEpisodeValidationShowSlug . '/http-externi-epizoda';
+        $audioHead = requestRawUrl('HEAD', $audioUrl);
+        $audioTag = httpIntegrationHeaderValue($audioHead, 'ETag');
+        $partialAudio = fetchUrlWithHeaders($audioUrl, ['Range: bytes=2-5'], '', 0);
+        $staleAudio = fetchUrlWithHeaders($audioUrl, ['Range: bytes=2-5', 'If-Range: "previous"'], '', 0);
+        if (httpIntegrationStatusCode($audioHead) !== 200 || $audioHead['body'] !== '' || $audioTag === ''
+            || httpIntegrationHeaderValue($audioHead, 'Content-Length') !== '16'
+            || httpIntegrationStatusCode(fetchUrlWithHeaders($audioUrl, ['If-None-Match: ' . $audioTag], '', 0)) !== 304
+            || httpIntegrationStatusCode($partialAudio) !== 206 || $partialAudio['body'] !== 'gS01'
+            || httpIntegrationHeaderValue($partialAudio, 'Content-Range') !== 'bytes 2-5/16'
+            || httpIntegrationStatusCode($staleAudio) !== 200 || $staleAudio['body'] !== $recordingBytes
+            || httpIntegrationStatusCode(fetchUrlWithHeaders($audioUrl, ['Range: bytes=16-'], '', 0)) !== 416) {
+            $podcastFeedIntegrityIssues[] = 'lokální audio: neodpovídají HEAD, rozsah bajtů nebo podmíněný přenos';
+        }
+        $localFeed = fetchUrl($rssTestUrl, '', 0);
+        $recordingValidator = 'If-None-Match: ' . httpIntegrationHeaderValue($localFeed, 'ETag');
+        $embeddedEpisode = renderContentPodcastEpisodeShortcode($podcastEpisodeValidationShowSlug, 'http-externi-epizoda');
+        $episodePicker = $pickerMatches('podcast', 'HTTP externí epizoda', $podcastEpisodeValidationShowSlug);
+        if (!str_contains($localFeed['body'], $audioPath) || !str_contains($localFeed['body'], 'type="audio/ogg"')
+            || !str_contains($localFeed['body'], 'length="16"')
+            || !preg_match('/<audio\b[^>]* aria-labelledby="([^"]+)"/', $embeddedEpisode, $audioHeading)
+            || !str_contains($embeddedEpisode, '<h2 id="' . $audioHeading[1] . '"')
+            || !str_contains($embeddedEpisode, 'audio/ogg') || !str_contains($embeddedEpisode, '#podcast-episode-transcript')
+            || !str_contains($episodePicker, 'audio_shortcode') || !str_contains($episodePicker, $audioPath)) {
+            $podcastFeedIntegrityIssues[] = 'RSS, vložená epizoda nebo výběr obsahu nenabízí správnou místní nahrávku';
+        }
+
+        // Simulate an interrupted restore, without changing any database timestamp or URL.
+        file_put_contents($recordingPath, 'OggS');
+        clearstatcache(true, $recordingPath);
+        $brokenAudio = fetchUrlWithHeaders($audioUrl, ['If-None-Match: ' . $audioTag], '', 0);
+        $brokenFeed = fetchUrlWithHeaders($rssTestUrl, [$recordingValidator], '', 0);
+        $brokenDetail = fetchUrl($publicEpisodeUrl, '', 0);
+        $brokenEmbed = renderContentPodcastEpisodeShortcode($podcastEpisodeValidationShowSlug, 'http-externi-epizoda');
+        $brokenPicker = $pickerMatches('podcast', 'HTTP externí epizoda', $podcastEpisodeValidationShowSlug);
+        if (httpIntegrationStatusCode($brokenAudio) !== 404 || !str_contains(httpIntegrationHeaderValue($brokenAudio, 'Cache-Control'), 'no-store')
+            || httpIntegrationStatusCode($brokenFeed) !== 200 || !str_contains($brokenFeed['body'], $podcastFeedGuid)
+            || str_contains($brokenFeed['body'], '<enclosure') || $brokenPicker === '' || str_contains($brokenPicker, 'audio_shortcode')
+            || str_contains($brokenDetail['body'] . $brokenFeed['body'] . $brokenEmbed, 'cdn.example.test/http-episode.mp3')
+            || str_contains($brokenDetail['body'] . $brokenEmbed, $audioPath)
+            || !str_contains($brokenDetail['body'], 'Nahrávka teď není dostupná.')
+            || !str_contains($brokenDetail['body'], 'Veřejný HTTP přepis epizody.')
+            || !str_contains($brokenEmbed, 'Nahrávka teď není dostupná.') || !str_contains($brokenEmbed, '#podcast-episode-transcript')) {
+            $podcastFeedIntegrityIssues[] = 'neúplná nahrávka musí zmizet i z RSS a výběru obsahu, ale nesmí skrýt přepis';
+        }
+        foreach (['podcast_form.php?id=' . $podcastFeedEpisodeId . '&', 'podcast_feed_health.php?'] as $adminRoute) {
+            $audioAdmin = fetchUrl($baseUrl . BASE_URL . '/admin/' . $adminRoute . 'show_id=' . $podcastEpisodeValidationShowId, $adminSession['cookie'], 0);
+            if (str_starts_with($adminRoute, 'podcast_feed_health')
+                && !str_contains($audioAdmin['body'], 'Upravit epizodu<span class="sr-only">: HTTP externí epizoda</span>')) {
+                $podcastFeedIntegrityIssues[] = 'odkaz z diagnostiky RSS nemá stručný název epizody';
+            }
+            if (!str_contains($audioAdmin['body'], 'nahrávka chybí, není čitelná')) {
+                $podcastFeedIntegrityIssues[] = 'chybí upozornění na neúplné audio: ' . $adminRoute;
+            }
+        }
+        file_put_contents($recordingPath, $recordingBytes);
+        $restoredFeed = fetchUrlWithHeaders($rssTestUrl, ['If-None-Match: ' . httpIntegrationHeaderValue($brokenFeed, 'ETag')], '', 0);
+        if (httpIntegrationStatusCode($restoredFeed) !== 200 || !str_contains($restoredFeed['body'], $audioPath)) {
+            $podcastFeedIntegrityIssues[] = 'RSS po obnově souboru nenačetlo nahrávku';
+        }
+    } finally {
+        unlink($recordingPath);
+        $changeRecording->execute(['', 123456, $podcastFeedEpisodeId]);
+    }
     httpIntegrationPrintResult('podcast_feed_integrity_http', $podcastFeedIntegrityIssues, $failures);
 
     foreach ([
@@ -15454,6 +15545,10 @@ try {
     }
 
     $missingDetailUrl = $baseUrl . BASE_URL . '/downloads/' . $missingStoredDownloadSlug;
+    $missingPicker = $pickerMatches('download', 'HTTP Chybějící soubor', $missingStoredDownloadSlug);
+    if ($missingPicker === '' || str_contains($missingPicker, '/downloads/file.php?id=')) {
+        $downloadIssues[] = 'výběr obsahu má zachovat detail, nikoliv odkaz na chybějící soubor';
+    }
     if (!str_contains(renderContentDownloadShortcode($missingStoredDownloadSlug), 'Soubor teď není dostupný ke stažení.')) {
         $downloadIssues[] = 'vložená karta nevysvětluje chybějící soubor';
     }

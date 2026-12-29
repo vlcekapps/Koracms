@@ -6,49 +6,56 @@ requireCapability('content_manage_shared', 'Přístup odepřen.');
 requireModuleEnabled('forms');
 
 $submissionId = inputInt('get', 'id');
-$fieldName = is_string($_GET['field'] ?? null) ? trim($_GET['field']) : '';
-$fileIndex = filter_var($_GET['index'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+$fieldName = is_string($_GET['field'] ?? null) ? $_GET['field'] : '';
+$hasIndex = array_key_exists('index', $_GET);
+$rawIndex = $hasIndex ? $_GET['index'] : '0';
+$fileIndex = filter_var($rawIndex, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
 
-if ($submissionId === null || $fieldName === '' || $fileIndex === false) {
+if ($submissionId === null || $fieldName === '' || trim($fieldName) !== $fieldName
+    || $fileIndex === false || (!is_string($rawIndex) && !is_int($rawIndex)) || (string)$fileIndex !== (string)$rawIndex) {
     sendFileDownloadNotFound('Příloha nebyla nalezena.', $isHeadRequest);
 }
 
 $pdo = db_connect();
-$submissionStmt = $pdo->prepare("SELECT data FROM cms_form_submissions WHERE id = ?");
-$submissionStmt->execute([$submissionId]);
+$submissionStmt = $pdo->prepare(
+    'SELECT s.data, f.field_type FROM cms_form_submissions s
+     INNER JOIN cms_forms parent ON parent.id = s.form_id
+     LEFT JOIN cms_form_fields f ON f.form_id = s.form_id AND f.name = ?
+     WHERE s.id = ?'
+);
+$submissionStmt->execute([$fieldName, $submissionId]);
 $submission = $submissionStmt->fetch() ?: null;
 
-if (!$submission) {
+// An older submission may outlive its field definition.
+if (!$submission || ($submission['field_type'] !== null && normalizeFormFieldType($submission['field_type']) !== 'file')) {
     sendFileDownloadNotFound('Příloha nebyla nalezena.', $isHeadRequest);
 }
 
-$submissionData = json_decode((string)($submission['data'] ?? ''), true) ?: [];
-$fileItems = formSubmissionFileItems($submissionData[$fieldName] ?? null);
+$submissionData = json_decode((string)($submission['data'] ?? ''), true);
+$value = is_array($submissionData) ? ($submissionData[$fieldName] ?? null) : null;
+$fileItems = formSubmissionFileItems($value);
 $fileItem = $fileItems[$fileIndex] ?? null;
 
-if (!is_array($fileItem)) {
+if ($fileItem === null || (!$hasIndex && is_array($value) && isset($value[0]) && count($value) !== 1)) {
     sendFileDownloadNotFound('Příloha nebyla nalezena.', $isHeadRequest);
 }
 
-$storedName = formSubmissionStoredFileName($fileItem);
-$filePath = formUploadFilePath($storedName);
-if ($filePath === '' || !is_file($filePath) || !is_readable($filePath)) {
+$file = formSubmissionAvailableFile($fileItem);
+if ($file === null) {
     sendFileDownloadNotFound('Příloha nebyla nalezena.', $isHeadRequest);
 }
 
-$originalName = safeDownloadName((string)($fileItem['original_name'] ?? ''), basename($storedName));
-
-$mimeType = storedFileMimeType($filePath, (string)($fileItem['mime_type'] ?? ''));
-
-$fileSize = filesize($filePath);
-if (!is_int($fileSize)) {
-    storedFileLogFailure('filesize', $filePath, ['endpoint' => 'admin/form_submission_file.php']);
-    sendFileDownloadNotFound('Příloha nebyla nalezena.', $isHeadRequest);
-}
-
-$handle = fopen($filePath, 'rb');
+$filePath = $file['path'];
+$fileSize = $file['size'];
+$originalName = safeDownloadName(str_replace('\\', '/', $fileItem['original_name'] ?? ''), 'priloha');
+$mimeType = storedFileMimeType($filePath);
+$handle = @fopen($filePath, 'rb');
 if ($handle === false) {
     storedFileLogFailure('fopen', $filePath, ['endpoint' => 'admin/form_submission_file.php']);
+    sendFileDownloadNotFound('Příloha nebyla nalezena.', $isHeadRequest);
+}
+if ((fstat($handle)['size'] ?? null) !== $fileSize) {
+    fclose($handle);
     sendFileDownloadNotFound('Příloha nebyla nalezena.', $isHeadRequest);
 }
 

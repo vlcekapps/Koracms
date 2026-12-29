@@ -349,6 +349,15 @@ Podle [scénářů přesměrování](modules/redirects.md) projít hledání, dr
 2. S NVDA a Firefoxem projděte záhlaví, výběr stránky, názvy akcí a přechod 25. snímku dolů na další stránku. Zkontrolujte cíl a čtecí kurzor. S filtrem má být vysvětleno, jak se k řazení vrátit.
 3. Vraťte starou kartu po souběžné úpravě. Zkuste i chybu pořadí a společné nahrání platného a chybného obrázku. Ověřte srozumitelnost zprávy, vazbu chyby na pole a možnost opravit jen chybný soubor. Opakujte při 200 % a 400 % a šířce 320 CSS px. [Rozsah a důkazy](modules/gallery.md).
 
+### Nedostupné nahrávky a přílohy (RC2-466 až RC2-471)
+
+Na oddělené instalaci s vlastními testovacími soubory použijte klávesnici, NVDA ve Firefoxu a zvětšení 200–400 %. Zaznamenejte verze, výsledek, případný problém a kroky k zopakování.
+
+1. Vložte do článku dvě různé epizody s přepisem. Zkontrolujte názvy přehrávačů, přehrávání, posun a pořadí fokusu. Odkaz na přepis má vést k nadpisu správné epizody.
+2. U jedné epizody nechte v úložišti jen část souboru. Po novém načtení musí jít přečíst vysvětlení i přepis, ne spustit vadné audio. V editoru změňte jen popis. Potom zadejte novou externí adresu bez potvrzení odebrání. Ověřte chybu u odkazu a že se potvrzení neobnovilo samo.
+3. Na Vývěsce porovnejte dokument bez přílohy s dokumentem s chybějící přílohou. Stav musí být srozumitelný i bez barvy. Po obnově ověřte stažení a nezměněnou evidenci. V editoru ověřte, že u chybějícího souboru zůstává akce pro detail, ne pro přímé stažení.
+4. V odpovědi formuláře vyzkoušejte dvě stejnojmenné přílohy a mezi nimi neúplnou. Ze seznamu odkazů musí být zřejmé pole a původní číslo. Zkontrolujte i po obnově. Na kopii odpovědi ověřte počet příloh před potvrzením smazání a možnost akci zrušit.
+
 ### Zálohy a soubory ke stažení (RC2-461 až RC2-465)
 
 1. V oddělené instalaci s více než 50 testovacími médii otevřete bez JavaScriptu Zálohu databáze. Klávesnicí přejděte k nadpisu kontroly, vyberte oblast a odešlete. Nemá se stáhnout SQL ani vyžadovat potvrzení exportu.

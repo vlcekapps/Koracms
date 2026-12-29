@@ -873,6 +873,8 @@ Změny týmu blogu a jednorázové doplnění zakladatele používají stejný W
 
 ## Zálohování a údržba
 
+Po obnově ověřte také [dostupnost souborů](docs/admin-guide.md#kontrola-souborů-po-obnově). Chybějící nebo zkrácená nahrávka podcastu ani příloha vývěsky nezablokuje čtení detailu. U odpovědí formulářů poznáte chybějící soubor přímo v seznamu příloh. Obnovte původní soubor ze stejné zálohy jako databázi; nezveřejňujte soukromé úložiště.
+
 Pro vývojáře: zkouška `php build/rc_restore_mysql_selftest.php --isolated` na testovacím MySQL na `127.0.0.1:3306` vytvoří a nakonec odstraní dvě vlastní náhodně pojmenované databáze. Vyžaduje oprávnění k jejich vytvoření a odstranění. Používá `KORA_REHEARSAL_USER` a `KORA_REHEARSAL_PASSWORD` (výchozí lokální účet `root` bez hesla), nikoli konfiguraci webu. Spouští ji také Full CI. Porovnává celou čerstvou instalaci po obnově SQL a ověřuje opakování migrace po chybách. Neověřuje konkrétní zálohu provozního webu.
 
 **Přenos obsahu není úplná záloha.** Před importem uchovejte databázi i soubory. JSON verze 11 přenáší u stránek také publikační termíny a redakční poznámku. Vynechává články, stránky a komentáře v koši. Při chybě čtení se export nestáhne. Při přenosu mezi weby se samotné shodné číslo blogu nepovažuje za shodu blogů. Po importu zkontrolujte souhrn, viditelnost obsahu a členství týmů. Podrobnosti uvádí [příručka pro správce](docs/admin-guide.md#import--export-dat-a-utf-8).

@@ -5,12 +5,12 @@ checkMaintenanceMode();
 $isHeadRequest = requireReadOnlyHttpMethod();
 
 if (!isModuleEnabled('podcast')) {
-    sendFileDownloadNotFound();
+    sendFileDownloadNotFound('Soubor nebyl nalezen.', $isHeadRequest);
 }
 
 $showId = inputInt('get', 'id');
 if ($showId === null) {
-    sendFileDownloadNotFound();
+    sendFileDownloadNotFound('Soubor nebyl nalezen.', $isHeadRequest);
 }
 
 $pdo = db_connect();
@@ -24,24 +24,24 @@ $stmt->execute([$showId]);
 $show = $stmt->fetch() ?: null;
 
 if ($show === null) {
-    sendFileDownloadNotFound();
+    sendFileDownloadNotFound('Soubor nebyl nalezen.', $isHeadRequest);
 }
 
 $show = hydratePodcastShowPresentation($show);
 $filename = presentationStoredImageFilename((string)($show['cover_image'] ?? ''));
 if ($filename === '') {
-    sendFileDownloadNotFound();
+    sendFileDownloadNotFound('Soubor nebyl nalezen.', $isHeadRequest);
 }
 
 $isPublic = podcastShowIsPublic($show);
 
 if (!$isPublic && !currentUserHasCapability('content_manage_shared')) {
-    sendFileDownloadNotFound();
+    sendFileDownloadNotFound('Soubor nebyl nalezen.', $isHeadRequest);
 }
 
-$filePath = podcastCoverFilePath($filename);
-if (!is_file($filePath)) {
-    sendFileDownloadNotFound();
+$filePath = podcastAvailableAssetPath('cover', $filename);
+if ($filePath === '') {
+    sendFileDownloadNotFound('Soubor nebyl nalezen.', $isHeadRequest);
 }
 
 sendInlineStoredFileResponse($filePath, basename($filePath), $isPublic, $isHeadRequest);

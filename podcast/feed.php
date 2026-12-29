@@ -43,6 +43,10 @@ $episodes = array_map(
     static fn (array $episode): array => hydratePodcastEpisodePresentation($episode),
     $episodesStmt->fetchAll()
 );
+// Include disk availability and legacy file lengths in the validator as well as the XML.
+foreach ($episodes as $index => $episode) {
+    $episodes[$index]['enclosure_length'] = $episode['audio_src'] !== '' ? podcastEpisodeEnclosureLength($episode) : 0;
+}
 $peopleStmt = $pdo->prepare(
     "SELECT * FROM cms_podcast_people
      WHERE show_id = ?
@@ -156,16 +160,12 @@ echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
     <itunes:complete>yes</itunes:complete>
 <?php endif; ?>
 <?php foreach ($episodes as $episode):
-    $audioSrc = '';
-    $audioType = podcastEpisodeEnclosureMimeType($episode);
-    $enclosureLength = 0;
-    if ((string)$episode['audio_file'] !== '') {
-        $audioSrc = siteUrl(str_starts_with((string)$episode['audio_src'], BASE_URL) ? substr((string)$episode['audio_src'], strlen(BASE_URL)) : (string)$episode['audio_src']);
-        $enclosureLength = podcastEpisodeEnclosureLength($episode);
-    } elseif ((string)$episode['audio_url'] !== '') {
-        $audioSrc = (string)$episode['audio_url'];
-        $enclosureLength = podcastEpisodeEnclosureLength($episode);
+    $audioSrc = (string)$episode['audio_src'];
+    if ($audioSrc !== '' && (string)$episode['audio_file'] !== '') {
+        $audioSrc = siteUrl('/podcast/audio.php?id=' . (int)$episode['id']);
     }
+    $audioType = podcastEpisodeEnclosureMimeType($episode);
+    $enclosureLength = $episode['enclosure_length'];
 
     $pubDateSource = (string)($episode['display_date'] ?? $episode['created_at'] ?? 'now');
     $pubDate = date(DATE_RSS, strtotime($pubDateSource));

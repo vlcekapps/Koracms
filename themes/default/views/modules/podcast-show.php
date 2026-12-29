@@ -127,6 +127,9 @@
                 </p>
               </header>
 
+              <?php if (!empty($episode['audio_unavailable'])): ?>
+                <p>Nahrávka teď není dostupná.</p>
+              <?php endif; ?>
               <?php if ((string)$episode['excerpt'] !== ''): ?>
                 <p class="card__description"><?= h((string)$episode['excerpt']) ?></p>
               <?php endif; ?>

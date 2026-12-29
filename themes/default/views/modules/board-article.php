@@ -7,8 +7,9 @@ $currentDate = (string)($currentDate ?? '');
 $documentIsArchived = $documentRemovalDate !== '' && $currentDate !== '' && $documentRemovalDate < $currentDate;
 $backUrl = BASE_URL . '/board/index.php' . ($documentIsArchived ? '?scope=archive' : '');
 $leadText = normalizePlainText((string)($document['excerpt'] ?? ''));
-$hasAttachment = (string)($document['original_name'] ?? '') !== '';
-$hasExtraInfoCard = $documentRemovalDate !== '' || $hasAttachment;
+$hasAttachment = !empty($document['has_attachment']);
+$attachmentNotice = (string)($document['attachment_notice'] ?? '');
+$hasExtraInfoCard = $documentRemovalDate !== '' || $hasAttachment || $attachmentNotice !== '';
 $publicationEvents = is_array($publicationEvents ?? null) ? $publicationEvents : [];
 ?>
 <div class="article-layout">
@@ -61,11 +62,9 @@ $publicationEvents = is_array($publicationEvents ?? null) ? $publicationEvents :
               <p><strong>Sejmuto:</strong> <time datetime="<?= h($documentRemovalDate) ?>"><?= formatCzechDate($documentRemovalDate) ?></time></p>
             <?php endif; ?>
             <?php if ($hasAttachment): ?>
-              <p><strong>Příloha:</strong> <?= h((string)$document['original_name']) ?>
-                <?php if ((int)($document['file_size'] ?? 0) > 0): ?>
-                  (<?= h(formatFileSize((int)$document['file_size'])) ?>)
-                <?php endif; ?>
-              </p>
+              <p><strong>Příloha:</strong> <?= h((string)$document['original_name']) ?> (<?= h(formatFileSize((int)$document['file_size'])) ?>)</p>
+            <?php elseif ($attachmentNotice !== ''): ?>
+              <p><?= h($attachmentNotice) ?></p>
             <?php endif; ?>
           </div>
         </section>
@@ -101,7 +100,7 @@ $publicationEvents = is_array($publicationEvents ?? null) ? $publicationEvents :
       <section class="card" aria-labelledby="board-publication-evidence-heading">
         <div class="card__body">
           <h2 id="board-publication-evidence-heading" class="card__title">Evidence zveřejnění</h2>
-          <p class="field-help field-help--flush">Tato veřejná evidence zachycuje důležité změny dostupnosti položky a příloh.</p>
+          <p class="field-help field-help--flush">Údaje o přílohách popisují stav v době záznamu, nikoli jejich současnou dostupnost.</p>
           <ol class="timeline-list">
             <?php foreach ($publicationEvents as $event): ?>
               <li>
@@ -133,8 +132,8 @@ $publicationEvents = is_array($publicationEvents ?? null) ? $publicationEvents :
 
     <div class="article-actions">
       <a class="button-secondary" href="<?= h($backUrl) ?>"><span aria-hidden="true">&larr;</span> <?= h(boardModuleBackLabel()) ?></a>
-      <?php if ((string)($document['filename'] ?? '') !== ''): ?>
-        <a class="button-primary" href="<?= moduleFileUrl('board', (int)$document['id']) ?>" download="<?= h((string)$document['original_name']) ?>">Stáhnout přílohu</a>
+      <?php if ($hasAttachment): ?>
+        <a class="button-primary" href="<?= h(moduleFileUrl('board', (int)$document['id'])) ?>" download="<?= h((string)$document['original_name']) ?>">Stáhnout přílohu<span class="sr-only">: <?= h((string)$document['original_name']) ?></span></a>
       <?php endif; ?>
       <button type="button" class="button-secondary js-copy-link"
               data-url="<?= h(boardPublicUrl($document)) ?>">Kopírovat odkaz<span class="sr-only"> na dokument</span></button>

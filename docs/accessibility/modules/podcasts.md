@@ -1,5 +1,13 @@
 # Podcasty: přístupnost katalogu a správy
 
+## Dostupnost zvuku a přepisu, RC2-466 až RC2-468
+
+- **1.2.1, 1.3.1, 2.4.4, 4.1.2:** vložený přehrávač odkazuje na nadpis karty konkrétní epizody. Odkaz na existující přepis je nezávislý na místním souboru. Na detailu lze otevřít zvuk i bez použití ovládacích prvků přehrávače. Obsah přepisu zajišťuje autor.
+- **1.4.1, 3.3.1, 3.3.2:** detail a vložená karta vysvětlí výpadek textem. V editoru je informace navázána na soubor, chyba změny zdroje na externí adresu. Oprava textu bez nahrání náhrady nemění známou velikost.
+- Důkazy: `podcast_feed_integrity_http` v HTTP integraci (vazba na nadpis, přepis, výpadek a návrat), `podcast_visibility_guards` v runtime auditu a `rc_editor_publication_selftest.php` (změna zdroje). [Ruční ověření](../manual-test-protocol.md) čtečkou a při zvětšení zůstává otevřené.
+
+## Katalog a správa
+
 Modulová příloha ACR, 26. 12. 2026, RC2-274 až RC2-283. Rozsah: výchozí šablona, katalog, pořad, epizoda, editory a společný koš. Jde o dílčí důkazy, nikoli potvrzení úplné shody.
 
 | WCAG 2.2 | Co kontrolujeme | Automatický důkaz |

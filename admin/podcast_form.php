@@ -75,6 +75,7 @@ $useWysiwyg = getSetting('content_editor', 'html') === 'wysiwyg';
 $publishInput = adminEditorDateTimeValue($episode['publish_at'] ?? '');
 $err = trim((string)($_GET['err'] ?? ''));
 $podcastEpisodeAudioUrlErrorMessage = 'Externí audio odkaz musí být platná http/https adresa. Lze zadat i doménu bez schématu; CMS ji uloží jako https://. Pokud používáte nahraný audio soubor, nechte pole prázdné.';
+$audioConflictMessage = 'Pro přechod na externí audio zaškrtněte Odebrat stávající audio soubor. Chcete-li soubor ponechat, vymažte nový odkaz.';
 $podcastEpisodePublishAtErrorMessage = 'Plánované zveřejnění musí být platné datum a čas. Vyberte hodnotu v poli datum a čas nebo pole nechte prázdné pro zveřejnění po uložení či schválení.';
 $podcastEpisodeAudioUploadErrorMessage = 'Audio soubor se nepodařilo nahrát. Nahrajte MP3, OGG, WAV, M4A nebo AAC; pokud používáte externí audio odkaz, nechte pole souboru prázdné.';
 $podcastEpisodeAudioMimeErrorMessage = 'MIME typ externího audia musí mít tvar audio/mpeg, audio/mp4 nebo jiný platný audio typ.';
@@ -86,6 +87,7 @@ $formError = match ($err) {
     'slug' => 'Slug epizody není použitelný. U pole Slug veřejné stránky je konkrétní nápověda.',
     'slug_taken' => 'Slug epizody už v rámci pořadu používá jiná epizoda. U pole Slug veřejné stránky je konkrétní nápověda.',
     'url' => $podcastEpisodeAudioUrlErrorMessage,
+    'audio_conflict' => $audioConflictMessage,
     'audio' => $podcastEpisodeAudioUploadErrorMessage,
     'audio_mime' => $podcastEpisodeAudioMimeErrorMessage,
     'audio_size' => $podcastEpisodeAudioSizeErrorMessage,
@@ -98,6 +100,7 @@ $fieldErrorMap = [
     'slug' => ['slug'],
     'slug_taken' => ['slug'],
     'url' => ['audio_url'],
+    'audio_conflict' => ['audio_url'],
     'audio' => ['audio_file'],
     'audio_mime' => ['audio_mime_type'],
     'audio_size' => ['audio_file_size'],
@@ -107,7 +110,7 @@ $fieldErrorMap = [
 $fieldErrorMessages = [
     'title' => 'Doplňte název epizody tak, jak se má zobrazit na webu a v podcastových aplikacích.',
     'slug' => 'Použijte jedinečný slug z malých písmen, číslic a pomlček v rámci aktuálního pořadu.',
-    'audio_url' => $podcastEpisodeAudioUrlErrorMessage,
+    'audio_url' => $err === 'audio_conflict' ? $audioConflictMessage : $podcastEpisodeAudioUrlErrorMessage,
     'audio_file' => $podcastEpisodeAudioUploadErrorMessage,
     'audio_mime_type' => $podcastEpisodeAudioMimeErrorMessage,
     'audio_file_size' => $podcastEpisodeAudioSizeErrorMessage,
@@ -226,7 +229,13 @@ adminHeader($id !== null ? 'Upravit epizodu podcastu' : 'Nová epizoda podcastu'
     <small id="podcast-episode-audio-help" class="field-help">Můžete nahrát běžný zvukový soubor: MP3, OGG, WAV, M4A nebo AAC. Pokud používáte externí audio odkaz níže, pole souboru nechte prázdné.</small>
     <?php adminRenderFieldError('audio_file', $err, $fieldErrorMap, $fieldErrorMessages['audio_file']); ?>
     <?php if ((string)$episode['audio_file'] !== ''): ?>
-      <small id="podcast-episode-audio-current" class="field-help">Aktuální soubor je nahraný. Nahrajte nový, pokud ho chcete nahradit.</small>
+      <small id="podcast-episode-audio-current" class="field-help">
+        <?php if (!empty($episode['audio_unavailable'])): ?>
+          Místní nahrávka chybí, není čitelná nebo nemá správnou velikost. Obnovte ji ze zálohy nebo nahrajte novou.
+        <?php else: ?>
+          Aktuální soubor je nahraný. Nahrajte nový, pokud ho chcete nahradit.
+        <?php endif; ?>
+      </small>
     <?php endif; ?>
     <?php if ((string)$episode['audio_file'] !== ''): ?>
       <div class="admin-field-row">
@@ -238,11 +247,11 @@ adminHeader($id !== null ? 'Upravit epizodu podcastu' : 'Nová epizoda podcastu'
     <?php endif; ?>
 
     <label for="audio_url">Externí audio odkaz</label>
-    <input type="url" id="audio_url" name="audio_url" maxlength="500"
+    <input type="text" inputmode="url" id="audio_url" name="audio_url" maxlength="500"
            <?= adminFieldAttributes('audio_url', $err, $fieldErrorMap, ['podcast-episode-audio-url-help']) ?>
            placeholder="https://example.com/episode.mp3"
            value="<?= h((string)$episode['audio_url']) ?>">
-    <small id="podcast-episode-audio-url-help" class="field-help">Volitelné. Hodí se pro externí hosting nebo přímý odkaz na audio soubor; zadejte http/https adresu nebo doménu bez schématu.</small>
+    <small id="podcast-episode-audio-url-help" class="field-help">Volitelné. Hodí se pro externí hosting nebo přímý odkaz na audio soubor; zadejte http/https adresu nebo doménu bez schématu. Je-li uložen místní soubor, má přednost. Pro přechod na externí zdroj potvrďte odebrání souboru výše a vyplňte údaje externí nahrávky.</small>
     <?php adminRenderFieldError('audio_url', $err, $fieldErrorMap, $fieldErrorMessages['audio_url']); ?>
 
     <div class="admin-form-grid admin-form-grid--end">
@@ -250,7 +259,7 @@ adminHeader($id !== null ? 'Upravit epizodu podcastu' : 'Nová epizoda podcastu'
         <label for="audio_mime_type">MIME typ externího audia</label>
         <input type="text" id="audio_mime_type" name="audio_mime_type" maxlength="100"
                <?= adminFieldAttributes('audio_mime_type', $err, $fieldErrorMap, ['podcast-episode-audio-mime-help']) ?>
-               placeholder="audio/mpeg" value="<?= h((string)$episode['audio_mime_type']) ?>">
+               placeholder="audio/mpeg" value="<?= h($formValues['audio_mime_type'] ?? ($episode['audio_file'] !== '' ? '' : (string)$episode['audio_mime_type'])) ?>">
         <small id="podcast-episode-audio-mime-help" class="field-help">Pro externí audio zjistěte typ u poskytovatele. RSS katalogy jej používají k rozpoznání formátu.</small>
         <?php adminRenderFieldError('audio_mime_type', $err, $fieldErrorMap, $fieldErrorMessages['audio_mime_type']); ?>
       </div>
@@ -258,7 +267,7 @@ adminHeader($id !== null ? 'Upravit epizodu podcastu' : 'Nová epizoda podcastu'
         <label for="audio_file_size">Velikost externího audia v bajtech</label>
         <input type="number" id="audio_file_size" name="audio_file_size" min="0" step="1"
                <?= adminFieldAttributes('audio_file_size', $err, $fieldErrorMap, ['podcast-episode-audio-size-help']) ?>
-               value="<?= h($formValues['audio_file_size'] ?? ((int)$episode['audio_file_size'] > 0 ? (string)(int)$episode['audio_file_size'] : '')) ?>">
+               value="<?= h($formValues['audio_file_size'] ?? ($episode['audio_file'] === '' && (int)$episode['audio_file_size'] > 0 ? (string)(int)$episode['audio_file_size'] : '')) ?>">
         <small id="podcast-episode-audio-size-help" class="field-help">Pro externí audio uveďte přesnou velikost souboru. U nahraného souboru ji CMS zjistí automaticky.</small>
         <?php adminRenderFieldError('audio_file_size', $err, $fieldErrorMap, $fieldErrorMessages['audio_file_size']); ?>
       </div>

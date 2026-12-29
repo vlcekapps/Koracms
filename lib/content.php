@@ -367,7 +367,7 @@ function renderContentCodeShortcode(string $body): ?string
         . "\n\n";
 }
 
-function renderContentAudioShortcode(string $url, string $preferredMimeType = '', string $transcriptUrl = '', string $transcriptLabel = ''): ?string
+function renderContentAudioShortcode(string $url, string $preferredMimeType = '', string $transcriptUrl = '', string $transcriptLabel = '', string $playerHeadingId = ''): ?string
 {
     $normalizedUrl = normalizeContentEmbedUrl($url);
     $mimeType = contentEmbedMediaMimeType($normalizedUrl, 'audio', $preferredMimeType);
@@ -381,7 +381,8 @@ function renderContentAudioShortcode(string $url, string $preferredMimeType = ''
 
     return "\n\n"
         . '<div class="embedded-media embedded-media--audio">'
-        . '<audio class="audio-player" controls preload="metadata">'
+        . '<audio class="audio-player" controls preload="metadata"'
+        . ($playerHeadingId !== '' ? ' aria-labelledby="' . h($playerHeadingId) . '"' : '') . '>'
         . '<source src="' . $escapedUrl . '" type="' . h($mimeType) . '">'
         . 'Váš prohlížeč nepodporuje přehrávání audia. <a href="' . $escapedUrl . '">Otevřít audio soubor</a>.'
         . '</audio>'
@@ -675,6 +676,7 @@ function contentEmbedMetaHtml(array $items): string
  *     modifier?:string,
  *     media_url?:string,
  *     media_alt?:string,
+ *     heading_id?:string,
  *     extra_html?:string,
  *     meta_items?:array<int|string, mixed>
  * } $config
@@ -705,7 +707,7 @@ function renderContentEmbedCard(array $config): string
     }
 
     $headingLabel = $eyebrow . ': ' . $title;
-    $headingId = contentSectionHeadingId('content-card-heading', $headingLabel);
+    $headingId = (string)($config['heading_id'] ?? contentSectionHeadingId('content-card-heading', $headingLabel));
 
     $html = "\n\n"
         . '<section class="' . h($classes) . '" aria-labelledby="' . h($headingId) . '">'
@@ -996,13 +998,27 @@ function renderContentPodcastEpisodeShortcode(string $showSlug, string $episodeS
     }
 
     $episode = hydratePodcastEpisodePresentation($episode);
+    $headingId = contentSectionHeadingId('content-card-heading', 'Epizoda podcastu: ' . $episode['title']);
     $extraHtml = '';
     if (!empty($episode['audio_src'])) {
-        $extraHtml = trim((string)(renderContentAudioShortcode((string)$episode['audio_src']) ?? ''));
+        $extraHtml = trim((string)renderContentAudioShortcode(
+            (string)$episode['audio_src'],
+            podcastEpisodeMediaType($episode),
+            '',
+            '',
+            $headingId
+        ));
+    } elseif ($episode['audio_unavailable']) {
+        $extraHtml = '<p>Nahrávka teď není dostupná.</p>';
+    }
+    if ($episode['transcript_plain'] !== '') {
+        $extraHtml .= '<p><a href="' . h(podcastEpisodePublicPath($episode)) . '#podcast-episode-transcript">Přejít na přepis<span class="sr-only">: '
+            . h((string)$episode['title']) . '</span></a></p>';
     }
 
     return renderContentEmbedCard([
         'eyebrow' => 'Epizoda podcastu',
+        'heading_id' => $headingId,
         'title' => (string)$episode['title'],
         'excerpt' => (string)($episode['excerpt'] ?? ''),
         'url' => podcastEpisodePublicPath($episode),

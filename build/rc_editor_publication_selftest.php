@@ -718,6 +718,23 @@ try {
         same(publicRequest($path, ['slug' => 'fixture'])->kind, 'not-found', $path . ' no token no draft access');
     }
 
+    $db = new SaveDb();
+    $db->existing['audio_file_size'] = 123;
+    $GLOBALS['testDb'] = $db;
+    $GLOBALS['trace'] = [];
+    $_FILES = [];
+    $_POST = ['id' => '1', 'show_id' => '1', 'title' => 'Edited', 'slug' => 'edited', 'article_status' => 'published'];
+    runFile('admin/podcast_save.php');
+    same($db->saved[9], 123, 'editing text must preserve the expected audio size');
+    $db->saved = [];
+    $_POST['audio_url'] = 'https://example.test/other.mp3';
+    runFile('admin/podcast_save.php');
+    same($db->saved, [], 'changing the source requires explicit removal of existing audio');
+    $_POST['confirm_audio_file_delete'] = '1';
+    runFile('admin/podcast_save.php');
+    same($db->saved[5], '', 'explicit replacement removes the local reference');
+    same($db->saved[7], $_POST['audio_url'], 'explicit replacement saves the external URL');
+
     foreach (['delete-invalid-image', 'replace-invalid-image', 'invalid-date', 'db-failure', 'replace-success', 'delete-success'] as $case) {
         $db = new SaveDb();
         $db->fail = $case === 'db-failure';
