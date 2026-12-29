@@ -614,7 +614,9 @@ function setThemePreview(string $themeKey, array $settings = []): void
 
 function clearThemePreview(): void
 {
-    unset($_SESSION['cms_theme_preview'], $_SESSION['cms_theme_preview_expired']);
+    if (is_array($_SESSION ?? null)) {
+        unset($_SESSION['cms_theme_preview'], $_SESSION['cms_theme_preview_expired']);
+    }
 }
 
 /**

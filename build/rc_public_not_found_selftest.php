@@ -96,10 +96,20 @@ if (isset($argv[1])) {
         throw new ErrorException($message, 0, $severity, $file, $line);
     });
     $custom = $argv[1] === 'module';
+    if ($custom) {
+        $_SESSION = ['cms_theme_preview' => ['theme' => 'default'], 'cms_theme_preview_expired' => true, 'other' => 'keep'];
+    } else {
+        unset($_SESSION);
+    }
     define('BASE_URL', $custom ? '/kora' : '');
     $_SERVER['REQUEST_METHOD'] = $argv[1] === 'head' ? 'HEAD' : 'GET';
     $_SERVER['REQUEST_URI'] = BASE_URL . '/page.php?slug=chybejici-obsah&preview=nevracet-parametr';
-    register_shutdown_function(static function (): void {
+    register_shutdown_function(static function () use ($custom): void {
+        if ($custom) {
+            notFoundCheck($_SESSION === ['other' => 'keep'], 'Anonymní požadavek má vyčistit jen náhled.');
+        } else {
+            notFoundCheck(!isset($_SESSION), 'Chybová stránka nesmí zakládat relaci kvůli náhledu.');
+        }
         notFoundCheck(http_response_code() === 404, 'Chybí HTTP 404.');
         notFoundCheck(!empty($GLOBALS['noStoreNoIndex']) && !empty($GLOBALS['noSniff']), 'Chybí volání helperů hlaviček.');
     });

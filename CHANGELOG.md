@@ -19,7 +19,7 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 ### Opraveno
 
 - **Návrat k práci:** po odmítnutí formuláře web poradí, jak si uchovat rozepsaný text. Při překročení limitu pokusů uvádí zbývající čas. Paleta rozliší vypršené přihlášení od výpadku hledání a správci najdou v nápovědě funkční odkazy na dokumentaci svého vydání.
-- **Systémové stránky:** veřejná 404 nabídne úvod, vyhledávání a případně kontakt, aniž by přebírala chybnou URL do metadat nebo zvyšovala návštěvnost. Při chybě serveru zůstává kód pro podporu, nikoli výpis výjimky. Administrace při chybách volání na pozadí zachovává formát JSON.
+- **Systémové stránky:** veřejná 404 nabídne úvod, vyhledávání a případně kontakt, aniž by přebírala chybnou URL do metadat nebo zvyšovala návštěvnost. Na PHP 8.0 se při čištění náhledu šablony bez relace nevypíše varování. Při chybě serveru zůstává kód pro podporu, nikoli výpis výjimky. Administrace při chybách volání na pozadí zachovává formát JSON.
 - **Testovací instalace:** audit komentářů už nemaže nesouvisející počítadla pokusů, například pro přihlášení.
 
 - **Rezervace a Vývěska:** pokud cron kvůli neúplnému schématu zapnutého modulu přeskočí připomínky nebo plánované zveřejnění, záznam doporučí ověřit migraci a přístup ke schématu.
