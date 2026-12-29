@@ -3,6 +3,58 @@
 declare(strict_types=1);
 
 /** @return list<string> */
+function rcLogoutHttpChecks(string $baseUrl, string $cookie, bool $admin): array
+{
+    $issues = [];
+    $root = $baseUrl . BASE_URL;
+    $endpoint = $admin ? '/admin/logout.php' : '/public_logout.php';
+    $wrongEndpoint = $admin ? '/public_logout.php' : '/admin/logout.php';
+    $account = $admin ? '/admin/index.php' : '/public_profile.php';
+    $get = static fn (string $path): array => fetchUrl($root . $path, $cookie, 0);
+    $submit = static fn (string $path, string $token): array => postRawUrl(
+        $root . $path, http_build_query(['csrf_token' => $token, 'redirect' => '/search.php']),
+        'application/x-www-form-urlencoded', $cookie, 0
+    );
+    $form = 'class="account-logout" method="post" action="' . BASE_URL . $endpoint . '"';
+    foreach (['/index.php', $account] as $path) {
+        $page = $get($path);
+        if (httpIntegrationStatusCode($page) !== 200 || !str_contains($page['body'], $form)
+            || str_contains($page['body'], 'href="' . BASE_URL . $endpoint . '"')) {
+            $issues[] = $path . ': chybí tlačítko pro ' . $endpoint;
+        }
+        if ($path === '/index.php' && (!httpIntegrationHeaderContains($page, 'Cache-Control', 'private')
+            || !httpIntegrationHeaderContains($page, 'Cache-Control', 'no-store'))) {
+            $issues[] = 'Stránka s osobním formulářem nesmí být veřejně cachovaná.';
+        }
+        if ($admin && $path === '/index.php' && !preg_match('/class="skip-link".*id="admin-bar"/s', $page['body'])) {
+            $issues[] = 'Lišta administrace musí jít přeskočit prvním odkazem.';
+        }
+    }
+    $confirmation = $get($endpoint);
+    $token = extractHiddenInputValue($confirmation['body'], 'csrf_token');
+    if (httpIntegrationStatusCode($confirmation) !== 200 || $token === ''
+        || !str_contains($confirmation['body'], $form) || !str_contains($confirmation['body'], 'Pokračovat bez odhlášení')
+        || !httpIntegrationHeaderContains($confirmation, 'Cache-Control', 'no-store')
+        || !httpIntegrationHeaderContains($confirmation, 'X-Robots-Tag', 'noindex')) {
+        $issues[] = $endpoint . ': GET musí pouze nabídnout potvrzení bez ukládání do cache.';
+    }
+    foreach ([[$endpoint, ''], [$endpoint, 'expired'], [$wrongEndpoint, $token]] as [$path, $value]) {
+        $rejected = $submit($path, $value);
+        if (httpIntegrationStatusCode($rejected) !== 403 || !str_contains($rejected['body'], 'role="alert"')
+            || !str_contains($rejected['body'], $form) || httpIntegrationStatusCode($get($account)) !== 200) {
+            $issues[] = $endpoint . ': chybné ověření musí ponechat relaci a nabídnout nový pokus.';
+        }
+    }
+    $done = $submit($endpoint, $token);
+    if (httpIntegrationStatusCode($done) !== 303 || !responseHasLocationHeader($done['headers'], BASE_URL . '/index.php', $baseUrl)
+        || !httpIntegrationHeaderContains($done, 'Clear-Site-Data', '"cache"')
+        || httpIntegrationStatusCode($get($account)) !== 302) {
+        $issues[] = $endpoint . ': platné odhlášení musí zrušit relaci, vyčistit cache a vrátit na úvod.';
+    }
+    return $issues;
+}
+
+/** @return list<string> */
 function rcUserDirectoryChecks(PDO $pdo, string $cookie, callable $get, callable $submit): array
 {
     $issues = [];
@@ -148,6 +200,9 @@ function rcAccountRecoveryHttpChecks(PDO $pdo, string $baseUrl): array
             VALUES (?,?,'Jan','Test',?,1,?)");
         $create->execute([$email, password_hash('First-Password-1', PASSWORD_BCRYPT), 'public', 0]);
         $id = (int)$pdo->lastInsertId();
+        $visitorLogout = koraPrimeTestSession(['cms_logged_in' => true, 'cms_user_id' => $id,
+            'cms_user_role' => 'public', 'cms_superadmin' => false, 'cms_user_name' => 'HTTP Logout Visitor']);
+        $issues = array_merge($issues, rcLogoutHttpChecks($baseUrl, $visitorLogout['cookie'], false));
         $row = static fn (): array => $pdo->query("SELECT * FROM cms_users WHERE id = " . $id)->fetch(PDO::FETCH_ASSOC);
         $guest = koraPrimeTestSession([])['cookie'];
         $home = $get('index.php', $guest)['body'];

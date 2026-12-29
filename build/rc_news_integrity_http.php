@@ -197,6 +197,12 @@ function rcNewsIntegrityHttpChecks(PDO $pdo, string $baseUrl, array $adminSessio
         $cookie = $authorSession['cookie'];
         $ownId = $ids[1];
         $pdo->prepare("UPDATE cms_news SET author_id = ?, status = 'published' WHERE id = ?")->execute([$authorId, $ownId]);
+        foreach ([$ownId, $newId] as $newsId) {
+            $publicDetail = $get('/news/article.php?slug=' . $read($newsId)['slug']);
+            $check(httpIntegrationStatusCode($publicDetail) === 200
+                && str_contains($publicDetail['body'], '/admin/news_form.php?id=' . $newsId . '"') === ($newsId === $ownId),
+                'Public news edit link ignores ownership: ' . $newsId);
+        }
         $page = $get('/admin/news_form.php?id=' . $ownId);
         $xpath = $aria($page['body']);
         $check(

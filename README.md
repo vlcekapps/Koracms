@@ -161,6 +161,8 @@ Po instalaci soubor odstraňte ze serveru.
 
 V patičce webu zvolte **Přihlášení do administrace**. Odkaz **Přihlášení pro návštěvníky** slouží k osobnímu profilu, rezervacím a objednávkám. Pokud otevřete jiný formulář, před polem pro e-mail najdete odkaz na ten správný.
 
+**Odhlásit se** je tlačítko v liště administrace, u návštěvníků v patičce a v profilu. Otevření staršího odkazu na odhlášení samo o sobě relaci neukončí.
+
 ```text
 https://vas-web.cz/admin/login.php
 ```
@@ -770,7 +772,7 @@ Veřejný účet je přístupný z patičky i na webu, který má zapnutý pouze
 
 V administraci **Uživatelé a role** lze hledat podle e-mailu, jména nebo přezdívky a filtrovat podle role a potvrzení účtu. Po úpravě se správce vrátí na původní stránku výsledků. Změny z jiné karty se nepřepíšou bez kontroly. Smazání účtu s čekající nebo potvrzenou rezervací na dnešek či později je blokované; historie rezervací i objednávek zůstává zachovaná.
 
-Potvrzení registrace a přihlášení či odhlášení z odběru Newsletteru a Vývěsky vyžaduje otevření odkazu v e-mailu a stisknutí tlačítka na stránce. Samotné načtení odkazu (například kontrolou pošty) nic nepotvrdí ani nezruší. Není nutné přihlášení ani JavaScript. Původní odkazy zůstávají použitelné. Odhlášení z uživatelské a administrační relace nadále povoluje pouze `GET`.
+Potvrzení registrace a přihlášení či odhlášení z odběru Newsletteru a Vývěsky vyžaduje otevření odkazu v e-mailu a stisknutí tlačítka na stránce. Samotné načtení odkazu (například kontrolou pošty) nic nepotvrdí ani nezruší. Není nutné přihlášení ani JavaScript. Původní odkazy zůstávají použitelné. Odhlášení návštěvníka i redakce vyžaduje `POST` s ověřením CSRF. Starý odkaz (`GET`) pouze nabídne potvrzení.
 
 Editor anket v administraci používá pro přidávání a odebírání možností odpovědi datové atributy a delegovaný listener v nonce skriptu formuláře, ne inline `onclick` handlery.
 

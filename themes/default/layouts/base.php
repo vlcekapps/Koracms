@@ -19,6 +19,7 @@ $currentRequestUri = (string)($currentRequestUri ?? '');
 ], $themeName) ?>
 </head>
 <body class="<?= h($bodyClassAttr) ?>">
+<a href="#obsah" class="skip-link">Přeskočit na obsah</a>
 <?= adminBar($adminEditUrl) ?>
 <?php if ($themePreview !== []): ?>
   <div class="theme-preview-banner" role="status" aria-labelledby="theme-preview-banner-heading">
@@ -44,7 +45,6 @@ $currentRequestUri = (string)($currentRequestUri ?? '');
     </div>
   </div>
 <?php endif; ?>
-<a href="#obsah" class="skip-link">Přeskočit na obsah</a>
 <div id="a11y-live" role="status" aria-live="polite" aria-atomic="true" class="sr-only"></div>
 <div class="site-shell">
   <?= renderThemePartial('header', $headerData, $themeName) ?>

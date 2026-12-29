@@ -77,7 +77,9 @@ function rcBlogTeamPolicyHttp(PDO $pdo, string $baseUrl, string $adminCookie, st
             }
             foreach (['command.php?q=', 'blog.php?q='] as $path) {
                 $response = fetchUrl($root . $path . $prefix, $managerCookie, 0);
-                if (httpIntegrationStatusCode($response) !== 200 || str_contains($response['body'], '>' . $prefix . '<') !== $opened) {
+                $label = $path === 'command.php?q=' ? $prefix . ', Článek č. ' . $articleId : $prefix;
+                if (httpIntegrationStatusCode($response) !== 200 || str_contains($response['body'], '>' . $label . '<') !== $opened
+                    || (!$opened && str_contains($response['body'], 'blog_form.php?id=' . $articleId . '"'))) {
                     $issues[] = 'Rozsah autora neodpovídá režimu týmu ' . ($opened ? 'otevřený' : 'omezený') . ': ' . $path;
                 }
             }

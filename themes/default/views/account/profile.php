@@ -13,7 +13,7 @@
         <?php if (!empty($showShopLink)): ?>
           <li><a class="button-secondary" href="<?= BASE_URL ?>/shop/my.php">Moje objednávky</a></li>
         <?php endif; ?>
-        <li><a class="button-secondary" href="<?= BASE_URL ?>/public_logout.php">Odhlásit se</a></li>
+        <li><?= accountLogoutForm('button-secondary') ?></li>
       </ul>
     </nav>
 

@@ -181,7 +181,7 @@ set_error_handler(static function (int $level, string $message): void {
 });
 
 $auth = file_get_contents(__DIR__ . '/../auth.php');
-foreach (['csrfToken', 'csrfRotate', 'verifyCsrf', 'honeypotField', 'honeypotTriggered',
+foreach (['csrfToken', 'csrfRotate', 'csrfTokenMatchesSession', 'verifyCsrf', 'honeypotField', 'honeypotTriggered',
     'captchaGenerate', 'captchaVerify', 'publicCaptchaErrorMessage'] as $name) {
     loadHelper($auth, $name);
 }

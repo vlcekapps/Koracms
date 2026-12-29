@@ -2559,9 +2559,9 @@ try {
         '/admin/logout.php' => 'admin/logout.php',
     ];
     foreach ($stateChangingGetEndpointUrls as $stateChangingGetEndpointUrl => $stateChangingGetEndpointLabel) {
-        $stateChangingGetEndpointResponse = postRawUrl($baseUrl . BASE_URL . $stateChangingGetEndpointUrl, '', 'text/plain', '', 0);
-        if (!httpIntegrationMethodGuardOk($stateChangingGetEndpointResponse, ['GET'])) {
-            $stateChangingGetEndpointIssues[] = $stateChangingGetEndpointLabel . ' neodmítl nepodporovanou metodu bezpečnou 405 odpovědí s Allow: GET';
+        $stateChangingGetEndpointResponse = requestRawUrl('PUT', $baseUrl . BASE_URL . $stateChangingGetEndpointUrl, '', 'text/plain', '', 0);
+        if (!httpIntegrationMethodGuardOk($stateChangingGetEndpointResponse, ['GET', 'POST'])) {
+            $stateChangingGetEndpointIssues[] = $stateChangingGetEndpointLabel . ' neodmítl nepodporovanou metodu bezpečnou 405 odpovědí s Allow: GET, POST';
         }
     }
     foreach (['/confirm_email.php', '/subscribe_confirm.php', '/unsubscribe.php', '/board/subscribe_confirm.php', '/board/unsubscribe.php'] as $emailLink) {
@@ -3948,7 +3948,7 @@ try {
     $adminHelpPage = fetchUrl($baseUrl . BASE_URL . '/admin/help.php', $adminSession['cookie'], 0);
     $adminHelpHref = 'href="' . BASE_URL . '/admin/help.php"';
     $adminWebHref = 'href="' . BASE_URL . '/index.php"';
-    $adminLogoutHref = 'href="' . BASE_URL . '/admin/logout.php"';
+    $adminLogoutHref = 'action="' . BASE_URL . '/admin/logout.php"';
     $adminHelpNavPosition = strpos($adminDashboardForHelp['body'], $adminHelpHref);
     $adminWebNavPosition = strpos($adminDashboardForHelp['body'], $adminWebHref);
     $adminLogoutNavPosition = strpos($adminDashboardForHelp['body'], $adminLogoutHref);
@@ -4031,6 +4031,21 @@ try {
         || in_array($searchMarker . 'X10xx!', $literalLabels, true)) {
         $siteSearchIssues[] = 'administrace musí najít přesnou shodu včetně vlastního konceptu';
     }
+    $pagedTerm = $searchMarker . '_paged!';
+    foreach (range(1, 11) as $pageIndex) {
+        $searchPageInsert->execute([sprintf('%s %02d', $pagedTerm, $pageIndex), strtolower($searchMarker) . '-paged-' . $pageIndex, 'Test', 'published', 1]);
+        $createdPageIds[] = (int)$pdo->lastInsertId();
+    }
+    $pagedUrl = $baseUrl . BASE_URL . '/search.php?q=' . rawurlencode($pagedTerm) . '&type=page';
+    $firstResults = fetchUrl($pagedUrl, '', 0);
+    $lastResults = fetchUrl($pagedUrl . '&strana=2', '', 0);
+    if (!str_contains($firstResults['body'], '>' . $pagedTerm . ' 10</a>')
+        || str_contains($firstResults['body'], '>' . $pagedTerm . ' 11</a>')
+        || !str_contains($firstResults['body'], '&amp;type=page&amp;strana=2#search-results-title')
+        || !str_contains($lastResults['body'], '>' . $pagedTerm . ' 11</a>')
+        || str_contains($lastResults['body'], '>' . $pagedTerm . ' 10</a>')) {
+        $siteSearchIssues[] = 'Stránkování musí zachovat typ a oddělit desátý a jedenáctý výsledek.';
+    }
     $adminBadQuery = fetchUrl($baseUrl . BASE_URL . '/admin/command_search.php?q%5B%5D=x', $adminCommandSession['cookie'], 0);
     $adminBadPage = fetchUrl($baseUrl . BASE_URL . '/admin/command.php?q%5B%5D=x', $adminCommandSession['cookie'], 0);
     if (httpIntegrationStatusCode($adminBadQuery) !== 422 || (json_decode($adminBadQuery['body'], true)['results'] ?? null) !== []
@@ -4089,7 +4104,7 @@ try {
     if ($adminCommandFirstBlogResult === null) {
         $adminCommandIssues[] = 'JSON endpoint command centra nenašel položku Články blogu';
     } else {
-        foreach (['type', 'key', 'label', 'description', 'url', 'module', 'badge', 'pinned', 'pin_available'] as $jsonField) {
+        foreach (['type', 'key', 'label', 'context', 'description', 'url', 'module', 'badge', 'pinned', 'pin_available'] as $jsonField) {
             if (!array_key_exists($jsonField, $adminCommandFirstBlogResult)) {
                 $adminCommandIssues[] = 'JSON výsledek command centra nemá pole ' . $jsonField;
             }
@@ -5258,7 +5273,6 @@ try {
 
     httpIntegrationPrintResult('settings_modules_http', $settingsModulesIssues, $failures);
 
-    $logoutHeaderIssues = [];
     $logoutHeaderSession = koraPrimeTestSession([
         'cms_logged_in' => true,
         'cms_superadmin' => true,
@@ -5266,24 +5280,7 @@ try {
         'cms_user_name' => 'HTTP Logout Admin',
         'cms_user_role' => 'admin',
     ], 'kora-http-admin-logout-cache');
-    $logoutHeaderResponse = fetchUrl($baseUrl . BASE_URL . '/admin/logout.php', $logoutHeaderSession['cookie'], 0);
-    if (httpIntegrationStatusCode($logoutHeaderResponse) !== 302) {
-        $logoutHeaderIssues[] = 'admin logout nevrátil 302 redirect';
-    }
-    if (!responseHasLocationHeader($logoutHeaderResponse['headers'], BASE_URL . '/index.php', $baseUrl)) {
-        $logoutHeaderIssues[] = 'admin logout nemíří na hlavní stránku';
-    }
-    $logoutClearSiteDataFound = false;
-    foreach ($logoutHeaderResponse['headers'] as $logoutHeader) {
-        if (stripos($logoutHeader, 'Clear-Site-Data:') === 0 && str_contains($logoutHeader, '"cache"')) {
-            $logoutClearSiteDataFound = true;
-            break;
-        }
-    }
-    if (!$logoutClearSiteDataFound) {
-        $logoutHeaderIssues[] = 'admin logout neposlal Clear-Site-Data: "cache"';
-    }
-    httpIntegrationPrintResult('logout_cache_clear_http', $logoutHeaderIssues, $failures);
+    httpIntegrationPrintResult('logout_cache_clear_http', rcLogoutHttpChecks($baseUrl, $logoutHeaderSession['cookie'], true), $failures);
 
     httpIntegrationClearLocalRateLimits($pdo, ['login', 'login_2fa']);
 

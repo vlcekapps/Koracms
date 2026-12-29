@@ -27,6 +27,7 @@ $results = array_map(
             'type' => (string)($item['type'] ?? ''),
             'key' => (string)($item['key'] ?? ''),
             'label' => (string)($item['label'] ?? ''),
+            'context' => (string)($item['context'] ?? ''),
             'description' => (string)($item['description'] ?? ''),
             'url' => (string)($item['url'] ?? ''),
             'module' => (string)($item['module'] ?? ''),

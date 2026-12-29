@@ -32,6 +32,14 @@ Při zapnutých Rezervacích nebo Obchodu nabízí patička také **Přihlášen
 
 Obě možnosti rozlišíte už v seznamu odkazů čtečky. Pokud jste otevřeli nesprávnou stránku, přejděte na druhý formulář odkazem před polem E-mail. Údaje ani návratový cíl se nepřenášejí. Po přihlášení se místo přihlašovacích odkazů zobrazí buď **Můj profil** a **Odhlásit se**, nebo administrační lišta. Chcete-li v jednom prohlížeči změnit účet, nejprve se odhlaste.
 
+Pro ukončení relace použijte tlačítko **Odhlásit se** v navigaci administrace nebo na redakční liště webu. Návštěvník má stejné tlačítko v patičce a v profilu. Funguje i bez JavaScriptu. Pokud otevřete starou záložku s odhlášením, můžete se vrátit volbou **Pokračovat bez odhlášení**. Při vypršení ověření formuláře zůstane platná relace zachovaná; před dalším pokusem zkontrolujte, který účet je právě přihlášen.
+
+Na webu se **Upravit** nabízí podle oprávnění cílového editoru. Autor omezený na vlastní obsah nevidí tuto volbu u cizích novinek a článků ani u svých článků v blogu, do jehož týmu už nepatří. Právo upravovat stále ověřuje i samotná administrace.
+
+## Hledání na veřejném webu
+
+Na stránce **Vyhledávání** zadejte 2 až 200 znaků. Volbou **Typ obsahu** lze hledání zúžit například na články nebo fotografie. Nabídka závisí na zapnutých modulech. Při listování po deseti výsledcích zůstává zachovaný dotaz i filtr. Odkaz **Hledat ve všech typech obsahu** zachová výraz a zruší omezení. Pokud typ mezitím přestal být dostupný, vyberte jiný typ a odešlete formulář znovu.
+
 ## Nápověda a podpora v administraci
 
 Ve spodní části administrační navigace je stálý odkaz **Nápověda a podpora**. Stránka slouží jako jednotné místo pro rychlou orientaci v administraci, profil a zabezpečení účtu, redakční accessibility checklist, kontaktní/chat/Form Builder workflow, provozní nastavení a odkazy na dokumentaci v repozitáři.
@@ -163,6 +171,8 @@ Ve widgetu a na stránce vyhledávání zadejte 2 až 200 znaků. Například `1
 Tlačítko **Paleta** převezme text z pole v navigaci. Prázdný dotaz nabídne doporučené položky, od dvou znaků se hledá také v obsahu. Enter v poli otevře celou stránku výsledků pro právě zadaný výraz. Pokud chcete otevřít konkrétní výsledek, přejděte na jeho odkaz tabulátorem. Escape vrátí fokus na původní prvek.
 
 Po připnutí zůstane fokus na témže tlačítku, které nyní nabízí odepnutí. Odečítač u tlačítka dostane i název položky. Lze pokračovat v úpravách článku bez obnovení stránky. Na běžné stránce výsledků a na dashboardu se po návratu zobrazí zpráva o výsledku akce.
+
+U stejnojmenného obsahu rozlišíte záznamy podle typu a čísla také na přehledu **Moje zkratky**. Pokud vyhledávání ohlásí neúplné výsledky, zkuste ho později zopakovat. Zkratka k dočasně nedostupnému cíli se skryje, nikoli smaže.
 
 Autor s oprávněním jen pro vlastní články uvidí v hledání, zkratkách, počtech a plánovaných článcích pouze své články z přístupných blogů. Po odebrání z výslovně určeného týmu se stará zkratka přestane nabízet, ale nesmaže se. Blogy bez vymezeného týmu zůstávají přístupné podle role.
 
@@ -1954,7 +1964,7 @@ Vývojové kontroly:
 - `composer ci:basic` navíc obsahuje i izolovaný `test:release-smoke`, který v dočasném snapshot repozitáři skutečně provede `build/release.ps1 -DryRun -SkipCi`, ověří čistý git stav po doběhu, zkontroluje výsledný ZIP i checksum a navíc ověří, že `git archive` opravdu respektuje `export-ignore` pravidla pro `build/`, `docs/`, `dist/`, `vendor/`, `node_modules/`, lokální metadata a citlivé konfigurace; ZIP i source archive zároveň musí obsahovat kritické instalační soubory včetně root `.htaccess`, `config.sample.php`, `install.php`, `migrate.php`, default šablony a `uploads/.htaccess`
 - `composer ci:full` navíc po `ci:basic` sekvenčně spustí `php build/runtime_audit.php` a `php build/http_integration.php`, takže je vhodný hlavně pro lokální ověření většího balíku změn nebo před releasem; při ručním paralelním spuštění nad stejnou lokální databází sdílený lock v `build/test_run_lock.php` druhý běh pozdrží, protože tyto kontroly používají dočasná testovací nastavení; release skript ho umí spustit přepínačem `-FullCi` a bezpečnou zkoušku release bez zápisu do gitu přes `-DryRun`
 - Vypnutý modul se blokuje i v administraci. Hlavní přehledy modulů hlídá manifest `admin_paths` a přímé formulářové, detailové a stav měnící admin endpointy chrání centrální mapa `adminRouteModuleRequirement()` v `auth.php`; HTTP integrace ověřuje i přímý POST na vypnutý modul.
-- U registrace a odběrů Newsletteru i Vývěsky `GET` pouze představí požadovanou akci. Změnu provede až tlačítko (`POST` s CSRF). Příjemce nepotřebuje účet ani JavaScript, musí ale povolit cookies relace. Pokud potvrzovací stránka vyprší (po 30 minutách, při změně údajů nebo po otevření více než 12 takových formulářů), znovu otevře původní platný odkaz. Po úspěchu se zobrazí výsledek na adrese bez tokenu. Odhlášení z uživatelské a administrační relace nadále používá pouze `GET`.
+- U registrace a odběrů Newsletteru i Vývěsky `GET` pouze představí požadovanou akci. Změnu provede až tlačítko (`POST` s CSRF). Příjemce nepotřebuje účet ani JavaScript, musí ale povolit cookies relace. Pokud potvrzovací stránka vyprší (po 30 minutách, při změně údajů nebo po otevření více než 12 takových formulářů), znovu otevře původní platný odkaz. Po úspěchu se zobrazí výsledek na adrese bez tokenu. Odhlášení návštěvníka i redakce vyžaduje `POST` s ověřením CSRF. Starý odkaz (`GET`) pouze nabídne potvrzení.
 - Vypnutí Newsletteru zastaví i nové aktivace. Z dříve doručeného newsletteru se ale příjemce může dál odhlásit: otevře odkaz a zvolí „Odhlásit odběr novinek“.
 - Když poštovní služba nepřijme registrační zprávu, formulář oznámí chybu. Po opravě nastavení pošty lze registraci zopakovat se stejnou adresou. Nový pokus nemění údaje ani heslo čekajícího účtu a neprodlužuje dosud platný odkaz. Prošlý odkaz nahradí novým na 24 hodin. Přijetí e-mailu k odeslání není dokladem doručení.
 - Dlouho otevřené editory existujícího obsahu obnovují zámek obsahu na pozadí bez rotace hlavního CSRF tokenu. Po úspěšném heartbeat požadavku administrace synchronizuje aktuální token do všech formulářů na stránce, takže delší editace článku, blogové stránky, novinky, události nebo Vývěsky nemá skončit chybou `Neplatný bezpečnostní token`.

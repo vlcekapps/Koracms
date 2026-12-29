@@ -1,0 +1,20 @@
+# Veřejné vyhledávání
+
+Dílčí příloha ACR pro `search.php` a výchozí šablonu výsledků, 29. 12. 2026. Nehodnotí widget, cílové stránky, vlastní šablony ani shodu celého webu.
+
+## Dopad a důkaz
+
+- **1.3.1, 3.3.1, 3.3.2, 3.3.3, 4.1.2:** formulář má název, skupinu s legendou a popisky. Chybný výraz či nedostupný typ má vlastní vysvětlení u pole. Neplatný filtr nerozšíří hledání bez souhlasu návštěvníka.
+- **2.1.1, 2.4.2, 2.4.3, 2.4.6:** nativní výběr se odešle až tlačítkem. Nové hledání začíná od první strany. Odkazy pojmenované navigace zachovají dotaz a typ a směřují na nadpis výsledků mimo pořadí tabulátoru. Aktuální stranu označuje `aria-current`, u vícestránkových výsledků je i v titulku dokumentu.
+- **2.4.4, 2.5.3:** název odkazu začíná viditelným názvem, následuje typ a případně blog či pořad. U fotografie bez titulku se použije popisek, alternativní text nebo číslo snímku.
+- **4.1.3:** neúplné hledání oznamuje stav, nikoli zprávu o nulovém počtu shod. Výsledky i chyby jsou dostupné v dokumentu po načtení bez závislosti na živém oznámení.
+
+[Izolovaný PHP test](../../../build/rc_public_search_selftest.php) ověřuje v HTML vazby popisků a chyb, názvy a adresy odkazů, stránkování přes hranice zdrojů, opravu filtru a výpadek galerie. Náhrada PDO kontroluje sestavené podmínky, parametry a meze stránek, nikoli provedení SQL na serveru. Skutečné doslovné hledání a vyloučení konceptu pokrývá stávající scénář `site_search_input_http`.
+
+## Ověření v prohlížeči
+
+V lokální instalaci s výchozí šablonou bylo v integrovaném prohlížeči ověřeno pořadí klávesy Tab: výraz, typ, Hledat, zrušení filtru. Po aktivaci odkazu pro zrušení filtru i odkazu na druhou stranu zůstal dotaz zachován a fokus byl na nadpisu výsledků. Scénář `site_search_input_http` kontroluje také přechod z desátého na jedenáctý výsledek při zvoleném typu Stránka.
+
+## Ruční kontrola
+
+V NVDA s Firefoxem projít formulář klávesnicí, opravit krátký výraz a nedostupný typ. Porovnat stejně nazvané výsledky v seznamu odkazů (NVDA+F7), přejít na další stranu a zpět, ověřit čtení od nadpisu, viditelný fokus a zrušení filtru při zachování dotazu. Při zvětšení ověřit zalomení polí a navigace. Tyto ruční zkoušky nejsou automatickým testem doloženy.

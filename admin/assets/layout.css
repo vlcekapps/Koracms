@@ -597,6 +597,9 @@ nav a:focus-visible { outline-color: var(--admin-focus-nav); }
 .admin-command-nav-actions { display:flex; gap:.4rem; flex-wrap:wrap; }
 .admin-command-shortcut { font-size:.78rem; opacity:.8; }
 .admin-nav-bottom { margin-top:.8rem; }
+.account-logout, .account-logout fieldset { margin:0; padding:0; border:0; }
+.admin-logout-button { width:100%; padding:.45rem .35rem; text-align:left; font:inherit; font-size:.9rem; color:var(--admin-nav-text); background:transparent; border:0; border-radius:4px; cursor:pointer; }
+.admin-logout-button:hover, .admin-logout-button:focus-visible { background:var(--admin-nav-hover); color:#fff; outline-color:var(--admin-focus-nav); }
 .admin-command-overlay { position:fixed; inset:0; z-index:8000; background:rgba(10,18,30,.55); }
 .admin-command-dialog { position:fixed; top:8vh; left:50%; z-index:8001; width:min(760px, calc(100vw - 2rem)); max-height:84vh; transform:translateX(-50%); overflow:auto; padding:1rem; border:1px solid var(--admin-border); border-radius:16px; background:var(--admin-bg); color:var(--admin-text); box-shadow:0 24px 70px rgba(0,0,0,.35); }
 .admin-command-overlay[hidden], .admin-command-dialog[hidden] { display:none; }

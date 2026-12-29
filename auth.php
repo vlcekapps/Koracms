@@ -806,6 +806,7 @@ function adminRouteCapability(?string $scriptPath = null): ?string
         str_starts_with($file, 'page') ||
         str_starts_with($file, 'place') ||
         in_array($file, ['places.php'], true) ||
+        str_starts_with($file, 'recipe') ||
         str_starts_with($file, 'podcast') ||
         str_starts_with($file, 'poll') ||
         $file === 'convert_content.php'
@@ -1645,21 +1646,23 @@ function honeypotTriggered(): bool
     return ($_POST['hp_website'] ?? '') !== '';
 }
 
-function verifyCsrf(bool $rotate = true): void
+function csrfTokenMatchesSession(mixed $token): bool
 {
-    $token = $_POST['csrf_token'] ?? '';
-    if (!is_string($token)) {
-        $token = '';
+    if (!is_string($token) || $token === '') {
+        return false;
     }
 
-    // Aktuální token
-    $current  = $_SESSION['csrf_token'] ?? '';
-    // Předchozí token (multi-tab: uživatel má otevřených více formulářů)
+    // Předchozí token je platný i pro formulář otevřený v další kartě.
+    $current = $_SESSION['csrf_token'] ?? '';
     $previous = $_SESSION['csrf_token_prev'] ?? '';
 
-    if (($current !== '' && hash_equals($current, $token))
-        || ($previous !== '' && hash_equals($previous, $token))
-    ) {
+    return (is_string($current) && hash_equals($current, $token))
+        || (is_string($previous) && hash_equals($previous, $token));
+}
+
+function verifyCsrf(bool $rotate = true): void
+{
+    if (csrfTokenMatchesSession($_POST['csrf_token'] ?? null)) {
         if ($rotate) {
             csrfRotate();
         }

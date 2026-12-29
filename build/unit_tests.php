@@ -307,6 +307,12 @@ assert_equals('', adminBar('/admin/blog.php'), 'public account cannot see the ed
 $_SESSION['cms_user_role'] = 'author';
 assert_equals(null, visitorAccountLink(), 'author does not receive another login link');
 assert_true(str_contains(adminBar(), '/admin/logout.php'), 'staff navigation does not require superadmin');
+assert_equals('content_manage_shared', adminRouteCapability('/admin/recipes.php'), 'recipes use shared content permissions');
+assert_equals('', publicAdminEditUrl(BASE_URL . '/admin/recipe_form.php?id=1'), 'author cannot edit recipes');
+assert_equals('', publicAdminEditUrl('https://example.org/admin/index.php'), 'no external admin bar destinations');
+assert_equals('', publicAdminEditUrl(BASE_URL . '/admin/settings.php'), 'author cannot edit settings');
+assert_true(!csrfTokenMatchesSession([]) && !csrfTokenMatchesSession(''), 'reject malformed logout tokens');
+assert_true(csrfTokenMatchesSession(csrfToken()), 'current session token works for logout');
 $_SESSION = $navigationSession;
 
 test_section('adminLoginRedirectTarget()');

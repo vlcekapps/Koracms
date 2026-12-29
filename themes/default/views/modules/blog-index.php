@@ -1,4 +1,5 @@
 <?php
+$editableIds = !empty($viewerIsAdmin) ? publicEditableArticleIds(array_column($articles, 'id')) : [];
 $blogLogo = blogLogoUrl($blog);
 $blogLogoAlt = blogLogoAltText($blog);
 $articleLink = static fn(array $article): string => articlePublicPath($article);
@@ -240,8 +241,8 @@ $showFullBlogFeedLink = !empty($showFullBlogFeedLink);
               <?php endif; ?>
               <p>
                 <a class="section-link" href="<?= h($articleLink($article)) ?>">Číst článek <span aria-hidden="true">→</span></a>
-                <?php if (!empty($viewerIsAdmin)): ?>
-                  · <a href="<?= BASE_URL ?>/admin/blog_form.php?id=<?= (int)$article['id'] ?>">Upravit</a>
+                <?php if (isset($editableIds[$article['id']])): ?>
+                  · <a href="<?= BASE_URL ?>/admin/blog_form.php?id=<?= (int)$article['id'] ?>">Upravit<span class="sr-only"> článek <?= h((string)$article['title']) ?></span></a>
                 <?php endif; ?>
               </p>
             </div>

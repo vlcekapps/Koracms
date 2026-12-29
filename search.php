@@ -4,10 +4,24 @@ require_once __DIR__ . '/db.php';
 checkMaintenanceMode();
 
 $siteName = getSetting('site_name', 'Kora CMS');
-$searchInput = array_key_exists('q', $_GET) ? siteSearchInput($_GET['q']) : ['query' => '', 'error' => ''];
-$q = $searchInput['query'];
-$searchPartial = false;
-$results  = [];
+$searchData = publicSearchViewData();
+$searchTitle = 'Vyhledávání';
+if ($searchData['searchError'] !== '' || $searchData['typeError'] !== '') {
+    $searchTitle .= ' – opravte zadání';
+} elseif ($searchData['pagination']['totalPages'] > 1) {
+    $searchTitle .= ' – strana ' . $searchData['pagination']['page'] . ' z ' . $searchData['pagination']['totalPages'];
+}
+
+renderPublicPage([
+    'title' => $searchTitle . ' – ' . $siteName,
+    'meta' => [
+        'title' => $searchTitle . ' – ' . $siteName,
+    ],
+    'view' => 'search',
+    'view_data' => $searchData,
+    'body_class' => 'page-search',
+    'page_kind' => 'utility',
+]);
 
 function searchLogSourceError(string $source, \Throwable $e, bool &$partial): void
 {
@@ -15,329 +29,151 @@ function searchLogSourceError(string $source, \Throwable $e, bool &$partial): vo
     koraLog('warning', 'search source query failed', ['source' => $source, 'exception' => $e]);
 }
 
-if ($q !== '' && $searchInput['error'] === '') {
-    rateLimit('search', 30, 60);
-    $pdo  = db_connect();
-    $like = siteSearchLikePattern($q);
-
-    // Pomocná funkce: fulltextový dotaz s fallback na LIKE
-    $ftSearch = static function (
-        PDO $pdo,
-        string $query,
-        string $like,
-        string $selectSql,
-        string $fromWhere,
-        string $ftColumns,
-        array $extraParams,
-        string $orderBy,
-        int $limit
-    ): array {
-        // Zkusíme FULLTEXT (NATURAL LANGUAGE MODE, min 3 znaky v MySQL)
-        if (mb_strlen($query) >= 3 && strpbrk($query, '%_!\\') === false) {
-            try {
-                $sql = "{$selectSql}, MATCH({$ftColumns}) AGAINST(? IN NATURAL LANGUAGE MODE) AS _relevance"
-                     . " {$fromWhere} AND MATCH({$ftColumns}) AGAINST(? IN NATURAL LANGUAGE MODE)"
-                     . " ORDER BY _relevance DESC LIMIT {$limit}";
-                $stmt = $pdo->prepare($sql);
-                $stmt->execute(array_merge([$query], $extraParams, [$query]));
-                $rows = $stmt->fetchAll();
-                if (!empty($rows)) {
-                    return $rows;
-                }
-            } catch (\PDOException $e) {
-                // FULLTEXT index nemusí existovat – fallback na LIKE
-            }
-        }
-
-        // Fallback: LIKE
-        $likeColumns = array_map('trim', explode(',', $ftColumns));
-        $likeConds = implode(' OR ', array_map(fn (string $col) => "{$col} LIKE ? ESCAPE '!'", $likeColumns));
-        $sql = $selectSql . " {$fromWhere} AND ({$likeConds}) ORDER BY {$orderBy} LIMIT {$limit}";
-        $stmt = $pdo->prepare($sql);
-        $stmt->execute(array_merge($extraParams, array_fill(0, count($likeColumns), $like)));
-        return $stmt->fetchAll();
-    };
-
+/**
+ * Pořadí zdrojů určuje pořadí výsledků. Každé řazení končí jedinečným klíčem.
+ *
+ * @return array<string, array{select:string, from:string|Closure, columns:string, order:string, fulltext?:bool}>
+ */
+function publicSearchSources(): array
+{
+    $sources = [];
     if (isModuleEnabled('blog')) {
-        try {
-            foreach ($ftSearch(
-                $pdo,
-                $q,
-                $like,
-                "SELECT a.id, a.title, a.slug, a.perex, a.created_at, 'blog' AS type, b.slug AS blog_slug",
-                "FROM cms_articles a LEFT JOIN cms_blogs b ON b.id = a.blog_id WHERE a.deleted_at IS NULL AND a.status = 'published' AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())",
-                'a.title, a.perex, a.content',
-                [],
-                'a.created_at DESC',
-                10
-            ) as $row) {
-                $results[] = $row;
-            }
-        } catch (\PDOException $e) {
-            searchLogSourceError('blog', $e, $searchPartial);
-        }
+        $sources['blog'] = [
+            'select' => "SELECT a.id, a.blog_id, a.title, a.slug, a.perex, a.created_at, 'blog' AS type, b.slug AS blog_slug, b.name AS blog_name",
+            'from' => "FROM cms_articles a INNER JOIN cms_blogs b ON b.id = a.blog_id
+                 WHERE a.deleted_at IS NULL AND a.status = 'published'
+                   AND (a.publish_at IS NULL OR a.publish_at <= NOW())
+                   AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())",
+            'columns' => 'a.title, a.perex, a.content',
+            'order' => 'a.created_at DESC, a.id DESC',
+        ];
     }
-
     if (isModuleEnabled('news')) {
-        try {
-            foreach ($ftSearch(
-                $pdo,
-                $q,
-                $like,
-                "SELECT id, title, slug, content AS perex, created_at, 'news' AS type",
-                "FROM cms_news WHERE " . newsPublicVisibilitySql(),
-                'title, content',
-                [],
-                'created_at DESC',
-                5
-            ) as $row) {
-                $results[] = $row;
-            }
-        } catch (\PDOException $e) {
-            searchLogSourceError('news', $e, $searchPartial);
-        }
+        $sources['news'] = [
+            'select' => "SELECT id, title, slug, content AS perex, created_at, 'news' AS type",
+            'from' => "FROM cms_news WHERE " . newsPublicVisibilitySql(),
+            'columns' => 'title, content',
+            'order' => 'created_at DESC, id DESC',
+        ];
     }
-
-    try {
-        foreach ($ftSearch(
-            $pdo,
-            $q,
-            $like,
-            "SELECT p.id, p.title, '' AS perex, p.created_at, 'page' AS type, p.slug, p.blog_id, b.slug AS blog_slug",
-            "FROM cms_pages p LEFT JOIN cms_blogs b ON b.id = p.blog_id
-             WHERE p.is_published = 1 AND p.status = 'published' AND p.deleted_at IS NULL
+    $sources['page'] = [
+        'select' => "SELECT p.id, p.title, '' AS perex, p.created_at, 'page' AS type, p.slug, p.blog_id, b.slug AS blog_slug, b.name AS blog_name",
+        'from' => "FROM cms_pages p LEFT JOIN cms_blogs b ON b.id = p.blog_id
+             WHERE TRIM(p.slug) <> '' AND p.is_published = 1 AND p.status = 'published' AND p.deleted_at IS NULL
                AND (p.publish_at IS NULL OR p.publish_at <= NOW())
                AND (p.unpublish_at IS NULL OR p.unpublish_at > NOW())
                AND (p.blog_id IS NULL OR b.id IS NOT NULL)"
                . (isModuleEnabled('blog') ? '' : ' AND p.blog_id IS NULL'),
-            'p.title, p.content',
-            [],
-            'p.title',
-            5
-        ) as $row) {
-            $results[] = $row;
-        }
-    } catch (\PDOException $e) {
-        searchLogSourceError('pages', $e, $searchPartial);
-    }
-
+        'columns' => 'p.title, p.content',
+        'order' => 'p.title, p.id DESC',
+    ];
     if (isModuleEnabled('events')) {
-        try {
-            foreach ($ftSearch(
-                $pdo,
-                $q,
-                $like,
-                "SELECT id, title, slug, COALESCE(NULLIF(excerpt, ''), description) AS perex, event_date AS created_at, 'event' AS type",
-                "FROM cms_events WHERE " . eventPublicVisibilitySql(),
-                'title, excerpt, description, program_note, location, organizer_name',
-                [],
-                'event_date DESC',
-                5
-            ) as $row) {
-                $results[] = $row;
-            }
-        } catch (\PDOException $e) {
-            searchLogSourceError('events', $e, $searchPartial);
-        }
+        $sources['event'] = [
+            'select' => "SELECT id, title, slug, COALESCE(NULLIF(excerpt, ''), description) AS perex, event_date AS created_at, 'event' AS type",
+            'from' => "FROM cms_events WHERE " . eventPublicVisibilitySql(),
+            'columns' => 'title, excerpt, description, program_note, location, organizer_name',
+            'order' => 'event_date DESC, id DESC',
+        ];
     }
-
     if (isModuleEnabled('podcast')) {
-        try {
-            $stmt = $pdo->prepare(
-                "SELECT id, title, slug, description AS perex,
-                        COALESCE(updated_at, created_at) AS created_at, 'podcast_show' AS type
-                 FROM cms_podcast_shows
-                 WHERE " . podcastShowPublicVisibilitySql() . "
-                   AND (title LIKE ? ESCAPE '!' OR description LIKE ? ESCAPE '!' OR author LIKE ? ESCAPE '!' OR category LIKE ? ESCAPE '!')
-                 ORDER BY updated_at DESC, title ASC LIMIT 5"
-            );
-            $stmt->execute([$like, $like, $like, $like]);
-            foreach ($stmt->fetchAll() as $row) {
-                $results[] = $row;
-            }
-        } catch (\PDOException $e) {
-            searchLogSourceError('podcast_shows', $e, $searchPartial);
-        }
-
-        try {
-            $stmt = $pdo->prepare(
-                "SELECT p.id, p.title, p.slug, p.description AS perex,
+        $sources['podcast_show'] = [
+            'select' => "SELECT id, title, slug, description AS perex,
+                        COALESCE(updated_at, created_at) AS created_at, 'podcast_show' AS type",
+            'from' => "FROM cms_podcast_shows
+                 WHERE " . podcastShowPublicVisibilitySql(),
+            'columns' => 'title, description, author, category',
+            'order' => 'updated_at DESC, title ASC, id DESC',
+            'fulltext' => false,
+        ];
+        $sources['podcast_episode'] = [
+            'select' => "SELECT p.id, p.title, p.slug, p.description AS perex,
                         COALESCE(p.publish_at, p.updated_at, p.created_at) AS created_at,
-                        'podcast_episode' AS type, s.slug AS show_slug, s.title AS show_title
-                 FROM cms_podcasts p
+                        'podcast_episode' AS type, s.slug AS show_slug, s.title AS show_title",
+            'from' => "FROM cms_podcasts p
                  INNER JOIN cms_podcast_shows s ON s.id = p.show_id
-                 WHERE " . podcastEpisodePublicVisibilitySql('p', 's') . "
-                   AND (p.title LIKE ? ESCAPE '!' OR p.description LIKE ? ESCAPE '!' OR s.title LIKE ? ESCAPE '!')
-                 ORDER BY COALESCE(p.publish_at, p.created_at) DESC LIMIT 8"
-            );
-            $stmt->execute([$like, $like, $like]);
-            foreach ($stmt->fetchAll() as $row) {
-                $results[] = $row;
-            }
-        } catch (\PDOException $e) {
-            searchLogSourceError('podcast_episodes', $e, $searchPartial);
-        }
+                 WHERE " . podcastEpisodePublicVisibilitySql('p', 's'),
+            'columns' => 'p.title, p.description, s.title',
+            'order' => 'COALESCE(p.publish_at, p.created_at) DESC, p.id DESC',
+            'fulltext' => false,
+        ];
     }
-
     if (isModuleEnabled('faq')) {
-        try {
-            foreach ($ftSearch(
-                $pdo,
-                $q,
-                $like,
-                "SELECT id, question AS title, slug, COALESCE(NULLIF(excerpt, ''), answer) AS perex,
+        $sources['faq'] = [
+            'select' => "SELECT id, question AS title, slug, COALESCE(NULLIF(excerpt, ''), answer) AS perex,
                         COALESCE(updated_at, created_at) AS created_at, 'faq' AS type",
-                "FROM cms_faqs WHERE " . faqPublicVisibilitySql(),
-                'question, excerpt, answer',
-                [],
-                'created_at DESC, id DESC',
-                10
-            ) as $row) {
-                $results[] = $row;
-            }
-        } catch (\PDOException $e) {
-            searchLogSourceError('faq', $e, $searchPartial);
-        }
+            'from' => "FROM cms_faqs WHERE " . faqPublicVisibilitySql(),
+            'columns' => 'question, excerpt, answer',
+            'order' => 'created_at DESC, id DESC',
+        ];
     }
-
     if (isModuleEnabled('gallery')) {
-        try {
-            $stmt = $pdo->prepare(
-                "SELECT a.id, a.name AS title, a.slug,
+        // Kontrola předků načítá strom alb. Patří až do dotazu vybraného zdroje.
+        $sources['gallery_album'] = [
+            'select' => "SELECT a.id, a.name AS title, a.slug,
                         COALESCE(NULLIF(a.description, ''), a.name) AS perex,
                         COALESCE(a.updated_at, a.created_at) AS created_at,
-                        'gallery_album' AS type
-                 FROM cms_gallery_albums a
-                 WHERE " . galleryAlbumPublicVisibilitySql('a') . "
-                   AND (a.name LIKE ? ESCAPE '!' OR a.slug LIKE ? ESCAPE '!' OR a.description LIKE ? ESCAPE '!')
-                 ORDER BY a.updated_at DESC, a.name ASC
-                 LIMIT 8"
-            );
-            $stmt->execute([$like, $like, $like]);
-            foreach ($stmt->fetchAll() as $row) {
-                $results[] = $row;
-            }
-        } catch (\PDOException $e) {
-            searchLogSourceError('gallery_albums', $e, $searchPartial);
-        }
-
-        try {
-            $stmt = $pdo->prepare(
-                "SELECT p.id, p.title AS title, p.slug, a.name AS perex,
-                        p.created_at, 'gallery_photo' AS type
-                 FROM cms_gallery_photos p
+                        'gallery_album' AS type",
+            'from' => static fn (): string => "FROM cms_gallery_albums a
+                 WHERE " . galleryAlbumPublicVisibilitySql('a'),
+            'columns' => 'a.name, a.slug, a.description',
+            'order' => 'a.updated_at DESC, a.name ASC, a.id DESC',
+            'fulltext' => false,
+        ];
+        $sources['gallery_photo'] = [
+            'select' => "SELECT p.id, p.title, p.caption, p.alt_text, p.slug, a.name AS perex,
+                        p.created_at, 'gallery_photo' AS type",
+            'from' => static fn (): string => "FROM cms_gallery_photos p
                  INNER JOIN cms_gallery_albums a ON a.id = p.album_id
-                 WHERE " . galleryPhotoPublicVisibilitySql('p', 'a') . "
-                   AND p.title <> ''
-                   AND (p.title LIKE ? ESCAPE '!' OR p.slug LIKE ? ESCAPE '!' OR a.name LIKE ? ESCAPE '!')
-                 ORDER BY p.created_at DESC, p.id DESC
-                 LIMIT 8"
-            );
-            $stmt->execute([$like, $like, $like]);
-            foreach ($stmt->fetchAll() as $row) {
-                $results[] = $row;
-            }
-        } catch (\PDOException $e) {
-            searchLogSourceError('gallery_photos', $e, $searchPartial);
-        }
+                 WHERE " . galleryPhotoPublicVisibilitySql('p', 'a'),
+            'columns' => 'p.title, p.slug, a.name, p.caption, p.alt_text, p.description',
+            'order' => 'p.created_at DESC, p.id DESC',
+            'fulltext' => false,
+        ];
     }
-
     if (isModuleEnabled('food')) {
-        try {
-            foreach ($ftSearch(
-                $pdo,
-                $q,
-                $like,
-                "SELECT id, title, slug, COALESCE(NULLIF(description, ''), title) AS perex,
+        $sources['food_card'] = [
+            'select' => "SELECT id, title, slug, COALESCE(NULLIF(description, ''), title) AS perex,
                         COALESCE(valid_from, updated_at, created_at) AS created_at, 'food_card' AS type",
-                "FROM cms_food_cards WHERE " . foodCardPublicVisibilitySql(),
-                'title, description, content',
-                [],
-                'COALESCE(valid_from, created_at) DESC, id DESC',
-                10
-            ) as $row) {
-                $results[] = $row;
-            }
-        } catch (\PDOException $e) {
-            searchLogSourceError('food', $e, $searchPartial);
-        }
+            'from' => "FROM cms_food_cards WHERE " . foodCardPublicVisibilitySql(),
+            'columns' => 'title, description, content',
+            'order' => 'COALESCE(valid_from, created_at) DESC, id DESC',
+        ];
     }
-
     if (isModuleEnabled('recipes')) {
-        try {
-            foreach ($ftSearch(
-                $pdo,
-                $q,
-                $like,
-                "SELECT r.id, r.title, r.slug, r.summary AS perex,
+        $sources['recipe'] = [
+            'select' => "SELECT r.id, r.title, r.slug, r.summary AS perex,
                         COALESCE(r.publish_at, r.updated_at, r.created_at) AS created_at, 'recipe' AS type",
-                "FROM cms_recipes r
+            'from' => "FROM cms_recipes r
                  INNER JOIN cms_recipe_categories c ON c.id = r.category_id AND c.is_active = 1
                  WHERE " . recipePublicVisibilitySql('r'),
-                'r.title, r.summary, r.notes',
-                [],
-                'COALESCE(r.publish_at, r.created_at) DESC, r.id DESC',
-                10
-            ) as $row) {
-                $results[] = $row;
-            }
-        } catch (\PDOException $e) {
-            searchLogSourceError('recipes', $e, $searchPartial);
-        }
+            'columns' => 'r.title, r.summary, r.notes',
+            'order' => 'COALESCE(r.publish_at, r.created_at) DESC, r.id DESC',
+        ];
     }
-
     if (isModuleEnabled('board')) {
-        try {
-            foreach ($ftSearch(
-                $pdo,
-                $q,
-                $like,
-                "SELECT id, title, slug, COALESCE(NULLIF(excerpt, ''), description) AS perex,
+        $sources['board'] = [
+            'select' => "SELECT id, title, slug, COALESCE(NULLIF(excerpt, ''), description) AS perex,
                         posted_date AS created_at, 'board' AS type",
-                "FROM cms_board WHERE " . boardPublicVisibilitySql(),
-                'title, excerpt, description',
-                [],
-                'posted_date DESC',
-                10
-            ) as $row) {
-                $results[] = $row;
-            }
-        } catch (\PDOException $e) {
-            searchLogSourceError('board', $e, $searchPartial);
-        }
+            'from' => "FROM cms_board WHERE " . boardPublicVisibilitySql(),
+            'columns' => 'title, excerpt, description',
+            'order' => 'posted_date DESC, id DESC',
+        ];
     }
-
     if (isModuleEnabled('downloads')) {
-        try {
-            foreach ($ftSearch(
-                $pdo,
-                $q,
-                $like,
-                "SELECT id, title, slug, COALESCE(NULLIF(excerpt, ''), description) AS perex,
+        $sources['download'] = [
+            'select' => "SELECT id, title, slug, COALESCE(NULLIF(excerpt, ''), description) AS perex,
                         COALESCE(release_date, created_at) AS created_at, 'download' AS type",
-                "FROM cms_downloads WHERE " . downloadPublicVisibilitySql(),
-                'title, excerpt, description',
-                [],
-                'is_featured DESC, COALESCE(release_date, created_at) DESC, id DESC',
-                10
-            ) as $row) {
-                $results[] = $row;
-            }
-        } catch (\PDOException $e) {
-            searchLogSourceError('downloads', $e, $searchPartial);
-        }
+            'from' => "FROM cms_downloads WHERE " . downloadPublicVisibilitySql(),
+            'columns' => 'title, excerpt, description',
+            'order' => 'is_featured DESC, COALESCE(release_date, created_at) DESC, id DESC',
+        ];
     }
-
     if (isModuleEnabled('appmarket')) {
-        try {
-            foreach ($ftSearch(
-                $pdo,
-                $q,
-                $like,
-                "SELECT a.id, a.name AS title, a.slug, a.short_description AS perex,
+        $sources['appmarket_app'] = [
+            'select' => "SELECT a.id, a.name AS title, a.slug, a.short_description AS perex,
                         COALESCE(a.published_at, a.updated_at, a.created_at) AS created_at,
                         'appmarket_app' AS type",
-                "FROM cms_appmarket_apps a
+            'from' => "FROM cms_appmarket_apps a
                  WHERE " . appmarketAppPublicVisibilitySql('a') . "
                    AND EXISTS (
                        SELECT 1
@@ -345,81 +181,42 @@ if ($q !== '' && $searchInput['error'] === '') {
                        WHERE r.app_id = a.id
                          AND " . appmarketReleasePublicVisibilitySql('r') . "
                    )",
-                'a.name, a.short_description, a.description, a.package_id',
-                [],
-                'a.is_featured DESC, a.sort_order, a.name',
-                10
-            ) as $row) {
-                $results[] = $row;
-            }
-        } catch (\PDOException $e) {
-            searchLogSourceError('appmarket', $e, $searchPartial);
-        }
+            'columns' => 'a.name, a.short_description, a.description, a.package_id',
+            'order' => 'a.is_featured DESC, a.sort_order, a.name, a.id DESC',
+        ];
     }
-
     if (isModuleEnabled('places')) {
-        try {
-            foreach ($ftSearch(
-                $pdo,
-                $q,
-                $like,
-                "SELECT id, name AS title, slug, COALESCE(NULLIF(excerpt, ''), description) AS perex,
+        $sources['place'] = [
+            'select' => "SELECT id, name AS title, slug, COALESCE(NULLIF(excerpt, ''), description) AS perex,
                          created_at, 'place' AS type",
-                "FROM cms_places WHERE " . placePublicVisibilitySql(),
-                'name, excerpt, description',
-                [],
-                'name ASC',
-                10
-            ) as $row) {
-                $results[] = $row;
-            }
-        } catch (\PDOException $e) {
-            searchLogSourceError('places', $e, $searchPartial);
-        }
+            'from' => "FROM cms_places WHERE " . placePublicVisibilitySql(),
+            'columns' => 'name, excerpt, description',
+            'order' => 'name ASC, id DESC',
+        ];
     }
-
     if (isModuleEnabled('polls')) {
-        try {
-            foreach ($ftSearch(
-                $pdo,
-                $q,
-                $like,
-                "SELECT id, question AS title, slug, COALESCE(NULLIF(description, ''), question) AS perex,
+        $sources['poll'] = [
+            'select' => "SELECT id, question AS title, slug, COALESCE(NULLIF(description, ''), question) AS perex,
                         COALESCE(updated_at, created_at) AS created_at, 'poll' AS type",
-                "FROM cms_polls WHERE " . pollPublicVisibilitySql(),
-                'question, description',
-                [],
-                'COALESCE(start_date, created_at) DESC, id DESC',
-                10
-            ) as $row) {
-                $results[] = $row;
-            }
-        } catch (\PDOException $e) {
-            searchLogSourceError('polls', $e, $searchPartial);
-        }
+            'from' => "FROM cms_polls WHERE " . pollPublicVisibilitySql(),
+            'columns' => 'question, description',
+            'order' => 'COALESCE(start_date, created_at) DESC, id DESC',
+        ];
     }
-
     if (isModuleEnabled('reservations')) {
-        try {
-            $stmt = $pdo->prepare(
-                "SELECT r.id, r.name AS title, r.slug,
+        $sources['reservation_resource'] = [
+            'select' => "SELECT r.id, r.name AS title, r.slug,
                         COALESCE(NULLIF(r.description, ''), r.name) AS perex,
-                        'reservation_resource' AS type
-                 FROM cms_res_resources r
+                        'reservation_resource' AS type",
+            'from' => "FROM cms_res_resources r
                  LEFT JOIN cms_res_categories c ON c.id = r.category_id
-                 WHERE r.is_active = 1
-                   AND (r.name LIKE ? ESCAPE '!' OR r.slug LIKE ? ESCAPE '!' OR r.description LIKE ? ESCAPE '!' OR c.name LIKE ? ESCAPE '!')
-                 ORDER BY r.name
-                 LIMIT 10"
-            );
-            $stmt->execute([$like, $like, $like, $like]);
-            foreach ($stmt->fetchAll() as $row) {
-                $results[] = $row;
-            }
-        } catch (\PDOException $e) {
-            searchLogSourceError('reservations', $e, $searchPartial);
-        }
+                 WHERE r.is_active = 1",
+            'columns' => 'r.name, r.slug, r.description, c.name',
+            'order' => 'r.name, r.id DESC',
+            'fulltext' => false,
+        ];
     }
+    return $sources;
 }
 
 /**
@@ -463,26 +260,141 @@ function typeLabel(string $type): string
     return $labels[$type] ?? '';
 }
 
-$resultCount = count($results);
-$resultCountLabel = match (true) {
-    $resultCount === 1 => '1 výsledek',
-    $resultCount >= 2 && $resultCount <= 4 => $resultCount . ' výsledky',
-    default => $resultCount . ' výsledků',
-};
+/**
+ * @param array{select:string, from:string|Closure, columns:string, order:string, fulltext?:bool} $source
+ * @return array{count:int, sql:string, params:list<string>}
+ */
+function publicSearchPlan(PDO $pdo, array $source, string $query): array
+{
+    $columns = $source['columns'];
+    $from = $source['from'] instanceof Closure ? $source['from']() : $source['from'];
+    $select = $source['select'];
+    $order = $source['order'];
 
-renderPublicPage([
-    'title' => 'Vyhledávání – ' . $siteName,
-    'meta' => [
-        'title' => 'Vyhledávání – ' . $siteName,
-    ],
-    'view' => 'search',
-    'view_data' => [
+    // Rozhodnutí mezi FULLTEXT a LIKE platí pro celý zdroj, ne jen pro jednu stranu.
+    if (($source['fulltext'] ?? true) && mb_strlen($query) >= 3 && strpbrk($query, '%_!\\') === false) {
+        $match = "MATCH({$columns}) AGAINST(? IN NATURAL LANGUAGE MODE)";
+        $where = "{$from} AND {$match}";
+        try {
+            $stmt = $pdo->prepare("SELECT COUNT(*) {$where}");
+            $stmt->execute([$query]);
+            $count = (int)$stmt->fetchColumn();
+            if ($count > 0) {
+                return [
+                    'count' => $count,
+                    'sql' => "{$select} {$where} ORDER BY {$match} DESC, {$order}",
+                    'params' => [$query, $query],
+                ];
+            }
+        } catch (PDOException $e) {
+            // Instalace bez odpovídajícího FULLTEXT indexu používají LIKE.
+        }
+    }
+
+    $conditions = array_map(static fn (string $column): string => trim($column) . " LIKE ? ESCAPE '!'", explode(',', $columns));
+    $params = array_fill(0, count($conditions), siteSearchLikePattern($query));
+    $where = $from . ' AND (' . implode(' OR ', $conditions) . ')';
+    $stmt = $pdo->prepare("SELECT COUNT(*) {$where}");
+    $stmt->execute($params);
+    return [
+        'count' => (int)$stmt->fetchColumn(),
+        'sql' => "{$select} {$where} ORDER BY {$order}",
+        'params' => $params,
+    ];
+}
+
+/** @return array<string, mixed> */
+function publicSearchViewData(): array
+{
+    $searchInput = array_key_exists('q', $_GET) ? siteSearchInput($_GET['q']) : ['query' => '', 'error' => ''];
+    $q = $searchInput['query'];
+    $sources = publicSearchSources();
+    $searchTypes = [];
+    foreach (array_keys($sources) as $type) {
+        $searchTypes[$type] = typeLabel($type);
+    }
+
+    $searchType = $_GET['type'] ?? 'all';
+    $typeError = '';
+    if (!is_string($searchType) || ($searchType !== 'all' && !isset($sources[$searchType]))) {
+        $typeError = 'Tento typ obsahu není dostupný. Vyberte jiný typ nebo všechny typy.';
+        $searchType = 'all';
+    }
+
+    $searchPartial = false;
+    $results = [];
+    $total = 0;
+    $plans = [];
+    if ($q !== '' && $searchInput['error'] === '' && $typeError === '') {
+        rateLimit('search', 30, 60);
+        $pdo = db_connect();
+        foreach ($sources as $type => $source) {
+            if ($searchType !== 'all' && $searchType !== $type) {
+                continue;
+            }
+            try {
+                $plan = publicSearchPlan($pdo, $source, $q);
+                if ($plan['count'] > 0) {
+                    $plans[$type] = $plan;
+                    $total += $plan['count'];
+                }
+            } catch (PDOException $e) {
+                searchLogSourceError($type, $e, $searchPartial);
+            }
+        }
+    }
+
+    $pagination = paginateArray($total, 10, inputInt('get', 'strana') ?? 1);
+    $offset = $pagination['offset'];
+    $remaining = $pagination['perPage'];
+    // Načteme jen průnik stránky s jednotlivými zdroji, včetně stránky přes hranici dvou typů.
+    foreach ($plans as $type => $plan) {
+        if ($offset >= $plan['count']) {
+            $offset -= $plan['count'];
+            continue;
+        }
+        $limit = min($remaining, $plan['count'] - $offset);
+        try {
+            $stmt = db_connect()->prepare($plan['sql'] . " LIMIT {$limit} OFFSET {$offset}");
+            $stmt->execute($plan['params']);
+            $rows = $stmt->fetchAll();
+            if (count($rows) !== $limit) {
+                $searchPartial = true;
+            }
+            foreach ($rows as $row) {
+                if ($type === 'gallery_photo') {
+                    $row['title'] = galleryPhotoLabel($row);
+                } elseif ($type === 'news') {
+                    $row['title'] = newsTitleCandidate((string)$row['title'], (string)$row['perex']);
+                }
+                $results[] = $row;
+            }
+        } catch (PDOException $e) {
+            searchLogSourceError($type, $e, $searchPartial);
+        }
+        $offset = 0;
+        $remaining -= $limit;
+        if ($remaining === 0) {
+            break;
+        }
+    }
+
+    $url = BASE_URL . '/search.php?' . http_build_query(['q' => $q], '', '&', PHP_QUERY_RFC3986);
+    return [
         'q' => $q,
         'searchError' => $searchInput['error'],
+        'searchTypes' => $searchTypes,
+        'searchType' => $searchType,
+        'typeError' => $typeError,
         'searchPartial' => $searchPartial,
         'results' => $results,
-        'resultCountLabel' => $resultCountLabel,
-    ],
-    'body_class' => 'page-search',
-    'page_kind' => 'utility',
-]);
+        'pagination' => $pagination,
+        'pagerBaseUrl' => $url . ($searchType !== 'all' ? '&type=' . rawurlencode($searchType) : '') . '&',
+        'allTypesUrl' => $url . '#search-results-title',
+        'resultCountLabel' => match (true) {
+            $total === 1 => '1 výsledek',
+            $total >= 2 && $total <= 4 => $total . ' výsledky',
+            default => $total . ' výsledků',
+        },
+    ];
+}

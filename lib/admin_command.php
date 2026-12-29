@@ -35,6 +35,12 @@ function adminCommandItem(
     ];
 }
 
+/** @param array<string,mixed> $item */
+function adminCommandDisplayLabel(array $item): string
+{
+    return $item['label'] . (isset($item['context']) ? ', ' . $item['context'] : '');
+}
+
 function adminCommandCurrentUserId(): int
 {
     return (int)(currentUserId() ?? 0);
@@ -62,8 +68,9 @@ function adminCommandBaseRegistry(): array
     $items = [
         ['screen', 'dashboard', 'Přehled administrace', 'Úvodní dashboard administrace.', $base . 'index.php', '', '', 'admin_access'],
         ['screen', 'profile', 'Můj profil', 'Úprava vlastního účtu, hesla a zabezpečení.', $base . 'profile.php', '', '', 'admin_access'],
-        ['screen', 'review_queue', 'Ke schválení', 'Obsah a zprávy čekající na kontrolu.', $base . 'review_queue.php', '', '', null, 'review_queue'],
+        ['screen', 'review_queue', 'Ke schválení', 'Položky čekající na kontrolu.', $base . 'review_queue.php', '', '', null],
         ['screen', 'blog.articles', 'Články blogu', 'Správa článků, konceptů a publikace.', $base . 'blog.php', 'blog', '', 'blog_manage_own'],
+        ['screen', 'blog.comments', 'Komentáře', 'Schvalování a správa komentářů u článků.', $base . 'comments.php', 'blog', '', 'comments_manage'],
         ['screen', 'blog.blogs', 'Správa blogů', 'Blogy, týmy, kategorie a nastavení blogů.', $base . 'blogs.php', 'blog', '', 'blog_taxonomies_manage'],
         ['screen', 'media', 'Knihovna médií', 'Nahrávání a správa obrázků, audia, videa a souborů.', $base . 'media.php', '', '', 'content_manage_shared'],
         ['screen', 'pages', 'Stránky webu', 'Globální i blogové statické stránky.', $base . 'pages.php', '', '', 'content_manage_shared'],
@@ -82,6 +89,9 @@ function adminCommandBaseRegistry(): array
         ['screen', 'shop.settings', 'Nastavení obchodu', 'Prodejce, podmínky, bankovní převody a Fio.', $base . 'shop_settings.php', 'shop', '', 'shop_manage'],
         ['screen', 'recipes.categories', 'Kategorie receptů', 'Kategorie, pořadí a SEO metadata receptů.', $base . 'recipe_categories.php', 'recipes', '', 'content_manage_shared'],
         ['screen', 'reservations', 'Rezervace', 'Rezervace, zdroje a lokality.', $base . 'res_bookings.php', 'reservations', '', 'bookings_manage'],
+        ['screen', 'reservations.resources', 'Zdroje rezervací', 'Správa rezervovatelných zdrojů.', $base . 'res_resources.php', 'reservations', '', 'bookings_manage'],
+        ['screen', 'reservations.categories', 'Kategorie zdrojů rezervací', 'Členění rezervačních zdrojů.', $base . 'res_categories.php', 'reservations', '', 'bookings_manage'],
+        ['screen', 'reservations.locations', 'Lokality rezervací', 'Správa míst pro rezervace.', $base . 'res_locations.php', 'reservations', '', 'bookings_manage'],
         ['screen', 'newsletter', 'Newsletter', 'Odběratelé, rozesílky a historie newsletteru.', $base . 'newsletter.php', 'newsletter', '', 'newsletter_manage'],
         ['screen', 'contact.messages', 'Kontaktní zprávy', 'Zprávy z kontaktního formuláře, stav a odpovědi.', $base . 'contact.php', 'contact', '', 'messages_manage'],
         ['screen', 'contact.topics', 'Témata kontaktu', 'Směrování dotazů a popisy témat kontaktního formuláře.', $base . 'contact_topics.php', 'contact', '', 'messages_manage'],
@@ -137,11 +147,13 @@ function adminCommandBaseRegistry(): array
     $result = [];
     foreach ($items as $item) {
         [$type, $key, $label, $description, $url, $module, $badge, $capability] = array_pad($item, 8, null);
-        if ($key === 'review_queue') {
-            if (!canAccessReviewQueue()) {
-                continue;
-            }
-        } elseif (!adminCommandCanUseItem(is_string($capability) ? $capability : null, is_string($module) ? $module : null)) {
+        if (!adminCommandCanUseItem($capability, $module)) {
+            continue;
+        }
+        if ($key === 'review_queue' && (!canAccessReviewQueue() || pendingReviewSources() === [])) {
+            continue;
+        }
+        if ($key === 'new.article' && (canManageOwnBlogOnly() ? getWritableBlogsForUser() === [] : !hasAnyBlogs())) {
             continue;
         }
 
@@ -263,7 +275,7 @@ function adminCommandContentItem(string $entityType, array $row): array
     }
 
     $base = BASE_URL . '/admin/';
-    return match ($entityType) {
+    $item = match ($entityType) {
         'blog' => adminCommandItem('content', 'blog:' . $id, $title, 'Článek blogu' . adminCommandSuffix($row), $base . 'blog_form.php?id=' . $id, 'blog', 'Článek'),
         'page' => adminCommandItem('content', 'page:' . $id, $title, ((int)($row['blog_id'] ?? 0) > 0 ? 'Statická stránka blogu' : 'Statická stránka') . adminCommandSuffix($row), $base . 'page_form.php?id=' . $id, '', 'Stránka'),
         'news' => adminCommandItem('content', 'news:' . $id, $title, 'Novinka' . adminCommandSuffix($row), $base . 'news_form.php?id=' . $id, 'news', 'Novinka'),
@@ -273,6 +285,8 @@ function adminCommandContentItem(string $entityType, array $row): array
         'recipe' => adminCommandItem('content', 'recipe:' . $id, $title, 'Recept' . adminCommandSuffix($row), $base . 'recipe_form.php?id=' . $id, 'recipes', 'Recept'),
         default => adminCommandItem('content', $entityType . ':' . $id, $title, 'Obsah webu' . adminCommandSuffix($row), $base . 'index.php', '', 'Obsah'),
     };
+    $item['context'] = $item['badge'] . ' č. ' . $id;
+    return $item;
 }
 
 /**
@@ -284,7 +298,7 @@ function adminCommandSuffix(array $row): string
     $createdAt = trim((string)($row['created_at'] ?? ''));
     $parts = [];
     if ($status !== '') {
-        $parts[] = $status === 'published' ? 'publikováno' : $status;
+        $parts[] = pagePublicationLabel($status);
     }
     if ($createdAt !== '') {
         $parts[] = formatCzechDate($createdAt);
@@ -306,6 +320,7 @@ function adminCommandSearchContent(PDO $pdo, string $query, int $limit, bool &$p
     $items = [];
     $like = siteSearchLikePattern($query);
     $articleScope = adminEditableArticleScope();
+    $pageState = pagePublicationStateSql(isModuleEnabled('blog'));
 
     $sources = [
         'blog' => [
@@ -317,7 +332,7 @@ function adminCommandSearchContent(PDO $pdo, string $query, int $limit, bool &$p
         ],
         'page' => [
             'enabled' => adminCommandCanUseItem('content_manage_shared'),
-            'sql' => "SELECT id, title, status, blog_id, created_at FROM cms_pages WHERE deleted_at IS NULL AND (title LIKE ? ESCAPE '!' OR slug LIKE ? ESCAPE '!' OR content LIKE ? ESCAPE '!') ORDER BY updated_at DESC, id DESC LIMIT ?",
+            'sql' => "SELECT id, title, {$pageState} AS status, blog_id, created_at FROM cms_pages p WHERE deleted_at IS NULL AND (title LIKE ? ESCAPE '!' OR slug LIKE ? ESCAPE '!' OR content LIKE ? ESCAPE '!') ORDER BY updated_at DESC, id DESC LIMIT ?",
             'params' => [$like, $like, $like],
         ],
         'news' => [
@@ -388,12 +403,17 @@ function adminCommandShortcutTableAvailable(PDO $pdo): bool
     return $available;
 }
 
+function adminCommandCanPin(PDO $pdo, int $userId): bool
+{
+    return $userId > 0 && $userId === adminCommandCurrentUserId() && adminCommandShortcutTableAvailable($pdo);
+}
+
 /**
  * @return array<string,bool>
  */
 function adminCommandPinnedLookup(PDO $pdo, int $userId): array
 {
-    if ($userId <= 0 || !adminCommandShortcutTableAvailable($pdo)) {
+    if (!adminCommandCanPin($pdo, $userId)) {
         return [];
     }
 
@@ -412,9 +432,10 @@ function adminCommandPinnedLookup(PDO $pdo, int $userId): array
  * @param array<string,bool> $pinnedLookup
  * @return list<array<string,mixed>>
  */
-function adminCommandDecoratePinned(array $items, array $pinnedLookup): array
+function adminCommandDecoratePinned(array $items, array $pinnedLookup, bool $canPin = true): array
 {
     foreach ($items as &$item) {
+        $item['pin_available'] = $canPin && !empty($item['pin_available']);
         $item['pinned'] = isset($pinnedLookup[(string)$item['type'] . ':' . (string)$item['key']]);
     }
     unset($item);
@@ -433,9 +454,11 @@ function adminCommandSearch(PDO $pdo, string $query, int $limit = 20, bool &$par
     $remaining = max(0, $limit - count($baseItems));
     $contentItems = $remaining > 0 ? adminCommandSearchContent($pdo, $query, $remaining, $partial) : [];
 
+    $userId = adminCommandCurrentUserId();
     return adminCommandDecoratePinned(
         adminCommandDedupeItems([...$baseItems, ...$contentItems]),
-        adminCommandPinnedLookup($pdo, adminCommandCurrentUserId())
+        adminCommandPinnedLookup($pdo, $userId),
+        adminCommandCanPin($pdo, $userId)
     );
 }
 
@@ -444,20 +467,21 @@ function adminCommandSearch(PDO $pdo, string $query, int $limit = 20, bool &$par
  */
 function adminCommandResolveContentItem(PDO $pdo, string $itemKey): ?array
 {
-    if (!preg_match('/^([a-z_]+):([1-9][0-9]*)$/', $itemKey, $matches)) {
+    if (!preg_match('/^([a-z_]+):([1-9][0-9]*)$/D', $itemKey, $matches) || (string)(int)$matches[2] !== $matches[2]) {
         return null;
     }
 
     $entityType = $matches[1];
     $id = (int)$matches[2];
     $articleScope = adminEditableArticleScope();
+    $pageState = pagePublicationStateSql(isModuleEnabled('blog'));
     $sources = [
         'blog' => [
             'enabled' => adminCommandCanUseItem('blog_manage_own', 'blog'),
             'sql' => 'SELECT id, title, status, created_at FROM cms_articles a WHERE a.id = ? AND ' . $articleScope['sql'],
             'params' => [$id, ...$articleScope['params']],
         ],
-        'page' => ['enabled' => adminCommandCanUseItem('content_manage_shared'), 'sql' => 'SELECT id, title, status, blog_id, created_at FROM cms_pages WHERE id = ? AND deleted_at IS NULL'],
+        'page' => ['enabled' => adminCommandCanUseItem('content_manage_shared'), 'sql' => "SELECT id, title, {$pageState} AS status, blog_id, created_at FROM cms_pages p WHERE id = ? AND deleted_at IS NULL"],
         'news' => [
             'enabled' => adminCommandCanUseItem('news_manage_own', 'news'),
             'sql' => currentUserHasCapability('news_manage_all')
@@ -508,7 +532,7 @@ function adminCommandResolveItem(PDO $pdo, string $itemType, string $itemKey): ?
  */
 function adminCommandPinnedItems(PDO $pdo, int $userId): array
 {
-    if ($userId <= 0 || !adminCommandShortcutTableAvailable($pdo)) {
+    if (!adminCommandCanPin($pdo, $userId)) {
         return [];
     }
 
@@ -520,15 +544,28 @@ function adminCommandPinnedItems(PDO $pdo, int $userId): array
     );
     $stmt->execute([$userId]);
     $items = [];
-    $lookup = adminCommandPinnedLookup($pdo, $userId);
+    $registry = null;
     foreach ($stmt->fetchAll() as $row) {
-        $item = adminCommandResolveItem($pdo, (string)$row['item_type'], (string)$row['item_key']);
+        $type = (string)$row['item_type'];
+        $key = (string)$row['item_key'];
+        if ($type === 'content') {
+            $item = adminCommandResolveContentItem($pdo, $key);
+        } else {
+            if ($registry === null) {
+                $registry = [];
+                foreach (adminCommandBaseRegistry() as $entry) {
+                    $registry[$entry['type']][$entry['key']] = $entry;
+                }
+            }
+            $item = $registry[$type][$key] ?? null;
+        }
         if ($item !== null) {
+            $item['pinned'] = true;
             $items[] = $item;
         }
     }
 
-    return adminCommandDecoratePinned($items, $lookup);
+    return $items;
 }
 
 /**
@@ -536,7 +573,7 @@ function adminCommandPinnedItems(PDO $pdo, int $userId): array
  */
 function adminCommandPinItem(PDO $pdo, int $userId, string $itemType, string $itemKey): ?array
 {
-    if ($userId <= 0 || !adminCommandShortcutTableAvailable($pdo)) {
+    if (!adminCommandCanPin($pdo, $userId)) {
         return null;
     }
 
@@ -568,7 +605,7 @@ function adminCommandPinItem(PDO $pdo, int $userId, string $itemType, string $it
 
 function adminCommandUnpinItem(PDO $pdo, int $userId, string $itemType, string $itemKey): bool
 {
-    if ($userId <= 0 || !adminCommandShortcutTableAvailable($pdo)) {
+    if (!adminCommandCanPin($pdo, $userId)) {
         return false;
     }
 

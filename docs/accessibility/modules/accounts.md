@@ -1,5 +1,13 @@
 # Účty, profil a obnova hesla
 
+## Odhlášení a redakční lišta (RC2-424 a RC2-425)
+
+- **1.3.1, 2.1.1, 3.2.2, 3.3.1, 3.3.3, 4.1.2:** nativní tlačítko **Odhlásit se**, pojmenovaná skupina a žádná závislost na JavaScriptu. Starý odkaz nabídne potvrzení s H1 a návrat. Při odmítnutí POST je důvod a další krok v textu s `role="alert"`. Ověření pro návštěvníka i správce: [HTTP test](../../../build/rc_session_security_http.php), včetně zachování relace při chybě.
+- **1.4.3, 1.4.10, 2.4.1, 2.4.3, 2.4.7, 2.4.11:** odkaz na obsah předchází liště, odkazy mají vlastní světlou barvu a viditelný fokus. Na úzkém displeji lišta není pevná a může se zalomit. Na širším displeji se při posunu počítá s její výškou. Skutečné překrytí a kontrast ověřit ručně včetně vlastní šablony.
+- **2.4.4, 2.5.3:** názvy odkazů ve výpisech začínají slovem Upravit a zahrnují titulek článku. [Blog](../../../build/rc_article_integrity_http.php) a [Novinky](../../../build/rc_news_integrity_http.php) testují vlastní a cizí záznamy, Blog také odebrané členství. Dostupnost cíle v navigaci nenahrazuje serverovou kontrolu.
+
+Zbývá průchod s NVDA, změna účtu v jiné kartě a kontrola fokusu při zvětšení podle [protokolu](../manual-test-protocol.md).
+
 ## Přihlášení návštěvníka a redakce
 
 Ve výchozí šabloně již není potřeba zjišťovat typ přihlášení z URL. Posuzujeme odkazy generované CMS, ne vlastní odkazy vložené správcem webu.

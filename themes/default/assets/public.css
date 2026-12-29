@@ -54,8 +54,21 @@ body.theme-public {
   line-height: 1.6;
 }
 
-body.theme-public.has-admin-bar {
-  padding-bottom: 3.5rem;
+@media (min-width: 36rem) {
+  body.theme-public.has-admin-bar {
+    padding-bottom: 3.5rem;
+  }
+
+  html:has(body.has-admin-bar) {
+    scroll-padding-bottom: 3.5rem;
+  }
+}
+
+@media (max-width: 35.999rem) {
+  .public-admin-bar {
+    position: static;
+    flex-wrap: wrap;
+  }
 }
 
 body.theme-public.theme-embed {

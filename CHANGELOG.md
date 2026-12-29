@@ -8,12 +8,18 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Přidáno
 
+- **Hledání na webu:** návštěvník může omezit výsledky na konkrétní typ obsahu a projít i další stránky po deseti výsledcích. Odkazy rozlišují typ obsahu a podle dostupnosti také blog nebo pořad.
+- **Hledání v administraci:** paleta, běžné výsledky a osobní zkratky rozlišují stejnojmenné záznamy typem a číslem. Moderátorům a správcům rezervací přibyly odkazy na dostupné agendy.
+
 - **Formuláře:** hledání podle názvu, slugu, popisu nebo čísla (`#42`), filtr stavu a přímé odkazy na nové a rozpracované odpovědi. Volitelný přenos definic přes JSON přidává neaktivní formuláře bez odpovědí a napojení na služby.
 
 - **Uživatelé a role:** vyhledávání podle jména, přezdívky a e-mailu, filtry role a potvrzení, stránkování a odkazy do všech přiřazených týmů blogů. Akce mají pro čtečku název s e-mailem účtu.
 - **Digitální obchod**: nový volitelný katalog virtuálních produktů s kategoriemi, chráněnými soubory mimo webroot, košíkem a nákupem bez registrace nebo se stávajícím účtem. Dvoukroková rekapitulace chrání konečnou cenu a nový souhlas s digitálním dodáním. Bankovní převod používá platební výzvu s QR (alt `qr kód k platbě`); po ověřené úhradě vzniká neměnná faktura a soukromý odkaz ke stažení. Volitelná Fio kontrola páruje přesný účet, částku, měnu, VS a unikátní pohyb, e-maily mají omezené opakování. Online odstoupení před dodáním má dvoukrokové potvrzení a trvalý doklad bez předstírání refundace. Podpora nastavení neplátce/plátce a obou variant OSS a zahraničních zemí v CZK vyžaduje explicitní sazby a daňové ověření; CMS nenahrazuje právní ani účetní kontrolu. Instalace, migrace, bezpečný katalogový import/export, testy a modulový ACR jsou součástí změny; objednávky a bankovní klíče se do JSON exportu nepřenášejí.
 
 ### Opraveno
+
+- **Účty:** pouhé otevření adresy už nikoho neodhlásí. Odhlášení vyžaduje tlačítko a platné ověření relace. Starý odkaz nabídne i návrat.
+- **Redakční lišta:** odkazy na úpravy respektují přístup k danému obsahu, včetně týmu blogu. Na úzké obrazovce se lišta zalomí a nezakrývá spodní část stránky.
 
 - **Přihlášení:** patička, titulky stránek, nadpisy a tlačítka rozlišují návštěvníky a administraci. Před zadáním e-mailu lze přejít na druhý formulář. Host už nevidí odkaz „Můj profil“, přihlášený návštěvník nevidí redakční ovládání a správci se znovu nenabízí přihlášení.
 - **Vložený obsah:** samostatná starší značka `<embed>` s odkazem na YouTube už nepoužívá nefunkční přehrávání jako WebM. Kora ji při zobrazení nahradí pojmenovaným přehrávačem s přímým odkazem. Původní text článku zůstává beze změny.

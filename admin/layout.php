@@ -330,7 +330,7 @@ function adminHeader(string $pageTitle, ?int $pendingReviewTotal = null): void
         ['url' => $baseUrl . '/admin/index.php', 'label' => 'Přehled'],
         ['url' => $baseUrl . '/admin/profile.php', 'label' => 'Můj profil'],
     ];
-    if (canAccessReviewQueue()) {
+    if (canAccessReviewQueue() && pendingReviewSources() !== []) {
         $topItems[] = [
             'url' => $baseUrl . '/admin/review_queue.php',
             'label' => 'Ke schválení'
@@ -540,7 +540,6 @@ function adminHeader(string $pageTitle, ?int $pendingReviewTotal = null): void
     $bottomItems = [
         ['url' => $baseUrl . '/admin/help.php', 'label' => 'Nápověda a podpora'],
         ['url' => $baseUrl . '/index.php', 'label' => '<span aria-hidden="true">←</span> Web'],
-        ['url' => $baseUrl . '/admin/logout.php', 'label' => 'Odhlásit se'],
     ];
     $adminStylesheetPath = __DIR__ . '/assets/layout.css';
     $adminStylesheetVersion = (string)((int)@filemtime($adminStylesheetPath) ?: KORA_VERSION);
@@ -592,6 +591,7 @@ function adminHeader(string $pageTitle, ?int $pendingReviewTotal = null): void
     foreach ($bottomItems as $item) {
         echo $renderItem($item);
     }
+    echo '    <li>' . accountLogoutForm('admin-logout-button') . '</li>' . "\n";
     echo '  </ul>' . "\n"
        . '</nav>' . "\n"
        . '<div id="admin-command-overlay" class="admin-command-overlay" hidden></div>' . "\n"

@@ -96,7 +96,7 @@
   font-size: 0.85rem;
 }
 
-.public-admin-bar__link {
+body.theme-public .public-admin-bar .public-admin-bar__link {
   display: inline-flex;
   align-items: center;
   min-height: 2rem;
@@ -106,10 +106,47 @@
   border-radius: 4px;
 }
 
-.public-admin-bar__link--edit {
+body.theme-public .public-admin-bar .public-admin-bar__link--edit {
   color: #ffd700;
 }
 
 .public-admin-bar__spacer {
   margin-left: auto;
+}
+
+.account-logout,
+.account-logout fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.footer-account {
+  margin-bottom: 0.8rem;
+}
+
+.footer-account .account-logout {
+  display: inline-block;
+}
+
+.footer-account .account-logout button,
+.public-admin-bar .account-logout button {
+  font: inherit;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+}
+
+.footer-account .account-logout button {
+  min-height: 2rem;
+  padding: 0;
+  color: #f1c98c;
+  text-decoration: underline;
+}
+
+.public-admin-bar .public-admin-bar__link:focus-visible,
+.account-logout button:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
 }

@@ -7,6 +7,48 @@ function showAdminNavigation(): bool
     return isLoggedIn() && !isPublicUser() && currentUserHasCapability('admin_access');
 }
 
+function accountLogoutForm(string $buttonClass = ''): string
+{
+    $target = BASE_URL . (isPublicUser() ? '/public_logout.php' : '/admin/logout.php');
+    return '<form class="account-logout" method="post" action="' . h($target) . '">'
+        . '<input type="hidden" name="csrf_token" value="' . h(csrfToken()) . '">'
+        . '<fieldset><legend class="sr-only">Ukončení přihlášení</legend>'
+        . '<button type="submit" class="' . h($buttonClass) . '">Odhlásit se</button></fieldset></form>';
+}
+
+/** @return never */
+function handleAccountLogout(string $method, bool $adminRoute): void
+{
+    if (!isLoggedIn()) {
+        header('Location: ' . BASE_URL . '/index.php', true, 303);
+        exit;
+    }
+
+    $retry = $method === 'POST';
+    if ($retry && $adminRoute === showAdminNavigation() && csrfTokenMatchesSession($_POST['csrf_token'] ?? null)) {
+        logout();
+        header('Location: ' . BASE_URL . '/index.php', true, 303);
+        exit;
+    }
+
+    // Starý odkaz nebo formulář z jiné relace nesmí odhlásit aktuální účet.
+    if ($retry) {
+        http_response_code(403);
+    }
+    $title = isPublicUser() ? 'Odhlášení návštěvníka' : 'Odhlášení z administrace';
+    $back = BASE_URL . (isPublicUser() ? '/public_profile.php' : '/admin/index.php');
+    echo '<!DOCTYPE html><html lang="cs"><head><meta charset="utf-8">'
+        . '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        . '<title>' . $title . '</title>' . adminLoginStylesheetTag() . '</head><body>'
+        . '<a href="#obsah" class="skip-link">Přeskočit na obsah</a>'
+        . '<main id="obsah" tabindex="-1"><h1>' . $title . '</h1>'
+        . ($retry ? '<p class="error" role="alert">Odhlášení se nepodařilo ověřit. Přihlášení stále platí. Zkuste to znovu.</p>' : '')
+        . '<p>Chcete se na tomto zařízení odhlásit?</p>'
+        . accountLogoutForm()
+        . '<p><a href="' . h($back) . '">Pokračovat bez odhlášení</a></p></main></body></html>';
+    exit;
+}
+
 /** @return array{url:string,label:string}|null */
 function visitorAccountLink(): ?array
 {
@@ -60,7 +102,7 @@ function siteFooter(bool $onVisitorLogin = false): string
         }
         $accountLinks[] = '<a href="' . h($visitorLink['url']) . '">' . h($visitorLink['label']) . '</a>';
         if (isLoggedIn()) {
-            $accountLinks[] = "<a href=\"{$b}/public_logout.php\">Odhlásit se</a>";
+            $accountLinks[] = accountLogoutForm();
         } elseif (publicRegistrationEnabled()) {
             $accountLinks[] = "<a href=\"{$b}/register.php\">Registrace</a>";
         }
@@ -74,7 +116,7 @@ function siteFooter(bool $onVisitorLogin = false): string
          . $footerHelpNavigation
          . "  <p>&copy; {$year} {$siteName}</p>\n"
          . "  <p><a href=\"{$b}/feed.php\">RSS</a></p>\n"
-         . ($accountLinks !== [] ? '  <p>' . implode(' &middot; ', $accountLinks) . "</p>\n" : '')
+         . ($accountLinks !== [] ? '  <div class="footer-account">' . implode(' &middot; ', $accountLinks) . "</div>\n" : '')
          . "  <p><small><a href=\"https://github.com/vlcekapps/Koracms\" rel=\"noopener noreferrer\" target=\"_blank\">Kora CMS {$versionHtml}" . newWindowLinkSrOnlySuffix() . "</a></small></p>\n"
          . "</footer>\n"
          . cookieBanner();
@@ -320,6 +362,61 @@ function seoCanonicalUrl(string $target): string
 }
 
 /**
+ * @param array<int, int|string> $ids
+ * @return array<int, true>
+ */
+function publicEditableArticleIds(array $ids): array
+{
+    if ($ids === [] || !showAdminNavigation() || !currentUserHasCapability('blog_manage_own')) {
+        return [];
+    }
+    $ids = array_values(array_unique(array_map('intval', $ids)));
+    if (canManageOwnBlogOnly()) {
+        // Stejná omezení autora a členství v týmu jako v editoru, najednou pro celý výpis.
+        $scope = adminEditableArticleScope();
+        $slots = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = db_connect()->prepare("SELECT a.id FROM cms_articles a WHERE a.id IN ($slots) AND {$scope['sql']}");
+        $stmt->execute([...$ids, ...$scope['params']]);
+        $ids = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+    return array_fill_keys($ids, true);
+}
+
+function publicAdminEditUrl(string $target): string
+{
+    $target = internalRedirectTarget($target);
+    $path = (string)parse_url($target, PHP_URL_PATH);
+    if (!showAdminNavigation() || dirname($path) !== BASE_URL . '/admin') {
+        return '';
+    }
+    $capability = adminRouteCapability($path);
+    $requirement = adminRouteModuleRequirement($path);
+    if ($capability === null || !currentUserHasCapability($capability)
+        || ($requirement !== null && !isModuleEnabled($requirement['module']))) {
+        return '';
+    }
+    $file = basename($path);
+    if ($file === 'blog_form.php' || $file === 'news_form.php') {
+        parse_str((string)parse_url($target, PHP_URL_QUERY), $params);
+        $id = filter_var($params['id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$id || $id < 1) {
+            return '';
+        }
+        if ($file === 'blog_form.php' && !isset(publicEditableArticleIds([$id])[$id])) {
+            return '';
+        }
+        if ($file === 'news_form.php' && canManageOwnNewsOnly()) {
+            $stmt = db_connect()->prepare('SELECT 1 FROM cms_news WHERE id = ? AND author_id = ? AND deleted_at IS NULL');
+            $stmt->execute([$id, currentUserId()]);
+            if (!$stmt->fetchColumn()) {
+                return '';
+            }
+        }
+    }
+    return $target;
+}
+
+/**
  * Vrátí HTML administrátorské lišty (viditelné jen přihlášeným uživatelům).
  *
  * @param string $editUrl URL tlačítka "Upravit" – prázdné = pouze odkaz na admin
@@ -333,12 +430,13 @@ function adminBar(string $editUrl = ''): string
     $out = '<div id="admin-bar" role="navigation" aria-labelledby="public-admin-bar-heading" class="public-admin-bar">'
          . '<h2 id="public-admin-bar-heading" class="sr-only">Administrace webu</h2>'
          . '<a href="' . $b . '/admin/index.php" class="public-admin-bar__link"><span aria-hidden="true">&#9881;</span> Admin</a>';
+    $editUrl = publicAdminEditUrl($editUrl);
     if ($editUrl !== '') {
         $out .= ' <a href="' . h($editUrl) . '" class="public-admin-bar__link public-admin-bar__link--edit"><span aria-hidden="true">&#9998;</span> Upravit</a>';
     }
-    $out .= '<span class="public-admin-bar__spacer">'
-          . '<a href="' . $b . '/admin/logout.php" class="public-admin-bar__link">Odhlásit se</a>'
-          . '</span>';
+    $out .= '<div class="public-admin-bar__spacer">'
+          . accountLogoutForm('public-admin-bar__link')
+          . '</div>';
     $out .= '</div>';
     return $out;
 }

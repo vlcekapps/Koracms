@@ -349,6 +349,13 @@ Podle [scénářů přesměrování](modules/redirects.md) projít hledání, dr
 2. S NVDA a Firefoxem projděte záhlaví, výběr stránky, názvy akcí a přechod 25. snímku dolů na další stránku. Zkontrolujte cíl a čtecí kurzor. S filtrem má být vysvětleno, jak se k řazení vrátit.
 3. Vraťte starou kartu po souběžné úpravě. Zkuste i chybu pořadí a společné nahrání platného a chybného obrázku. Ověřte srozumitelnost zprávy, vazbu chyby na pole a možnost opravit jen chybný soubor. Opakujte při 200 % a 400 % a šířce 320 CSS px. [Rozsah a důkazy](modules/gallery.md).
 
+### Odhlášení a hledání (RC2-424 až RC2-427)
+
+1. Jako návštěvník i redaktor projděte bez myši a bez JavaScriptu tlačítko **Odhlásit se**, starou adresu odhlášení a návrat bez odhlášení. Zkuste starý formulář po změně účtu v jiné kartě. Přečtěte chybu, ověřte zachování relace a nové odhlášení.
+2. Jako autor přejděte prvním odkazem rovnou na obsah. Porovnejte v NVDA a Firefoxu odkazy na úpravu článků vlastních, cizích a mimo tým. Při 200 a 400 % a šířce 320 CSS px sledujte fokus při průchodu vpřed i zpět, včetně konce stránky.
+3. Na webu vyhledejte výraz s více než deseti shodami, zvolte typ, přejděte na druhou stranu a vraťte se ke všem typům. Porovnejte názvy odkazů, titulek stránky a polohu po skoku na výsledky. Vyzkoušejte nedostupný typ.
+4. V paletě a bez JavaScriptu na stránce hledání rozlište dvě stejnojmenné položky. Připněte jednu, při pomalé odezvě změňte dotaz, zkontrolujte hlášení a návrat fokusu po Escape. Na přehledu ověřte název cíle i tlačítka pro odepnutí.
+
 ### Volba přihlášení
 
 1. Na odhlášeném webu se zapnutým Obchodem nebo Rezervacemi otevřete ve Firefoxu seznam odkazů NVDA (NVDA+F7). Bez čtení URL rozlište „Přihlášení pro návštěvníky“ a „Přihlášení do administrace“.

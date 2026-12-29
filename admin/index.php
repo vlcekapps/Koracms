@@ -415,7 +415,7 @@ if ($dashboardMode === 'content') {
     $appendQuickLink($quickLinks, 'res_resources.php', 'Zdroje rezervací');
     $appendQuickLink($quickLinks, 'res_locations.php', 'Lokality rezervací');
 } else {
-    if (canAccessReviewQueue()) {
+    if (canAccessReviewQueue() && pendingReviewSources() !== []) {
         $appendQuickLink($quickLinks, 'review_queue.php', $pendingReviewTotal > 0 ? 'Co čeká na schválení' : 'Schvalovací fronta');
     }
     if ($canManageBlog && isModuleEnabled('blog')) {
@@ -610,11 +610,12 @@ if (isSuperAdmin()) {
   <?php if ($adminShortcutItems !== []): ?>
     <ul class="admin-command-results admin-command-results--dashboard">
       <?php foreach ($adminShortcutItems as $shortcut): ?>
+        <?php $shortcutLabel = adminCommandDisplayLabel($shortcut); ?>
         <li class="admin-command-result">
           <div class="admin-command-result__body">
-            <a class="admin-command-result__link" href="<?= h((string)$shortcut['url']) ?>"><?= h((string)$shortcut['label']) ?></a>
+            <a class="admin-command-result__link" href="<?= h((string)$shortcut['url']) ?>"><?= h($shortcutLabel) ?></a>
             <p class="admin-command-result__meta"><?= h((string)$shortcut['description']) ?></p>
-            <?php if ((string)($shortcut['badge'] ?? '') !== ''): ?>
+            <?php if (!isset($shortcut['context']) && (string)($shortcut['badge'] ?? '') !== ''): ?>
               <span class="admin-command-result__badge"><?= h((string)$shortcut['badge']) ?></span>
             <?php endif; ?>
           </div>
@@ -624,7 +625,7 @@ if (isSuperAdmin()) {
             <input type="hidden" name="item_type" value="<?= h((string)$shortcut['type']) ?>">
             <input type="hidden" name="item_key" value="<?= h((string)$shortcut['key']) ?>">
             <input type="hidden" name="redirect" value="<?= h(BASE_URL . '/admin/index.php') ?>">
-            <button type="submit" class="btn btn-muted">Odepnout<span class="sr-only"> zkratku <?= h((string)$shortcut['label']) ?></span></button>
+            <button type="submit" class="btn btn-muted">Odepnout<span class="sr-only"> zkratku <?= h($shortcutLabel) ?></span></button>
           </form>
         </li>
       <?php endforeach; ?>

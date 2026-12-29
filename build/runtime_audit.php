@@ -2940,7 +2940,8 @@ foreach ($pages as $page) {
         }
         foreach ([
             '<h2 id="search-form-title" class="sr-only">Hledání na webu</h2>',
-            '<form method="get" role="search" class="form-stack" aria-labelledby="search-form-title">',
+            '<form action="' . h(BASE_URL . '/search.php') . '" method="get" role="search" class="form-stack" aria-labelledby="search-form-title">',
+            '<legend class="sr-only">Hledaný výraz a typ obsahu</legend>',
             'required minlength="2" maxlength="200"',
             'aria-describedby="search-help"',
             'id="search-help"',
@@ -9310,8 +9311,11 @@ $foundationChecks = [
         && str_contains($emailActionsSource, 'verifyCsrf();')
         && str_contains($emailActionsSource, 'takeEmailActionReview(')
         && str_contains($emailActionsSource, 'confirm_email_action')
-        && str_contains($publicLogoutSource, "requireHttpMethods(['GET']);")
-        && str_contains($adminLogoutSource, "requireHttpMethods(['GET']);"),
+        && str_contains($publicLogoutSource, "handleAccountLogout(requireHttpMethods(['GET', 'POST']), false);")
+        && str_contains($adminLogoutSource, "handleAccountLogout(requireHttpMethods(['GET', 'POST']), true);")
+        && str_contains($uiSource, 'csrfTokenMatchesSession($_POST[')
+        && str_contains($uiSource, 'function accountLogoutForm(')
+        && str_contains($uiSource, 'class="account-logout" method="post"'),
     'sensitive token and logout endpoints send no-store noindex headers' => str_contains($authSource, 'function sendNoStoreNoIndexHeaders')
         && str_contains($authSource, 'function sendNoSniffHeader(): void')
         && str_contains($authSource, 'function isSensitiveNoStoreNoIndexRequestPath')
@@ -9840,9 +9844,9 @@ foreach ([
     '/public_logout.php' => 'public_logout.php',
     '/admin/logout.php' => 'admin/logout.php',
 ] as $stateChangingGetUrl => $stateChangingGetLabel) {
-    $stateChangingGetProbe = postRawUrl($baseUrl . $stateChangingGetUrl, '', 'text/plain', '', 0);
-    if (!runtimeAuditMethodGuardOk($stateChangingGetProbe, ['GET'])) {
-        $foundationIssues[] = $stateChangingGetLabel . ' did not reject unsupported state-changing methods with safe Allow: GET headers';
+    $stateChangingGetProbe = requestRawUrl('PUT', $baseUrl . $stateChangingGetUrl, '', 'text/plain', '', 0);
+    if (!runtimeAuditMethodGuardOk($stateChangingGetProbe, ['GET', 'POST'])) {
+        $foundationIssues[] = $stateChangingGetLabel . ' did not reject unsupported state-changing methods with safe Allow: GET, POST headers';
     }
 }
 

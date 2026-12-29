@@ -13,6 +13,8 @@
   var searchTimer = null;
   var activeRequest = null;
   var pendingPin = false;
+  var shortcutFeedback = '';
+  var partialWarning = '';
 
   if (!dialog || !overlay || !openButton || !closeButton || !input || !form || !resultsList || !status) {
     return;
@@ -39,12 +41,14 @@
   }
   window.koraSyncAdminCsrfToken = syncCsrfToken;
 
-  function clearResults(message) {
-    resultsList.innerHTML = '';
-    var item = document.createElement('li');
-    item.className = 'admin-command-empty';
-    item.textContent = message;
-    resultsList.appendChild(item);
+  function reportSearch(message, visible) {
+    if (visible || shortcutFeedback) {
+      status.classList.remove('sr-only');
+    } else {
+      status.classList.add('sr-only');
+    }
+    status.textContent = shortcutFeedback + message;
+    shortcutFeedback = '';
   }
 
   function updatePinButton(button, pinned) {
@@ -55,14 +59,10 @@
 
   function renderResults(items, partial) {
     resultsList.innerHTML = '';
-    var warning = 'Některé části administrace se nepodařilo prohledat. Zkuste hledání později.';
+    partialWarning = partial ? 'Některé části administrace se nepodařilo prohledat. Zkuste hledání později.' : '';
     if (!items.length) {
-      status.textContent = partial ? warning : 'Žádné výsledky.';
-      clearResults(status.textContent);
+      reportSearch(partialWarning || 'Žádné výsledky.', true);
       return;
-    }
-    if (partial) {
-      clearResults(warning);
     }
 
     items.forEach(function (item) {
@@ -75,7 +75,7 @@
       var link = document.createElement('a');
       link.className = 'admin-command-result__link';
       link.href = item.url || '#';
-      link.textContent = item.label || 'Položka';
+      link.textContent = (item.label || 'Položka') + (item.context ? ', ' + item.context : '');
       body.appendChild(link);
 
       var meta = document.createElement('p');
@@ -83,7 +83,7 @@
       meta.textContent = item.description || '';
       body.appendChild(meta);
 
-      if (item.badge) {
+      if (item.badge && !item.context) {
         var badge = document.createElement('span');
         badge.className = 'admin-command-result__badge';
         badge.textContent = item.badge;
@@ -106,7 +106,7 @@
       resultsList.appendChild(row);
     });
 
-    status.textContent = 'Počet zobrazených výsledků: ' + items.length + '.' + (partial ? ' ' + warning : '');
+    reportSearch('Počet zobrazených výsledků: ' + items.length + '.' + (partial ? ' ' + partialWarning : ''), partial);
   }
 
   function cancelSearch() {
@@ -146,18 +146,20 @@
       if (activeRequest !== request || dialog.hidden) {
         return;
       }
+      if (!payload || !Array.isArray(payload.results)) {
+        throw new Error('invalid search results');
+      }
       activeRequest = null;
       resultsList.removeAttribute('aria-busy');
       syncCsrfToken(payload.csrf_token, initialToken);
-      renderResults(Array.isArray(payload.results) ? payload.results : [], payload.partial);
+      renderResults(payload.results, payload.partial);
     }).catch(function (error) {
       if (activeRequest !== request || dialog.hidden || error.name === 'AbortError') {
         return;
       }
       activeRequest = null;
       resultsList.removeAttribute('aria-busy');
-      clearResults('Hledání se nepodařilo. Zkuste běžnou stránku výsledků.');
-      status.textContent = 'Hledání se nepodařilo.';
+      reportSearch('Hledání se nepodařilo. Klávesou Enter otevřete stránku výsledků.', true);
     });
   }
 
@@ -202,9 +204,12 @@
     openButton.setAttribute('aria-expanded', 'false');
     document.body.classList.remove('admin-command-open');
     status.textContent = '';
+    shortcutFeedback = '';
     cancelSearch();
-    if (lastFocused && typeof lastFocused.focus === 'function') {
+    if (lastFocused && lastFocused !== document.body && lastFocused.isConnected !== false && typeof lastFocused.focus === 'function') {
       lastFocused.focus();
+    } else {
+      openButton.focus();
     }
   }
 
@@ -225,6 +230,7 @@
     }
     pendingPin = true;
     var pinning = button.dataset.commandShortcutAction === 'pin';
+    var feedback = '';
     var formData = new FormData();
     formData.append('csrf_token', dialog.dataset.csrfToken || '');
     formData.append('json', '1');
@@ -251,28 +257,42 @@
     }).then(function (payload) {
       syncCsrfToken(payload.csrf_token, dialog.dataset.csrfToken);
       updatePinButton(button, pinning);
-      if (!dialog.hidden && resultsList.contains(button)) {
-        status.textContent = payload.message || 'Zkratka upravena.';
-      }
+      feedback = payload.message || 'Zkratka upravena.';
     }).catch(function (payload) {
       if (payload && payload.csrf_token) {
         syncCsrfToken(payload.csrf_token, dialog.dataset.csrfToken);
       }
-      if (!dialog.hidden && resultsList.contains(button)) {
-        status.textContent = payload && payload.success === false ? payload.message : 'Zkratku se nepodařilo upravit. Zkontrolujte přihlášení.';
-        status.classList.remove('sr-only');
+      if (payload && payload.item && payload.item.pinned === false) {
+        updatePinButton(button, false);
       }
+      feedback = payload && payload.success === false && payload.message
+        ? payload.message : 'Zkratku se nepodařilo upravit. Zkontrolujte přihlášení.';
     }).finally(function () {
       pendingPin = false;
       pinButtons.forEach(function (item) { item.removeAttribute('aria-disabled'); });
-      if (!dialog.hidden && !resultsList.contains(button)) {
+      if (dialog.hidden) {
+        return;
+      }
+      if (resultsList.contains(button)) {
+        status.classList.remove('sr-only');
+        status.textContent = feedback + (partialWarning ? ' ' + partialWarning : '');
+      } else {
+        // The user changed the query while the POST was in flight.
+        shortcutFeedback = button.dataset.commandLabel + ': ' + feedback + ' ';
         runSearch();
       }
     });
   });
 
   document.addEventListener('keydown', function (event) {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !isTypingTarget(event.target)) {
+    if (event.defaultPrevented || event.isComposing) {
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
+        event.key.toLowerCase() === 'k' && !isTypingTarget(event.target)) {
+      if (dialog.hidden && event.target !== document.body && event.target.closest('dialog[open], [aria-modal="true"]')) {
+        return;
+      }
       event.preventDefault();
       openDialog('');
       return;
@@ -296,7 +316,10 @@
     }
     var first = focusable[0];
     var last = focusable[focusable.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
+    if (focusable.indexOf(document.activeElement) === -1) {
+      event.preventDefault();
+      input.focus();
+    } else if (event.shiftKey && document.activeElement === first) {
       event.preventDefault();
       last.focus();
     } else if (!event.shiftKey && document.activeElement === last) {

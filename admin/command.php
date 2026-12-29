@@ -31,21 +31,25 @@ adminHeader('Hledání v administraci');
   </fieldset>
 </form>
 
-<?php if ($pinnedItems !== []): ?>
+<?php if (!adminCommandCanPin($pdo, adminCommandCurrentUserId())): ?>
+  <p role="status">Osobní zkratky nejsou nyní dostupné. Odkazy můžete otevřít i bez připnutí.</p>
+<?php elseif ($pinnedItems !== []): ?>
 <section class="admin-section-spaced" aria-labelledby="admin-command-pinned-heading">
   <h2 id="admin-command-pinned-heading">Moje zkratky</h2>
   <ul class="admin-command-results">
     <?php foreach ($pinnedItems as $item): ?>
       <li class="admin-command-result">
-        <a href="<?= h((string)$item['url']) ?>"><?= h((string)$item['label']) ?></a>
-        <span class="admin-inline-meta"><?= h((string)$item['badge']) ?></span>
+        <a href="<?= h((string)$item['url']) ?>"><?= h(adminCommandDisplayLabel($item)) ?></a>
+        <?php if (!isset($item['context']) && $item['badge'] !== ''): ?>
+          <span class="admin-inline-meta"><?= h((string)$item['badge']) ?></span>
+        <?php endif; ?>
         <form method="post" action="<?= h(BASE_URL . '/admin/shortcut.php') ?>" class="admin-command-pin-form">
           <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
           <input type="hidden" name="action" value="unpin">
           <input type="hidden" name="item_type" value="<?= h((string)$item['type']) ?>">
           <input type="hidden" name="item_key" value="<?= h((string)$item['key']) ?>">
           <input type="hidden" name="redirect" value="<?= h($currentUrl) ?>">
-          <button type="submit" class="btn btn-muted">Odepnout<span class="sr-only"> zkratku <?= h((string)$item['label']) ?></span></button>
+          <button type="submit" class="btn btn-muted">Odepnout<span class="sr-only"> zkratku <?= h(adminCommandDisplayLabel($item)) ?></span></button>
         </form>
       </li>
     <?php endforeach; ?>
@@ -62,12 +66,13 @@ adminHeader('Hledání v administraci');
   <?php if ($results === [] && !$partial): ?>
     <p role="status">Nic odpovídajícího se nenašlo.</p>
   <?php elseif ($results !== []): ?>
+    <p>Počet zobrazených výsledků: <?= count($results) ?>.</p>
     <ul class="admin-command-results">
       <?php foreach ($results as $item): ?>
         <li class="admin-command-result">
           <div class="admin-command-result__body">
-            <a href="<?= h((string)$item['url']) ?>"><?= h((string)$item['label']) ?></a>
-            <?php if (trim((string)$item['badge']) !== ''): ?>
+            <a href="<?= h((string)$item['url']) ?>"><?= h(adminCommandDisplayLabel($item)) ?></a>
+            <?php if (!isset($item['context']) && $item['badge'] !== ''): ?>
               <span class="admin-inline-meta"><?= h((string)$item['badge']) ?></span>
             <?php endif; ?>
             <p><?= h((string)$item['description']) ?></p>
@@ -79,7 +84,7 @@ adminHeader('Hledání v administraci');
               <input type="hidden" name="item_type" value="<?= h((string)$item['type']) ?>">
               <input type="hidden" name="item_key" value="<?= h((string)$item['key']) ?>">
               <input type="hidden" name="redirect" value="<?= h($currentUrl) ?>">
-              <button type="submit" class="btn"><?= !empty($item['pinned']) ? 'Odepnout' : 'Připnout' ?><span class="sr-only"> zkratku <?= h((string)$item['label']) ?></span></button>
+              <button type="submit" class="btn"><?= !empty($item['pinned']) ? 'Odepnout' : 'Připnout' ?><span class="sr-only"> zkratku <?= h(adminCommandDisplayLabel($item)) ?></span></button>
             </form>
           <?php endif; ?>
         </li>

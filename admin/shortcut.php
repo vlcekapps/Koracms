@@ -19,17 +19,28 @@ $success = false;
 $message = 'Zkratku se nepodařilo upravit.';
 $item = null;
 
-if ($action === 'pin') {
-    $item = adminCommandPinItem($pdo, adminCommandCurrentUserId(), $itemType, $itemKey);
-    $success = $item !== null;
-    $message = $success ? 'Zkratka byla připnuta.' : $message;
-} elseif ($action === 'unpin') {
-    $item = adminCommandResolveItem($pdo, $itemType, $itemKey);
-    $success = adminCommandUnpinItem($pdo, adminCommandCurrentUserId(), $itemType, $itemKey);
-    if ($item !== null) {
-        $item['pinned'] = false;
+$userId = adminCommandCurrentUserId();
+try {
+    if (!adminCommandCanPin($pdo, $userId)) {
+        $message = 'Osobní zkratky nejsou nyní dostupné.';
+    } elseif ($action === 'pin') {
+        $item = adminCommandPinItem($pdo, $userId, $itemType, $itemKey);
+        $success = $item !== null;
+        $message = $success ? 'Zkratka byla připnuta.' : 'Položka není dostupná. Zopakujte hledání.';
+    } elseif ($action === 'unpin') {
+        $item = adminCommandResolveItem($pdo, $itemType, $itemKey);
+        if ($item === null) {
+            $message = 'Položka není dostupná. Zopakujte hledání.';
+        } else {
+            $success = adminCommandUnpinItem($pdo, $userId, $item['type'], $item['key']);
+            $item['pinned'] = false;
+            $message = $success ? 'Zkratka byla odepnuta.' : 'Zkratka už nebyla připnutá.';
+        }
     }
-    $message = $success ? 'Zkratka byla odepnuta.' : 'Zkratka už nebyla připnutá.';
+} catch (PDOException $e) {
+    koraLog('warning', 'admin shortcut update failed', ['exception' => $e]);
+    $item = null;
+    $message = 'Zkratku se nepodařilo upravit. Zkuste to později.';
 }
 
 if ($success) {

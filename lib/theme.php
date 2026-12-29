@@ -1866,6 +1866,10 @@ function renderPublicPage(array $pageData): void
             $bodyClasses[] = $extraBodyClass;
         }
     }
+    // Přihlášené stránky obsahují osobní navigaci a odhlašovací formulář.
+    if (isLoggedIn() && !headers_sent()) {
+        header('Cache-Control: private, no-store, max-age=0');
+    }
     $hasAdminBar = showAdminNavigation();
     if ($hasAdminBar) {
         $bodyClasses[] = 'has-admin-bar';

@@ -1,5 +1,14 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Účty a hledání, 2026-12-29
+
+- RC2-424: starý GET odkaz ihned odhlašoval. Obě cesty nyní zobrazí potvrzení; stav mění jen POST pro odpovídající druh účtu s platným CSRF. Chybný pokus nabídne nový formulář bez zrušení relace. Ověření: `logout_cache_clear_http`, `rc_account_recovery_http`.
+- RC2-425: veřejná lišta a výpisy nabízely i nepřístupné editory. Kontrola práv, modulu a autorství včetně týmu blogu odpovídá editorům. Přeskočení lišty, zalomení, fokus a pojmenování odkazů viz [Účty](accessibility/modules/accounts.md).
+- RC2-426: pevné limity hledání skrývaly část shod a fotografie bez titulku nebylo možné dohledat podle popisu. [Veřejné hledání](accessibility/modules/search.md) rozlišuje nedostupný filtr, dílčí výpadek a výsledek bez shod.
+- RC2-427: [Command centrum](accessibility/modules/command.md) sjednocuje dostupnost cílů a rozlišení záznamů, odděluje stav hledání od potvrzení změny zkratky a při změně dotazu nezamění původní cíl.
+
+Bez změny schématu, instalace nebo formátu přenosu dat. Při aktualizaci vlastní šablony nahraďte odhlašovací odkaz formulářem `accountLogoutForm()` mimo jiné formuláře.
+
 ## Provozní logy, vložený obsah a distribuce, 2026-12-29
 
 - RC2-420: samostatný starší HTML blok `embed` vydával odkaz na YouTube za WebM. Převod v parseru obsahu používá stejnou validaci ID a stejný výstup jako video snippet, bez změny zdrojového textu nebo povolení dalších zdrojů CSP. Testy: `build/unit_tests.php`, vykreslení článku v `build/runtime_audit.php`.

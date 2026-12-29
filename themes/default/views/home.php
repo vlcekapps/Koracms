@@ -232,6 +232,7 @@ $renderBlogSection = static function (array $items, bool $featureLead = false, b
         return '';
     }
 
+    $editableIds = $viewerIsAdmin ? publicEditableArticleIds(array_column($items, 'id')) : [];
     $gridClass = 'card-grid';
     if ($compactCards) {
         $gridClass .= ' card-grid--compact home-grid--dense';
@@ -278,8 +279,8 @@ $renderBlogSection = static function (array $items, bool $featureLead = false, b
               <?php endif; ?>
               <p>
                 <a class="section-link" href="<?= h($articleLink($leadArticle)) ?>">Číst článek <span aria-hidden="true">→</span></a>
-                <?php if (!empty($viewerIsAdmin)): ?>
-                  · <a href="<?= BASE_URL ?>/admin/blog_form.php?id=<?= (int)$leadArticle['id'] ?>">Upravit</a>
+                <?php if (isset($editableIds[$leadArticle['id']])): ?>
+                  · <a href="<?= BASE_URL ?>/admin/blog_form.php?id=<?= (int)$leadArticle['id'] ?>">Upravit<span class="sr-only"> článek <?= h((string)$leadArticle['title']) ?></span></a>
                 <?php endif; ?>
               </p>
             </div>
@@ -311,8 +312,8 @@ $renderBlogSection = static function (array $items, bool $featureLead = false, b
                   <?php endif; ?>
                   <p>
                     <a class="section-link" href="<?= h($articleLink($article)) ?>">Číst článek <span aria-hidden="true">→</span></a>
-                    <?php if (!empty($viewerIsAdmin)): ?>
-                      · <a href="<?= BASE_URL ?>/admin/blog_form.php?id=<?= (int)$article['id'] ?>">Upravit</a>
+                    <?php if (isset($editableIds[$article['id']])): ?>
+                      · <a href="<?= BASE_URL ?>/admin/blog_form.php?id=<?= (int)$article['id'] ?>">Upravit<span class="sr-only"> článek <?= h((string)$article['title']) ?></span></a>
                     <?php endif; ?>
                   </p>
                 </div>
@@ -347,8 +348,8 @@ $renderBlogSection = static function (array $items, bool $featureLead = false, b
                 <?php endif; ?>
                 <p>
                   <a class="section-link" href="<?= h($articleLink($article)) ?>">Číst článek <span aria-hidden="true">→</span></a>
-                  <?php if (!empty($viewerIsAdmin)): ?>
-                    · <a href="<?= BASE_URL ?>/admin/blog_form.php?id=<?= (int)$article['id'] ?>">Upravit</a>
+                  <?php if (isset($editableIds[$article['id']])): ?>
+                    · <a href="<?= BASE_URL ?>/admin/blog_form.php?id=<?= (int)$article['id'] ?>">Upravit<span class="sr-only"> článek <?= h((string)$article['title']) ?></span></a>
                   <?php endif; ?>
                 </p>
               </div>

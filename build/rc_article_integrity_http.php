@@ -65,6 +65,21 @@ function rcArticleIntegrityHttpChecks(
         $slugQuery = $pdo->prepare('SELECT slug FROM cms_blogs WHERE id = ?');
         $slugQuery->execute([$blog]);
         $firstBlog = (string)$slugQuery->fetchColumn();
+        $slugQuery->execute([$otherTeam]);
+        $restrictedBlog = (string)$slugQuery->fetchColumn();
+        $listing = fetchUrl($baseUrl . BASE_URL . '/' . $firstBlog . '/?q=' . $prefix, $author['cookie'], 0);
+        foreach (['own', 'foreign', 'former'] as $name) {
+            $articlePath = '/' . ($name === 'former' ? $restrictedBlog : $firstBlog) . '/' . $prefix . '-' . $name;
+            $detail = fetchUrl($baseUrl . BASE_URL . $articlePath, $author['cookie'], 0);
+            $link = '/admin/blog_form.php?id=' . $ids[$name] . '"';
+            $check(httpIntegrationStatusCode($detail) === 200 && str_contains($detail['body'], $link) === ($name === 'own'),
+                'Article edit link ignores author or team on detail: ' . $name);
+            if ($name !== 'former') {
+                $check(str_contains($listing['body'], $prefix . ' ' . $name)
+                    && str_contains($listing['body'], $link) === ($name === 'own'), 'Article edit link in listing: ' . $name);
+            }
+        }
+        $check(str_contains($listing['body'], 'Upravit<span class="sr-only"> článek ' . $prefix . ' own'), 'Unnamed article edit link');
         $slugQuery->execute([$target]);
         $secondBlog = (string)$slugQuery->fetchColumn();
         $sharedSlug = $prefix . '-shared';
