@@ -6,6 +6,7 @@
  *   field_errors?: list<string>,
  *   field_error_messages?: array<string, string>,
  *   form?: array<string, string>,
+ *   revision?: string,
  *   success?: string
  * }
  */
@@ -22,12 +23,91 @@ function settingsFlashPull(): array
  *   field_errors?: list<string>,
  *   field_error_messages?: array<string, string>,
  *   form?: array<string, string>,
+ *   revision?: string,
  *   success?: string
  * } $flash
  */
 function settingsFlashSet(array $flash): void
 {
+    // Applying a profile is a one-off instruction, never part of a recoverable draft.
+    unset($flash['form']['apply_site_profile']);
     $_SESSION['settings_flash'] = $flash;
+}
+
+/** @return list<string> */
+function settingsFormKeys(bool $modulesOnly): array
+{
+    $modules = array_keys(moduleDefaultSettings());
+    if ($modulesOnly) {
+        return array_merge($modules, ['visitor_tracking_enabled', 'stats_retention_days']);
+    }
+
+    $keys = array_merge($modules, array_keys(settingsDefaultFormState()), [
+        'site_logo', 'site_favicon', 'active_theme', 'nav_module_order',
+    ]);
+    foreach (siteProfileDefinitions() as $profile) {
+        if (isset($profile['theme'])) {
+            $keys[] = themeSettingStorageKey($profile['theme']);
+        }
+        foreach (array_keys($profile['settings'] ?? []) as $key) {
+            $keys[] = $key;
+        }
+    }
+    return array_values(array_unique(array_diff($keys, ['apply_site_profile'])));
+}
+
+// Sign only the fields this form or its presets may overwrite, not unrelated cron timestamps.
+function settingsFormRevision(bool $modulesOnly, ?PDO $lock = null): string
+{
+    $keys = settingsFormKeys($modulesOnly);
+    if ($lock !== null) {
+        $stmt = $lock->prepare('SELECT `key`, value FROM cms_settings WHERE `key` IN ('
+            . implode(',', array_fill(0, count($keys), '?')) . ') ORDER BY `key` FOR UPDATE');
+        $stmt->execute($keys);
+        $values = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
+    } else {
+        $values = array_intersect_key(getSettings(), array_flip($keys));
+    }
+    ksort($values);
+    $_SESSION['settings_revision_key'] ??= bin2hex(random_bytes(32));
+    return hash_hmac('sha256', serialize([$modulesOnly, $keys, $values]), $_SESSION['settings_revision_key']);
+}
+
+function settingsRevisionError(): string
+{
+    return 'Nastavení se mezitím změnilo nebo formulář nedorazil celý. Nic se neuložilo. Zkontrolujte aktuální hodnoty a změny zadejte znovu.';
+}
+
+/** @return list<string> */
+function settingsCheckboxKeys(): array
+{
+    return [
+        'public_registration_enabled', 'github_issues_enabled', 'notify_form_submission',
+        'notify_pending_content', 'notify_chat_message', 'cookie_consent_enabled', 'maintenance_mode',
+        'apply_site_profile', 'blog_authors_index_enabled', 'comments_enabled',
+        'comment_notify_admin', 'comment_notify_author_approve',
+    ];
+}
+
+function settingsFieldVisible(string $key): bool
+{
+    if (str_starts_with($key, 'comment') || $key === 'blog_authors_index_enabled') {
+        return isModuleEnabled('blog');
+    }
+    return !in_array($key, ['notify_chat_message', 'chat_retention_days'], true) || isModuleEnabled('chat');
+}
+
+/** @return array<string,array{int,int,string}> */
+function settingsNumberLimits(): array
+{
+    return [
+        'news_per_page' => [1, 100, 'Novinek na stránku'],
+        'blog_per_page' => [1, 100, 'Článků blogu na stránku'],
+        'events_per_page' => [1, 100, 'Akcí na stránku'],
+        'comment_close_days' => [0, 3650, 'Uzavření komentářů ve dnech'],
+        'chat_retention_days' => [0, 3650, 'Mazání vyřízených zpráv Chatu ve dnech'],
+        'upload_max_size_mb' => [1, 500, 'Maximální velikost uploadu v MB'],
+    ];
 }
 
 /**

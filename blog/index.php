@@ -11,7 +11,7 @@ if (!isModuleEnabled('blog')) {
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 $siteDesc = getSetting('site_description', '');
-$perPage = max(1, (int)getSetting('blog_per_page', '10'));
+$perPage = max(1, min(100, (int)getSetting('blog_per_page', '10')));
 
 $blogId = isset($_GET['blog_id']) ? (int)$_GET['blog_id'] : null;
 $blog = $blogId !== null ? getBlogById($blogId) : ($GLOBALS['current_blog'] ?? getDefaultBlog());

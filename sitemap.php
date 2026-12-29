@@ -7,22 +7,30 @@ sendReadOnlyContentHeaders('application/xml; charset=UTF-8', $isHeadRequest);
 
 $pdo = db_connect();
 
-/**
- * @param string|null $value
- */
 function sitemapLastmod(?string $value): string
 {
-    $normalized = trim((string)$value);
-    if ($normalized === '') {
+    // Databázové DATE a DATETIME: nenormalizovat nulová či neplatná data na jiný den.
+    $day = substr(trim((string)$value), 0, 10);
+    if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $day, $parts) !== 1
+        || !checkdate((int)$parts[2], (int)$parts[3], (int)$parts[1])) {
         return '';
     }
+    return $day;
+}
 
-    $timestamp = strtotime($normalized);
-    if ($timestamp === false) {
-        return '';
+function sitemapHasRouteSlug(string $slug): bool
+{
+    return $slug !== '' && slugify($slug) === $slug;
+}
+
+/** @param array<string, mixed> $blog */
+function sitemapBlogScriptUrl(string $url, array $blog): string
+{
+    // Skripty /blog/index.php a /blog/series.php bez kontextu otevřou první blog podle řazení.
+    if ($blog['slug'] === 'blog' && (int)$blog['id'] !== (int)(getDefaultBlog()['id'] ?? 0)) {
+        return appendUrlQuery($url, ['blog_id' => (int)$blog['id']]);
     }
-
-    return date('Y-m-d', $timestamp);
+    return $url;
 }
 
 function sitemapWriteUrl(string $location, string $changefreq, string $priority, string $lastmod = ''): void
@@ -48,18 +56,31 @@ echo '<?xml version="1.0" encoding="UTF-8"?>';
 <?php
 sitemapWriteUrl(siteUrl('/'), 'daily', '1.0');
 
+$sitemapBlogs = [];
+if (isModuleEnabled('blog')) {
+    foreach (getAllBlogs() as $sitemapBlog) {
+        if (sitemapHasRouteSlug((string)$sitemapBlog['slug'])) {
+            $sitemapBlogs[(int)$sitemapBlog['id']] = $sitemapBlog;
+        }
+    }
+}
+
 try {
+    // Bez ID stránky se pagePublicUrl() nepokouší znovu dohledat blog globální stránky.
     $pages = $pdo->query(
-        "SELECT p.id, p.slug, p.blog_id, b.slug AS blog_slug, COALESCE(p.updated_at, p.created_at) AS sitemap_lastmod
-         FROM cms_pages p LEFT JOIN cms_blogs b ON b.id = p.blog_id
+        "SELECT p.slug, p.blog_id, COALESCE(p.updated_at, p.created_at) AS sitemap_lastmod
+         FROM cms_pages p
          WHERE p.status = 'published' AND p.is_published = 1 AND p.deleted_at IS NULL
            AND (p.publish_at IS NULL OR p.publish_at <= NOW())
-           AND (p.unpublish_at IS NULL OR p.unpublish_at > NOW())
-           AND (p.blog_id IS NULL OR b.id IS NOT NULL)"
-         . (isModuleEnabled('blog') ? '' : ' AND p.blog_id IS NULL') . "
+           AND (p.unpublish_at IS NULL OR p.unpublish_at > NOW())"
+         . ($sitemapBlogs === [] ? ' AND p.blog_id IS NULL' : '') . "
          ORDER BY p.nav_order, p.title"
     )->fetchAll();
     foreach ($pages as $page) {
+        if (!sitemapHasRouteSlug((string)$page['slug'])
+            || ($page['blog_id'] !== null && !isset($sitemapBlogs[(int)$page['blog_id']]))) {
+            continue;
+        }
         sitemapWriteUrl(pagePublicUrl($page), 'monthly', '0.8', sitemapLastmod((string)($page['sitemap_lastmod'] ?? '')));
     }
 } catch (\PDOException $e) {
@@ -87,20 +108,23 @@ try {
     sitemapLogSectionError('authors', $e);
 }
 
-if (isModuleEnabled('blog')) {
-    foreach (getAllBlogs() as $sitemapBlog) {
-        sitemapWriteUrl(blogIndexUrl($sitemapBlog), 'daily', '0.8');
+if ($sitemapBlogs !== []) {
+    foreach ($sitemapBlogs as $sitemapBlog) {
+        sitemapWriteUrl(sitemapBlogScriptUrl(blogIndexUrl($sitemapBlog), $sitemapBlog), 'daily', '0.8');
     }
 
     try {
         $articles = $pdo->query(
-            "SELECT a.id, a.slug, a.updated_at, b.slug AS blog_slug
+            "SELECT a.id, a.slug, a.blog_id, a.updated_at, b.slug AS blog_slug
              FROM cms_articles a
-             LEFT JOIN cms_blogs b ON b.id = a.blog_id
+             INNER JOIN cms_blogs b ON b.id = a.blog_id
              WHERE a.deleted_at IS NULL AND a.status = 'published' AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())
              ORDER BY COALESCE(a.publish_at, a.created_at) DESC, a.id DESC"
         )->fetchAll();
         foreach ($articles as $article) {
+            if (!isset($sitemapBlogs[(int)$article['blog_id']]) || !sitemapHasRouteSlug((string)$article['slug'])) {
+                continue;
+            }
             sitemapWriteUrl(articlePublicUrl($article), 'weekly', '0.7', sitemapLastmod((string)($article['updated_at'] ?? '')));
         }
     } catch (\PDOException $e) {
@@ -109,7 +133,7 @@ if (isModuleEnabled('blog')) {
 
     try {
         $categoryList = $pdo->query(
-            "SELECT c.id, c.name, c.slug, c.blog_id, b.slug AS blog_slug,
+            "SELECT c.id, c.name, c.slug, c.blog_id,
                     GREATEST(
                         COALESCE(c.updated_at, c.created_at),
                         COALESCE(MAX(a.updated_at), MAX(a.created_at), COALESCE(c.updated_at, c.created_at))
@@ -123,12 +147,16 @@ if (isModuleEnabled('blog')) {
                 AND a.status = 'published'
                 AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())
              WHERE c.slug <> ''
-             GROUP BY c.id, c.name, c.slug, c.blog_id, b.slug, b.sort_order, c.created_at, c.updated_at
+             GROUP BY c.id, c.name, c.slug, c.blog_id, b.sort_order, c.created_at, c.updated_at
              ORDER BY b.sort_order ASC, c.name ASC"
         )->fetchAll();
         foreach ($categoryList as $category) {
+            $categoryBlog = $sitemapBlogs[(int)$category['blog_id']] ?? null;
+            if ($categoryBlog === null || !sitemapHasRouteSlug((string)$category['slug'])) {
+                continue;
+            }
             sitemapWriteUrl(
-                blogCategoryUrl(['slug' => (string)$category['blog_slug']], $category),
+                blogCategoryUrl($categoryBlog, $category),
                 'weekly',
                 '0.5',
                 sitemapLastmod((string)($category['sitemap_lastmod'] ?? ''))
@@ -140,7 +168,7 @@ if (isModuleEnabled('blog')) {
 
     try {
         $tagList = $pdo->query(
-            "SELECT t.id, t.name, t.slug, t.blog_id, b.slug AS blog_slug,
+            "SELECT t.id, t.name, t.slug, t.blog_id,
                     GREATEST(
                         COALESCE(t.updated_at, t.created_at),
                         COALESCE(MAX(a.updated_at), MAX(a.created_at), COALESCE(t.updated_at, t.created_at))
@@ -154,12 +182,16 @@ if (isModuleEnabled('blog')) {
                 AND a.status = 'published'
                 AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())
              WHERE t.slug <> ''
-             GROUP BY t.id, t.name, t.slug, t.blog_id, b.slug, b.sort_order, t.created_at, t.updated_at
+             GROUP BY t.id, t.name, t.slug, t.blog_id, b.sort_order, t.created_at, t.updated_at
              ORDER BY b.sort_order ASC, t.name ASC"
         )->fetchAll();
         foreach ($tagList as $tag) {
+            $tagBlog = $sitemapBlogs[(int)$tag['blog_id']] ?? null;
+            if ($tagBlog === null || !sitemapHasRouteSlug((string)$tag['slug'])) {
+                continue;
+            }
             sitemapWriteUrl(
-                blogTagUrl(['slug' => (string)$tag['blog_slug']], $tag),
+                blogTagUrl($tagBlog, $tag),
                 'weekly',
                 '0.5',
                 sitemapLastmod((string)($tag['sitemap_lastmod'] ?? ''))
@@ -171,8 +203,7 @@ if (isModuleEnabled('blog')) {
 
     try {
         $seriesList = $pdo->query(
-            "SELECT s.id, s.slug, s.blog_id, COALESCE(s.updated_at, s.created_at) AS sitemap_lastmod,
-                    b.slug AS blog_slug
+            "SELECT s.id, s.slug, s.blog_id, COALESCE(s.updated_at, s.created_at) AS sitemap_lastmod
              FROM cms_blog_series s
              INNER JOIN cms_blogs b ON b.id = s.blog_id
              WHERE s.is_active = 1
@@ -181,6 +212,7 @@ if (isModuleEnabled('blog')) {
                    FROM cms_blog_series_items si
                    INNER JOIN cms_articles a ON a.id = si.article_id
                    WHERE si.series_id = s.id
+                     AND a.blog_id = s.blog_id
                      AND a.deleted_at IS NULL
                      AND a.status = 'published'
                      AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())
@@ -188,8 +220,12 @@ if (isModuleEnabled('blog')) {
              ORDER BY b.sort_order ASC, s.sort_order ASC, s.title ASC"
         )->fetchAll();
         foreach ($seriesList as $series) {
+            $seriesBlog = $sitemapBlogs[(int)$series['blog_id']] ?? null;
+            if ($seriesBlog === null || !sitemapHasRouteSlug((string)$series['slug'])) {
+                continue;
+            }
             sitemapWriteUrl(
-                blogSeriesUrl(['slug' => (string)$series['blog_slug']], $series),
+                sitemapBlogScriptUrl(blogSeriesUrl($seriesBlog, $series), $seriesBlog),
                 'weekly',
                 '0.6',
                 sitemapLastmod((string)($series['sitemap_lastmod'] ?? ''))
@@ -202,23 +238,24 @@ if (isModuleEnabled('blog')) {
     try {
         $archiveList = $pdo->query(
             "SELECT DATE_FORMAT(COALESCE(a.publish_at, a.created_at), '%Y-%m') AS archive_key,
-                    b.slug AS blog_slug,
+                    a.blog_id,
                     MAX(COALESCE(a.updated_at, a.created_at)) AS sitemap_lastmod
              FROM cms_articles a
              INNER JOIN cms_blogs b ON b.id = a.blog_id
              WHERE a.deleted_at IS NULL
                AND a.status = 'published'
                AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())
-             GROUP BY archive_key, a.blog_id, b.slug, b.sort_order
+             GROUP BY archive_key, a.blog_id, b.sort_order
              ORDER BY b.sort_order ASC, archive_key DESC"
         )->fetchAll();
         foreach ($archiveList as $archive) {
+            $archiveBlog = $sitemapBlogs[(int)$archive['blog_id']] ?? null;
             $archiveKey = normalizeBlogArchiveKey((string)($archive['archive_key'] ?? ''));
-            if ($archiveKey === '') {
+            if ($archiveBlog === null || $archiveKey === '') {
                 continue;
             }
             sitemapWriteUrl(
-                blogArchiveUrl(['slug' => (string)$archive['blog_slug']], $archiveKey),
+                blogArchiveUrl($archiveBlog, $archiveKey),
                 'monthly',
                 '0.4',
                 sitemapLastmod((string)($archive['sitemap_lastmod'] ?? ''))
@@ -403,7 +440,7 @@ if (isModuleEnabled('appmarket')) {
         )->fetchAll();
         foreach ($appmarketApps as $appmarketApp) {
             sitemapWriteUrl(
-                appmarketAppUrl($appmarketApp),
+                seoCanonicalUrl(appmarketAppPath($appmarketApp)),
                 'weekly',
                 '0.6',
                 sitemapLastmod((string)($appmarketApp['sitemap_lastmod'] ?? ''))
@@ -426,13 +463,9 @@ if (isModuleEnabled('appmarket')) {
         )->fetchAll();
         foreach ($appmarketReleases as $appmarketRelease) {
             sitemapWriteUrl(
-                siteUrl(str_replace(
-                    BASE_URL,
-                    '',
-                    appmarketReleasePath(
-                        (string)$appmarketRelease['slug'],
-                        (int)$appmarketRelease['version_code']
-                    )
+                seoCanonicalUrl(appmarketReleasePath(
+                    (string)$appmarketRelease['slug'],
+                    (int)$appmarketRelease['version_code']
                 )),
                 'monthly',
                 '0.5',
@@ -511,7 +544,7 @@ if (isModuleEnabled('recipes')) {
         )->fetchAll();
         foreach ($recipeCategories as $category) {
             sitemapWriteUrl(
-                siteUrl(str_replace(BASE_URL, '', recipeCategoryPublicPath($category))),
+                seoCanonicalUrl(recipeCategoryPublicPath($category)),
                 'weekly',
                 '0.5',
                 sitemapLastmod((string)($category['sitemap_lastmod'] ?? ''))
@@ -531,7 +564,7 @@ if (isModuleEnabled('recipes')) {
         )->fetchAll();
         foreach ($recipeRows as $recipe) {
             sitemapWriteUrl(
-                siteUrl(str_replace(BASE_URL, '', recipePublicPath($recipe))),
+                recipePublicUrl($recipe),
                 'monthly',
                 '0.6',
                 sitemapLastmod((string)($recipe['sitemap_lastmod'] ?? ''))

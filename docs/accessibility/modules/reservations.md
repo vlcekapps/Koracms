@@ -1,5 +1,9 @@
 # Rezervace: modulová příloha ACR
 
+## Oddělení testovacích připomínek (RC2-441)
+
+HTTP test spouští připomínku pouze pro ID vlastní zkušební rezervace a po testu vrací předchozí režim doručování. Ostatní rezervace nesmějí být testem označeny jako obeslané. Běžný cron nadále zpracovává všechny způsobilé rezervace. Nejde o změnu formuláře ani důkaz doručení: provozovatel má před vydáním ověřit skutečnou poštu v testovací schránce. Důkazy: `build/http_integration.php`, `build/rc_module_state_selftest.php`, `build/rc_reservation_reminder_mysql_selftest.php`.
+
 Rozsah RC2-340 až RC2-351: veřejný kalendář zdroje, rezervování termínu hostem i přihlášeným zákazníkem, správa rozvrhu a jeho přenos mezi instalacemi. Dílčí posouzení WCAG 2.2 A/AA, nikoli potvrzení úplné shody.
 
 ## Pozorovatelné chování

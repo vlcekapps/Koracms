@@ -136,6 +136,12 @@ if (!is_file($releaseSmokePath)) {
     $requiredReleaseSmokeSnippets = [
         '$bootstrapFiles = releaseBootstrapFiles($tempRoot);',
         "'lib/admin_command.php'",
+        "'admin/audit_log.php',",
+        "'lib/admin_audit_log.php',",
+        "'admin/settings.php',",
+        "'admin/settings_save.php',",
+        "'admin/settings_shared.php',",
+        "'admin/settings_modules.php',",
         "'lib/json_transfer.php',",
         "'lib/blog_transfer.php',",
         "'lib/event_transfer.php',",

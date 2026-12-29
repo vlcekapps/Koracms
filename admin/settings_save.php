@@ -19,53 +19,36 @@ $fieldErrors = [];
 $fieldErrorMessages = [];
 $successMessage = 'Nastavení bylo uloženo.';
 
-$formState['site_name'] = trim((string)($_POST['site_name'] ?? ''));
-$formState['site_description'] = trim((string)($_POST['site_description'] ?? ''));
-$formState['contact_email'] = trim((string)($_POST['contact_email'] ?? ''));
-$formState['site_profile'] = trim((string)($_POST['site_profile'] ?? $formState['site_profile']));
-$formState['board_public_label'] = trim((string)($_POST['board_public_label'] ?? ''));
-$formState['public_registration_enabled'] = isset($_POST['public_registration_enabled']) ? '1' : '0';
-$formState['github_issues_enabled'] = isset($_POST['github_issues_enabled']) ? '1' : '0';
-$formState['github_issues_repository'] = trim((string)($_POST['github_issues_repository'] ?? ''));
-$formState['news_per_page'] = (string)max(1, (int)($_POST['news_per_page'] ?? $formState['news_per_page']));
-$formState['blog_per_page'] = (string)max(1, (int)($_POST['blog_per_page'] ?? $formState['blog_per_page']));
-$formState['events_per_page'] = (string)max(1, (int)($_POST['events_per_page'] ?? $formState['events_per_page']));
-$formState['notify_form_submission'] = isset($_POST['notify_form_submission']) ? '1' : '0';
-$formState['notify_pending_content'] = isset($_POST['notify_pending_content']) ? '1' : '0';
-$formState['notify_chat_message'] = isset($_POST['notify_chat_message']) ? '1' : '0';
-$formState['chat_retention_days'] = (string)max(0, min(3650, (int)($_POST['chat_retention_days'] ?? $formState['chat_retention_days'])));
-$submittedUploadMaxSize = trim((string)($_POST['upload_max_size_mb'] ?? $formState['upload_max_size_mb']));
-$formState['upload_max_size_mb'] = (string)max(1, min(500, (int)$submittedUploadMaxSize));
-$formState['content_editor'] = in_array((string)($_POST['content_editor'] ?? ''), ['html', 'wysiwyg'], true)
-    ? (string)$_POST['content_editor']
-    : 'html';
-$formState['ga4_measurement_id'] = trim((string)($_POST['ga4_measurement_id'] ?? ''));
-$formState['custom_head_code'] = (string)($_POST['custom_head_code'] ?? '');
-$formState['custom_footer_code'] = (string)($_POST['custom_footer_code'] ?? '');
-$formState['og_image_default'] = trim((string)($_POST['og_image_default'] ?? ''));
-$formState['cookie_consent_enabled'] = isset($_POST['cookie_consent_enabled']) ? '1' : '0';
-$formState['cookie_consent_text'] = trim((string)($_POST['cookie_consent_text'] ?? ''));
-$formState['maintenance_mode'] = isset($_POST['maintenance_mode']) ? '1' : '0';
-$formState['maintenance_text'] = trim((string)($_POST['maintenance_text'] ?? ''));
-$formState['apply_site_profile'] = isset($_POST['apply_site_profile']) ? '1' : '0';
-
-if (isModuleEnabled('blog')) {
-    $formState['blog_authors_index_enabled'] = isset($_POST['blog_authors_index_enabled']) ? '1' : '0';
-    $formState['comments_enabled'] = isset($_POST['comments_enabled']) ? '1' : '0';
-    $formState['comment_moderation_mode'] = in_array((string)($_POST['comment_moderation_mode'] ?? ''), ['always', 'known', 'none'], true)
-        ? (string)$_POST['comment_moderation_mode']
-        : 'always';
-    $formState['comment_close_days'] = (string)max(0, min(3650, (int)($_POST['comment_close_days'] ?? '0')));
-    $formState['comment_notify_admin'] = isset($_POST['comment_notify_admin']) ? '1' : '0';
-    $formState['comment_notify_author_approve'] = isset($_POST['comment_notify_author_approve']) ? '1' : '0';
-    $formState['comment_notify_email'] = trim((string)($_POST['comment_notify_email'] ?? ''));
-    $formState['comment_blocked_emails'] = trim(str_replace("\r", '', (string)($_POST['comment_blocked_emails'] ?? '')));
-    $formState['comment_spam_words'] = trim(str_replace("\r", '', (string)($_POST['comment_spam_words'] ?? '')));
+$rejectStale = static function (): void {
+    settingsFlashSet(['errors' => [settingsRevisionError()]]);
+    header('Location: ' . BASE_URL . '/admin/settings.php');
+    exit;
+};
+$submittedRevision = is_string($_POST['settings_revision'] ?? null) ? $_POST['settings_revision'] : '';
+if (!hash_equals(settingsFormRevision(false), $submittedRevision)) {
+    $rejectStale();
 }
 
-if (!isset($siteProfiles[$formState['site_profile']])) {
-    $errors[] = 'Vybraný profil webu není dostupný. Vyberte některý z nabízených profilů.';
-    $formState['site_profile'] = currentSiteProfileKey();
+$checkboxes = settingsCheckboxKeys();
+foreach (array_keys($formState) as $key) {
+    if (!settingsFieldVisible($key)) {
+        continue;
+    }
+    $checkbox = in_array($key, $checkboxes, true);
+    $raw = $_POST[$key] ?? ($checkbox ? '0' : null);
+    if (!is_string($raw) || ($checkbox && isset($_POST[$key]) && $raw !== '1')) {
+        $rejectStale();
+    }
+    $formState[$key] = match ($key) {
+        'custom_head_code', 'custom_footer_code' => $raw,
+        'comment_blocked_emails', 'comment_spam_words' => trim(str_replace("\r", '', $raw)),
+        default => trim($raw),
+    };
+}
+if (!isset($siteProfiles[$formState['site_profile']])
+    || !in_array($formState['content_editor'], ['html', 'wysiwyg'], true)
+    || (isModuleEnabled('blog') && !in_array($formState['comment_moderation_mode'], ['always', 'known', 'none'], true))) {
+    $rejectStale();
 }
 
 $normalizedRepository = normalizeGitHubRepository($formState['github_issues_repository']);
@@ -109,14 +92,19 @@ if (
     $fieldErrorMessages['comment_notify_email'] = 'Zadejte úplnou e-mailovou adresu pro upozornění ve tvaru jmeno@example.cz, nebo pole nechte prázdné.';
 }
 
-$submittedUploadMaxSizeInt = filter_var($submittedUploadMaxSize, FILTER_VALIDATE_INT);
-if ($submittedUploadMaxSize === ''
-    || $submittedUploadMaxSizeInt === false
-    || $submittedUploadMaxSizeInt < 1
-    || $submittedUploadMaxSizeInt > 500) {
-    $errors[] = 'Maximální velikost uploadu musí být celé číslo v MB. U pole Maximální velikost uploadu je konkrétní nápověda.';
-    $fieldErrors[] = 'upload_max_size_mb';
-    $fieldErrorMessages['upload_max_size_mb'] = 'Zadejte celé číslo od 1 do 500 podle limitu hostingu.';
+foreach (settingsNumberLimits() as $key => [$min, $max, $label]) {
+    if (!settingsFieldVisible($key)) {
+        continue;
+    }
+    $number = filter_var($formState[$key], FILTER_VALIDATE_INT, ['options' => ['min_range' => $min, 'max_range' => $max]]);
+    if ($number === false) {
+        $message = "Zadejte celé číslo od $min do $max.";
+        $errors[] = $label . ': ' . $message;
+        $fieldErrors[] = $key;
+        $fieldErrorMessages[$key] = $message;
+    } else {
+        $formState[$key] = (string)$number;
+    }
 }
 
 $faviconUpload = null;
@@ -134,6 +122,12 @@ $validateUpload = static function (
     string $sizeMessage,
     string $typeMessage
 ) use (&$errors, &$fieldErrors, &$fieldErrorMessages): ?array {
+    if (array_filter($fileData, 'is_array') !== []) {
+        $errors[] = $emptyTempMessage;
+        $fieldErrors[] = $fieldName;
+        $fieldErrorMessages[$fieldName] = $emptyTempMessage;
+        return null;
+    }
     if (!koraUploadHasFile($fileData)) {
         return null;
     }
@@ -147,6 +141,12 @@ $validateUpload = static function (
         'max_bytes' => $maxBytes,
         'too_large_error' => $sizeMessage,
     ]);
+    if (!empty($upload['ok']) && $upload['extension'] !== 'ico') {
+        $image = @getimagesize($fileData['tmp_name']);
+        if (!$image || min($image[0], $image[1]) < 1 || $image['mime'] !== $upload['mime_type']) {
+            $upload = ['ok' => false, 'error' => $typeMessage];
+        }
+    }
     if (empty($upload['ok'])) {
         $message = (string)($upload['error'] ?? $emptyTempMessage);
         $errors[] = $message;
@@ -187,72 +187,32 @@ $logoUpload = $validateUpload(
     'Logo má nepodporovaný formát. Nahrajte JPEG, PNG, GIF nebo WebP, případně pole nechte prázdné.'
 );
 
-if (($faviconUpload !== null || $logoUpload !== null) && !is_dir($siteDir) && !@mkdir($siteDir, 0755, true) && !is_dir($siteDir)) {
-    $errors[] = 'Adresář pro soubory webu se nepodařilo připravit.';
-    if ($faviconUpload !== null) {
-        $fieldErrors[] = 'site_favicon';
-        $fieldErrorMessages['site_favicon'] = 'Adresář pro soubory webu se nepodařilo připravit.';
-    }
-    if ($logoUpload !== null) {
-        $fieldErrors[] = 'site_logo';
-        $fieldErrorMessages['site_logo'] = 'Adresář pro soubory webu se nepodařilo připravit.';
-    }
-}
-
 if ($errors !== []) {
     settingsFlashSet([
         'errors' => $errors,
         'field_errors' => array_values(array_unique($fieldErrors)),
         'field_error_messages' => $fieldErrorMessages,
         'form' => $formState,
+        'revision' => $submittedRevision,
     ]);
     header('Location: ' . BASE_URL . '/admin/settings.php');
     exit;
 }
 
-$settingsToPersist = [
-    'site_name',
-    'site_description',
-    'contact_email',
-    'site_profile',
-    'board_public_label',
-    'public_registration_enabled',
-    'github_issues_enabled',
-    'github_issues_repository',
-    'news_per_page',
-    'blog_per_page',
-    'events_per_page',
-    'blog_authors_index_enabled',
-    'comments_enabled',
-    'comment_moderation_mode',
-    'comment_close_days',
-    'comment_notify_admin',
-    'comment_notify_author_approve',
-    'comment_notify_email',
-    'comment_blocked_emails',
-    'comment_spam_words',
-    'content_editor',
-    'notify_form_submission',
-    'notify_pending_content',
-    'notify_chat_message',
-    'chat_retention_days',
-    'upload_max_size_mb',
-    'ga4_measurement_id',
-    'custom_head_code',
-    'custom_footer_code',
-    'maintenance_mode',
-    'maintenance_text',
-    'cookie_consent_enabled',
-    'cookie_consent_text',
-    'og_image_default',
-];
+$settingsToPersist = array_filter(
+    array_keys($formState),
+    static fn (string $key): bool => $key !== 'apply_site_profile' && settingsFieldVisible($key)
+);
 
 $pdo = db_connect();
 $movedFiles = [];
-$generatedWebpFiles = [];
 
 try {
     $pdo->beginTransaction();
+    if (!hash_equals(settingsFormRevision(false, $pdo), $submittedRevision)) {
+        $pdo->rollBack();
+        $rejectStale();
+    }
 
     foreach ($settingsToPersist as $settingKey) {
         saveSetting($settingKey, (string)$formState[$settingKey]);
@@ -260,7 +220,7 @@ try {
 
     if ($faviconUpload !== null) {
         $faviconExtension = (string)($faviconUpload['extension'] ?? '');
-        $faviconFilename = 'favicon.' . $faviconExtension;
+        $faviconFilename = 'favicon-' . bin2hex(random_bytes(16)) . '.' . $faviconExtension;
         $storedFavicon = koraStoreInspectedUpload($faviconUpload, $siteDir, $faviconFilename, [
             'mkdir_error' => 'Adresář pro soubory webu se nepodařilo připravit.',
             'move_error' => 'Favicon se nepodařilo uložit.',
@@ -271,15 +231,11 @@ try {
         $faviconPath = (string)$storedFavicon['path'];
         $movedFiles[] = $faviconPath;
         saveSetting('site_favicon', $faviconFilename);
-        if (($faviconUpload['mime_type'] ?? '') === 'image/png') {
-            generateWebp($faviconPath);
-            $generatedWebpFiles[] = preg_replace('/\.(png)$/i', '.webp', $faviconPath) ?: '';
-        }
     }
 
     if ($logoUpload !== null) {
         $logoExtension = (string)($logoUpload['extension'] ?? '');
-        $logoFilename = 'logo.' . $logoExtension;
+        $logoFilename = 'logo-' . bin2hex(random_bytes(16)) . '.' . $logoExtension;
         $storedLogo = koraStoreInspectedUpload($logoUpload, $siteDir, $logoFilename, [
             'mkdir_error' => 'Adresář pro soubory webu se nepodařilo připravit.',
             'move_error' => 'Logo se nepodařilo uložit.',
@@ -290,8 +246,6 @@ try {
         $logoPath = (string)$storedLogo['path'];
         $movedFiles[] = $logoPath;
         saveSetting('site_logo', $logoFilename);
-        generateWebp($logoPath);
-        $generatedWebpFiles[] = preg_replace('/\.(jpe?g|png|gif|webp)$/i', '.webp', $logoPath) ?: '';
     }
 
     if ($formState['apply_site_profile'] === '1') {
@@ -310,19 +264,17 @@ try {
         $pdo->rollBack();
     }
 
-    foreach ($generatedWebpFiles as $generatedWebpPath) {
-        if ($generatedWebpPath !== '') {
-            @unlink($generatedWebpPath);
-        }
-    }
+    clearSettingsCache();
+    koraLog('error', 'settings_save_failed', ['code' => $exception->getCode()]);
     foreach ($movedFiles as $movedPath) {
         @unlink($movedPath);
     }
 
     settingsFlashSet([
-        'errors' => ['Nastavení se nepodařilo uložit. Zkuste to prosím znovu.'],
+        'errors' => ['Nastavení se nepodařilo uložit. Zkuste to prosím znovu. Případné soubory vyberte znovu.'],
         'field_errors' => array_values(array_unique($fieldErrors)),
         'form' => $formState,
+        'revision' => $submittedRevision,
     ]);
     header('Location: ' . BASE_URL . '/admin/settings.php');
     exit;

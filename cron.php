@@ -6,7 +6,7 @@
  * Spouštějte pravidelně (např. každých 5 minut) přes systémový cron:
  *   php /cesta/k/cron.php
  * nebo přes HTTP s tokenem:
- *   curl https://vas-web.cz/cron.php?token=VAS_CRON_TOKEN
+ *   curl -X POST -H "X-Kora-Cron-Token: VAS_CRON_TOKEN" https://vas-web.cz/cron.php
  *
  * Token nastavte v config.php:
  *   define('CRON_TOKEN', 'nahodny-retezec');
@@ -116,7 +116,7 @@ function cronDeleteOldFiles(string $directory, array $patterns, int $maxAgeSecon
 /**
  * @return array{sent:int, failed:int}
  */
-function cronProcessReservationReminders(PDO $pdo): array
+function cronProcessReservationReminders(PDO $pdo, ?int $onlyBookingId = null): array
 {
     $result = ['sent' => 0, 'failed' => 0];
     if (!isModuleEnabled('reservations')) {
@@ -157,10 +157,11 @@ function cronProcessReservationReminders(PDO $pdo): array
            AND TIMESTAMP(b.booking_date, b.start_time) > NOW()
            AND TIMESTAMPDIFF(SECOND, NOW(), TIMESTAMP(b.booking_date, b.start_time))
                <= GREATEST(1, TRUNCATE(COALESCE(r.reminder_hours_before, 24), 0)) * 3600
+           AND (? IS NULL OR b.id = ?)
          ORDER BY b.booking_date, b.start_time, b.id
          LIMIT 100"
     );
-    $stmt->execute();
+    $stmt->execute([$onlyBookingId, $onlyBookingId]);
     $bookingIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
 
     foreach ($bookingIds as $bookingId) {
@@ -362,7 +363,8 @@ function cronProcessPublicationSchedules(PDO $pdo, array &$log): void
             $statement->execute();
             $totalUnpublished += $statement->rowCount();
         } catch (\PDOException $e) {
-            cronAppendLog($log, 'Chyba zrušení publikace: ' . $e->getMessage());
+            cronAppendLog($log, 'Chyba zrušení publikace. Zkontrolujte provozní log.');
+            koraLog('error', 'Chyba zrušení publikace', ['code' => $e->getCode()]);
         }
     }
     if ($totalUnpublished > 0) {
@@ -399,14 +401,16 @@ function cronProcessPublicationSchedules(PDO $pdo, array &$log): void
             $statement->execute();
             $totalPublished += $statement->rowCount();
         } catch (\PDOException $e) {
-            cronAppendLog($log, 'Chyba plánovaného publikování: ' . $e->getMessage());
+            cronAppendLog($log, 'Chyba plánovaného publikování. Zkontrolujte provozní log.');
+            koraLog('error', 'Chyba plánovaného publikování', ['code' => $e->getCode()]);
         }
     }
     // Nástěnka potřebuje kromě změny stavu také publikační událost a oznámení.
     try {
         $totalPublished += cronProcessScheduledBoardPublications($pdo);
     } catch (\PDOException $e) {
-        cronAppendLog($log, 'Chyba plánovaného publikování nástěnky: ' . $e->getMessage());
+        cronAppendLog($log, 'Chyba plánovaného publikování nástěnky. Zkontrolujte provozní log.');
+        koraLog('error', 'Chyba plánovaného publikování nástěnky', ['code' => $e->getCode()]);
     }
     if ($totalPublished > 0) {
         cronAppendLog($log, "Publikováno {$totalPublished} naplánovaných položek");
@@ -500,7 +504,8 @@ function runKoraCron(PDO $pdo, ?string $backupDirectory = null): array
             cronAppendLog($log, "Smazáno {$deletedCount} expirovaných rate-limit záznamů");
         }
     } catch (\PDOException $e) {
-        cronAppendLog($log, 'Chyba čištění rate-limit: ' . $e->getMessage());
+        cronAppendLog($log, 'Chyba čištění rate-limit. Zkontrolujte provozní log.');
+        koraLog('error', 'Chyba čištění rate-limit', ['code' => $e->getCode()]);
     }
 
     // 3. Čištění temp souborů starších než 24 hodin
@@ -536,7 +541,8 @@ function runKoraCron(PDO $pdo, ?string $backupDirectory = null): array
             cronAppendLog($log, "Smazáno {$deletedCount} starých audit log záznamů");
         }
     } catch (\PDOException $e) {
-        cronAppendLog($log, 'Chyba čištění logu: ' . $e->getMessage());
+        cronAppendLog($log, 'Chyba čištění logu. Zkontrolujte provozní log.');
+        koraLog('error', 'Chyba čištění logu', ['code' => $e->getCode()]);
     }
 
     // 4b. Čištění starých CSP report logů v privátním úložišti
@@ -556,7 +562,8 @@ function runKoraCron(PDO $pdo, ?string $backupDirectory = null): array
             cronAppendLog($log, "Smazáno {$deletedCount} expirovaných zámků obsahu");
         }
     } catch (\PDOException $e) {
-        cronAppendLog($log, 'Chyba čištění zámků obsahu: ' . $e->getMessage());
+        cronAppendLog($log, 'Chyba čištění zámků obsahu. Zkontrolujte provozní log.');
+        koraLog('error', 'Chyba čištění zámků obsahu', ['code' => $e->getCode()]);
     }
 
     try {
@@ -568,7 +575,8 @@ function runKoraCron(PDO $pdo, ?string $backupDirectory = null): array
             cronAppendLog($log, 'Nepodařilo se odeslat ' . $reservationReminders['failed'] . ' připomínek rezervací');
         }
     } catch (\PDOException $e) {
-        cronAppendLog($log, 'Chyba připomínek rezervací: ' . $e->getMessage());
+        cronAppendLog($log, 'Chyba připomínek rezervací. Zkontrolujte provozní log.');
+        koraLog('error', 'Chyba připomínek rezervací', ['code' => $e->getCode()]);
     }
 
     try {
@@ -601,7 +609,8 @@ function runKoraCron(PDO $pdo, ?string $backupDirectory = null): array
                 cronAppendLog($log, 'Smazáno ' . $deletedChatCount . ' starých vyřízených chat zpráv');
             }
         } catch (\Throwable $e) {
-            cronAppendLog($log, 'Chyba čištění chat zpráv: ' . $e->getMessage());
+            cronAppendLog($log, 'Chyba čištění chat zpráv. Zkontrolujte provozní log.');
+            koraLog('error', 'Chyba čištění chat zpráv', ['code' => $e->getCode()]);
         }
     }
 
@@ -614,7 +623,8 @@ function runKoraCron(PDO $pdo, ?string $backupDirectory = null): array
     try {
         saveSetting('cron_last_run_at', date(DATE_ATOM));
     } catch (\Throwable $e) {
-        cronAppendLog($log, 'Chyba uložení času cronu: ' . $e->getMessage());
+        cronAppendLog($log, 'Chyba uložení času cronu. Zkontrolujte provozní log.');
+        koraLog('error', 'Chyba uložení času cronu', ['code' => $e->getCode()]);
     }
 
     return $log;
@@ -627,11 +637,13 @@ if ($isDirectRun) {
     $isCli = PHP_SAPI === 'cli';
 
     if (!$isCli) {
-        $token = trim($_GET['token'] ?? '');
+        sendNoStoreNoIndexHeaders();
+        sendContentTypeNoSniffHeaders('text/plain; charset=UTF-8');
+        requireHttpMethods(['GET', 'POST']);
+        $token = $_SERVER['HTTP_X_KORA_CRON_TOKEN'] ?? $_GET['token'] ?? '';
         $configToken = defined('CRON_TOKEN') ? trim((string)CRON_TOKEN) : '';
-        if ($configToken === '' || !hash_equals($configToken, $token)) {
+        if ($configToken === '' || !is_string($token) || !hash_equals($configToken, trim($token))) {
             http_response_code(403);
-            header('Content-Type: text/plain; charset=utf-8');
             echo 'Forbidden';
             exit;
         }
@@ -652,14 +664,12 @@ if ($isDirectRun) {
                 echo $line . PHP_EOL;
             }
         } else {
-            header('Content-Type: text/plain; charset=utf-8');
             echo implode("\n", $log) . "\n";
         }
     } else {
         if ($isCli) {
             echo "Žádné úlohy k provedení." . PHP_EOL;
         } else {
-            header('Content-Type: text/plain; charset=utf-8');
             echo "OK\n";
         }
     }

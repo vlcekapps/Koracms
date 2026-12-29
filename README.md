@@ -297,10 +297,14 @@ php C:\cesta\k\webu\cron.php
 Vyžaduje nastavení `CRON_TOKEN` v `config.php`:
 
 ```bash
-curl "https://vas-web.cz/cron.php?token=VAS_CRON_TOKEN"
+curl --fail --request POST --header "X-Kora-Cron-Token: VAS_CRON_TOKEN" "https://vas-web.cz/cron.php"
 ```
 
+Použijte HTTPS a hodnotu tokenu uložte do chráněné konfigurace plánovače. Starší volání s `?token=…` funguje dál, ale URL může skončit v přístupovém logu. Hlavička má přednost. Metoda HEAD úlohy nespustí.
+
 Po nastavení doporučujeme spustit cron jednou ručně z příkazové řádky a zkontrolovat výstup.
+
+**Testování před vydáním:** runtime a HTTP testy patří na vyhrazený testovací web, nikoli do produkce. Ověření kompletního běhu cronu včetně úklidu a denní zálohy je součástí `php build/rc_restore_mysql_selftest.php --isolated` na lokálním MySQL. Zkouška vytváří a odstraňuje vlastní dočasné databáze. [Přehled ověření a ručních kroků](docs/rc2-module-audit-2026-09.md).
 
 ---
 

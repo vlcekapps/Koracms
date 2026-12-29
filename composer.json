@@ -96,6 +96,8 @@
       "php build/rc_session_security_selftest.php",
       "php build/rc_reservations_selftest.php",
       "php build/rc_module_state_selftest.php",
+      "php build/rc_audit_log_selftest.php",
+      "php build/rc_sitemap_selftest.php",
       "php build/rc_reservations_audit_selftest.php",
       "php build/rc_food_media_usage_selftest.php",
       "php build/rc_chat_integrity_selftest.php",

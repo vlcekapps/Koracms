@@ -325,14 +325,18 @@ function httpIntegrationSettingValue(PDO $pdo, string $key): string
 }
 
 /**
- * @param array<string, string> $settings
+ * @param array<string, string|null> $settings
  */
 function httpIntegrationRestoreSettings(array $settings): void
 {
+    $remove = db_connect()->prepare('DELETE FROM cms_settings WHERE `key` = ?');
     foreach ($settings as $settingKey => $settingValue) {
-        saveSetting($settingKey, (string)$settingValue);
+        if ($settingValue === null) {
+            $remove->execute([$settingKey]);
+        } else {
+            saveSetting($settingKey, $settingValue);
+        }
     }
-
     clearSettingsCache();
 }
 
@@ -364,52 +368,12 @@ function httpIntegrationClearLocalRateLimits(PDO $pdo, array $actions): void
  */
 function httpIntegrationSettingsPostFields(array $formState): array
 {
-    $fields = [
-        'site_name' => (string)($formState['site_name'] ?? ''),
-        'site_description' => (string)($formState['site_description'] ?? ''),
-        'contact_email' => (string)($formState['contact_email'] ?? ''),
-        'site_profile' => (string)($formState['site_profile'] ?? currentSiteProfileKey()),
-        'board_public_label' => (string)($formState['board_public_label'] ?? ''),
-        'github_issues_repository' => (string)($formState['github_issues_repository'] ?? ''),
-        'news_per_page' => (string)($formState['news_per_page'] ?? '10'),
-        'blog_per_page' => (string)($formState['blog_per_page'] ?? '10'),
-        'events_per_page' => (string)($formState['events_per_page'] ?? '10'),
-        'chat_retention_days' => (string)($formState['chat_retention_days'] ?? '0'),
-        'content_editor' => (string)($formState['content_editor'] ?? 'html'),
-        'ga4_measurement_id' => (string)($formState['ga4_measurement_id'] ?? ''),
-        'custom_head_code' => (string)($formState['custom_head_code'] ?? ''),
-        'custom_footer_code' => (string)($formState['custom_footer_code'] ?? ''),
-        'og_image_default' => (string)($formState['og_image_default'] ?? ''),
-        'cookie_consent_text' => (string)($formState['cookie_consent_text'] ?? ''),
-        'maintenance_text' => (string)($formState['maintenance_text'] ?? ''),
-    ];
-
-    $checkboxFields = [
-        'public_registration_enabled',
-        'github_issues_enabled',
-        'notify_form_submission',
-        'notify_pending_content',
-        'notify_chat_message',
-        'cookie_consent_enabled',
-        'maintenance_mode',
-        'apply_site_profile',
-        'blog_authors_index_enabled',
-        'comments_enabled',
-        'comment_notify_admin',
-        'comment_notify_author_approve',
-    ];
-    foreach ($checkboxFields as $checkboxField) {
-        if (($formState[$checkboxField] ?? '0') === '1') {
-            $fields[$checkboxField] = '1';
+    $fields = [];
+    $checkboxes = settingsCheckboxKeys();
+    foreach ($formState as $key => $value) {
+        if (settingsFieldVisible($key) && (!in_array($key, $checkboxes, true) || $value === '1')) {
+            $fields[$key] = $value;
         }
-    }
-
-    if (isModuleEnabled('blog')) {
-        $fields['comment_moderation_mode'] = (string)($formState['comment_moderation_mode'] ?? 'always');
-        $fields['comment_close_days'] = (string)($formState['comment_close_days'] ?? '0');
-        $fields['comment_notify_email'] = (string)($formState['comment_notify_email'] ?? '');
-        $fields['comment_blocked_emails'] = (string)($formState['comment_blocked_emails'] ?? '');
-        $fields['comment_spam_words'] = (string)($formState['comment_spam_words'] ?? '');
     }
 
     return $fields;
@@ -706,30 +670,10 @@ function httpIntegrationFetchLatestFormSubmissionByFormId(PDO $pdo, int $formId)
 }
 
 try {
-    $originalSettings = [
-        'site_name' => httpIntegrationSettingValue($pdo, 'site_name'),
-        'site_description' => httpIntegrationSettingValue($pdo, 'site_description'),
-        'contact_email' => httpIntegrationSettingValue($pdo, 'contact_email'),
-        'comment_notify_email' => httpIntegrationSettingValue($pdo, 'comment_notify_email'),
-        'board_public_label' => httpIntegrationSettingValue($pdo, 'board_public_label'),
-        'site_profile' => httpIntegrationSettingValue($pdo, 'site_profile'),
-        'active_theme' => httpIntegrationSettingValue($pdo, 'active_theme'),
-        'nav_order_unified' => httpIntegrationSettingValue($pdo, 'nav_order_unified'),
-        'public_registration_enabled' => httpIntegrationSettingValue($pdo, 'public_registration_enabled'),
-        'module_statistics' => httpIntegrationSettingValue($pdo, 'module_statistics'),
-        'module_blog' => getSetting('module_blog', '0'),
-        'module_events' => getSetting('module_events', '0'),
-        'module_gallery' => getSetting('module_gallery', '0'),
-        'module_podcast' => getSetting('module_podcast', '0'),
-        'module_reservations' => getSetting('module_reservations', '0'),
-        'module_forms' => getSetting('module_forms', '0'),
-        'visitor_tracking_enabled' => getSetting('visitor_tracking_enabled', '0'),
-        'stats_retention_days' => getSetting('stats_retention_days', '90'),
-    ];
-    foreach (array_keys(moduleDefaultSettings()) as $moduleSettingKey) {
-        if (!array_key_exists($moduleSettingKey, $originalSettings)) {
-            $originalSettings[$moduleSettingKey] = getSetting($moduleSettingKey, '0');
-        }
+    $initialSettings = getSettings();
+    $originalSettings = [];
+    foreach (array_merge(settingsFormKeys(false), settingsFormKeys(true), ['nav_order_unified', 'module_statistics']) as $key) {
+        $originalSettings[$key] = $initialSettings[$key] ?? null;
     }
 
     saveSetting('module_blog', '1');
@@ -795,9 +739,6 @@ try {
     httpIntegrationPrintResult('rc2_bulk_trash_http', rcBulkTrashHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('rc2_board_newsletter_integrity_http', rcBoardIntegrityHttpChecks($pdo, $baseUrl, $adminSession), $failures);
     httpIntegrationPrintResult('digital_shop_http', shopHttpChecks($pdo, $baseUrl, $adminSession), $failures);
-
-    $baseSettingsState = settingsDefaultFormState();
-    $settingsPostFields = httpIntegrationSettingsPostFields($baseSettingsState);
 
     $settingsSaveUrl = $baseUrl . BASE_URL . '/admin/settings_save.php';
     $settingsPageUrl = $baseUrl . BASE_URL . '/admin/settings.php';
@@ -5028,11 +4969,19 @@ try {
     httpIntegrationClearLocalRateLimits($pdo, ['csp_report']);
     httpIntegrationPrintResult('csp_report_http', $cspReportIssues, $failures);
 
+    saveSetting('module_chat', '0');
+    saveSetting('notify_chat_message', '1');
+    $customProfileTheme = getSetting('active_theme', defaultThemeName());
+    $settingsPage = fetchUrl($settingsPageUrl, $adminSession['cookie'], 0);
+    $settingsPostFields = httpIntegrationSettingsPostFields(settingsDefaultFormState());
+    $settingsPostFields['settings_revision'] = extractHiddenInputValue($settingsPage['body'], 'settings_revision');
     $validSiteName = 'HTTP Integration Site ' . date('His');
     $validSiteDescription = 'HTTP integration description ' . date('His');
     $validBoardLabel = 'Vývěska test ' . date('His');
     $validFields = $settingsPostFields;
-    $validFields['csrf_token'] = $adminSession['csrf'];
+    $validFields['csrf_token'] = extractHiddenInputValue($settingsPage['body'], 'csrf_token');
+    $validFields['site_profile'] = 'custom';
+    $validFields['apply_site_profile'] = '1';
     $validFields['site_name'] = $validSiteName;
     $validFields['site_description'] = $validSiteDescription;
     $validFields['board_public_label'] = $validBoardLabel;
@@ -5056,12 +5005,26 @@ try {
     }
 
     $successPage = fetchUrl($settingsPageUrl, $adminSession['cookie'], 0);
+    if (getSetting('active_theme', defaultThemeName()) !== $customProfileTheme || getSetting('site_profile') !== 'custom'
+        || getSetting('notify_chat_message') !== '1' || getSetting('module_chat') !== '0'
+        || !str_contains($successPage['body'], 'Vlastní profil zůstal bez zásahu')) {
+        $settingsIssues[] = 'vlastní profil zasáhl do šablony nebo do nastavení vypnutého Chatu';
+    }
     if (!str_contains($successPage['body'], 'Nastavení bylo uloženo.')) {
         $settingsIssues[] = 'po validním uložení se nezobrazila success flash zpráva';
     }
     $successPageSecondRead = fetchUrl($settingsPageUrl, $adminSession['cookie'], 0);
     if (str_contains($successPageSecondRead['body'], 'Nastavení bylo uloženo.')) {
         $settingsIssues[] = 'success flash zpráva po PRG nezmizela po druhém načtení';
+    }
+
+    $settingsPostFields['settings_revision'] = extractHiddenInputValue($successPage['body'], 'settings_revision');
+    $staleSettings = $validFields;
+    $staleSettings['site_name'] = 'Starý formulář nastavení';
+    postUrl($settingsSaveUrl, $staleSettings, $adminSession['cookie'], 0);
+    $stalePage = fetchUrl($settingsPageUrl, $adminSession['cookie'], 0);
+    if (!str_contains($stalePage['body'], settingsRevisionError()) || httpIntegrationSettingValue($pdo, 'site_name') !== $validSiteName) {
+        $settingsIssues[] = 'starší formulář mohl přepsat aktuální hodnoty nebo chybí vysvětlení';
     }
 
     $invalidEmailValue = 'neplatny-email';
@@ -5094,6 +5057,11 @@ try {
     $invalidCoreFields['site_name'] = '';
     $invalidCoreFields['board_public_label'] = str_repeat('X', 61);
     $invalidCoreFields['github_issues_repository'] = 'owner/repo/extra';
+    $invalidCoreFields['apply_site_profile'] = '1';
+    $invalidCoreFields['news_per_page'] = '101';
+    $invalidCoreFields['blog_per_page'] = '0';
+    $invalidCoreFields['events_per_page'] = '3.2';
+    $invalidCoreFields['upload_max_size_mb'] = '501';
     $invalidCoreResponse = postUrl($settingsSaveUrl, $invalidCoreFields, $adminSession['cookie'], 0);
     if (httpIntegrationStatusCode($invalidCoreResponse) !== 302) {
         $settingsIssues[] = 'neplatný název webu, vývěska a GitHub repozitář nevrátily PRG redirect';
@@ -5115,7 +5083,13 @@ try {
             $settingsIssues[] = 'neplatný core settings průchod nezobrazil fragment: ' . $invalidCoreFragment;
         }
     }
-    foreach (['site_name', 'board_public_label', 'github_issues_repository'] as $invalidCoreFieldId) {
+    if (httpIntegrationCheckboxIsChecked($invalidCorePage['body'], 'apply_site_profile')
+        || !str_contains($invalidCorePage['body'], 'href="#news_per_page"')
+        || !preg_match('/id="news_per_page"[^>]+value="101"/', $invalidCorePage['body'])
+        || preg_match('/<input[^>]+aria-describedby=[^>]+aria-describedby=/', $invalidCorePage['body'])) {
+        $settingsIssues[] = 'chyba nastavení obnovila souhlas, ztratila číselný vstup nebo nesprávně spojila nápovědu';
+    }
+    foreach (['site_name', 'board_public_label', 'github_issues_repository', 'news_per_page', 'blog_per_page', 'events_per_page', 'upload_max_size_mb'] as $invalidCoreFieldId) {
         if (!httpIntegrationFieldHasAriaInvalid($invalidCorePage['body'], $invalidCoreFieldId)) {
             $settingsIssues[] = 'neplatný core settings průchod neoznačil pole aria-invalid: ' . $invalidCoreFieldId;
         }
@@ -5206,6 +5180,44 @@ try {
         $settingsIssues[] = 'příliš velká favicona neoznačila pole aria-invalid';
     }
 
+    // Two uploads of the same format must not overwrite URLs already in use.
+    $imagePath = httpIntegrationCreateTempFile('kora-brand-', $tinyPng, $createdTempFiles);
+    $brandFiles = [];
+    foreach (['site_logo' => 'logo', 'site_favicon' => 'favicon'] as $name => $prefix) {
+        $brandFiles[$name] = ['path' => $imagePath, 'filename' => $prefix . '.png', 'type' => 'image/png'];
+    }
+    $brandFields = $validFields;
+    unset($brandFields['apply_site_profile']);
+    $brandPage = $oversizedPage;
+    $newBrandPaths = [];
+    for ($uploadIndex = 0; $uploadIndex < 2; $uploadIndex++) {
+        $brandFields['settings_revision'] = extractHiddenInputValue($brandPage['body'], 'settings_revision');
+        $brandFields['csrf_token'] = extractHiddenInputValue($brandPage['body'], 'csrf_token');
+        $uploadResponse = postMultipartUrl($settingsSaveUrl, $brandFields, $brandFiles, $adminSession['cookie'], 0);
+        $brandPage = fetchUrl($settingsPageUrl, $adminSession['cookie'], 0);
+        if (httpIntegrationStatusCode($uploadResponse) !== 302 || !str_contains($brandPage['body'], 'Nastavení bylo uloženo.')) {
+            $settingsIssues[] = 'výměna PNG loga a ikony nebyla úspěšná';
+            break;
+        }
+        foreach (['site_logo' => 'logo', 'site_favicon' => 'favicon'] as $name => $prefix) {
+            $filename = httpIntegrationSettingValue($pdo, $name);
+            $path = dirname(__DIR__) . '/uploads/site/' . $filename;
+            if (!preg_match('/^' . $prefix . '-[a-f0-9]{32}\\.png$/D', $filename)
+                || in_array($filename, $originalSettings, true) || in_array($path, $newBrandPaths, true)
+                || !is_file($path) || file_get_contents($path) !== $tinyPng) {
+                $settingsIssues[] = 'výměna nevytvořila vlastní PNG: ' . $name;
+                continue;
+            }
+            $newBrandPaths[] = $path;
+            $createdTempFiles[] = $path;
+        }
+    }
+    foreach ($newBrandPaths as $path) {
+        if (!is_file($path) || file_get_contents($path) !== $tinyPng) {
+            $settingsIssues[] = 'starší obrázek se při změně nastavení přepsal';
+        }
+    }
+
     httpIntegrationPrintResult('settings_save_http', $settingsIssues, $failures);
     httpIntegrationRestoreSettings($originalSettings);
 
@@ -5229,6 +5241,7 @@ try {
     }
 
     $settingsModulesFields = [
+        'settings_revision' => extractHiddenInputValue($settingsModulesPage['body'], 'settings_revision'),
         'csrf_token' => $settingsModulesCsrf,
         'stats_retention_days' => httpIntegrationSettingValue($pdo, 'stats_retention_days') !== ''
             ? httpIntegrationSettingValue($pdo, 'stats_retention_days')
@@ -5287,6 +5300,12 @@ try {
         $settingsModulesIssues[] = 'správa modulů stále vykresluje duplicitní přepínač visitor_stats widgetu';
     }
 
+    unset($settingsModulesFields['module_forms']);
+    postUrl($settingsModulesUrl, $settingsModulesFields, $adminSession['cookie'], 0);
+    $staleModulePage = fetchUrl($settingsModulesUrl, $adminSession['cookie'], 0);
+    if (!str_contains($staleModulePage['body'], settingsRevisionError()) || httpIntegrationSettingValue($pdo, 'module_forms') !== '1') {
+        $settingsModulesIssues[] = 'stará konfigurace nesmí vypnout nově zapnutý modul';
+    }
     httpIntegrationPrintResult('settings_modules_http', $settingsModulesIssues, $failures);
 
     $logoutHeaderSession = koraPrimeTestSession([
@@ -13585,22 +13604,25 @@ try {
     $GLOBALS['_CMS_SETTINGS']['module_reservations'] = '1';
     $previousOutboundMailFlag = getenv('KORA_DISABLE_OUTBOUND_MAIL');
     putenv('KORA_DISABLE_OUTBOUND_MAIL=1');
-    cronProcessReservationReminders($pdo);
-    $reminderStmt = $pdo->prepare(
-        "SELECT reminder_sent_at, reminder_last_error
-         FROM cms_res_bookings
-         WHERE id = ?"
-    );
-    $reminderStmt->execute([$bookingId]);
-    $reminderRow = $reminderStmt->fetch() ?: [];
-    if (empty($reminderRow['reminder_sent_at']) || (string)($reminderRow['reminder_last_error'] ?? '') !== '') {
-        $reservationIssues[] = 'cron neoznačil připomínku rezervace jako odeslanou bez chyby';
-    }
-    cronProcessReservationReminders($pdo);
-    if ($previousOutboundMailFlag === false) {
-        putenv('KORA_DISABLE_OUTBOUND_MAIL');
-    } else {
-        putenv('KORA_DISABLE_OUTBOUND_MAIL=' . $previousOutboundMailFlag);
+    try {
+        cronProcessReservationReminders($pdo, $bookingId);
+        $reminderStmt = $pdo->prepare(
+            "SELECT reminder_sent_at, reminder_last_error
+             FROM cms_res_bookings
+             WHERE id = ?"
+        );
+        $reminderStmt->execute([$bookingId]);
+        $reminderRow = $reminderStmt->fetch() ?: [];
+        if (empty($reminderRow['reminder_sent_at']) || (string)($reminderRow['reminder_last_error'] ?? '') !== '') {
+            $reservationIssues[] = 'cron neoznačil připomínku rezervace jako odeslanou bez chyby';
+        }
+        cronProcessReservationReminders($pdo, $bookingId);
+    } finally {
+        if ($previousOutboundMailFlag === false) {
+            putenv('KORA_DISABLE_OUTBOUND_MAIL');
+        } else {
+            putenv('KORA_DISABLE_OUTBOUND_MAIL=' . $previousOutboundMailFlag);
+        }
     }
     $reminderEventsStmt = $pdo->prepare(
         "SELECT COUNT(*)

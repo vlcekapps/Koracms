@@ -267,6 +267,8 @@ RC2-209 až RC2-213: [Přesměrování](modules/redirects.md) doplňují dílč�
 
 RC2-204 až RC2-208: [Galerie](modules/gallery.md) doplňuje podklady k 1.3.1, 2.4.4, 2.4.6, 3.3.1, 3.3.3 a 4.1.2. HTTP scénář `rc_gallery_navigation_http` ověřuje návraty podle výběru, jmenovité odkazy, kontext řazení a vazbu chyby na výběr souborů. Čtení ve čtečce a přiblížení zbývá ověřit ručně.
 
+RC2-438 až RC2-443: [Nastavení](modules/settings.md) a [Audit log](modules/audit-log.md) doplňují důkazy k 1.3.1, 2.4.4, 2.4.6, 3.3.1 až 3.3.4, 4.1.2 a 4.1.3. [XML mapa](modules/sitemap.md) a [izolace připomínek](modules/reservations.md) jsou nepřímé provozní kontroly, ne náhrada navigace a ručního ověření.
+
 RC2-432 až RC2-437: [Instalace a migrace](modules/setup.md), [Koš](modules/trash.md), [RSS](modules/feeds.md) a [widgety po aktualizaci](modules/widgets.md). Doplňují důkazy k 1.3.1, 1.3.2, 2.4.4, 2.4.6, 3.3.1 až 3.3.4, 4.1.2 a 4.1.3. Ověřit ručně zejména oznámení výsledku migrace a návrat k poli v chybovém stavu.
 
 RC2-428 až RC2-431: [Zálohy](modules/backups.md), [statistiky](modules/statistics.md) a [veřejní autoři](modules/authors.md) přidávají důkazy k 1.1.1, 1.3.1, 1.4.1, 2.4.2 až 2.4.4, 2.4.6, 2.5.3, 3.3.1 až 3.3.4, 4.1.2 a 4.1.3. Ohlášení chyb čtečkou, práce s grafem a fokus při zvětšení vyžadují ruční průchod.

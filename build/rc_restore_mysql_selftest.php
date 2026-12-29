@@ -25,6 +25,7 @@ function rehearsalRun(string $root, string $schema, string $code): array
 {
     $env = getenv();
     $env['KORA_REHEARSAL_DB'] = $schema;
+    $env['KORA_DISABLE_OUTBOUND_MAIL'] = '1';
     $process = proc_open([PHP_BINARY, '-d', 'display_errors=0', '-d', 'log_errors=1', '-d', 'error_log=', '-r', $code],
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $root . '/web', $env);
     if (!is_resource($process)) {
@@ -69,7 +70,7 @@ try {
         rehearsalCheck(mkdir($root . '/' . $folder, 0700, true), 'Cannot create workspace directories');
     }
     $repo = dirname(__DIR__);
-    $files = ['VERSION', 'auth.php', 'db.php', 'install.php', 'migrate.php', 'themes/default/theme.json', 'lib/third-party/shop/QrCode.php'];
+    $files = ['VERSION', 'auth.php', 'db.php', 'install.php', 'migrate.php', 'cron.php', 'themes/default/theme.json', 'lib/third-party/shop/QrCode.php'];
     foreach (glob($repo . '/lib/*.php') ?: [] as $library) {
         $files[] = 'lib/' . basename($library);
     }
@@ -224,6 +225,40 @@ PHP;
     rehearsalCheck(!is_file($legacy . '/same.sql') && !is_file($legacy . '/other.sql')
         && file_get_contents($private) === 'earlier' && file_get_contents(dirname($private) . '/other.sql') === 'new', 'Incomplete transfer');
     echo "Installation, restore, conflict recovery and repeat migration OK.\n";
+
+    // A real cron also processes mail, orders and every expired row. Only run it on this restored fixture.
+    $target->exec("UPDATE cms_settings SET value = '1' WHERE `key` = 'chat_retention_days'");
+    $target->exec("INSERT INTO cms_rate_limit (id, attempts, window_start, expires_at)
+        VALUES ('expired', 1, NOW() - INTERVAL 2 HOUR, NOW() - INTERVAL 1 HOUR),
+               ('active', 1, NOW(), NOW() + INTERVAL 1 HOUR)");
+    $target->exec("INSERT INTO cms_chat (name, email, web, message, status, public_visibility, created_at, updated_at)
+        VALUES ('Old', '', '', 'old', 'handled', 'hidden', NOW() - INTERVAL 10 DAY, NOW() - INTERVAL 10 DAY)");
+    $chatId = (int)$target->lastInsertId();
+    $target->exec("INSERT INTO cms_chat_history (chat_id, message) VALUES ($chatId, 'history')");
+    $target->exec("INSERT INTO cms_chat_replies (chat_id, name, message) VALUES ($chatId, 'test', 'reply')");
+    $target->exec("INSERT INTO cms_chat (name, email, web, message, status, public_visibility)
+        VALUES ('New', '', '', 'recent', 'handled', 'hidden')");
+    $logs = $root . '/private/logs';
+    rehearsalCheck(is_dir($logs) || mkdir($logs, 0700), 'Cannot create log directory');
+    $old = $logs . '/csp_reports-old.jsonl';
+    $new = $logs . '/csp_reports-recent.jsonl';
+    file_put_contents($old, "{}\n");
+    file_put_contents($new, "{}\n");
+    touch($old, time() - 31 * 86400);
+    [$code, $output, $errors] = rehearsalRun($root, $owned[1],
+        "require 'cron.php'; foreach (runKoraCron(db_connect()) as \$message) { echo \$message . PHP_EOL; }");
+    rehearsalCheck($code === 0 && $errors === '' && !str_contains($output, 'Chyba'), 'Cron: ' . $errors . $output);
+    rehearsalCheck($target->query("SELECT id FROM cms_rate_limit WHERE id IN ('expired', 'active')")->fetchAll(PDO::FETCH_COLUMN) === ['active'],
+        'Wrong rate limit cleanup');
+    rehearsalCheck($target->query("SELECT message FROM cms_chat")->fetchAll(PDO::FETCH_COLUMN) === ['recent']
+        && !(int)$target->query("SELECT COUNT(*) FROM cms_chat_history WHERE chat_id = $chatId")->fetchColumn()
+        && !(int)$target->query("SELECT COUNT(*) FROM cms_chat_replies WHERE chat_id = $chatId")->fetchColumn(), 'Wrong chat cleanup');
+    $timestamp = (string)$target->query("SELECT value FROM cms_settings WHERE `key` = 'cron_last_run_at'")->fetchColumn();
+    rehearsalCheck(strtotime($timestamp) >= time() - 300 && !is_file($old) && is_file($new), 'Cron heartbeat or log retention');
+    $backups = glob($root . '/private/backups/kora_backup_*.sql') ?: [];
+    rehearsalCheck(count($backups) === 1 && koraDailyBackupComplete($backups[0]) && !is_file($backups[0] . '.part')
+        && !glob($web . '/uploads/backups/*.sql'), 'Daily backup not complete and private');
+    echo "Isolated cron, retention and daily backup OK.\n";
 } finally {
     foreach ($owned as $schema) {
         $connection->exec('DROP DATABASE ' . koraSqlQuoteIdentifier($schema));

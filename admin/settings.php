@@ -5,7 +5,11 @@ require_once __DIR__ . '/settings_shared.php';
 requireCapability('settings_manage', 'Přístup odepřen. Pro správu nastavení webu nemáte potřebné oprávnění.');
 
 $siteProfiles = siteProfileDefinitions();
+$revision = settingsFormRevision(false);
 $flash = settingsFlashPull();
+if (isset($flash['form']) && !hash_equals($revision, $flash['revision'] ?? '')) {
+    $flash = ['errors' => [settingsRevisionError()]];
+}
 $formState = settingsDefaultFormState();
 if (isset($flash['form'])) {
     foreach ($flash['form'] as $fieldName => $fieldValue) {
@@ -30,7 +34,6 @@ if (!isset($siteProfiles[$formState['site_profile']])) {
 $settingsSections = [
     ['id' => 'settings-basics', 'label' => 'Obecná nastavení'],
     ['id' => 'settings-profile', 'label' => 'Profil webu'],
-    ['id' => 'settings-home-sections', 'label' => 'Sekce na domovské stránce'],
     ['id' => 'settings-pagination', 'label' => 'Výpisy a stránkování'],
 ];
 if (isModuleEnabled('blog')) {
@@ -54,11 +57,14 @@ adminHeader('Nastavení webu');
 
 <?php if (!empty($errors)): ?>
   <ul class="error" role="alert" id="settings-form-errors" aria-atomic="true">
-    <?php foreach ($errors as $e): ?><li><?= h($e) ?></li><?php endforeach; ?>
+    <?php foreach ($errors as $index => $error): ?>
+      <?php $target = $fieldErrors[$index] ?? ''; ?>
+      <li><?php if ($target !== ''): ?><a href="#<?= h($target) ?>"><?= h($error) ?></a><?php else: ?><?= h($error) ?><?php endif; ?></li>
+    <?php endforeach; ?>
   </ul>
 <?php endif; ?>
 
-<p>Tady nastavíte identitu webu, domovskou stránku, komentáře, vzhled i provoz webu. Pokud hledáte heslo nebo osobní údaje účtu, najdete je v <a href="profile.php">Mém profilu</a>.</p>
+<p>Tady nastavíte identitu webu, komentáře, vzhled i provoz webu. Sekce na domovské stránce upravíte ve <a href="widgets.php">Widgetech</a>. Heslo a osobní údaje účtu najdete v <a href="profile.php">Mém profilu</a>.</p>
 
 <nav aria-labelledby="settings-sections-heading" class="button-row settings-nav">
   <h2 id="settings-sections-heading" class="sr-only">Sekce nastavení webu</h2>
@@ -98,7 +104,6 @@ adminHeader('Nastavení webu');
 
     <label for="board_public_label">Veřejný název sekce vývěsky</label>
     <input type="text" id="board_public_label" name="board_public_label" maxlength="60"
-           aria-describedby="board-public-label-help"
            value="<?= h($formState['board_public_label']) ?>"<?= adminFieldAttributes('board_public_label', $fieldErrors, [], ['board-public-label-help']) ?>>
     <small id="board-public-label-help" class="field-help">Používá se ve veřejné navigaci, na výpisu sekce a na detailu položky. Hodí se například <em>Úřední deska</em>, <em>Vývěska</em> nebo <em>Oznámení</em>. Pokud chcete odkazovat na instituci, bývá srozumitelnější název jako <em>Oznámení obecního úřadu</em> než samotné <em>Obecní úřad</em>.</small>
     <?php adminRenderFieldError('board_public_label', $fieldErrors, [], $fieldMessageFor('board_public_label')); ?>
@@ -110,34 +115,39 @@ adminHeader('Nastavení webu');
     <?php foreach ($siteProfiles as $profileKey => $profile): ?>
       <div class="settings-profile-card">
         <input type="radio" id="site_profile_<?= h($profileKey) ?>" name="site_profile" value="<?= h($profileKey) ?>"
+               aria-describedby="site-profile-help-<?= h($profileKey) ?>"
                <?= $formState['site_profile'] === $profileKey ? 'checked' : '' ?>>
         <label for="site_profile_<?= h($profileKey) ?>" class="admin-checkbox-label"><?= h($profile['label']) ?></label>
-        <p class="settings-profile-description"><?= h($profile['description']) ?></p>
+        <p id="site-profile-help-<?= h($profileKey) ?>" class="settings-profile-description"><?= h($profile['description']) ?></p>
       </div>
     <?php endforeach; ?>
     <div class="settings-checkbox-row">
       <input type="checkbox" id="apply_site_profile" name="apply_site_profile" value="1" aria-describedby="apply-site-profile-help"
-             <?= $formState['apply_site_profile'] === '1' ? 'checked' : '' ?>>
+             data-autosave-confirmation autocomplete="off">
       <label for="apply_site_profile" class="admin-checkbox-label">
         Použít doporučené moduly, pořadí navigace a vzhled pro zvolený profil
       </label>
     </div>
-    <small id="apply-site-profile-help" class="field-help">Bez zaškrtnutí se uloží jen zvolený profil webu a stávající konfigurace se nepřepíše. U vlastního profilu zůstane konfigurace beze změny i při použití této volby.</small>
+    <small id="apply-site-profile-help" class="field-help">Přednastavení může přepsat i hodnoty výpisů a komentářů. Po chybě musíte tuto volbu potvrdit znovu. Bez zaškrtnutí ani u vlastního profilu se přednastavení nepoužije.</small>
   </fieldset>
 
   <fieldset id="settings-pagination">
     <legend>Výpisy a stránkování</legend>
+    <p id="pagination-help">Zadejte celé číslo od 1 do 100 pro každý výpis.</p>
     <label for="news_per_page">Novinek na stránku</label>
-    <input type="number" id="news_per_page" name="news_per_page" min="1" max="100"
-           value="<?= h($formState['news_per_page']) ?>">
+    <input type="number" id="news_per_page" name="news_per_page" min="1" max="100" required
+           value="<?= h($formState['news_per_page']) ?>"<?= adminFieldAttributes('news_per_page', $fieldErrors, [], ['pagination-help']) ?>>
+    <?php adminRenderFieldError('news_per_page', $fieldErrors, [], $fieldMessageFor('news_per_page')); ?>
 
     <label for="blog_per_page">Článků blogu na stránku</label>
-    <input type="number" id="blog_per_page" name="blog_per_page" min="1" max="100"
-           value="<?= h($formState['blog_per_page']) ?>">
+    <input type="number" id="blog_per_page" name="blog_per_page" min="1" max="100" required
+           value="<?= h($formState['blog_per_page']) ?>"<?= adminFieldAttributes('blog_per_page', $fieldErrors, [], ['pagination-help']) ?>>
+    <?php adminRenderFieldError('blog_per_page', $fieldErrors, [], $fieldMessageFor('blog_per_page')); ?>
 
     <label for="events_per_page">Akcí na stránku</label>
-    <input type="number" id="events_per_page" name="events_per_page" min="1" max="100"
-           value="<?= h($formState['events_per_page']) ?>">
+    <input type="number" id="events_per_page" name="events_per_page" min="1" max="100" required
+           value="<?= h($formState['events_per_page']) ?>"<?= adminFieldAttributes('events_per_page', $fieldErrors, [], ['pagination-help']) ?>>
+    <?php adminRenderFieldError('events_per_page', $fieldErrors, [], $fieldMessageFor('events_per_page')); ?>
   </fieldset>
 
   <?php if (isModuleEnabled('blog')): ?>
@@ -198,10 +208,10 @@ adminHeader('Nastavení webu');
     </fieldset>
 
     <label for="comment_close_days">Uzavřít komentáře po kolika dnech od publikace článku</label>
-    <input type="number" id="comment_close_days" name="comment_close_days" min="0" max="3650"
-           aria-describedby="comment-close-days-help"
-           value="<?= h($formState['comment_close_days']) ?>">
-    <small id="comment-close-days-help" class="field-help">Hodnota 0 znamená, že se komentáře automaticky neuzavírají.</small>
+    <input type="number" id="comment_close_days" name="comment_close_days" min="0" max="3650" required
+           value="<?= h($formState['comment_close_days']) ?>"<?= adminFieldAttributes('comment_close_days', $fieldErrors, [], ['comment-close-days-help']) ?>>
+    <?php adminRenderFieldError('comment_close_days', $fieldErrors, [], $fieldMessageFor('comment_close_days')); ?>
+    <small id="comment-close-days-help" class="field-help">Zadejte 0 až 3650 dní. Hodnota 0 znamená, že se komentáře automaticky neuzavírají.</small>
 
     <div class="settings-checkbox-row">
       <input type="checkbox" id="comment_notify_admin" name="comment_notify_admin" value="1"
@@ -213,7 +223,6 @@ adminHeader('Nastavení webu');
 
     <label for="comment_notify_email">E-mail pro upozornění na komentáře</label>
     <input type="email" id="comment_notify_email" name="comment_notify_email"
-           aria-describedby="comment-notify-email-help"
            value="<?= h($formState['comment_notify_email']) ?>"<?= adminFieldAttributes('comment_notify_email', $fieldErrors, [], ['comment-notify-email-help']) ?>>
     <small id="comment-notify-email-help" class="field-help">Nepovinné pole. Když ho necháte prázdné, použije se kontaktní e-mail webu.</small>
     <?php adminRenderFieldError('comment_notify_email', $fieldErrors, [], $fieldMessageFor('comment_notify_email')); ?>
@@ -411,20 +420,20 @@ adminHeader('Nastavení webu');
 
     <?php if (isModuleEnabled('chat')): ?>
     <label for="chat_retention_days">Mazat vyřízené chat zprávy po kolika dnech</label>
-    <input type="number" id="chat_retention_days" name="chat_retention_days" min="0" max="3650"
-           aria-describedby="chat-retention-days-help"
-           value="<?= h($formState['chat_retention_days']) ?>">
-    <small id="chat-retention-days-help" class="field-help">Hodnota 0 znamená, že se vyřízené chat zprávy automaticky nemažou. Mazání provádí cron.php.</small>
+    <input type="number" id="chat_retention_days" name="chat_retention_days" min="0" max="3650" required
+           value="<?= h($formState['chat_retention_days']) ?>"<?= adminFieldAttributes('chat_retention_days', $fieldErrors, [], ['chat-retention-days-help']) ?>>
+    <?php adminRenderFieldError('chat_retention_days', $fieldErrors, [], $fieldMessageFor('chat_retention_days')); ?>
+    <small id="chat-retention-days-help" class="field-help">Zadejte 0 až 3650 dní. Hodnota 0 znamená, že se vyřízené chat zprávy automaticky nemažou. Mazání provádí cron.php.</small>
     <?php endif; ?>
 
     <label for="upload_max_size_mb">Maximální velikost uploadu (MB)</label>
-    <input type="number" id="upload_max_size_mb" name="upload_max_size_mb" min="1" max="500"
-           aria-describedby="upload-max-size-help"
+    <input type="number" id="upload_max_size_mb" name="upload_max_size_mb" min="1" max="500" required
            value="<?= h($formState['upload_max_size_mb']) ?>"<?= adminFieldAttributes('upload_max_size_mb', $fieldErrors, [], ['upload-max-size-help']) ?>>
-    <small id="upload-max-size-help" class="field-help">Výchozí hodnota je 10 MB. Nastavení ovlivní knihovnu médií, hromadné nahrávání fotografií a výchozí limit nových souborových polí ve Form Builderu. Hosting musí zároveň dovolovat alespoň stejný limit v PHP nastaveních <code>upload_max_filesize</code> a <code>post_max_size</code>.</small>
+    <small id="upload-max-size-help" class="field-help">Zadejte 1 až 500 MB. Výchozí hodnota je 10 MB. Nastavení ovlivní knihovnu médií, hromadné nahrávání fotografií a výchozí limit nových souborových polí ve Form Builderu. Hosting musí zároveň dovolovat alespoň stejný limit v PHP nastaveních <code>upload_max_filesize</code> a <code>post_max_size</code>.</small>
     <?php adminRenderFieldError('upload_max_size_mb', $fieldErrors, [], $fieldMessageFor('upload_max_size_mb')); ?>
   </fieldset>
 
+  <input type="hidden" name="settings_revision" value="<?= h($revision) ?>" data-autosave-revision>
   <button type="submit" class="btn settings-submit">Uložit nastavení</button>
 </form>
 

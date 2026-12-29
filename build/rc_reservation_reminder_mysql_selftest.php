@@ -382,7 +382,8 @@ final class FixtureStatement extends PDOStatement
         $role = $this->role;
         $valid = false;
         if ($role === 'candidates') {
-            $valid = $values === [];
+            // Exercise the scheduled (all due) path inside the extra SQL fixture boundary.
+            $valid = $values === [null, null];
         } elseif ($role === 'schema') {
             $valid = count($values) === 1 && in_array(
                 $values[0],

@@ -22,7 +22,7 @@ function eventsCountLabel(int $count): string
 
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
-$perPage = max(1, (int)getSetting('events_per_page', '10'));
+$perPage = max(1, min(100, (int)getSetting('events_per_page', '10')));
 
 $queryString = static fn (mixed $value): string => is_string($value) ? trim($value) : '';
 $q = $queryString($_GET['q'] ?? '');

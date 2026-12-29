@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/layout.php';
-requireLogin(BASE_URL . '/admin/login.php');
+require_once __DIR__ . '/settings_shared.php';
+requireCapability('settings_manage', 'Přístup odepřen. Pro správu modulů nemáte potřebné oprávnění.');
 
 $moduleKeys = moduleKeysForSettings();
 $moduleLabels = moduleSettingsLabels();
@@ -10,16 +11,36 @@ $successMessage = trim((string)($flash['success'] ?? ''));
 
 $retentionInput = getSetting('stats_retention_days', '90');
 $moduleErrors = [];
+$revision = settingsFormRevision(true);
+$moduleProblem = (string)($flash['error'] ?? '');
 if (requireHttpMethods(['GET', 'HEAD', 'POST']) === 'POST') {
     verifyCsrf();
+    $rejectModules = static function (string $message): void {
+        $_SESSION['settings_modules_flash'] = ['error' => $message];
+        header('Location: ' . BASE_URL . '/admin/settings_modules.php');
+        exit;
+    };
+    $submittedRevision = is_string($_POST['settings_revision'] ?? null) ? $_POST['settings_revision'] : '';
+    if (!hash_equals($revision, $submittedRevision)) {
+        $rejectModules(settingsRevisionError());
+    }
+    foreach (array_merge(array_keys(moduleDefaultSettings()), ['visitor_tracking_enabled']) as $field) {
+        if (isset($_POST[$field]) && $_POST[$field] !== '1') {
+            $rejectModules(settingsRevisionError());
+        }
+    }
     $retentionInput = is_string($_POST['stats_retention_days'] ?? null) ? trim($_POST['stats_retention_days']) : '';
     $retDays = filter_var($retentionInput, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 3650]]);
     if ($retDays === false) {
         $moduleErrors[] = 'stats_retention_days';
     } else {
         $pdo = db_connect();
-        $pdo->beginTransaction();
         try {
+            $pdo->beginTransaction();
+            if (!hash_equals(settingsFormRevision(true, $pdo), $submittedRevision)) {
+                $pdo->rollBack();
+                $rejectModules(settingsRevisionError());
+            }
             foreach ($moduleKeys as $m) {
                 $moduleSettingKey = moduleSettingKey($m);
                 saveSetting($moduleSettingKey, isset($_POST[$moduleSettingKey]) ? '1' : '0');
@@ -31,7 +52,9 @@ if (requireHttpMethods(['GET', 'HEAD', 'POST']) === 'POST') {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
-            throw $e;
+            clearSettingsCache();
+            koraLog('error', 'settings_modules_failed', ['code' => $e->getCode()]);
+            $rejectModules('Nastavení modulů se nepodařilo uložit. Zkontrolujte aktuální hodnoty a zkuste to znovu.');
         }
         clearSettingsCache();
         logAction('settings_modules_save');
@@ -46,7 +69,9 @@ if (requireHttpMethods(['GET', 'HEAD', 'POST']) === 'POST') {
 adminHeader('Správa modulů');
 ?>
 
-<?php if ($moduleErrors !== []): ?>
+<?php if ($moduleProblem !== ''): ?>
+  <p class="error" role="alert"><?= h($moduleProblem) ?></p>
+<?php elseif ($moduleErrors !== []): ?>
   <p class="error" role="alert">Změny modulů se neuložily. <a href="#stats_retention_days">Opravte dobu uchování návštěv.</a></p>
 <?php elseif ($successMessage !== ''): ?>
   <p class="success" role="status"><?= h($successMessage) ?></p>
@@ -87,6 +112,7 @@ adminHeader('Správa modulů');
     </div>
   </fieldset>
 
+  <input type="hidden" name="settings_revision" value="<?= h($revision) ?>" data-autosave-revision>
   <button type="submit" class="admin-action-row">Uložit moduly</button>
 </form>
 

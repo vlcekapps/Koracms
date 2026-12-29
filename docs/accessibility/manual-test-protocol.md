@@ -349,6 +349,13 @@ Podle [scénářů přesměrování](modules/redirects.md) projít hledání, dr
 2. S NVDA a Firefoxem projděte záhlaví, výběr stránky, názvy akcí a přechod 25. snímku dolů na další stránku. Zkontrolujte cíl a čtecí kurzor. S filtrem má být vysvětleno, jak se k řazení vrátit.
 3. Vraťte starou kartu po souběžné úpravě. Zkuste i chybu pořadí a společné nahrání platného a chybného obrázku. Ověřte srozumitelnost zprávy, vazbu chyby na pole a možnost opravit jen chybný soubor. Opakujte při 200 % a 400 % a šířce 320 CSS px. [Rozsah a důkazy](modules/gallery.md).
 
+### Nastavení a protokol akcí (RC2-438 až RC2-443)
+
+1. Na testovací kopii s NVDA a Firefoxem projít bez myši odkazy na sekce nastavení a na Widgety. Vybrat profil, zaškrtnout jeho použití, zadat 101 novinek na stránku a odeslat. Ze souhrnu přejít k poli. Ověřit název, jednu nápovědu, konkrétní chybu a zrušené potvrzení. Totéž ověřit po obnově konceptu.
+2. Ve dvou záložkách otevřít správu modulů. V první změnit stav modulu a uložit. Ve druhé uložit původní formulář. Očekává se srozumitelné upozornění a skutečně uložené hodnoty, nikoli druhý úspěch. Zopakovat s nastavením webu. Při neplatném logu ověřit dosažitelnost chyby i zachování původního obrázku.
+3. V Audit logu zadat chybné datum, opravit je a přejít na další stránku. Zkontrolovat rozsah, názvy řádků, označení zkrácení a návrat z kontroly CSV. Zkusit export bez potvrzení. Porovnat účty s právy a bez práv ke jménům a podrobnostem.
+4. Zopakovat při 200 a 400 % a šířce 320 CSS px. Ověřit viditelnost fokusu, zalomení chyb a přístup ke všem sloupcům tabulky klávesnicí. V běžném prohlížeči porovnat veřejné cíle stejně pojmenovaných článků ve dvou blozích s adresami v XML mapě.
+
 ### Instalace, přenos souborů, Koš, RSS a widgety (RC2-432 až RC2-437)
 
 1. Na oddělené instalaci s NVDA a Firefoxem vybrat profil, uvést chybný e-mail a neshodná hesla. Projít odkazy k polím, popisy profilů, viditelnost fokusu a zopakovat bez myši při zvětšení 200–400 %. Hesla se nesmějí obnovit ze stránky.

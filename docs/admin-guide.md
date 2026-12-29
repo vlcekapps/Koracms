@@ -386,9 +386,15 @@ Prakticky to znamená, že běžný export a následný import přes administrac
 
 ---
 
+## Nastavení webu a správa modulů
+
+Při práci ve dvou záložkách má přednost první uložená změna. Pokud mezitím někdo upraví dotčená nastavení nebo formulář nedorazí celý, CMS odmítne zápis a zobrazí aktuální hodnoty. Porovnejte je s požadovanou změnou a zadejte ji znovu. Běžné uložení nepřepíše skrytá nastavení vypnutého Chatu nebo Blogu. Obsah domovské stránky upravíte ve **Widgetech**.
+
+Pro výpisy novinek, článků a akcí zadejte 1 až 100 položek na stránku. Pro uzavření komentářů a mazání vyřízených zpráv Chatu zadejte 0 až 3650 dní; nula vypíná příslušnou automatickou akci. Souhrn chyb odkazuje na pole. Po opravě znovu vyberte případné soubory. Použití doporučených nastavení profilu zaškrtněte znovu pouze tehdy, chcete-li přepsat moduly, navigaci, vzhled a další předvolby. Samotný výběr profilu je nepoužije.
+
 ## Nastavení webu – logo a favicona
 
-V sekci **Obecná nastavení** lze dál nahrávat logo a faviconu webu, ale branding uploady mají nově přísnější ochranu.
+V sekci **Logo, favicon a sdílení webu** dostane každý nový obrázek vlastní název. Dosavadní soubor zůstane dostupný i po výměně. Před případným ručním úklidem starých obrázků v `uploads/site/` zkontrolujte odkazy v obsahu.
 
 Platí tato pravidla:
 
@@ -1806,6 +1812,10 @@ Starší exporty zůstávají kompatibilní; chybějící novější pole se př
 ---
 
 ## Provozní bezpečnost a vývojové nástroje
+
+**Audit log:** pro výpis potřebujete správu nastavení. Neplatný filtr zastaví výpis i export; opravte označené pole. Znaky `%` a `_` v názvu akce se hledají doslova. CSV po potvrzení zahrne všechny stránky odpovídající filtrům, nejen zobrazených 50 řádků. Export vyžaduje oprávnění k importu a exportu. Bez správy uživatelů se zobrazí jen ID místo jmen a podrobnosti zůstanou skryté i v CSV. S oprávněním obsahuje CSV celé podrobnosti i při zkráceném náhledu.
+
+**Plánovač:** preferujte PHP z příkazové řádky. Pokud hosting nabízí jen HTTP, nastavte HTTPS POST na `/cron.php` s hlavičkou `X-Kora-Cron-Token` odpovídající hodnotě `CRON_TOKEN`. Starší GET s tokenem v URL je kompatibilní, ale URL se může zaznamenat do logů. Kontrola dostupnosti přes HEAD nedokládá provedení úloh. Ověřte čas posledního běhu i výsledek konkrétní úlohy.
 
 **Kontrola po aktualizaci:** nahrajte celý balíček včetně skrytého souboru `.htaccess` a adresáře `lib/`. Při chybě cronu `Failed opening required` nejprve porovnejte soubory včetně velikosti písmen se ZIPem téže verze. Neodstraňujte `require_once`. Ověřte další běh cronu podle času, ne podle data stažení logu. Ve společném logu hostingu rozlišujte doménu, cestu a číslo úlohy. Chyby jiného webu neřešte změnou limitů CMS.
 

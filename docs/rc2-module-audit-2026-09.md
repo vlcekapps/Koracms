@@ -1,5 +1,16 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Nastavení, provoz a veřejné adresy, 2026-12-29
+
+- RC2-438: [nastavení webu a modulů](accessibility/modules/settings.md) kontroluje verzi dotčených hodnot i pod zámkem při uložení. Odkazy na pole a rozsahy, samostatné potvrzení profilu a zachování skrytých voleb ověřují scénáře `settings_save_http` a `settings_modules_http`.
+- RC2-439: logo a favicon již nesdílejí jméno s předchozím souborem. Selhání transakce uklízí jen nově nahrané soubory. HTTP sada ověřuje chybný SVG, nadlimitní ikonu i po sobě jdoucí PNG.
+- RC2-440: HTTP cron podporuje hlavičku s tokenem, omezuje metody, neukládá odpovědi do cache a chyby úloh hlásí bez původního textu výjimky. Ověření odmítnutého požadavku: `cron_runtime`.
+- RC2-441: runtime audit již nespouští úplný úklid nad připojenou databází. Testovací [připomínka](accessibility/modules/reservations.md) cílí jen na svou rezervaci. Úplný cron včetně denní zálohy, starých a aktuálních záznamů ověřuje `build/rc_restore_mysql_selftest.php --isolated`. Test vlastního profilu se přesunul do HTTP sady s obnovou nastavení včetně nepřítomných klíčů.
+- RC2-442: [Audit log](accessibility/modules/audit-log.md) sjednotil filtry a rozsah viditelných údajů v HTML i CSV. Ověření: `build/rc_audit_log_selftest.php`. Test `build/release_smoke.php` vyžaduje stránky a pomocné soubory protokolu i nastavení v distribučním ZIPu a zdrojovém archivu.
+- RC2-443: [XML mapa](accessibility/modules/sitemap.md) nezamění blogy, nevyřadí nezávislé stránky a zachová části cest shodné s instalačním podadresářem. Ověření: `build/rc_sitemap_selftest.php`.
+
+Bez změny schématu. Před vydáním zbývá ruční kontrola čtečkou, spouštění plánovače na cílovém hostingu, ověření skutečného doručení e-mailu a obnova kopie webu včetně médií.
+
 ## Instalace, aktualizace, Koš a odběry, 2026-12-29
 
 - RC2-432: [Instalátor](accessibility/modules/setup.md) chrání před záměnou neúplné a nové instalace, vytváří tabulku před vyhodnocením limitu a nespoléhá se na délku hesla v bajtech jako počet znaků. Nová instalace ukládá heslo jen u účtu. Kontrola chyb nevrací hesla do HTML.

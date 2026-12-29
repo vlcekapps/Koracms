@@ -11,7 +11,7 @@ if (!isModuleEnabled('news')) {
 
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
-$perPage = max(1, (int)getSetting('news_per_page', '10'));
+$perPage = max(1, min(100, (int)getSetting('news_per_page', '10')));
 $q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
 $like = siteSearchLikePattern($q);
 $authorSlug = authorSlug(is_string($_GET['autor'] ?? null) ? trim($_GET['autor']) : '');

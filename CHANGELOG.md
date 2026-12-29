@@ -18,6 +18,12 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- **Nastavení webu a modulů:** starší formulář nepřepíše mezitím uložené změny. Chybná čísla mají nápovědu a odkazy k opravě. Po chybě nebo obnově konceptu se znovu vyžaduje souhlas s použitím profilu. Vypnutý Chat ani Blog neztrácejí skryté předvolby při běžném uložení.
+- **Logo a ikona:** výměna souborů nepřepisuje dosavadní obrázky, takže neúspěšné uložení neodstraní původní logo. Z nastavení webu vede odkaz přímo na správu widgetů.
+- **Audit log:** neplatné filtry nerozšíří výpis ani CSV. Výpis má přístupné stránkování a chyby u polí. Jména a podrobnosti vyžadují právo spravovat uživatele, export navíc právo exportovat data.
+- **Mapa webu:** adresy respektují příslušnost k blogu i po změně pořadí. Vypnutý Blog neskryje samostatné stránky. Opravené jsou také adresy receptů a aplikací v podadresáři a vynechání chybných dat změny.
+- **Cron a testy:** HTTP cron přijímá token také v hlavičce `X-Kora-Cron-Token`, odmítá HEAD a nevypisuje text databázových výjimek. Zkouška úplného úklidu běží jen na oddělených datech, HTTP test připomínek zpracuje pouze svou rezervaci.
+
 - **Widgety po aktualizaci:** opakovaná migrace už nevrací odebrané vyhledávání, newsletter ani ostatní výchozí widgety a nepřepisuje záměrně prázdný úvodní text.
 
 - Instalace hlídá obsazenou databázi a používá stejná pravidla hesla jako účty. Souhrn chyb odkazuje na příslušná pole. Nový účet správce už nemá druhou kopii hesla v nastavení webu.

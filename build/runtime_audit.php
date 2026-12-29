@@ -3015,8 +3015,15 @@ foreach ($pages as $page) {
         if (!str_contains($result['body'], 'name="site_profile"')) {
             $issues[] = 'site profile setting is missing';
         }
-        if (!str_contains($result['body'], 'name="apply_site_profile"')) {
-            $issues[] = 'site profile preset toggle is missing';
+        preg_match_all('/href="#(settings-[a-z-]+)"/', $result['body'], $settingsAnchors);
+        foreach ($settingsAnchors[1] as $anchor) {
+            if (substr_count($result['body'], 'id="' . $anchor . '"') !== 1) {
+                $issues[] = 'settings navigation has no unique target: ' . $anchor;
+            }
+        }
+        if (!preg_match('/name="apply_site_profile"[^>]+data-autosave-confirmation/', $result['body'])
+            || extractHiddenInputValue($result['body'], 'settings_revision') === '') {
+            $issues[] = 'site profile preset or revision protection is missing';
         }
         if (!str_contains($result['body'], 'value="custom"')) {
             $issues[] = 'custom site profile option is missing';
@@ -7857,150 +7864,28 @@ if (!empty($cleanup['staff_user_ids'])) {
     $pdo->prepare("DELETE FROM cms_users WHERE id IN ({$placeholders})")->execute($cleanup['staff_user_ids']);
 }
 
+// runKoraCron() operates on the entire database. Exercise it only in the isolated restore test.
 echo "=== cron_runtime ===\n";
-try {
-    $cronIssues = [];
-    $cronRateLimitId = 'runtime_audit_' . bin2hex(random_bytes(8));
-    $originalChatRetentionDays = getSetting('chat_retention_days', '0');
-    $cronChatId = 0;
-    $cronTestDirectory = cronBackupDirectory() . 'audit-' . bin2hex(random_bytes(12)) . DIRECTORY_SEPARATOR;
-    $cronBackupFile = $cronTestDirectory . 'kora_backup_' . date('Y-m-d') . '.sql';
-    $cronCspLogDirectory = cronLogDirectory();
-    $oldCspReportFile = $cronCspLogDirectory . 'csp_reports-runtime-audit-old.jsonl';
-    $recentCspReportFile = $cronCspLogDirectory . 'csp_reports-runtime-audit-recent.jsonl';
-    $legacyBackupFile = __DIR__ . '/../uploads/backups/kora_backup_' . date('Y-m-d') . '.sql';
-    $storageRoot = str_replace('\\', '/', rtrim(koraStorageDirectory(), '\\/'));
-    $webRoot = str_replace('\\', '/', realpath(__DIR__ . '/..') ?: dirname(__DIR__));
-
-    if ($storageRoot === $webRoot || str_starts_with($storageRoot . '/', rtrim($webRoot, '/') . '/')) {
-        $cronIssues[] = 'private storage directory still points inside the public webroot';
-    }
-
-    $pdo->prepare(
-        "INSERT INTO cms_rate_limit (id, attempts, window_start, expires_at)
-         VALUES (?, 1, DATE_SUB(NOW(), INTERVAL 2 HOUR), DATE_SUB(NOW(), INTERVAL 1 HOUR))
-         ON DUPLICATE KEY UPDATE attempts = VALUES(attempts), window_start = VALUES(window_start), expires_at = VALUES(expires_at)"
-    )->execute([$cronRateLimitId]);
-
-    saveSetting('chat_retention_days', '1');
-    clearSettingsCache();
-    $GLOBALS['_CMS_SETTINGS']['chat_retention_days'] = '1';
-    $pdo->prepare(
-        "INSERT INTO cms_chat (name, email, web, message, status, public_visibility, created_at, updated_at)
-         VALUES (?, '', '', ?, 'handled', 'hidden', DATE_SUB(NOW(), INTERVAL 10 DAY), DATE_SUB(NOW(), INTERVAL 10 DAY))"
-    )->execute([
-        'Runtime Audit Cron',
-        'Runtime audit stará chat zpráva pro cron cleanup.',
-    ]);
-    $cronChatId = (int)$pdo->lastInsertId();
-    $pdo->prepare(
-        "INSERT INTO cms_chat_history (chat_id, actor_user_id, event_type, message, created_at)
-         VALUES (?, NULL, 'workflow', ?, DATE_SUB(NOW(), INTERVAL 10 DAY))"
-    )->execute([
-        $cronChatId,
-        'Zpráva byla označena jako vyřízená.',
-    ]);
-    if (koraEnsureDirectory($cronCspLogDirectory)) {
-        file_put_contents($oldCspReportFile, "{}\n");
-        file_put_contents($recentCspReportFile, "{}\n");
-        touch($oldCspReportFile, time() - (31 * 86400));
-        touch($recentCspReportFile, time());
-    }
-
-    $cronLog = runKoraCron($pdo, $cronTestDirectory);
-    $cronLastRunStmt = $pdo->prepare("SELECT value FROM cms_settings WHERE `key` = 'cron_last_run_at' LIMIT 1");
-    $cronLastRunStmt->execute();
-    $cronLastRunAt = (string)($cronLastRunStmt->fetchColumn() ?: '');
-    $rateLimitCheckStmt = $pdo->prepare("SELECT COUNT(*) FROM cms_rate_limit WHERE id = ?");
-    $rateLimitCheckStmt->execute([$cronRateLimitId]);
-    $remainingRateLimit = (int)$rateLimitCheckStmt->fetchColumn();
-    $cronChatCheckStmt = $pdo->prepare("SELECT COUNT(*) FROM cms_chat WHERE id = ?");
-    $cronChatCheckStmt->execute([$cronChatId]);
-    $remainingCronChat = (int)$cronChatCheckStmt->fetchColumn();
-    $cronChatHistoryCheckStmt = $pdo->prepare("SELECT COUNT(*) FROM cms_chat_history WHERE chat_id = ?");
-    $cronChatHistoryCheckStmt->execute([$cronChatId]);
-    $remainingCronChatHistory = (int)$cronChatHistoryCheckStmt->fetchColumn();
-    $cronChatRepliesCheckStmt = $pdo->prepare("SELECT COUNT(*) FROM cms_chat_replies WHERE chat_id = ?");
-    $cronChatRepliesCheckStmt->execute([$cronChatId]);
-    $remainingCronChatReplies = (int)$cronChatRepliesCheckStmt->fetchColumn();
-
-    if ($remainingRateLimit !== 0) {
-        $cronIssues[] = 'cron did not clean expired rate-limit records';
-        $pdo->prepare("DELETE FROM cms_rate_limit WHERE id = ?")->execute([$cronRateLimitId]);
-    }
-    if ($remainingCronChat !== 0 || $remainingCronChatHistory !== 0 || $remainingCronChatReplies !== 0) {
-        $cronIssues[] = 'cron did not clean old handled chat messages according to chat_retention_days';
-    }
-    $cronLastRunTimestamp = strtotime($cronLastRunAt);
-    if ($cronLastRunAt === '' || $cronLastRunTimestamp === false || $cronLastRunTimestamp < time() - 300) {
-        $cronIssues[] = 'cron did not persist a fresh cron_last_run_at health timestamp';
-    }
-    if (is_file($oldCspReportFile)) {
-        $cronIssues[] = 'cron did not clean old CSP report JSONL logs';
-    }
-    if (!is_file($recentCspReportFile)) {
-        $cronIssues[] = 'cron removed a recent CSP report JSONL log';
-    }
-    if (!koraDailyBackupComplete($cronBackupFile) || file_exists($cronBackupFile . '.part')) {
-        $cronIssues[] = 'cron did not keep SQL backups in private storage';
-    }
-    if (is_file($legacyBackupFile)) {
-        $cronIssues[] = 'cron still writes SQL backups into public uploads/backups';
-    }
-    foreach ($cronLog as $cronLine) {
-        if (str_starts_with($cronLine, 'Chyba')) {
-            $cronIssues[] = 'cron reported an error: ' . $cronLine;
-        }
-    }
-
-    if ($cronIssues === []) {
-        echo "OK\n";
-    } else {
-        $failures++;
-        foreach ($cronIssues as $issue) {
-            echo '- ' . $issue . "\n";
-        }
-    }
-    saveSetting('chat_retention_days', $originalChatRetentionDays);
-    clearSettingsCache();
-    $GLOBALS['_CMS_SETTINGS']['chat_retention_days'] = $originalChatRetentionDays;
-    if ($cronChatId > 0) {
-        $pdo->prepare("DELETE FROM cms_chat_replies WHERE chat_id = ?")->execute([$cronChatId]);
-        $pdo->prepare("DELETE FROM cms_chat_history WHERE chat_id = ?")->execute([$cronChatId]);
-        $pdo->prepare("DELETE FROM cms_chat WHERE id = ?")->execute([$cronChatId]);
-    }
-    @unlink($oldCspReportFile);
-    @unlink($recentCspReportFile);
-} catch (\Throwable $e) {
-    saveSetting('chat_retention_days', $originalChatRetentionDays ?? '0');
-    clearSettingsCache();
-    $GLOBALS['_CMS_SETTINGS']['chat_retention_days'] = $originalChatRetentionDays ?? '0';
-    if (!empty($cronChatId)) {
-        $pdo->prepare("DELETE FROM cms_chat_replies WHERE chat_id = ?")->execute([$cronChatId]);
-        $pdo->prepare("DELETE FROM cms_chat_history WHERE chat_id = ?")->execute([$cronChatId]);
-        $pdo->prepare("DELETE FROM cms_chat WHERE id = ?")->execute([$cronChatId]);
-    }
-    if (!empty($oldCspReportFile)) {
-        @unlink($oldCspReportFile);
-    }
-    if (!empty($recentCspReportFile)) {
-        @unlink($recentCspReportFile);
-    }
+$cronProbe = fetchUrl($baseUrl . '/cron.php?token%5B%5D=invalid', '', 0);
+$cronHead = requestRawUrl('HEAD', $baseUrl . '/cron.php', '', 'text/plain', '', 0);
+$cronProbeHeaders = strtolower(implode("\n", $cronProbe['headers']));
+if (!str_contains($cronProbe['status'], '403') || trim($cronProbe['body']) !== 'Forbidden'
+    || !str_contains($cronProbeHeaders, 'no-store') || !str_contains($cronProbeHeaders, 'noindex')
+    || !str_contains($cronProbeHeaders, 'nosniff') || !str_contains($cronProbeHeaders, 'no-referrer')
+    || !str_contains($cronHead['status'], '405')) {
     $failures++;
-    echo '- cron runtime check failed: ' . $e->getMessage() . "\n";
-} finally {
-    if (isset($cronTestDirectory) && is_dir($cronTestDirectory)) {
-        foreach (glob($cronTestDirectory . 'kora_backup_*.sql*') ?: [] as $testDump) {
-            @unlink($testDump);
-        }
-        @unlink($cronTestDirectory . '.kora-sql.lock');
-        @rmdir($cronTestDirectory);
-    }
+    echo "- cron must reject malformed tokens and HEAD without starting work\n";
+} else {
+    echo "OK\n";
 }
 
 echo "=== cron_guardrails ===\n";
 $cronGuardIssues = [];
 $cronGuardChecks = [
+    'cron private responses' => str_contains($cronSource, 'sendNoStoreNoIndexHeaders();')
+        && str_contains($cronSource, 'HTTP_X_KORA_CRON_TOKEN') && !str_contains($cronSource, '->getMessage()'),
+    'cron executes only on isolated fixtures during audit' => !str_contains((string)file_get_contents(__FILE__), 'runKoraCron(' . '$pdo')
+        && str_contains((string)file_get_contents(__DIR__ . '/rc_restore_mysql_selftest.php'), 'runKoraCron(db_connect())'),
     'cronMissingColumns helper' => str_contains($cronSource, 'function cronMissingColumns(PDO $pdo, string $tableName, array $requiredColumns): array'),
     'unpublish skip message' => str_contains($cronSource, 'Přeskočeno zrušení publikace pro {$tableName}: chybí sloupce'),
     'publish skip message' => str_contains($cronSource, 'Přeskočeno plánované publikování pro {$tableName}: chybí sloupce'),
@@ -10653,120 +10538,14 @@ if (!str_contains($migrateConfirm['status'], '200')) {
     echo "OK\n";
 }
 
+// The complete custom profile save and restore round trip belongs in the HTTP suite.
 $originalActiveTheme = getSetting('active_theme', defaultThemeName());
-$originalSiteProfile = getSetting('site_profile', 'custom');
 echo "=== custom_profile_theme_guard ===\n";
-try {
-    $customProfileIssues = [];
-    $customProfileTheme = defaultThemeName();
-    foreach (availableThemes() as $themeKey) {
-        if ($themeKey !== 'editorial') {
-            $customProfileTheme = $themeKey;
-            break;
-        }
-    }
-
-    saveSetting('active_theme', $customProfileTheme);
-    saveSetting('site_profile', 'custom');
-    clearSettingsCache();
-
-    $settingsPayload = [
-        'csrf_token' => $adminCsrfToken,
-        'site_name' => getSetting('site_name', 'Kora CMS'),
-        'site_description' => getSetting('site_description', ''),
-        'contact_email' => getSetting('contact_email', ''),
-        'site_profile' => 'custom',
-        'apply_site_profile' => '1',
-        'board_public_label' => getSetting('board_public_label', defaultBoardPublicLabelForProfile('custom')),
-        'home_blog_count' => getSetting('home_blog_count', '5'),
-        'home_news_count' => getSetting('home_news_count', '5'),
-        'home_board_count' => getSetting('home_board_count', '5'),
-        'news_per_page' => getSetting('news_per_page', '10'),
-        'blog_per_page' => getSetting('blog_per_page', '10'),
-        'events_per_page' => getSetting('events_per_page', '10'),
-        'content_editor' => getSetting('content_editor', 'html'),
-        'maintenance_text' => getSetting('maintenance_text', ''),
-        'cookie_consent_text' => getSetting('cookie_consent_text', ''),
-        'og_image_default' => getSetting('og_image_default', ''),
-    ];
-
-    if (getSetting('maintenance_mode', '0') === '1') {
-        $settingsPayload['maintenance_mode'] = '1';
-    }
-    if (getSetting('cookie_consent_enabled', '0') === '1') {
-        $settingsPayload['cookie_consent_enabled'] = '1';
-    }
-    if (isModuleEnabled('blog')) {
-        $settingsPayload['comment_moderation_mode'] = getSetting('comment_moderation_mode', 'always');
-        $settingsPayload['comment_close_days'] = getSetting('comment_close_days', '0');
-        $settingsPayload['comment_notify_email'] = getSetting('comment_notify_email', '');
-        $settingsPayload['comment_blocked_emails'] = getSetting('comment_blocked_emails', '');
-        $settingsPayload['comment_spam_words'] = getSetting('comment_spam_words', '');
-
-        if (getSetting('blog_authors_index_enabled', '0') === '1') {
-            $settingsPayload['blog_authors_index_enabled'] = '1';
-        }
-        if (getSetting('comments_enabled', '1') === '1') {
-            $settingsPayload['comments_enabled'] = '1';
-        }
-        if (getSetting('comment_notify_admin', '1') === '1') {
-            $settingsPayload['comment_notify_admin'] = '1';
-        }
-        if (getSetting('comment_notify_author_approve', '0') === '1') {
-            $settingsPayload['comment_notify_author_approve'] = '1';
-        }
-    }
-
-    $customProfileResult = postUrl(
-        $baseUrl . '/admin/settings_save.php',
-        $settingsPayload,
-        'PHPSESSID=' . $auditSessionId,
-        0
-    );
-
-    if (!str_contains($customProfileResult['status'], '302')) {
-        $customProfileIssues[] = 'custom profile settings save did not return PRG redirect';
-    }
-    if (!responseHasLocationHeader($customProfileResult['headers'], '/admin/settings.php', $baseUrl)) {
-        $customProfileIssues[] = 'custom profile settings save did not redirect back to settings page';
-    }
-
-    $customProfileFollowup = fetchUrl(
-        $baseUrl . '/admin/settings.php',
-        'PHPSESSID=' . $auditSessionId,
-        0
-    );
-
-    if (!str_contains($customProfileFollowup['body'], 'Vlastní profil zůstal bez zásahu do stávajících modulů a vzhledu.')) {
-        $customProfileIssues[] = 'custom profile save did not confirm non-destructive apply';
-    }
-
-    clearSettingsCache();
-    $persistedCustomProfileTheme = (string)$pdo->query(
-        "SELECT value FROM cms_settings WHERE `key` = 'active_theme'"
-    )->fetchColumn();
-    $persistedCustomProfileKey = (string)$pdo->query(
-        "SELECT value FROM cms_settings WHERE `key` = 'site_profile'"
-    )->fetchColumn();
-    if ($persistedCustomProfileTheme !== $customProfileTheme) {
-        $customProfileIssues[] = 'custom profile apply changed active theme';
-    }
-    if ($persistedCustomProfileKey !== 'custom') {
-        $customProfileIssues[] = 'custom profile apply did not keep site_profile=custom';
-    }
-
-    if ($customProfileIssues === []) {
-        echo "OK\n";
-    } else {
-        $failures++;
-        foreach ($customProfileIssues as $issue) {
-            echo '- ' . $issue . "\n";
-        }
-    }
-} finally {
-    saveSetting('site_profile', $originalSiteProfile);
-    saveSetting('active_theme', $originalActiveTheme);
-    clearSettingsCache();
+if (siteProfileSupportsPreset('custom') || !str_contains((string)file_get_contents(__DIR__ . '/http_integration.php'), '$customProfileTheme')) {
+    $failures++;
+    echo "- custom profile must never apply a preset and must have HTTP coverage\n";
+} else {
+    echo "OK\n";
 }
 
 echo "=== theme_catalog ===\n";
@@ -14597,11 +14376,13 @@ foreach ([
     "'success' => \$successMessage",
     "header('Location: ' . BASE_URL . '/admin/settings.php');",
     '$movedFiles = [];',
-    '$generatedWebpFiles = [];',
+    "'logo-' . bin2hex(random_bytes(16))",
+    "'favicon-' . bin2hex(random_bytes(16))",
+    'settingsFormRevision(false, $pdo)',
     'koraInspectUploadedFile(',
     'koraStoreInspectedUpload(',
-    "'upload_max_size_mb'",
-    '$submittedUploadMaxSize',
+    'settingsNumberLimits()',
+    'settingsFieldVisible($key)',
 ] as $settingsSaveFragment) {
     if (!str_contains($settingsSaveSource, $settingsSaveFragment)) {
         $settingsPrgIssues[] = 'settings save handler is missing PRG/atomic fragment: ' . $settingsSaveFragment;

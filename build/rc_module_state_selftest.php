@@ -381,7 +381,10 @@ try {
     $pdo->exec("UPDATE cms_res_bookings SET reminder_last_error = 'failed' WHERE id = 105");
     $pdo->exec("UPDATE cms_res_bookings SET reminder_sent_at = '2026-01-01' WHERE id = 106");
     $pdo->exec("UPDATE cms_res_bookings SET status = 'cancelled' WHERE id = 107");
-    rcModuleSame(cronProcessReservationReminders($pdo), ['sent' => 3, 'failed' => 0], 'Due bookings are not starved by 100 earlier not-due bookings');
+    rcModuleSame(cronProcessReservationReminders($pdo, 104), ['sent' => 0, 'failed' => 0], 'Scoped run must not pick unrelated due bookings');
+    rcModuleSame(cronProcessReservationReminders($pdo, 102), ['sent' => 1, 'failed' => 0], 'Scoped run delivers just this booking');
+    rcModuleSame($rcReminderMail, [102], 'Other reminders are still pending');
+    rcModuleSame(cronProcessReservationReminders($pdo), ['sent' => 2, 'failed' => 0], 'Due bookings are not starved by 100 earlier not-due bookings');
     rcModuleSame($rcReminderMail, [102, 101, 103], 'Due selection respects default and minimum lead times and state exclusions');
     rcModuleSame(cronProcessReservationReminders($pdo), ['sent' => 0, 'failed' => 0], 'Sent reminders are not repeated');
     $failedStart = $now->modify('+1 hour');

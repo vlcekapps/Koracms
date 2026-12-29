@@ -493,6 +493,12 @@ try {
     $bootstrapFiles = releaseBootstrapFiles($tempRoot);
 
     $accountAndEmailFiles = [
+        'admin/audit_log.php',
+        'lib/admin_audit_log.php',
+        'admin/settings.php',
+        'admin/settings_save.php',
+        'admin/settings_shared.php',
+        'admin/settings_modules.php',
         'lib/admin_accounts.php',
         'admin/users.php',
         'admin/user_delete.php',
