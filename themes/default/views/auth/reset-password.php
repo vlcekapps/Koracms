@@ -48,7 +48,6 @@
       <?php if ($success): ?>
         <div class="status-message status-message--success" role="status" aria-atomic="true" aria-labelledby="reset-password-success-message">
           <p id="reset-password-success-message"><strong>Heslo bylo úspěšně změněno.</strong></p>
-          <p>Nyní se můžete <a href="<?= BASE_URL ?>/public_login.php">přihlásit</a>.</p>
         </div>
       <?php elseif ($reviewKey === ''): ?>
         <p><a href="<?= h(BASE_URL) ?>/reset_password.php">Požádat o nový odkaz</a></p>
@@ -83,6 +82,6 @@
       <?php endif; ?>
     <?php endif; ?>
 
-    <p class="inline-links"><a href="<?= BASE_URL ?>/public_login.php">Zpět na přihlášení</a></p>
+    <p class="inline-links"><a href="<?= BASE_URL ?>/public_login.php">Zpět na přihlášení pro návštěvníky</a></p>
   </section>
 </div>

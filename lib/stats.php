@@ -1160,7 +1160,7 @@ function siteNav(string $current = ''): string
     foreach (siteNavigationOrder(array_keys($entries), getSetting('nav_order_unified', ''), navModuleOrder()) as $key) {
         $nav .= $entries[$key];
     }
-    if (isLoggedIn()) {
+    if (showAdminNavigation()) {
         $nav .= $li(BASE_URL . '/admin/index.php', 'Administrace', 'admin');
     }
 

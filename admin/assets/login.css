@@ -43,6 +43,15 @@ body {
   font-family: system-ui, sans-serif;
 }
 
+main a {
+  color: var(--login-focus);
+  text-decoration: underline;
+}
+
+fieldset {
+  min-width: 0;
+}
+
 label {
   display: block;
   margin-top: 1rem;

@@ -66,7 +66,7 @@ $currentRequestUri = (string)($currentRequestUri ?? '');
       </div>
     <?php endif; ?>
   </main>
-  <?= renderThemePartial('footer', [], $themeName) ?>
+  <?= renderThemePartial('footer', ['onVisitorLogin' => $viewName === 'auth/login'], $themeName) ?>
 </div>
 <script nonce="<?= cspNonce() ?>">
 document.addEventListener('click', function (e) {

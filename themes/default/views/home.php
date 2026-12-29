@@ -134,18 +134,9 @@ if ($newsletterAvailable) {
         'class' => 'button-secondary',
     ];
 }
-if (isPublicUser()) {
-    $ctaActions[] = [
-        'label' => 'Můj profil',
-        'url' => BASE_URL . '/public_profile.php',
-        'class' => 'button-secondary',
-    ];
-} elseif (!isLoggedIn()) {
-    $ctaActions[] = [
-        'label' => 'Přihlásit se',
-        'url' => BASE_URL . '/public_login.php',
-        'class' => 'button-secondary',
-    ];
+$visitorLink = visitorAccountLink();
+if ($visitorLink !== null) {
+    $ctaActions[] = $visitorLink + ['class' => 'button-secondary'];
 }
 
 $showCta = $ctaVisibility === 'show' && !empty($ctaActions);

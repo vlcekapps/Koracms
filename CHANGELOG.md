@@ -15,6 +15,7 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- **Přihlášení:** patička, titulky stránek, nadpisy a tlačítka rozlišují návštěvníky a administraci. Před zadáním e-mailu lze přejít na druhý formulář. Host už nevidí odkaz „Můj profil“, přihlášený návštěvník nevidí redakční ovládání a správci se znovu nenabízí přihlášení.
 - **Vložený obsah:** samostatná starší značka `<embed>` s odkazem na YouTube už nepoužívá nefunkční přehrávání jako WebM. Kora ji při zobrazení nahradí pojmenovaným přehrávačem s přímým odkazem. Původní text článku zůstává beze změny.
 - **Formuláře, ankety a PDF:** hlavičky pro vložené zobrazení nově souhlasí v PHP i Apache a dovolují pouze vlastní web. Vložený formulář místo přesměrování do zablokovaného rámce zobrazí potvrzení a odkaz pro pokračování. Při aktualizaci nahrajte také `.htaccess`.
 - **Distribuce:** kontrola instalačního ZIPu i zdrojového archivu ověřuje také knihovny potřebné ke spuštění webu a cronu.

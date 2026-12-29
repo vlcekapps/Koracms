@@ -150,6 +150,13 @@ function rcAccountRecoveryHttpChecks(PDO $pdo, string $baseUrl): array
         $id = (int)$pdo->lastInsertId();
         $row = static fn (): array => $pdo->query("SELECT * FROM cms_users WHERE id = " . $id)->fetch(PDO::FETCH_ASSOC);
         $guest = koraPrimeTestSession([])['cookie'];
+        $home = $get('index.php', $guest)['body'];
+        if (!str_contains($home, '/public_login.php">Přihlášení pro návštěvníky</a>')
+            || !str_contains($home, '/admin/login.php">Přihlášení do administrace</a>')
+            || !str_contains($home, '/register.php">Registrace</a>')
+            || str_contains($home, '/public_profile.php') || str_contains($home, 'id="admin-bar"')) {
+            $issues[] = 'Host potřebuje rozlišitelné přihlášení pro návštěvníky a administraci, nikoli odkaz na profil.';
+        }
         $registration = $get('register.php', $guest)['body'];
         if (!str_contains($registration, 'Telefon (nepovinné)') || str_contains($registration, 'Nutné pro rezervace')
             || preg_match('/<input[^>]*id="phone"[^>]*\brequired\b/', $registration)) {
@@ -219,6 +226,20 @@ function rcAccountRecoveryHttpChecks(PDO $pdo, string $baseUrl): array
             || substr_count($page['body'], '/shop/my.php">Moje objednávky') < 2 || str_contains($page['body'], '/reservations/my.php')) {
             $issues[] = 'Přihlášení po obnově nebo propojení obchodu s profilem a patičkou bez rezervací nefunguje.';
         }
+        $visitorHome = $get('index.php', $cookie)['body'];
+        if (!str_contains($visitorHome, '/public_profile.php">Můj profil</a>') || !str_contains($visitorHome, '/public_logout.php')
+            || preg_match('~has-admin-bar|id="admin-bar"|/admin/|/public_login\.php|/register\.php~', $visitorHome)) {
+            $issues[] = 'Návštěvník má vidět svůj profil a odhlášení bez administrace nebo dalšího přihlášení.';
+        }
+        saveSetting('module_shop', '0');
+        $guestWithoutServices = $get('index.php', koraPrimeTestSession([])['cookie'])['body'];
+        $visitorWithoutServices = $get('index.php', $cookie)['body'];
+        if (!str_contains($guestWithoutServices, '/admin/login.php">Přihlášení do administrace</a>')
+            || str_contains($guestWithoutServices, '/public_login.php') || str_contains($guestWithoutServices, '/register.php')
+            || !str_contains($visitorWithoutServices, '/public_logout.php') || !str_contains($visitorWithoutServices, '/public_profile.php')) {
+            $issues[] = 'Bez obchodu a rezervací musí zůstat dostupná administrace pro hosta a odhlášení pro návštěvníka.';
+        }
+        saveSetting('module_shop', '1');
         $input = ['action' => 'profile', 'first_name' => 'Jiří', 'last_name' => 'Test', 'phone' => ''];
         $badProfile = $submit($profile, $cookie, $page['body'], ['phone' => ['bad']] + $input);
         if (!str_contains($badProfile['body'], 'value="Jiří"') || !str_contains($badProfile['body'], 'aria-describedby="phone-hint profile-phone-error"')
@@ -262,6 +283,12 @@ function rcAccountRecoveryHttpChecks(PDO $pdo, string $baseUrl): array
         $create->execute([$prefix . '-staff@example.test', password_hash(bin2hex(random_bytes(16)), PASSWORD_BCRYPT), 'admin', 1]);
         $adminId = (int)$pdo->lastInsertId();
         $adminCookie = koraPrimeTestSession(['cms_logged_in' => true, 'cms_user_id' => $adminId, 'cms_user_role' => 'admin', 'cms_superadmin' => true])['cookie'];
+        $staffHome = $get('index.php', $adminCookie)['body'];
+        if (!str_contains($staffHome, 'id="admin-bar"') || !str_contains($staffHome, 'has-admin-bar')
+            || !str_contains($staffHome, '/admin/logout.php') || !str_contains($staffHome, '/admin/index.php">Administrace</a>')
+            || preg_match('~/(?:admin/login|public_login|public_profile|register)\.php~', $staffHome)) {
+            $issues[] = 'Správce má vidět administrační lištu s odhlášením, nikoli registraci nebo další přihlášení.';
+        }
         $edit = 'admin/user_form.php?id=' . $id;
         $data = ['id' => $id, 'role' => 'editor', 'email' => $email, 'first_name' => 'Otakar', 'last_name' => 'Test',
             'author_slug' => $prefix, 'confirm_permission_change' => '1', 'author_public_enabled' => '1'];

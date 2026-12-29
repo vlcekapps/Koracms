@@ -159,8 +159,10 @@ Po instalaci soubor odstraňte ze serveru.
 
 ### 6. Přihlaste se
 
+V patičce webu zvolte **Přihlášení do administrace**. Odkaz **Přihlášení pro návštěvníky** slouží k osobnímu profilu, rezervacím a objednávkám. Pokud otevřete jiný formulář, před polem pro e-mail najdete odkaz na ten správný.
+
 ```text
-http://vas-web.cz/admin/login.php
+https://vas-web.cz/admin/login.php
 ```
 
 ---

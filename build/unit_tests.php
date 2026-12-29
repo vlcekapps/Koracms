@@ -296,6 +296,19 @@ assert_equals('', storedRedirectTarget('javascript:alert(1)'), 'stored redirect 
 assert_equals('', storedRedirectTarget('https://user:pass@example.com/private'), 'stored redirect rejects URL credentials');
 assert_equals('', storedRedirectTarget("https://example.com\r\nSet-Cookie: evil=1"), 'stored redirect rejects CRLF injection');
 
+test_section('Public account navigation');
+$navigationSession = $_SESSION;
+$_SESSION = [];
+assert_equals(null, visitorAccountLink(), 'guest without account services has no profile link');
+assert_equals('', adminBar('/admin/blog.php'), 'guest has no administration controls');
+$_SESSION = ['cms_logged_in' => true, 'cms_user_role' => 'public'];
+assert_equals(['url' => BASE_URL . '/public_profile.php', 'label' => 'Můj profil'], visitorAccountLink(), 'visitor retains profile without account services');
+assert_equals('', adminBar('/admin/blog.php'), 'public account cannot see the edit link');
+$_SESSION['cms_user_role'] = 'author';
+assert_equals(null, visitorAccountLink(), 'author does not receive another login link');
+assert_true(str_contains(adminBar(), '/admin/logout.php'), 'staff navigation does not require superadmin');
+$_SESSION = $navigationSession;
+
 test_section('adminLoginRedirectTarget()');
 
 assert_equals('/admin/widgets.php', adminLoginRedirectTarget('/admin/widgets.php'), 'admin login redirect accepts admin path');

@@ -267,6 +267,8 @@ RC2-209 až RC2-213: [Přesměrování](modules/redirects.md) doplňují dílč�
 
 RC2-204 až RC2-208: [Galerie](modules/gallery.md) doplňuje podklady k 1.3.1, 2.4.4, 2.4.6, 3.3.1, 3.3.3 a 4.1.2. HTTP scénář `rc_gallery_navigation_http` ověřuje návraty podle výběru, jmenovité odkazy, kontext řazení a vazbu chyby na výběr souborů. Čtení ve čtečce a přiblížení zbývá ověřit ručně.
 
+[Volba přihlášení](modules/accounts.md): 1.3.1, 2.4.2, 2.4.3, 2.4.4, 2.4.6, 3.2.3, 3.2.4, 3.3.1, 3.3.8 a 4.1.2. HTTP testy ověřují názvy obou vstupů, propojení před zadáním údajů a nabídku podle relace. Přepnutí klávesnicí ověřeno v prohlížeči, poslech přes NVDA zbývá.
+
 RC2-199 až RC2-203: [Správa účtů](modules/accounts.md) doplňuje podklady k 1.3.1, 2.4.4, 2.4.6, 3.3.1, 3.3.3, 3.3.4, 4.1.2 a 4.1.3. HTTP kontroluje pojmenované hledání, akce účtu, návrat, změnu dat v jiné kartě a odmítnutí smazání. Skutečné čtení hlášek a ovládání klávesnicí zůstává k ručnímu ověření.
 
 RC2-194 až RC2-198: [Účty a přihlášení](modules/accounts.md) doplňují podklady k 1.3.1, 2.1.1, 2.4.6, 3.3.1 až 3.3.4, 3.3.7, 3.3.8 a 4.1.3. Kontrola identifikace chyb, obnovy polí, ruční alternativy ke QR a návratu k přihlášení. Ruční ověření zůstává otevřené.

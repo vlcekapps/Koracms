@@ -46,7 +46,7 @@ $formData = array_replace(array_fill_keys(['customer_name', 'email', 'address', 
             <p>Objednávka bude přiřazena k vašemu stávajícímu přihlášenému účtu. Kontaktní údaje můžete upravit.</p>
           <?php else: ?>
             <p>Nakupujete bez registrace. Objednávku obdržíte přes soukromý odkaz; nebude přiřazena k účtu podle shody e-mailu.</p>
-            <p><a href="<?= h(BASE_URL . '/public_login.php?redirect=' . rawurlencode(BASE_URL . '/shop/checkout.php')) ?>">Přihlásit se ke stávajícímu účtu</a><?php if (publicRegistrationEnabled()): ?> nebo <a href="<?= BASE_URL ?>/register.php">použít veřejnou registraci</a><?php endif; ?>. Registrace není podmínkou nákupu.</p>
+            <p><a href="<?= h(BASE_URL . '/public_login.php?redirect=' . rawurlencode(BASE_URL . '/shop/checkout.php')) ?>">Přihlášení pro návštěvníky</a><?php if (publicRegistrationEnabled()): ?> nebo <a href="<?= BASE_URL ?>/register.php">registrace návštěvníka</a><?php endif; ?>. Registrace není podmínkou nákupu.</p>
           <?php endif; ?>
           <form method="post" action="<?= BASE_URL ?>/shop/checkout.php" class="form-stack" novalidate<?= $errors !== [] ? ' aria-describedby="shop-checkout-errors"' : '' ?>>
             <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">

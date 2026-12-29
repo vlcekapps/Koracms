@@ -5453,7 +5453,7 @@ try {
         httpIntegrationClearLocalRateLimits($pdo, ['login', 'login_2fa', 'public_login', 'register', 'reset_password']);
 
         $publicAuthSession = koraPrimeTestSession([], 'kora-http-auth-accessibility-public-' . bin2hex(random_bytes(3)));
-        $publicLoginPage = fetchUrl($baseUrl . BASE_URL . '/public_login.php', $publicAuthSession['cookie'], 0);
+        $publicLoginPage = fetchUrl($baseUrl . BASE_URL . '/public_login.php?redirect=' . rawurlencode(BASE_URL . '/public_profile.php'), $publicAuthSession['cookie'], 0);
         if (httpIntegrationStatusCode($publicLoginPage) !== 200
             || !httpIntegrationInputHasAttributes($publicLoginPage['body'], 'email', ['autocomplete' => 'username'])
             || !httpIntegrationInputHasAttributes($publicLoginPage['body'], 'password', ['autocomplete' => 'current-password'])
@@ -5479,7 +5479,7 @@ try {
         }
 
         $adminLoginRenderSession = koraPrimeTestSession([], 'kora-http-auth-accessibility-admin-' . bin2hex(random_bytes(3)));
-        $adminLoginRenderPage = fetchUrl($baseUrl . BASE_URL . '/admin/login.php', $adminLoginRenderSession['cookie'], 0);
+        $adminLoginRenderPage = fetchUrl($baseUrl . BASE_URL . '/admin/login.php?redirect=' . rawurlencode(BASE_URL . '/admin/widgets.php'), $adminLoginRenderSession['cookie'], 0);
         $adminLoginRenderCsrf = extractHiddenInputValue($adminLoginRenderPage['body'], 'csrf_token');
         if (httpIntegrationStatusCode($adminLoginRenderPage) !== 200
             || $adminLoginRenderCsrf === ''
@@ -5487,6 +5487,25 @@ try {
             || !httpIntegrationInputHasAttributes($adminLoginRenderPage['body'], 'heslo', ['autocomplete' => 'current-password'])
             || !httpIntegrationAuthHtmlHasNoCaptchaChallenge($adminLoginRenderPage['body'])) {
             $authAccessibilityIssues[] = 'admin přihlášení nevykreslilo username/current-password metadata bez CAPTCHA';
+        }
+
+        $visitorTitle = 'Přihlášení pro návštěvníky';
+        $adminTitle = 'Přihlášení do administrace';
+        foreach ([
+            [$publicLoginPage['body'], 'login-title', $visitorTitle, 'Přihlásit se jako návštěvník', '/admin/login.php', $adminTitle],
+            [$adminLoginRenderPage['body'], 'admin-login-title', $adminTitle, 'Přihlásit se do administrace', '/public_login.php', $visitorTitle],
+        ] as [$loginHtml, $headingId, $title, $submitLabel, $otherPath, $otherLabel]) {
+            $switchLink = 'href="' . BASE_URL . $otherPath . '">' . $otherLabel . '</a>';
+            $linkPos = strpos($loginHtml, $switchLink);
+            $emailPos = strpos($loginHtml, 'id="email"');
+            if (!str_contains($loginHtml, '<title>' . $title)
+                || !preg_match('~<h1 id="' . $headingId . '"[^>]*>' . $title . '</h1>~', $loginHtml)
+                || !preg_match('~<form [^>]*aria-labelledby="' . $headingId . '"~', $loginHtml)
+                || !str_contains($loginHtml, '>' . $submitLabel . '</button>')
+                || $linkPos === false || $emailPos === false || $linkPos >= $emailPos
+                || substr_count($loginHtml, $switchLink) !== 1) {
+                $authAccessibilityIssues[] = $title . ': chybí rozlišení v titulku, formuláři, tlačítku nebo přímém odkazu před e-mailem';
+            }
         }
 
         if ($adminLoginRenderCsrf !== '') {
@@ -5508,6 +5527,18 @@ try {
                 || !str_contains($invalidAdminLoginBody, 'id="admin-login-errors-heading"')
                 || !str_contains($invalidAdminLoginBody, 'aria-describedby="admin-login-errors"')) {
                 $authAccessibilityIssues[] = 'chybový stav admin loginu nemá text-backed alert a form aria-describedby';
+            }
+            $malformedLogin = postRawUrl(
+                $baseUrl . BASE_URL . '/admin/login.php',
+                http_build_query(['csrf_token' => extractHiddenInputValue($invalidAdminLoginBody, 'csrf_token'),
+                    'redirect' => ['/admin/widgets.php'], 'email' => ['bad'], 'heslo' => ['bad']]),
+                'application/x-www-form-urlencoded',
+                $adminLoginRenderSession['cookie'],
+                0
+            );
+            if (httpIntegrationStatusCode($malformedLogin) !== 200 || !str_contains($malformedLogin['body'], 'id="admin-login-errors"')
+                || extractHiddenInputValue($malformedLogin['body'], 'redirect') !== BASE_URL . '/admin/index.php') {
+                $authAccessibilityIssues[] = 'neplatný tvar údajů admin loginu musí vrátit formulář s chybou a výchozím cílem';
             }
         }
 

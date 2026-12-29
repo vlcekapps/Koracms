@@ -31,7 +31,7 @@ if (!publicRegistrationEnabled()) {
                 'Pokud už účet máte, můžete se přihlásit. V opačném případě kontaktujte správce webu.',
             ],
             'actions' => [
-                ['href' => BASE_URL . '/public_login.php', 'label' => 'Přejít na přihlášení', 'class' => 'button-primary'],
+                ['href' => BASE_URL . '/public_login.php', 'label' => 'Přihlášení pro návštěvníky', 'class' => 'button-primary'],
                 ['href' => BASE_URL . '/', 'label' => 'Zpět na úvodní stránku', 'class' => 'button-secondary'],
             ],
         ],

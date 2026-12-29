@@ -80,10 +80,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
+$pageTitle = 'Přihlášení pro návštěvníky – ' . $siteName;
 renderPublicPage([
-    'title' => 'Přihlášení – ' . $siteName,
+    'title' => $pageTitle,
     'meta' => [
-        'title' => 'Přihlášení – ' . $siteName,
+        'title' => $pageTitle,
     ],
     'view' => 'auth/login',
     'view_data' => [

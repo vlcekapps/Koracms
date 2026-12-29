@@ -81,7 +81,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     </fieldset>
   </form>
 
-  <p class="login-secondary-action"><a href="<?= h($backToLoginUrl) ?>">Zpět na přihlášení</a></p>
+  <p class="login-secondary-action"><a href="<?= h($backToLoginUrl) ?>">Zpět na přihlášení do administrace</a></p>
 </main>
 </body>
 </html>

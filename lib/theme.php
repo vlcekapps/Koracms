@@ -1866,14 +1866,13 @@ function renderPublicPage(array $pageData): void
             $bodyClasses[] = $extraBodyClass;
         }
     }
-    if (isLoggedIn()) {
+    $hasAdminBar = showAdminNavigation();
+    if ($hasAdminBar) {
         $bodyClasses[] = 'has-admin-bar';
     }
 
     $viewData = is_array($pageData['view_data'] ?? null) ? $pageData['view_data'] : [];
-    if (!array_key_exists('viewerIsAdmin', $viewData)) {
-        $viewData['viewerIsAdmin'] = isLoggedIn();
-    }
+    $viewData['viewerIsAdmin'] = $hasAdminBar && ($viewData['viewerIsAdmin'] ?? true);
     if (!array_key_exists('currentDate', $viewData)) {
         $viewData['currentDate'] = date('Y-m-d');
     }

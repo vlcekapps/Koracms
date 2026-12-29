@@ -10351,7 +10351,8 @@ foreach ([
     }
 }
 foreach ([
-    "adminLoginRedirectTarget(trim(\$_GET['redirect'] ?? \$_POST['redirect'] ?? ''), BASE_URL . '/admin/index.php')",
+    "\$requestedRedirect = \$_GET['redirect'] ?? \$_POST['redirect'] ?? '';",
+    "adminLoginRedirectTarget(is_string(\$requestedRedirect) ? trim(\$requestedRedirect) : '', BASE_URL . '/admin/index.php')",
     '$cancel2fa = ($_GET[\'cancel_2fa\'] ?? \'\') === \'1\';',
     "\$_SESSION['2fa_pending_redirect'] = \$redirect;",
     "\$_SESSION['2fa_pending_redirect']",
@@ -11096,6 +11097,10 @@ try {
         }
         if (!str_contains($composerProbe['body'], 'data-home-section="cta"')) {
             $composerIssues[] = 'CTA block was not rendered';
+        } elseif (preg_match('~<section [^>]*data-home-section="cta".*?</section>~s', $composerProbe['body'], $ctaMatch) !== 1
+            || str_contains($ctaMatch[0], '/public_profile.php')
+            || str_contains($ctaMatch[0], '/public_login.php">Přihlášení pro návštěvníky</a>') !== (isModuleEnabled('reservations') || isModuleEnabled('shop'))) {
+            $composerIssues[] = 'Guest CTA must offer visitor sign-in instead of a profile only when account services are enabled';
         }
         if (!str_contains($composerProbe['body'], 'data-home-section="featured"')) {
             $composerIssues[] = 'featured block was not rendered';

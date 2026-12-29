@@ -1,8 +1,8 @@
 <div class="auth-shell">
   <section class="surface surface--narrow" aria-labelledby="login-title">
-    <p class="section-kicker">Uživatelský účet</p>
-    <h1 id="login-title" class="section-title section-title--hero">Přihlášení</h1>
-    <p class="section-subtitle">Přihlaste se ke svému veřejnému účtu a pokračujte ke službám webu nebo správě profilu.</p>
+    <h1 id="login-title" class="section-title section-title--hero">Přihlášení pro návštěvníky</h1>
+    <p class="section-subtitle">Tady se přihlásíte ke svému profilu na webu.</p>
+    <p>Spravujete web? <a href="<?= h(BASE_URL) ?>/admin/login.php">Přihlášení do administrace</a></p>
 
     <?php if (!empty($passwordChanged)): ?>
       <div class="status-message status-message--success" role="status" aria-atomic="true" aria-labelledby="password-success-message">
@@ -29,12 +29,12 @@
       </div>
     <?php endif; ?>
 
-    <form method="post" novalidate class="form-stack" <?php if ($notConfirmed): ?>aria-describedby="login-not-confirmed-message"<?php elseif (!empty($errors)): ?>aria-describedby="login-errors"<?php endif; ?>>
+    <form method="post" novalidate class="form-stack" aria-labelledby="login-title"<?php if ($notConfirmed): ?> aria-describedby="login-not-confirmed-message"<?php elseif (!empty($errors)): ?> aria-describedby="login-errors"<?php endif; ?>>
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <input type="hidden" name="redirect" value="<?= h($redirect) ?>">
 
       <fieldset class="form-fieldset">
-        <legend>Přihlašovací údaje</legend>
+        <legend>Údaje návštěvníka</legend>
 
         <div class="field">
           <label for="email">E-mail <span aria-hidden="true">*</span></label>
@@ -49,7 +49,7 @@
         </div>
 
         <div class="button-row">
-          <button type="submit" class="button-primary">Přihlásit se</button>
+          <button type="submit" class="button-primary">Přihlásit se jako návštěvník</button>
           <a class="button-secondary" href="<?= BASE_URL ?>/reset_password.php">Zapomenuté heslo</a>
         </div>
       </fieldset>

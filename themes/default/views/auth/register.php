@@ -76,14 +76,11 @@
 
           <div class="button-row">
             <button type="submit" class="button-primary">Zaregistrovat se</button>
-            <a class="button-secondary" href="<?= BASE_URL ?>/public_login.php">Přejít na přihlášení</a>
           </div>
         </fieldset>
       </form>
     <?php endif; ?>
 
-    <?php if (!$success && !$resent): ?>
-      <p class="inline-links">Již máte účet? <a href="<?= BASE_URL ?>/public_login.php">Přihlaste se</a></p>
-    <?php endif; ?>
+    <p class="inline-links"><a href="<?= BASE_URL ?>/public_login.php">Přihlášení pro návštěvníky</a></p>
   </section>
 </div>

@@ -24,6 +24,14 @@ V HTML editoru otevřete **Vložit odkaz nebo HTML z webu**. Vyhledávač nabíz
 
 Blogové stránky se vkládají pod adresou příslušného blogu; stejné slugy v různých blozích se nezaměňují. Vypnutí blogu skryje jeho články i blogové stránky, nikoli globální stránky. Společné výsledky jsou řazené podle data před závěrečným omezením na 20 položek; jednotlivé zdroje mají i vlastní menší limity. Pro hledání soukromého konceptu použijte správu příslušného modulu, nikoli tento veřejný picker. Dialog, popisky polí a klávesové ovládání se touto opravou nemění.
 
+## Které přihlášení zvolit
+
+V patičce výchozí šablony najdete jako nepřihlášený uživatel **Přihlášení do administrace** (`/admin/login.php`). Tudy vstupují také autoři, editoři a další členové redakce. Pokud máte zapnuté dvoufázové ověření, pokračujte po zadání hesla druhým krokem.
+
+Při zapnutých Rezervacích nebo Obchodu nabízí patička také **Přihlášení pro návštěvníky** (`/public_login.php`). Vypnutí veřejné registrace skryje registraci, ne přihlášení stávajících návštěvníků.
+
+Obě možnosti rozlišíte už v seznamu odkazů čtečky. Pokud jste otevřeli nesprávnou stránku, přejděte na druhý formulář odkazem před polem E-mail. Údaje ani návratový cíl se nepřenášejí. Po přihlášení se místo přihlašovacích odkazů zobrazí buď **Můj profil** a **Odhlásit se**, nebo administrační lišta. Chcete-li v jednom prohlížeči změnit účet, nejprve se odhlaste.
+
 ## Nápověda a podpora v administraci
 
 Ve spodní části administrační navigace je stálý odkaz **Nápověda a podpora**. Stránka slouží jako jednotné místo pro rychlou orientaci v administraci, profil a zabezpečení účtu, redakční accessibility checklist, kontaktní/chat/Form Builder workflow, provozní nastavení a odkazy na dokumentaci v repozitáři.

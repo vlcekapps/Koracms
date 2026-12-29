@@ -232,6 +232,8 @@ RC2-209 až RC2-213: [Přesměrování](modules/redirects.md). Správa použív�
 
 RC2-204 až RC2-208: [Galerie](modules/gallery.md). Odkazy mezi fotografiemi respektují hledání a stránku alba. Administrace pojmenovává výběr aktuální stránky, chrání pořadí před neaktuální změnou a při částečném nahrání rozlišuje úspěchy a chyby. Dílčí důkaz, nikoli změna celkového hodnocení či ověření kvality autorských popisů.
 
+[Přihlášení návštěvníka a redakce](modules/accounts.md): účel lze odlišit z textu odkazu, titulku, nadpisu i tlačítka. Ověřený výstup HTML není dokladem skutečného odečtu v NVDA. Celkové hodnocení se nemění.
+
 RC2-199 až RC2-203: [Správa účtů](modules/accounts.md). Přehled zachovává kontext při přechodu do editoru a zpět. Uživatel rozliší účet podle e-mailu v názvu akce a musí znovu posoudit změněné údaje před smazáním. Automatické důkazy nezastupují zkoušku s asistivní technologií; hodnocení shody se nemění.
 
 RC2-194 až RC2-198: [Účty a přihlášení](modules/accounts.md). Nastavení ověřování s ručním klíčem, oprava vstupů, nové potvrzení změny oprávnění a navigace podle dostupných služeb. Automatické důkazy nezahrnují odezvu čteček ani práci s autentizační aplikací. Celkové hodnocení beze změny.

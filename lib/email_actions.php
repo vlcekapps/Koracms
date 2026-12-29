@@ -339,7 +339,7 @@ function renderEmailActionPage(string $path, array $result, array $labels): void
     $actions = [['href' => BASE_URL . $labels['back'], 'label' => $labels['back_label'], 'class' => 'button-secondary']];
     if ($path === BASE_URL . '/confirm_email.php') {
         if ($success) {
-            $actions = [['href' => BASE_URL . '/public_login.php', 'label' => 'Přejít na přihlášení', 'class' => 'button-primary']];
+            $actions = [['href' => BASE_URL . '/public_login.php', 'label' => 'Přihlášení pro návštěvníky', 'class' => 'button-primary']];
         } elseif (!$ready && publicRegistrationEnabled()) {
             $actions[] = ['href' => BASE_URL . '/register.php', 'label' => 'Zaregistrovat se znovu', 'class' => 'button-primary'];
         }

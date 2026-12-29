@@ -2,14 +2,32 @@
 
 // UI komponenty – patička, cookie banner, SEO, admin bar, a11y, favicon, údržba, log – extrahováno z db.php
 
-function siteFooter(): string
+function showAdminNavigation(): bool
+{
+    return isLoggedIn() && !isPublicUser() && currentUserHasCapability('admin_access');
+}
+
+/** @return array{url:string,label:string}|null */
+function visitorAccountLink(): ?array
+{
+    if (isLoggedIn()) {
+        return isPublicUser() ? ['url' => BASE_URL . '/public_profile.php', 'label' => 'Můj profil'] : null;
+    }
+
+    if (!isModuleEnabled('reservations') && !isModuleEnabled('shop')) {
+        return null;
+    }
+
+    return ['url' => BASE_URL . '/public_login.php', 'label' => 'Přihlášení pro návštěvníky'];
+}
+
+function siteFooter(bool $onVisitorLogin = false): string
 {
     trackPageView();
 
     $year     = date('Y');
     $siteName = h(getSetting('site_name', 'Kora CMS'));
     $b        = BASE_URL;
-    $publicRegistrationEnabled = publicRegistrationEnabled();
 
     $version = KORA_VERSION;
     $versionHtml = h($version);
@@ -31,21 +49,24 @@ function siteFooter(): string
             . "    </ul>\n"
             . "  </nav>\n";
     }
-    $accountLinks = '';
-    $hasReservations = isModuleEnabled('reservations');
-    $hasShop = isModuleEnabled('shop');
-    if ($hasReservations || $hasShop) {
-        if (isLoggedIn() && isPublicUser()) {
-            $accountLinks = ($hasReservations ? "<a href=\"{$b}/reservations/my.php\">Moje rezervace</a> &middot; " : '')
-                . ($hasShop ? "<a href=\"{$b}/shop/my.php\">Moje objednávky</a> &middot; " : '')
-                . "<a href=\"{$b}/public_profile.php\">Můj profil</a> &middot; "
-                . "<a href=\"{$b}/public_logout.php\">Odhlásit se</a>";
-        } elseif ($publicRegistrationEnabled) {
-            $accountLinks = "<a href=\"{$b}/public_login.php\">Přihlášení</a> &middot; "
-                . "<a href=\"{$b}/register.php\">Registrace</a>";
-        } else {
-            $accountLinks = "<a href=\"{$b}/public_login.php\">Přihlášení</a>";
+    $accountLinks = [];
+    $visitorLink = visitorAccountLink();
+    if ($visitorLink !== null && !$onVisitorLogin) {
+        if (isLoggedIn() && isModuleEnabled('reservations')) {
+            $accountLinks[] = "<a href=\"{$b}/reservations/my.php\">Moje rezervace</a>";
         }
+        if (isLoggedIn() && isModuleEnabled('shop')) {
+            $accountLinks[] = "<a href=\"{$b}/shop/my.php\">Moje objednávky</a>";
+        }
+        $accountLinks[] = '<a href="' . h($visitorLink['url']) . '">' . h($visitorLink['label']) . '</a>';
+        if (isLoggedIn()) {
+            $accountLinks[] = "<a href=\"{$b}/public_logout.php\">Odhlásit se</a>";
+        } elseif (publicRegistrationEnabled()) {
+            $accountLinks[] = "<a href=\"{$b}/register.php\">Registrace</a>";
+        }
+    }
+    if (!isLoggedIn() && !$onVisitorLogin) {
+        $accountLinks[] = "<a href=\"{$b}/admin/login.php\">Přihlášení do administrace</a>";
     }
 
     return "<footer>\n"
@@ -53,7 +74,7 @@ function siteFooter(): string
          . $footerHelpNavigation
          . "  <p>&copy; {$year} {$siteName}</p>\n"
          . "  <p><a href=\"{$b}/feed.php\">RSS</a></p>\n"
-         . ($accountLinks !== '' ? "  <p>{$accountLinks}</p>\n" : '')
+         . ($accountLinks !== [] ? '  <p>' . implode(' &middot; ', $accountLinks) . "</p>\n" : '')
          . "  <p><small><a href=\"https://github.com/vlcekapps/Koracms\" rel=\"noopener noreferrer\" target=\"_blank\">Kora CMS {$versionHtml}" . newWindowLinkSrOnlySuffix() . "</a></small></p>\n"
          . "</footer>\n"
          . cookieBanner();
@@ -305,7 +326,7 @@ function seoCanonicalUrl(string $target): string
  */
 function adminBar(string $editUrl = ''): string
 {
-    if (!isLoggedIn()) {
+    if (!showAdminNavigation()) {
         return '';
     }
     $b   = BASE_URL;

@@ -1,1 +1,1 @@
-<?= siteFooter() ?>
+<?= siteFooter(!empty($onVisitorLogin)) ?>

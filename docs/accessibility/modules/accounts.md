@@ -1,5 +1,19 @@
 # Účty, profil a obnova hesla
 
+## Přihlášení návštěvníka a redakce
+
+Ve výchozí šabloně již není potřeba zjišťovat typ přihlášení z URL. Posuzujeme odkazy generované CMS, ne vlastní odkazy vložené správcem webu.
+
+| Úloha | Kritéria WCAG 2.2 | Automatický důkaz |
+|---|---|---|
+| Vybrat správný vstup i v seznamu odkazů | 2.4.2, 2.4.4, 2.4.6, 3.2.4 | `auth_accessibility_http` kontroluje titulek, H1, název formuláře, tlačítko a přímý přechod na druhý formulář před e-mailem. |
+| Přihlásit se a opravit chybu | 1.3.1, 3.3.1, 3.3.8, 4.1.2 | Týž test ověřuje automatické vyplňování, vazbu na chybový text a zachování formuláře při neplatném tvaru vstupů. |
+| Najít profil, administraci a odhlášení | 2.4.4, 3.2.3, 3.2.4 | `rcAccountRecoveryHttpChecks()` ověřuje hosta, návštěvníka a správce včetně vypnutých služeb. `build/unit_tests.php` ověřuje i autora, `build/runtime_audit.php` blok „Kam dál na webu“. |
+
+Na localhostu 29. 12. 2026 zobrazil strom přístupnosti prohlížeče v patičce dva odlišné názvy odkazů. Na obou formulářích po přeskočení na obsah přešel Tab na odkaz k druhému přihlášení. V administraci vedl další Tab na e-mail, Shift+Tab zpět na odkaz a Enter otevřel návštěvnické přihlášení. Bez zadávání hesel.
+
+Poslech v NVDA, kontrola správce hesel, kontrastu a zalamování zůstávají v [protokolu](../manual-test-protocol.md#volba-přihlášení). Důkazy samy nezvyšují hodnocení shody produktu.
+
 ## Správa účtů a jejich vazeb
 
 RC2-199 až RC2-203, 2026-12-22. Rozsah: Uživatelé a role, editor, vazby na Blog, Form Builder, Rezervace a Obchod.

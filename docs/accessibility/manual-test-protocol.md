@@ -349,6 +349,12 @@ Podle [scénářů přesměrování](modules/redirects.md) projít hledání, dr
 2. S NVDA a Firefoxem projděte záhlaví, výběr stránky, názvy akcí a přechod 25. snímku dolů na další stránku. Zkontrolujte cíl a čtecí kurzor. S filtrem má být vysvětleno, jak se k řazení vrátit.
 3. Vraťte starou kartu po souběžné úpravě. Zkuste i chybu pořadí a společné nahrání platného a chybného obrázku. Ověřte srozumitelnost zprávy, vazbu chyby na pole a možnost opravit jen chybný soubor. Opakujte při 200 % a 400 % a šířce 320 CSS px. [Rozsah a důkazy](modules/gallery.md).
 
+### Volba přihlášení
+
+1. Na odhlášeném webu se zapnutým Obchodem nebo Rezervacemi otevřete ve Firefoxu seznam odkazů NVDA (NVDA+F7). Bez čtení URL rozlište „Přihlášení pro návštěvníky“ a „Přihlášení do administrace“.
+2. Na obou stránkách porovnejte titulek, H1, název formuláře a tlačítko. Přeskočte na obsah a klávesami Tab a Shift+Tab najděte přechod na druhý formulář před e-mailem. Ověřte viditelný fokus v obou barevných režimech a zalomení při zvětšení 200 a 400 %.
+3. Vyzkoušejte chybu, opravu pomocí správce hesel a u redakčního účtu také druhý faktor. Po přihlášení se na webu nemá nabízet další přihlášení. Návštěvník najde profil a odhlášení, redakce administrační lištu s odhlášením. Mezi pokusy se odhlaste.
+
 ### Adresář uživatelů (RC2-199 až RC2-203)
 
 Bez myši vyhledejte účty, zvolte roli a stav, přejděte na druhou stránku. V NVDA/Firefox ověřte rozlišení odkazů „Upravit“ a tlačítek „Smazat“ podle e-mailu a názvy týmů. Upravte účet, vraťte se a zkontrolujte výběr. Ve dvou kartách změňte údaje nebo členství, v původní kartě zkuste uložit či smazat. Ověřte oznámení chyby, aktuální hodnoty a nutnost nového potvrzení. Opakujte pro účet s budoucí rezervací. Při zvětšení 200–400 % ověřte dosažitelnost filtrů, hlaviček a akcí. Použijte jen testovací účty.
