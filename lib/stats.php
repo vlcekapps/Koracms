@@ -4,10 +4,6 @@
 
 // ─────────────────────────────── Statistiky ──────────────────────────────────
 
-/**
- * Zaznamená zobrazení stránky (jedno volání za request).
- * Přeskočí adminy a známé boty. Kontroluje visitor_tracking_enabled.
- */
 function statsNormalizeReferrerHost(string $host): string
 {
     $host = strtolower(trim($host));
@@ -56,7 +52,7 @@ function statsOwnReferrerHosts(): array
 function statsNormalizeReferrer(string $referrer): string
 {
     $referrer = trim($referrer);
-    if ($referrer === '' || preg_match('/[\x00-\x1F\x7F]/', $referrer) === 1) {
+    if ($referrer === '' || str_contains($referrer, '\\') || preg_match('/[\x00-\x1F\x7F]/', $referrer) === 1) {
         return '';
     }
 
@@ -77,7 +73,9 @@ function statsNormalizeReferrer(string $referrer): string
     $host = isset($parts['host'])
         ? statsNormalizeReferrerHost($parts['host'])
         : '';
-    if ($host === '' || in_array($host, statsOwnReferrerHosts(), true)) {
+    if ($host === '' || in_array($host, statsOwnReferrerHosts(), true)
+        || (!filter_var($host, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME)
+            && !filter_var(trim($host, '[]'), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6))) {
         return '';
     }
 
@@ -108,7 +106,8 @@ function statsReferrerDisplayLabel(string $referrer): string
     $host = statsNormalizeReferrerHost($parts['host']);
     $path = $parts['path'] ?? '';
 
-    return $host . ($path === '' || $path === '/' ? '' : $path);
+    $port = isset($parts['port']) ? ':' . $parts['port'] : '';
+    return $host . $port . ($path === '' || $path === '/' ? '' : $path);
 }
 
 function statsNormalizePagePath(string $pageUrl): string
@@ -201,6 +200,51 @@ function statsNormalizeContentModuleFilter(string $moduleKey): string
     return isset(statsContentModuleOptions()[$moduleKey]) ? $moduleKey : 'all';
 }
 
+const STATS_REPORT_MAX_DAYS = 3650;
+
+/**
+ * @param array<string,mixed> $query
+ * @param array<string,string> $modules
+ * @return array{from:string,to:string,module:string,errors:array<string,string>}
+ */
+function statsReportFilters(array $query, array $modules, DateTimeImmutable $today): array
+{
+    $lastDay = $today->format('Y-m-d');
+    $dates = ['from' => $today->modify('-29 days')->format('Y-m-d'), 'to' => $lastDay];
+    $errors = [];
+    foreach (array_keys($dates) as $field) {
+        if (!array_key_exists($field, $query)) {
+            continue;
+        }
+        $value = $query[$field];
+        if (!is_string($value) || !preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/', $value, $parts)
+            || !checkdate((int)$parts[2], (int)$parts[3], (int)$parts[1]) || (int)$parts[1] < 1000) {
+            $dates[$field] = '';
+            $errors[$field] = 'Zadejte platné datum od roku 1000.';
+            continue;
+        }
+        $dates[$field] = $value;
+        if ($value > $lastDay) {
+            $errors[$field] = 'Vyberte dnešní nebo dřívější datum.';
+        }
+    }
+    if (!$errors) {
+        if ($dates['from'] > $dates['to']) {
+            $errors['to'] = 'Konec období nesmí být před začátkem.';
+        } elseif ((new DateTimeImmutable($dates['from']))->diff(new DateTimeImmutable($dates['to']))->days >= STATS_REPORT_MAX_DAYS) {
+            $errors['to'] = 'Zkraťte období na nejvýše ' . STATS_REPORT_MAX_DAYS . ' dní včetně obou mezí.';
+        }
+    }
+
+    $module = array_key_exists('module', $query) ? $query['module'] : 'all';
+    if (!is_string($module) || ($module !== 'all' && !isset($modules[$module]))) {
+        $module = '';
+        $errors['module'] = 'Tento modul není dostupný. Vyberte jiný modul nebo výslovně zvolte všechny moduly.';
+    }
+
+    return ['from' => $dates['from'], 'to' => $dates['to'], 'module' => $module, 'errors' => $errors];
+}
+
 /**
  * @return array{0:string,1:string}
  */
@@ -211,7 +255,7 @@ function statsPreviousDateRange(string $dateFrom, string $dateTo): array
         $to = new \DateTimeImmutable($dateTo);
     } catch (\Exception $e) {
         $to = new \DateTimeImmutable();
-        $from = $to->modify('-30 days');
+        $from = $to->modify('-29 days');
     }
 
     if ($from > $to) {
@@ -228,12 +272,12 @@ function statsPreviousDateRange(string $dateFrom, string $dateTo): array
 /**
  * @return array{title:string,path:string}
  */
-function statsContentResolve(PDO $pdo, string $pageType, int $pageRefId, string $fallbackPath): array
+function statsContentResolve(PDO $pdo, string $pageType, int $pageRefId): array
 {
-    $fallbackPath = statsNormalizePagePath($fallbackPath);
+    // Původní adresa ani historický titulek nejsou dokladem současné veřejné dostupnosti.
     $fallback = [
-        'title' => $fallbackPath,
-        'path' => BASE_URL . $fallbackPath,
+        'title' => 'Nedostupný obsah' . ($pageRefId > 0 ? ' č. ' . $pageRefId : ''),
+        'path' => '',
     ];
 
     if ($pageRefId <= 0) {
@@ -241,7 +285,7 @@ function statsContentResolve(PDO $pdo, string $pageType, int $pageRefId, string 
     }
 
     static $cache = [];
-    $cacheKey = $pageType . ':' . $pageRefId . ':' . $fallbackPath;
+    $cacheKey = $pageType . ':' . $pageRefId;
     if (isset($cache[$cacheKey])) {
         return $cache[$cacheKey];
     }
@@ -254,7 +298,7 @@ function statsContentResolve(PDO $pdo, string $pageType, int $pageRefId, string 
                     "SELECT a.id, a.title, a.slug, b.slug AS blog_slug
                      FROM cms_articles a
                      LEFT JOIN cms_blogs b ON b.id = a.blog_id
-                     WHERE a.id = ?
+                     WHERE a.id = ? AND " . commentArticlePublicSql() . "
                      LIMIT 1"
                 );
                 $stmt->execute([$pageRefId]);
@@ -273,7 +317,7 @@ function statsContentResolve(PDO $pdo, string $pageType, int $pageRefId, string 
                     "SELECT p.id, p.title, p.slug, p.blog_id, b.slug AS blog_slug
                      FROM cms_pages p
                      LEFT JOIN cms_blogs b ON b.id = p.blog_id
-                     WHERE p.id = ?
+                     WHERE p.id = ? AND (" . pagePublicationStateSql(isModuleEnabled('blog')) . ") = 'published'
                      LIMIT 1"
                 );
                 $stmt->execute([$pageRefId]);
@@ -288,7 +332,7 @@ function statsContentResolve(PDO $pdo, string $pageType, int $pageRefId, string 
                 break;
 
             case 'news':
-                $stmt = $pdo->prepare("SELECT id, title, slug FROM cms_news WHERE id = ? LIMIT 1");
+                $stmt = $pdo->prepare("SELECT id, title, slug FROM cms_news WHERE id = ? AND " . newsPublicVisibilitySql() . " LIMIT 1");
                 $stmt->execute([$pageRefId]);
                 $row = $stmt->fetch();
                 if (is_array($row)) {
@@ -298,7 +342,7 @@ function statsContentResolve(PDO $pdo, string $pageType, int $pageRefId, string 
                 break;
 
             case 'board':
-                $stmt = $pdo->prepare("SELECT id, title, slug FROM cms_board WHERE id = ? LIMIT 1");
+                $stmt = $pdo->prepare("SELECT id, title, slug FROM cms_board WHERE id = ? AND " . boardPublicVisibilitySql() . " LIMIT 1");
                 $stmt->execute([$pageRefId]);
                 $row = $stmt->fetch();
                 if (is_array($row)) {
@@ -308,7 +352,7 @@ function statsContentResolve(PDO $pdo, string $pageType, int $pageRefId, string 
                 break;
 
             case 'event':
-                $stmt = $pdo->prepare("SELECT id, title, slug FROM cms_events WHERE id = ? LIMIT 1");
+                $stmt = $pdo->prepare("SELECT id, title, slug FROM cms_events WHERE id = ? AND " . eventPublicVisibilitySql() . " LIMIT 1");
                 $stmt->execute([$pageRefId]);
                 $row = $stmt->fetch();
                 if (is_array($row)) {
@@ -318,7 +362,7 @@ function statsContentResolve(PDO $pdo, string $pageType, int $pageRefId, string 
                 break;
 
             case 'faq':
-                $stmt = $pdo->prepare("SELECT id, question, slug FROM cms_faqs WHERE id = ? LIMIT 1");
+                $stmt = $pdo->prepare("SELECT id, question, slug FROM cms_faqs WHERE id = ? AND " . faqPublicVisibilitySql() . " LIMIT 1");
                 $stmt->execute([$pageRefId]);
                 $row = $stmt->fetch();
                 if (is_array($row)) {
@@ -328,7 +372,7 @@ function statsContentResolve(PDO $pdo, string $pageType, int $pageRefId, string 
                 break;
 
             case 'poll':
-                $stmt = $pdo->prepare("SELECT id, question, slug FROM cms_polls WHERE id = ? LIMIT 1");
+                $stmt = $pdo->prepare("SELECT id, question, slug FROM cms_polls WHERE id = ? AND " . pollPublicVisibilitySql() . " LIMIT 1");
                 $stmt->execute([$pageRefId]);
                 $row = $stmt->fetch();
                 if (is_array($row)) {
@@ -338,7 +382,7 @@ function statsContentResolve(PDO $pdo, string $pageType, int $pageRefId, string 
                 break;
 
             case 'download':
-                $stmt = $pdo->prepare("SELECT id, title, slug FROM cms_downloads WHERE id = ? LIMIT 1");
+                $stmt = $pdo->prepare("SELECT id, title, slug FROM cms_downloads WHERE id = ? AND " . downloadPublicVisibilitySql() . " LIMIT 1");
                 $stmt->execute([$pageRefId]);
                 $row = $stmt->fetch();
                 if (is_array($row)) {
@@ -348,7 +392,7 @@ function statsContentResolve(PDO $pdo, string $pageType, int $pageRefId, string 
                 break;
 
             case 'appmarket_app':
-                $stmt = $pdo->prepare("SELECT id, name, slug FROM cms_appmarket_apps WHERE id = ? LIMIT 1");
+                $stmt = $pdo->prepare("SELECT id, name, slug FROM cms_appmarket_apps WHERE id = ? AND " . appmarketAppPublicVisibilitySql('') . " LIMIT 1");
                 $stmt->execute([$pageRefId]);
                 $row = $stmt->fetch();
                 if (is_array($row)) {
@@ -366,6 +410,8 @@ function statsContentResolve(PDO $pdo, string $pageType, int $pageRefId, string 
                      FROM cms_appmarket_releases r
                      INNER JOIN cms_appmarket_apps a ON a.id = r.app_id
                      WHERE r.id = ?
+                       AND " . appmarketAppPublicVisibilitySql('a') . "
+                       AND " . appmarketReleasePublicVisibilitySql('r') . "
                      LIMIT 1"
                 );
                 $stmt->execute([$pageRefId]);
@@ -380,7 +426,7 @@ function statsContentResolve(PDO $pdo, string $pageType, int $pageRefId, string 
                 break;
 
             case 'food_card':
-                $stmt = $pdo->prepare("SELECT id, title, slug FROM cms_food_cards WHERE id = ? LIMIT 1");
+                $stmt = $pdo->prepare("SELECT id, title, slug FROM cms_food_cards WHERE id = ? AND " . foodCardPublicVisibilitySql() . " LIMIT 1");
                 $stmt->execute([$pageRefId]);
                 $row = $stmt->fetch();
                 if (is_array($row)) {
@@ -390,7 +436,11 @@ function statsContentResolve(PDO $pdo, string $pageType, int $pageRefId, string 
                 break;
 
             case 'recipe':
-                $stmt = $pdo->prepare("SELECT id, title, slug FROM cms_recipes WHERE id = ? LIMIT 1");
+                $stmt = $pdo->prepare(
+                    "SELECT r.id, r.title, r.slug FROM cms_recipes r
+                     INNER JOIN cms_recipe_categories c ON c.id = r.category_id AND c.is_active = 1
+                     WHERE r.id = ? AND " . recipePublicVisibilitySql('r') . " LIMIT 1"
+                );
                 $stmt->execute([$pageRefId]);
                 $row = $stmt->fetch();
                 if (is_array($row)) {
@@ -400,7 +450,7 @@ function statsContentResolve(PDO $pdo, string $pageType, int $pageRefId, string 
                 break;
 
             case 'gallery_album':
-                $stmt = $pdo->prepare("SELECT id, name, slug FROM cms_gallery_albums WHERE id = ? LIMIT 1");
+                $stmt = $pdo->prepare("SELECT id, name, slug FROM cms_gallery_albums WHERE id = ? AND " . galleryAlbumPublicVisibilitySql() . " LIMIT 1");
                 $stmt->execute([$pageRefId]);
                 $row = $stmt->fetch();
                 if (is_array($row)) {
@@ -410,7 +460,11 @@ function statsContentResolve(PDO $pdo, string $pageType, int $pageRefId, string 
                 break;
 
             case 'gallery_photo':
-                $stmt = $pdo->prepare("SELECT id, title, slug FROM cms_gallery_photos WHERE id = ? LIMIT 1");
+                $stmt = $pdo->prepare(
+                    "SELECT p.id, p.title, p.slug FROM cms_gallery_photos p
+                     INNER JOIN cms_gallery_albums a ON a.id = p.album_id
+                     WHERE p.id = ? AND " . galleryPhotoPublicVisibilitySql('p', 'a') . " LIMIT 1"
+                );
                 $stmt->execute([$pageRefId]);
                 $row = $stmt->fetch();
                 if (is_array($row)) {
@@ -424,7 +478,7 @@ function statsContentResolve(PDO $pdo, string $pageType, int $pageRefId, string 
                 break;
 
             case 'podcast_show':
-                $stmt = $pdo->prepare("SELECT id, title, slug FROM cms_podcast_shows WHERE id = ? LIMIT 1");
+                $stmt = $pdo->prepare("SELECT id, title, slug FROM cms_podcast_shows WHERE id = ? AND " . podcastShowPublicVisibilitySql() . " LIMIT 1");
                 $stmt->execute([$pageRefId]);
                 $row = $stmt->fetch();
                 if (is_array($row)) {
@@ -438,7 +492,7 @@ function statsContentResolve(PDO $pdo, string $pageType, int $pageRefId, string 
                     "SELECT e.id, e.title, e.slug, s.slug AS show_slug
                      FROM cms_podcasts e
                      INNER JOIN cms_podcast_shows s ON s.id = e.show_id
-                     WHERE e.id = ?
+                     WHERE e.id = ? AND " . podcastEpisodePublicVisibilitySql('e', 's') . "
                      LIMIT 1"
                 );
                 $stmt->execute([$pageRefId]);
@@ -450,7 +504,7 @@ function statsContentResolve(PDO $pdo, string $pageType, int $pageRefId, string 
                 break;
 
             case 'place':
-                $stmt = $pdo->prepare("SELECT id, name, slug FROM cms_places WHERE id = ? LIMIT 1");
+                $stmt = $pdo->prepare("SELECT id, name, slug FROM cms_places WHERE id = ? AND " . placePublicVisibilitySql() . " LIMIT 1");
                 $stmt->execute([$pageRefId]);
                 $row = $stmt->fetch();
                 if (is_array($row)) {
@@ -460,7 +514,7 @@ function statsContentResolve(PDO $pdo, string $pageType, int $pageRefId, string 
                 break;
 
             case 'form':
-                $stmt = $pdo->prepare("SELECT id, title, slug FROM cms_forms WHERE id = ? LIMIT 1");
+                $stmt = $pdo->prepare("SELECT id, title, slug FROM cms_forms WHERE id = ? AND is_active = 1 LIMIT 1");
                 $stmt->execute([$pageRefId]);
                 $row = $stmt->fetch();
                 if (is_array($row)) {
@@ -481,26 +535,19 @@ function statsContentResolve(PDO $pdo, string $pageType, int $pageRefId, string 
  */
 function statsBuildRawContentDailyRows(PDO $pdo, string $dateFrom, string $dateTo): array
 {
-    try {
-        $stmt = $pdo->prepare(
-            "SELECT DATE(created_at) AS stat_date,
-                    page_url,
-                    page_type,
-                    COALESCE(page_ref_id, 0) AS page_ref_id,
-                    ip_hash
-             FROM cms_page_views
-             WHERE created_at >= ?
-               AND created_at < DATE_ADD(?, INTERVAL 1 DAY)
-             ORDER BY created_at"
-        );
-        $stmt->execute([$dateFrom, $dateTo]);
-    } catch (\PDOException $e) {
-        return [];
-    }
+    $stmt = $pdo->prepare(
+        "SELECT DATE(created_at) AS stat_date,
+                page_url, page_type, COALESCE(page_ref_id, 0) AS page_ref_id, ip_hash
+         FROM cms_page_views
+         WHERE created_at >= ?
+           AND created_at < DATE_ADD(?, INTERVAL 1 DAY)
+         ORDER BY created_at, id"
+    );
+    $stmt->execute([$dateFrom, $dateTo]);
 
     /** @var array<string,array{stat_date:string,page_type:string,page_ref_id:int,normalized_path:string,path_hash:string,module_key:string,total_views:int,visitor_hashes:array<string,bool>}> $buckets */
     $buckets = [];
-    foreach ($stmt->fetchAll() as $row) {
+    while ($row = $stmt->fetch()) {
         if (!is_array($row)) {
             continue;
         }
@@ -519,7 +566,8 @@ function statsBuildRawContentDailyRows(PDO $pdo, string $dateFrom, string $dateT
             continue;
         }
 
-        $bucketKey = implode('|', [$statDate, $pageType, (string)$pageRefId, $pathHash]);
+        // Jedna položka může mít několik adres i během jednoho dne.
+        $bucketKey = implode('|', [$statDate, $pageType, (string)$pageRefId, $pageRefId > 0 ? '' : $pathHash]);
         if (!isset($buckets[$bucketKey])) {
             $buckets[$bucketKey] = [
                 'stat_date' => $statDate,
@@ -542,10 +590,10 @@ function statsBuildRawContentDailyRows(PDO $pdo, string $dateFrom, string $dateT
 
     $dailyRows = [];
     foreach ($buckets as $bucket) {
-        $content = statsContentResolve($pdo, $bucket['page_type'], $bucket['page_ref_id'], $bucket['normalized_path']);
+        $content = statsContentResolve($pdo, $bucket['page_type'], $bucket['page_ref_id']);
         $title = trim($content['title']);
         if ($title === '') {
-            $title = $bucket['normalized_path'];
+            $title = 'Obsah bez názvu';
         }
 
         $dailyRows[] = [
@@ -608,52 +656,55 @@ function statsContentDailyMismatchDates(PDO $pdo, int $limit = 7): array
 {
     $limit = max(1, min(30, $limit));
 
-    try {
-        $pageTypes = array_values(array_unique(array_merge(['page'], array_keys(moduleStatsPageTypeMap()))));
-        $pageTypePlaceholders = implode(',', array_fill(0, count($pageTypes), '?'));
-        $stmt = $pdo->prepare(
-            "SELECT raw_stats.stat_date
-             FROM (
-                SELECT DATE(created_at) AS stat_date,
-                       COUNT(*) AS raw_views
-                FROM cms_page_views
-                WHERE created_at < CURDATE()
-                  AND page_type IN ({$pageTypePlaceholders})
-                GROUP BY DATE(created_at)
-             ) raw_stats
-             LEFT JOIN (
-                SELECT stat_date,
-                       SUM(total_views) AS aggregate_views
-                FROM cms_stats_content_daily
-                GROUP BY stat_date
-             ) content_stats ON content_stats.stat_date = raw_stats.stat_date
-             WHERE COALESCE(content_stats.aggregate_views, -1) <> raw_stats.raw_views
-             ORDER BY raw_stats.stat_date DESC
-             LIMIT {$limit}"
-        );
-        $stmt->execute($pageTypes);
+    $pageTypes = array_values(array_unique(array_merge(['page'], array_keys(moduleStatsPageTypeMap()))));
+    $pageTypePlaceholders = implode(',', array_fill(0, count($pageTypes), '?'));
+    $stmt = $pdo->prepare(
+        "SELECT raw_stats.stat_date
+         FROM (
+            SELECT DATE(created_at) AS stat_date,
+                   COUNT(*) AS raw_views
+            FROM cms_page_views
+            WHERE created_at < CURDATE()
+              AND page_type IN ({$pageTypePlaceholders})
+            GROUP BY DATE(created_at)
+         ) raw_stats
+         LEFT JOIN (
+            SELECT stat_date,
+                   SUM(total_views) AS aggregate_views
+            FROM cms_stats_content_daily
+            GROUP BY stat_date
+         ) content_stats ON content_stats.stat_date = raw_stats.stat_date
+         WHERE COALESCE(content_stats.aggregate_views, -1) <> raw_stats.raw_views
+         ORDER BY raw_stats.stat_date ASC
+         LIMIT {$limit}"
+    );
+    $stmt->execute($pageTypes);
 
-        return array_values(array_filter(
-            array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN)),
-            static fn (string $statDate): bool => preg_match('/^\d{4}-\d{2}-\d{2}$/', $statDate) === 1
-        ));
-    } catch (\PDOException $e) {
-        return [];
-    }
+    return array_values(array_filter(
+        array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN)),
+        static fn (string $statDate): bool => preg_match('/^\d{4}-\d{2}-\d{2}$/', $statDate) === 1
+    ));
 }
 
 function statsAggregateContentDaily(PDO $pdo): void
 {
-    try {
-        $deleteStmt = $pdo->prepare("DELETE FROM cms_stats_content_daily WHERE stat_date = ?");
-        foreach (statsContentDailyMismatchDates($pdo) as $statDate) {
-            $deleteStmt->execute([$statDate]);
-            statsUpsertContentDailyRows(
-                $pdo,
-                statsBuildRawContentDailyRows($pdo, $statDate, $statDate)
-            );
+    $deleteStmt = $pdo->prepare("DELETE FROM cms_stats_content_daily WHERE stat_date = ?");
+    foreach (statsContentDailyMismatchDates($pdo) as $statDate) {
+        $dailyRows = statsBuildRawContentDailyRows($pdo, $statDate, $statDate);
+        if ($dailyRows === []) {
+            continue;
         }
-    } catch (\PDOException $e) {
+        $pdo->beginTransaction();
+        try {
+            $deleteStmt->execute([$statDate]);
+            statsUpsertContentDailyRows($pdo, $dailyRows);
+            $pdo->commit();
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
     }
 }
 
@@ -669,11 +720,10 @@ function statsLoadContentTrendRows(PDO $pdo, string $dateFrom, string $dateTo, s
         int $pageRefId,
         string $moduleKey,
         string $normalizedPath,
-        string $title,
         int $views,
         int $uniqueVisitors
     ) use (&$rows, $moduleFilter): void {
-        if (!statsContentModuleIsVisible($moduleKey)) {
+        if ($moduleKey !== statsPageTypeModuleKey($pageType) || !statsContentModuleIsVisible($moduleKey)) {
             return;
         }
         if ($moduleFilter !== 'all' && $moduleFilter !== $moduleKey) {
@@ -681,7 +731,7 @@ function statsLoadContentTrendRows(PDO $pdo, string $dateFrom, string $dateTo, s
         }
 
         $normalizedPath = statsNormalizePagePath($normalizedPath);
-        $key = implode('|', [$pageType, (string)$pageRefId, statsContentPathHash($normalizedPath)]);
+        $key = implode('|', [$pageType, (string)$pageRefId, $pageRefId > 0 ? '' : statsContentPathHash($normalizedPath)]);
         if (!isset($rows[$key])) {
             $rows[$key] = [
                 'key' => $key,
@@ -690,8 +740,8 @@ function statsLoadContentTrendRows(PDO $pdo, string $dateFrom, string $dateTo, s
                 'page_type' => $pageType,
                 'page_ref_id' => $pageRefId,
                 'normalized_path' => $normalizedPath,
-                'title' => $title !== '' ? $title : $normalizedPath,
-                'path' => BASE_URL . $normalizedPath,
+                'title' => '',
+                'path' => '',
                 'views' => 0,
                 'unique_visitors' => 0,
             ];
@@ -701,21 +751,22 @@ function statsLoadContentTrendRows(PDO $pdo, string $dateFrom, string $dateTo, s
         $rows[$key]['unique_visitors'] += max(0, $uniqueVisitors);
     };
 
-    try {
+    $today = date('Y-m-d');
+    if ($dateFrom < $today) {
         $stmt = $pdo->prepare(
             "SELECT page_type,
                     page_ref_id,
                     normalized_path,
                     module_key,
-                    MAX(title_snapshot) AS title_snapshot,
                     SUM(total_views) AS views,
                     SUM(unique_visitors) AS unique_visitors
              FROM cms_stats_content_daily
              WHERE stat_date >= ?
                AND stat_date <= ?
+               AND stat_date < ?
              GROUP BY page_type, page_ref_id, normalized_path, path_hash, module_key"
         );
-        $stmt->execute([$dateFrom, $dateTo]);
+        $stmt->execute([$dateFrom, $dateTo, $today]);
         foreach ($stmt->fetchAll() as $row) {
             if (!is_array($row)) {
                 continue;
@@ -725,15 +776,12 @@ function statsLoadContentTrendRows(PDO $pdo, string $dateFrom, string $dateTo, s
                 (int)($row['page_ref_id'] ?? 0),
                 (string)($row['module_key'] ?? ''),
                 (string)($row['normalized_path'] ?? '/'),
-                (string)($row['title_snapshot'] ?? ''),
                 (int)($row['views'] ?? 0),
                 (int)($row['unique_visitors'] ?? 0)
             );
         }
-    } catch (\PDOException $e) {
     }
 
-    $today = date('Y-m-d');
     if ($dateFrom <= $today && $dateTo >= $today) {
         foreach (statsBuildRawContentDailyRows($pdo, $today, $today) as $row) {
             $addRow(
@@ -741,7 +789,6 @@ function statsLoadContentTrendRows(PDO $pdo, string $dateFrom, string $dateTo, s
                 $row['page_ref_id'],
                 $row['module_key'],
                 $row['normalized_path'],
-                $row['title_snapshot'],
                 $row['total_views'],
                 $row['unique_visitors']
             );
@@ -749,18 +796,15 @@ function statsLoadContentTrendRows(PDO $pdo, string $dateFrom, string $dateTo, s
     }
 
     foreach ($rows as $key => $row) {
-        $resolved = statsContentResolve($pdo, $row['page_type'], $row['page_ref_id'], $row['normalized_path']);
-        if ($resolved['title'] !== '') {
-            $rows[$key]['title'] = $resolved['title'];
-        }
-        if ($resolved['path'] !== '') {
-            $rows[$key]['path'] = $resolved['path'];
-        }
+        $resolved = statsContentResolve($pdo, $row['page_type'], $row['page_ref_id']);
+        $rows[$key]['title'] = $resolved['title'] !== '' ? $resolved['title'] : 'Obsah bez názvu č. ' . $row['page_ref_id'];
+        $rows[$key]['path'] = $resolved['path'];
     }
 
     uasort(
         $rows,
-        static fn (array $a, array $b): int => $b['views'] <=> $a['views'] ?: strcmp($a['title'], $b['title'])
+        static fn (array $a, array $b): int => $b['views'] <=> $a['views']
+            ?: strcmp($a['title'], $b['title']) ?: strcmp($a['key'], $b['key'])
     );
 
     return array_values($rows);
@@ -777,6 +821,9 @@ function trackPageView(string $pageType = 'other', ?int $refId = null): void
     if (getSetting('visitor_tracking_enabled', '0') !== '1') {
         return;
     }
+    if (!isModuleEnabled('statistics')) {
+        return;
+    }
     if (isset($_SESSION['cms_user_id'])) {
         return;
     } // admin/spolupracovník
@@ -788,7 +835,7 @@ function trackPageView(string $pageType = 'other', ?int $refId = null): void
 
     $ip      = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
     $ipHash  = hash('sha256', $ip . '|' . date('Y-m-d'));
-    $pageUrl = mb_substr(($_SERVER['REQUEST_URI'] ?? '/'), 0, 500);
+    $pageUrl = statsNormalizePagePath((string)($_SERVER['REQUEST_URI'] ?? '/'));
     $ref     = statsNormalizeReferrer(is_string($_SERVER['HTTP_REFERER'] ?? null) ? $_SERVER['HTTP_REFERER'] : '');
 
     try {
@@ -828,7 +875,7 @@ function getOnlineCount(): int
  *
  * @return array{online:int, today:int, month:int, total:int}
  */
-function getVisitorStats(): array
+function getVisitorStats(bool $throwOnError = false): array
 {
     $stats = ['online' => 0, 'today' => 0, 'month' => 0, 'total' => 0];
     try {
@@ -862,47 +909,50 @@ function getVisitorStats(): array
         $stats['total'] = $totalAgg + $stats['today'];
 
     } catch (\PDOException $e) {
+        if ($throwOnError) {
+            throw $e;
+        }
         // Tabulky nemusí existovat
     }
     return $stats;
 }
-
-/**
- * Líná agregace denních statistik + mazání starých raw dat (GDPR).
- * Volá se při návštěvě admin statistik.
- */
-function statsCleanup(): void
+/** Complete the oldest outstanding days first. Never purge an unprocessed day. */
+function statsProcessRetention(PDO $pdo, int $days): bool
 {
-    static $done = false;
-    if ($done) {
-        return;
+    statsAggregateContentDaily($pdo);
+
+    $pdo->exec(
+        "INSERT INTO cms_stats_daily (stat_date, total_views, unique_visitors)
+         SELECT DATE(created_at), COUNT(*), COUNT(DISTINCT ip_hash)
+         FROM cms_page_views
+         WHERE created_at < CURDATE()
+         GROUP BY DATE(created_at)
+         ON DUPLICATE KEY UPDATE total_views = VALUES(total_views), unique_visitors = VALUES(unique_visitors)"
+    );
+
+    $pending = statsContentDailyMismatchDates($pdo, 1);
+    $pdo->prepare(
+        "DELETE FROM cms_page_views
+         WHERE created_at < DATE_SUB(CURDATE(), INTERVAL ? DAY)
+           AND created_at < ?"
+    )->execute([max(1, $days), $pending[0] ?? '9999-12-31']);
+
+    return $pending === [];
+}
+
+function statsCleanup(): bool
+{
+    static $ready = null;
+    if ($ready === null) {
+        try {
+            $ready = statsProcessRetention(db_connect(), (int)getSetting('stats_retention_days', '90'));
+        } catch (PDOException $e) {
+            koraLog('warning', 'statistics aggregation failed', ['code' => $e->getCode()]);
+            $ready = false;
+        }
     }
-    $done = true;
 
-    try {
-        $pdo = db_connect();
-        statsAggregateContentDaily($pdo);
-
-        // Agregace: dny starší než včerejšek, které ještě nejsou v cms_stats_daily
-        $pdo->exec(
-            "INSERT IGNORE INTO cms_stats_daily (stat_date, total_views, unique_visitors)
-             SELECT DATE(created_at),
-                    COUNT(*),
-                    COUNT(DISTINCT ip_hash)
-             FROM cms_page_views
-             WHERE DATE(created_at) < CURDATE()
-             GROUP BY DATE(created_at)"
-        );
-
-        // Mazání raw dat starších než retence
-        $days = max(1, (int)getSetting('stats_retention_days', '90'));
-        $pdo->prepare(
-            "DELETE FROM cms_page_views WHERE created_at < DATE_SUB(CURDATE(), INTERVAL ? DAY)"
-        )->execute([$days]);
-
-    } catch (\PDOException $e) {
-        // Tabulky nemusí existovat
-    }
+    return $ready;
 }
 
 /** Automatické dokončení proběhlých rezervací (lazy update) */

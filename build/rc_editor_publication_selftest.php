@@ -563,7 +563,7 @@ function memoryDb(): PDO
         CREATE TABLE cms_pages (id INTEGER PRIMARY KEY, title TEXT, slug TEXT, blog_id INT, content TEXT,
             status TEXT, is_published INT, deleted_at TEXT, publish_at TEXT, unpublish_at TEXT, preview_token TEXT);
         CREATE TABLE cms_users (id INT, nickname TEXT, first_name TEXT, last_name TEXT, email TEXT,
-            author_public_enabled INT, author_slug TEXT, role TEXT);
+            author_public_enabled INT, author_slug TEXT, role TEXT, is_confirmed INT DEFAULT 1);
         CREATE TABLE cms_news (id INTEGER PRIMARY KEY, title TEXT, slug TEXT, content TEXT, meta_title TEXT,
             meta_description TEXT, created_at TEXT, updated_at TEXT, author_id INT, status TEXT,
             deleted_at TEXT, publish_at TEXT, unpublish_at TEXT, preview_token TEXT);

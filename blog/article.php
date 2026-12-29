@@ -42,7 +42,7 @@ if ($previewToken !== '') {
              FROM cms_articles a
              LEFT JOIN cms_categories c ON c.id = a.category_id
              LEFT JOIN cms_blogs b ON b.id = a.blog_id
-             LEFT JOIN cms_users u ON u.id = a.author_id
+             LEFT JOIN cms_users u ON u.id = a.author_id AND u.is_confirmed = 1 AND u.role != 'public'
              WHERE a.blog_id = ? AND a.slug = ? AND a.preview_token = ? AND a.deleted_at IS NULL"
         );
         $stmt->execute([$slugBlogId, $slug, $previewToken]);
@@ -54,7 +54,7 @@ if ($previewToken !== '') {
              FROM cms_articles a
              LEFT JOIN cms_categories c ON c.id = a.category_id
              LEFT JOIN cms_blogs b ON b.id = a.blog_id
-             LEFT JOIN cms_users u ON u.id = a.author_id
+             LEFT JOIN cms_users u ON u.id = a.author_id AND u.is_confirmed = 1 AND u.role != 'public'
              WHERE a.id = ? AND a.preview_token = ? AND a.deleted_at IS NULL"
         );
         $stmt->execute([$id, $previewToken]);
@@ -68,7 +68,7 @@ if ($previewToken !== '') {
              FROM cms_articles a
              LEFT JOIN cms_categories c ON c.id = a.category_id
              LEFT JOIN cms_blogs b ON b.id = a.blog_id
-             LEFT JOIN cms_users u ON u.id = a.author_id
+             LEFT JOIN cms_users u ON u.id = a.author_id AND u.is_confirmed = 1 AND u.role != 'public'
              WHERE a.blog_id = ? AND a.slug = ? AND a.deleted_at IS NULL AND a.status = 'published' AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())"
         );
         $stmt->execute([$slugBlogId, $slug]);
@@ -80,7 +80,7 @@ if ($previewToken !== '') {
              FROM cms_articles a
              LEFT JOIN cms_categories c ON c.id = a.category_id
              LEFT JOIN cms_blogs b ON b.id = a.blog_id
-             LEFT JOIN cms_users u ON u.id = a.author_id
+             LEFT JOIN cms_users u ON u.id = a.author_id AND u.is_confirmed = 1 AND u.role != 'public'
              WHERE a.id = ? AND a.deleted_at IS NULL AND a.status = 'published' AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())"
         );
         $stmt->execute([$id]);

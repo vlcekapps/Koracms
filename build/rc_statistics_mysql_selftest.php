@@ -1,0 +1,45 @@
+<?php
+
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
+require_once dirname(__DIR__) . '/db.php';
+restore_exception_handler();
+
+$pdo = db_connect();
+$check = static function (bool $ok, string $label): void {
+    if (!$ok) {
+        throw new RuntimeException($label);
+    }
+};
+
+// All writes below are confined to connection-local shadows, including the retention DELETE.
+foreach (['cms_page_views', 'cms_stats_daily', 'cms_stats_content_daily'] as $table) {
+    $ddl = koraSqlCreateTableStatement($pdo, $table);
+    $check(str_starts_with($ddl, 'CREATE TABLE ' . koraSqlQuoteIdentifier($table)), 'Unexpected table definition');
+    $pdo->exec('CREATE TEMPORARY TABLE ' . substr($ddl, strlen('CREATE TABLE ')));
+}
+$seed = $pdo->prepare(
+    "INSERT INTO cms_page_views (created_at, page_type, page_ref_id, page_url, ip_hash)
+     VALUES (CURDATE() - INTERVAL ? DAY, 'page', NULL, '/page.php?token=never-store', ?)"
+);
+foreach (range(10, 2) as $age) {
+    $seed->execute([$age, hash('sha256', (string)$age)]);
+}
+$seed->execute([0, hash('sha256', 'today')]);
+$check(!statsProcessRetention($pdo, 1), 'First batch must signal incomplete totals');
+$check((int)$pdo->query("SELECT COUNT(*) FROM cms_stats_content_daily")->fetchColumn() === 7, 'Wrong batch size');
+$check((int)$pdo->query("SELECT COUNT(*) FROM cms_page_views")->fetchColumn() === 3, 'Lost outstanding days or retained expired rows');
+$check((int)$pdo->query("SELECT COUNT(*) FROM cms_page_views WHERE created_at < CURDATE() - INTERVAL 3 DAY")->fetchColumn() === 0, 'Did not process oldest days first');
+$check(statsProcessRetention($pdo, 1) && statsProcessRetention($pdo, 1), 'Second and repeated batches must be complete');
+foreach (['cms_stats_content_daily', 'cms_stats_daily'] as $table) {
+    $totals = $pdo->query("SELECT SUM(total_views), SUM(unique_visitors), COUNT(*) FROM {$table}")->fetch(PDO::FETCH_NUM);
+    $check(array_map('intval', $totals) === [9, 9, 9], 'Missing or duplicate historical totals: ' . $table);
+}
+$check((int)$pdo->query("SELECT COUNT(*) FROM cms_page_views")->fetchColumn() === 1, 'Expected only live day after retention');
+$check((int)$pdo->query("SELECT COUNT(*) FROM cms_stats_content_daily WHERE normalized_path LIKE '%token%'")->fetchColumn() === 0, 'Query string in daily results');
+echo "OK: Statistics retention across multiple batches and repeated cleanup.\n";

@@ -4245,6 +4245,7 @@ try {
     if (httpIntegrationStatusCode($databaseBackupPageResponse) !== 200
         || $databaseBackupCsrf === ''
         || !str_contains($databaseBackupPageResponse['body'], 'SQL záloha obsahuje kompletní strukturu a data CMS')
+        || !str_contains($databaseBackupPageResponse['body'], 'Nahrané soubory a konfiguraci webu zálohujte zvlášť.')
         || !httpIntegrationInputHasAttributes(
             $databaseBackupPageResponse['body'],
             'confirm_database_backup',
@@ -4305,6 +4306,9 @@ try {
         || !httpIntegrationHeaderContains($databaseBackupConfirmedResponse, 'X-Content-Type-Options', 'nosniff')
         || !str_contains($databaseBackupConfirmedResponse['body'], '-- Kora CMS database backup')
         || !str_contains($databaseBackupConfirmedResponse['body'], 'SET NAMES utf8mb4;')
+        || !str_contains($databaseBackupConfirmedResponse['body'], 'CREATE TABLE `cms_pages`')
+        || preg_match('/INSERT INTO `cms_pages` \([^)]*`slug_scope_id`/', $databaseBackupConfirmedResponse['body']) !== 0
+        || !str_ends_with($databaseBackupConfirmedResponse['body'], KORA_BACKUP_END)
         || $databaseBackupLogCountAfterConfirmed !== $databaseBackupLogCountBefore + 1) {
         $databaseBackupErrorPreventionIssues[] = 'potvrzená SQL záloha nevrátila bezpečný attachment nebo nezapsala audit log';
     }
@@ -5206,7 +5210,7 @@ try {
 
     $settingsModulesIssues = [];
     $settingsModulesUrl = $baseUrl . BASE_URL . '/admin/settings_modules.php';
-    $settingsModuleKeys = ['blog', 'news', 'chat', 'contact', 'gallery', 'events', 'podcast', 'places', 'newsletter', 'downloads', 'food', 'polls', 'faq', 'board', 'reservations', 'forms', 'statistics'];
+    $settingsModuleKeys = moduleKeysForSettings();
 
     saveSetting('module_forms', '0');
     clearSettingsCache();
@@ -5243,6 +5247,17 @@ try {
         $settingsModulesFields['visitor_tracking_enabled'] = '1';
     }
 
+    $retentionBefore = httpIntegrationSettingValue($pdo, 'stats_retention_days');
+    $badRetention = postUrl($settingsModulesUrl, ['stats_retention_days' => '0'] + $settingsModulesFields, $adminSession['cookie'], 0);
+    if (httpIntegrationStatusCode($badRetention) !== 200 || !httpIntegrationCheckboxIsChecked($badRetention['body'], 'module_forms')
+        || !str_contains($badRetention['body'], 'id="stats_retention_days-error"')
+        || !httpIntegrationInputHasAttributes($badRetention['body'], 'stats_retention_days', [
+            'aria-invalid' => 'true', 'aria-describedby' => 'retention-hint stats_retention_days-error',
+        ]) || httpIntegrationSettingValue($pdo, 'module_forms') !== '0'
+        || httpIntegrationSettingValue($pdo, 'stats_retention_days') !== $retentionBefore) {
+        $settingsModulesIssues[] = 'Chybná doba uchování musí zachovat rozpracovaný výběr a nezměnit žádné nastavení.';
+    }
+    $settingsModulesFields['csrf_token'] = extractHiddenInputValue($badRetention['body'], 'csrf_token');
     $settingsModulesSaveResponse = postUrl($settingsModulesUrl, $settingsModulesFields, $adminSession['cookie'], 0);
     if (httpIntegrationStatusCode($settingsModulesSaveResponse) !== 302) {
         $settingsModulesIssues[] = 'uložení správy modulů nevrátilo 302 redirect';
@@ -6891,6 +6906,16 @@ try {
     }
 
     $contentTrendsUrl = $baseUrl . BASE_URL . '/admin/statistics.php?from=' . $contentTrendFrom . '&to=' . $contentTrendTo . '&module=pages';
+    $invalidTrendFilter = fetchUrl($baseUrl . BASE_URL . '/admin/statistics.php?export=content_csv&from=2025-02-29&module%5B%5D=pages', $adminSession['cookie'], 0);
+    if (httpIntegrationHeaderContains($invalidTrendFilter, 'Content-Disposition', 'attachment')
+        || !str_contains($invalidTrendFilter['body'], 'id="from-error"')
+        || !str_contains($invalidTrendFilter['body'], 'id="module-error"')
+        || !str_contains($invalidTrendFilter['body'], 'aria-describedby="statistics-module-help module-error"')
+        || !httpIntegrationInputHasAttributes($invalidTrendFilter['body'], 'from', [
+            'aria-invalid' => 'true', 'aria-describedby' => 'statistics-date-help from-error',
+        ])) {
+        $contentTrendsIssues[] = 'Chybný filtr nesmí exportovat CSV a musí pojmenovat chyby u data i modulu.';
+    }
     $contentTrendsResponse = fetchUrl($contentTrendsUrl, $adminSession['cookie'], 0);
     if (httpIntegrationStatusCode($contentTrendsResponse) !== 200) {
         $contentTrendsIssues[] = 'admin statistiky s obsahovými trendy nevrátily 200';
@@ -6980,6 +7005,16 @@ try {
     if (!httpIntegrationHeaderContains($contentTrendsCsvResponse, 'Content-Disposition', 'attachment')
         || !httpIntegrationHeaderContains($contentTrendsCsvResponse, 'X-Content-Type-Options', 'nosniff')) {
         $contentTrendsIssues[] = 'potvrzený CSV export obsahových trendů neposílá bezpečné download hlavičky';
+    }
+    $trendCounts = [];
+    foreach (explode("\n", $contentTrendsCsvResponse['body']) as $csvLine) {
+        $trendFields = str_getcsv(trim($csvLine), ';', '"', '');
+        if (($trendFields[1] ?? '') === $contentTrendsTitle) {
+            $trendCounts[] = array_slice($trendFields, 4);
+        }
+    }
+    if ($trendCounts !== [['3', '3', '1', '2']]) {
+        $contentTrendsIssues[] = 'CSV nesloučilo adresy téže stránky nebo chybně spočítalo rozdíl období.';
     }
     if (!str_contains($contentTrendsCsvResponse['body'], $contentTrendsTitle)
         || !str_contains($contentTrendsCsvResponse['body'], 'Modul;Obsah;Typ;URL;Zobrazení')) {
@@ -12777,6 +12812,37 @@ try {
     $privateAuthorResponse = fetchUrl($baseUrl . '/author/' . rawurlencode($privateAuthorSlug), '', 0);
     if (httpIntegrationStatusCode($privateAuthorResponse) !== 404) {
         $authorHubIssues[] = 'uživatel s rolí public a autorským slugem zůstal veřejně dostupný';
+    }
+
+    require_once __DIR__ . '/rc_authors_http.php';
+    $authorHubIssues = array_merge($authorHubIssues, rcAuthorsHttpChecks(
+        $baseUrl, $authorHubSlug, $authorHubArticleTitle, $authorHubNewsTitle, $privateAuthorSlug
+    ));
+    $authorSitemap = fetchUrl($baseUrl . BASE_URL . '/sitemap.xml', '', 0);
+    if (!str_contains($authorSitemap['body'], $authorHubPath . '</loc>')
+        || str_contains($authorSitemap['body'], $privateAuthorSlug)
+        || str_contains($authorSitemap['body'], '<loc></loc>')) {
+        $authorHubIssues[] = 'Sitemap neobsahuje skutečný veřejný profil nebo uvádí prázdný či neveřejný odkaz.';
+    }
+    try {
+        $pdo->prepare("UPDATE cms_users SET is_confirmed = 0 WHERE id = ?")->execute([$authorHubUserId]);
+        $hiddenAuthor = fetchUrl($baseUrl . $authorHubPath, '', 0);
+        if (httpIntegrationStatusCode($hiddenAuthor) !== 404 || fetchPublicAuthorById($pdo, $authorHubUserId) !== null) {
+            $authorHubIssues[] = 'Nepotvrzený účet má veřejný profil.';
+        }
+        foreach ([
+            BASE_URL . '/sitemap.xml',
+            BASE_URL . '/authors/',
+            newsPublicPath(['slug' => $authorHubNewsSlug]),
+            articlePublicPath(['slug' => $authorHubArticleSlug, 'blog_slug' => $authorHubBlog['slug']]),
+        ] as $checkPath) {
+            $hiddenByline = fetchUrl($baseUrl . $checkPath, '', 0);
+            if (httpIntegrationStatusCode($hiddenByline) !== 200 || str_contains($hiddenByline['body'], $authorHubPath)) {
+                $authorHubIssues[] = 'Nepotvrzený autor nemá znepřístupnit obsah ani mít odkaz na profil: ' . $checkPath;
+            }
+        }
+    } finally {
+        $pdo->prepare("UPDATE cms_users SET is_confirmed = 1 WHERE id = ?")->execute([$authorHubUserId]);
     }
 
     httpIntegrationPrintResult('author_content_hub_http', $authorHubIssues, $failures);

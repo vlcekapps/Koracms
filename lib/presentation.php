@@ -9667,7 +9667,9 @@ function authorRoleValue(array $author): string
  */
 function authorPublicSlugValue(array $author): string
 {
-    return authorSlug((string)($author['author_slug'] ?? $author['slug'] ?? ''));
+    // A null author_slug on a joined row must not inherit the article or news slug.
+    $slug = array_key_exists('author_slug', $author) ? $author['author_slug'] : ($author['slug'] ?? '');
+    return authorSlug((string)$slug);
 }
 
 /**
@@ -9676,8 +9678,19 @@ function authorPublicSlugValue(array $author): string
 function authorPublicEnabled(array $author): bool
 {
     return (int)($author['author_public_enabled'] ?? 0) === 1
-        && authorRoleValue($author) !== 'public'
+        && (int)($author['author_is_confirmed'] ?? $author['is_confirmed'] ?? 1) === 1
+        && normalizeUserRole(authorRoleValue($author)) !== 'public'
         && authorPublicSlugValue($author) !== '';
+}
+
+function authorPublicVisibilitySql(string $alias = ''): string
+{
+    $prefix = $alias !== '' ? rtrim($alias, '.') . '.' : '';
+
+    return "{$prefix}author_public_enabled = 1"
+        . " AND {$prefix}is_confirmed = 1"
+        . " AND {$prefix}role NOT IN ('public', '')"
+        . " AND {$prefix}author_slug REGEXP '^[a-z0-9]+(-[a-z0-9]+)*$'";
 }
 
 /**
@@ -10085,7 +10098,7 @@ function fetchPublicAuthorBySlug(PDO $pdo, string $slug): ?array
         "SELECT id, first_name, last_name, nickname, role,
                 author_public_enabled, author_slug, author_bio, author_avatar, author_website
          FROM cms_users
-         WHERE author_slug = ? AND author_public_enabled = 1 AND role != 'public'
+         WHERE author_slug = ? AND " . authorPublicVisibilitySql() . "
          LIMIT 1"
     );
     $stmt->execute([$normalizedSlug]);
@@ -10107,7 +10120,7 @@ function fetchPublicAuthorById(PDO $pdo, int $userId): ?array
         "SELECT id, first_name, last_name, nickname, role,
                 author_public_enabled, author_slug, author_bio, author_avatar, author_website
          FROM cms_users
-         WHERE id = ? AND author_public_enabled = 1 AND role != 'public'
+         WHERE id = ? AND " . authorPublicVisibilitySql() . "
          LIMIT 1"
     );
     $stmt->execute([$userId]);
@@ -10163,8 +10176,7 @@ function fetchPublicAuthors(PDO $pdo): array
                     COALESCE({$latestNewsSelect}, '1000-01-01 00:00:00')
                 ) AS latest_content_at
          FROM cms_users u
-         WHERE u.author_public_enabled = 1
-           AND u.role != 'public'
+         WHERE " . authorPublicVisibilitySql('u') . "
          ORDER BY content_count DESC, latest_content_at DESC, u.is_superadmin DESC, u.id ASC"
     )->fetchAll();
 
@@ -10196,7 +10208,7 @@ function resolveHomeAuthor(PDO $pdo): ?array
         "SELECT id, first_name, last_name, nickname, role,
                 author_public_enabled, author_slug, author_bio, author_avatar, author_website
          FROM cms_users
-         WHERE author_public_enabled = 1 AND role != 'public'
+         WHERE " . authorPublicVisibilitySql() . "
          ORDER BY is_superadmin DESC, id ASC
          LIMIT 2"
     )->fetchAll();
@@ -12456,7 +12468,7 @@ function publicBlogSeriesDetail(PDO $pdo, int $blogId, string $seriesSlug): ?arr
              FROM cms_blog_series_items si
              INNER JOIN cms_articles a ON a.id = si.article_id
              LEFT JOIN cms_blogs b ON b.id = a.blog_id
-             LEFT JOIN cms_users u ON u.id = a.author_id
+             LEFT JOIN cms_users u ON u.id = a.author_id AND u.is_confirmed = 1 AND u.role != 'public'
              WHERE si.series_id = ?
                AND a.blog_id = ?
                AND a.deleted_at IS NULL

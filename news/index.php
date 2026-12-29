@@ -49,7 +49,7 @@ $stmt = $pdo->prepare(
             COALESCE(NULLIF(TRIM(u.nickname),''), NULLIF(TRIM(CONCAT_WS(' ',u.first_name,u.last_name)),'')) AS author_name,
             u.author_public_enabled, u.author_slug, u.role AS author_role
      FROM cms_news n
-     LEFT JOIN cms_users u ON u.id = n.author_id
+     LEFT JOIN cms_users u ON u.id = n.author_id AND u.is_confirmed = 1 AND u.role != 'public'
      {$whereSql}
      ORDER BY n.created_at DESC, n.id DESC
      LIMIT ? OFFSET ?"

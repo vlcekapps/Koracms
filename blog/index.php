@@ -104,7 +104,7 @@ $publicBlogs = isMultiBlog() ? getPublicBlogNavigationBlogs($blog) : [];
 if (getSetting('blog_authors_index_enabled', '0') === '1') {
     try {
         $showAuthorsIndexLink = (int)$pdo->query(
-            "SELECT COUNT(*) FROM cms_users WHERE author_public_enabled = 1 AND role != 'public'"
+            "SELECT COUNT(*) FROM cms_users WHERE " . authorPublicVisibilitySql()
         )->fetchColumn() > 0;
     } catch (\PDOException $e) {
         $showAuthorsIndexLink = false;
@@ -274,7 +274,7 @@ if ($showFeaturedArticle) {
              FROM cms_articles a
              LEFT JOIN cms_categories c ON c.id = a.category_id
              LEFT JOIN cms_blogs b ON b.id = a.blog_id
-             LEFT JOIN cms_users u ON u.id = a.author_id
+             LEFT JOIN cms_users u ON u.id = a.author_id AND u.is_confirmed = 1 AND u.role != 'public'
              WHERE a.status = 'published'
                AND a.deleted_at IS NULL
                AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())
@@ -308,7 +308,7 @@ $stmt = $pdo->prepare(
      FROM cms_articles a
      LEFT JOIN cms_categories c ON c.id = a.category_id
      LEFT JOIN cms_blogs b ON b.id = a.blog_id
-     LEFT JOIN cms_users u ON u.id = a.author_id
+     LEFT JOIN cms_users u ON u.id = a.author_id AND u.is_confirmed = 1 AND u.role != 'public'
      {$where}
      ORDER BY COALESCE(a.publish_at, a.created_at) DESC, a.id DESC
      LIMIT ? OFFSET ?"

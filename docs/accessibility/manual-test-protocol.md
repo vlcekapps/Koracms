@@ -349,6 +349,13 @@ Podle [scénářů přesměrování](modules/redirects.md) projít hledání, dr
 2. S NVDA a Firefoxem projděte záhlaví, výběr stránky, názvy akcí a přechod 25. snímku dolů na další stránku. Zkontrolujte cíl a čtecí kurzor. S filtrem má být vysvětleno, jak se k řazení vrátit.
 3. Vraťte starou kartu po souběžné úpravě. Zkuste i chybu pořadí a společné nahrání platného a chybného obrázku. Ověřte srozumitelnost zprávy, vazbu chyby na pole a možnost opravit jen chybný soubor. Opakujte při 200 % a 400 % a šířce 320 CSS px. [Rozsah a důkazy](modules/gallery.md).
 
+### Zálohy, statistiky a autoři (RC2-428 až RC2-431)
+
+1. V testovací instalaci otevřít Zálohu databáze, odeslat bez potvrzení, ověřit vazbu chyby a po potvrzení stažení. Na izolované instanci bez zápisu do dočasného úložiště ověřit srozumitelnou chybu bez přílohy a bez zaškrtnutého souhlasu.
+2. Ve Správě modulů změnit volby a zadat nulu dní. Přes odkaz u chyby přejít na pole. Výběr musí zůstat ve formuláři, nikoli v databázi. Po opravě zkontrolovat potvrzení uložení.
+3. Ve Statistikách zaměnit data od/do a opravit je přes odkazy v souhrnu. S NVDA číst denní čísla tabulkou bez opakovaného ohlášení grafu. Ověřit název modulu, význam čísel a obě období před potvrzením CSV.
+4. V seznamu odkazů NVDA porovnat jména dvou autorů, otevřít články z více blogů, změnit typ a přejít na další stranu. Při zvětšení 200–400 % ověřit čitelnost a nezakrytý fokus po přesunu na nadpis.
+
 ### Odhlášení a hledání (RC2-424 až RC2-427)
 
 1. Jako návštěvník i redaktor projděte bez myši a bez JavaScriptu tlačítko **Odhlásit se**, starou adresu odhlášení a návrat bez odhlášení. Zkuste starý formulář po změně účtu v jiné kartě. Přečtěte chybu, ověřte zachování relace a nové odhlášení.

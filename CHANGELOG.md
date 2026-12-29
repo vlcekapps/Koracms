@@ -18,6 +18,10 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- Ruční a automatické SQL zálohy zachovají definici počítaných sloupců, ale nevkládají do nich hodnoty. Cron dokončuje zápis před přejmenováním a po selhání nemaže starší zálohy. Kontrola stavu nepočítá přerušený soubor jako hotovou zálohu.
+- Statistiky slučují návštěvy stejného obsahu po změně adresy. Přepočet před úklidem chrání nedokončené dny. Chybný filtr ani nedokončený přepočet nevedou k exportu CSV. Správa modulů odmítne neplatný počet dní bez změny ostatních voleb. Měsíční grafy pokrývají šest kalendářních měsíců do dneška a čtečkám poskytují tabulky bez zdvojených údajů.
+- Odkaz na články autora už není omezen na výchozí blog. Autorské profily, odkazy a mapa webu respektují potvrzení účtu a veřejnost profilu. Odkazy rozlišují jména a titulky i při čtení mimo kontext.
+
 - **Účty:** pouhé otevření adresy už nikoho neodhlásí. Odhlášení vyžaduje tlačítko a platné ověření relace. Starý odkaz nabídne i návrat.
 - **Redakční lišta:** odkazy na úpravy respektují přístup k danému obsahu, včetně týmu blogu. Na úzké obrazovce se lišta zalomí a nezakrývá spodní část stránky.
 

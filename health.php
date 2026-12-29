@@ -30,7 +30,7 @@ $backupDirectory = rtrim(koraStoragePath('backups'), DIRECTORY_SEPARATOR) . DIRE
 $backupFiles = glob($backupDirectory . 'kora_backup_*.sql') ?: [];
 $latestBackupTimestamp = 0;
 foreach ($backupFiles as $backupFile) {
-    if (!is_file($backupFile)) {
+    if (!koraDailyBackupComplete($backupFile)) {
         continue;
     }
 

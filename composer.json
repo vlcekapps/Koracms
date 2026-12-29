@@ -88,6 +88,7 @@
     "test:shop-invoice-selftest": "php build/shop_invoice_selftest.php",
     "test:shop-mysql": "php build/shop_mysql_selftest.php --allow-db",
     "test:rc-core": [
+      "php build/rc_statistics_selftest.php",
       "php build/rate_limit_expiry_selftest.php",
       "php build/rc_session_security_selftest.php",
       "php build/rc_reservations_selftest.php",
@@ -138,6 +139,8 @@
     "test:rc-runtime": [
       "@test:shop-mysql",
       "php build/rc_rate_limit_db_selftest.php",
+      "php build/rc_backup_mysql_selftest.php",
+      "php build/rc_statistics_mysql_selftest.php",
       "php build/rc_download_mysql_selftest.php",
       "php build/rc_board_subscription_selftest.php",
       "php build/rc_reservation_mysql_selftest.php",

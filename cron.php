@@ -414,9 +414,77 @@ function cronProcessPublicationSchedules(PDO $pdo, array &$log): void
 }
 
 /**
+ * @param list<string> $log
+ */
+function cronDailyBackup(PDO $pdo, string $directory, array &$log): void
+{
+    if (!koraEnsureDirectory($directory, 0700)) {
+        cronAppendLog($log, 'Chyba zálohy: nepodařilo se vytvořit privátní adresář pro zálohy');
+        return;
+    }
+    $directory = rtrim($directory, '/\\') . DIRECTORY_SEPARATOR;
+    $today = $directory . 'kora_backup_' . date('Y-m-d') . '.sql';
+    $lock = @fopen($directory . '.kora-sql.lock', 'cb');
+    if (!$lock) {
+        cronAppendLog($log, 'Chyba zálohy: nelze otevřít zámek pro zálohování');
+        return;
+    }
+    try {
+        $busy = 0;
+        if (!@flock($lock, LOCK_EX | LOCK_NB, $busy)) {
+            if (!$busy) {
+                cronAppendLog($log, 'Chyba zálohy: nelze zajistit výhradní zápis');
+            }
+            return;
+        }
+        clearstatcache(true, $today);
+        if (!koraDailyBackupComplete($today)) {
+            if (is_link($today)) {
+                throw new RuntimeException('Cílem zálohy nesmí být odkaz.');
+            }
+            $part = $today . '.part';
+            if (is_link($part) || !cronDeleteFile($part, 'backup_incomplete_delete')) {
+                throw new RuntimeException('Dočasný soubor není dostupný.');
+            }
+            $stream = @fopen($part, 'xb');
+            if (!$stream) {
+                throw new RuntimeException('Nelze vytvořit dočasnou zálohu.');
+            }
+            try {
+                koraWriteDatabaseBackup($pdo, $stream, koraBackupTableNames($pdo), true);
+                if (!@fclose($stream) || !koraBackupHasCompletionMarkers($part) || !@rename($part, $today)) {
+                    throw new RuntimeException('Nelze dokončit zálohu.');
+                }
+            } finally {
+                if (is_resource($stream)) {
+                    fclose($stream);
+                }
+                cronDeleteFile($part, 'backup_incomplete_delete');
+            }
+            cronAppendLog($log, 'Záloha databáze vytvořena: ' . basename($today));
+        }
+
+        foreach (glob($directory . 'kora_backup_*.sql') ?: [] as $oldBackup) {
+            if ($oldBackup === $today || !koraIsDailyBackupPath($oldBackup) || is_link($oldBackup) || !is_file($oldBackup)) {
+                continue;
+            }
+            $backupMtime = cronFileMtime($oldBackup, 'backup_retention_mtime');
+            if ($backupMtime !== null && $backupMtime < (time() - (7 * 86400))) {
+                cronDeleteFile($oldBackup, 'backup_retention_delete');
+            }
+        }
+    } catch (Throwable $e) {
+        koraLog('error', 'cron database backup failed', ['exception' => get_class($e)]);
+        cronAppendLog($log, 'Chyba zálohy: databázi se nepodařilo zálohovat. Zkontrolujte úložiště a přístup k databázi.');
+    } finally {
+        fclose($lock);
+    }
+}
+
+/**
  * @return list<string>
  */
-function runKoraCron(PDO $pdo): array
+function runKoraCron(PDO $pdo, ?string $backupDirectory = null): array
 {
     $log = [];
     cronProcessPublicationSchedules($pdo, $log);
@@ -537,46 +605,11 @@ function runKoraCron(PDO $pdo): array
         }
     }
 
-    $backupDirectory = cronBackupDirectory();
-    if (koraEnsureDirectory($backupDirectory)) {
-        $todayBackup = $backupDirectory . 'kora_backup_' . date('Y-m-d') . '.sql';
-        if (!is_file($todayBackup)) {
-            try {
-                $tables = koraBackupTableNames($pdo);
-                $fh = @fopen($todayBackup, 'w');
-                if ($fh === false) {
-                    cronAppendLog($log, 'Chyba zálohy: nepodařilo se otevřít soubor pro zápis');
-                } else {
-                    fwrite($fh, "-- Kora CMS auto-backup " . date('Y-m-d H:i:s') . "\n");
-                    fwrite($fh, "SET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS = 0;\n\n");
-
-                    foreach ($tables as $tableName) {
-                        koraSqlWriteTableDump($pdo, $tableName, static function (string $sql) use ($fh): void {
-                            fwrite($fh, $sql);
-                        });
-                    }
-
-                    fwrite($fh, "SET FOREIGN_KEY_CHECKS = 1;\n");
-                    fclose($fh);
-                    cronAppendLog($log, 'Záloha databáze vytvořena: ' . basename($todayBackup));
-                }
-            } catch (\Throwable $e) {
-                cronAppendLog($log, 'Chyba zálohy: ' . $e->getMessage());
-            }
-        }
-
-        foreach (glob($backupDirectory . 'kora_backup_*.sql') ?: [] as $oldBackup) {
-            if (!is_file($oldBackup)) {
-                continue;
-            }
-            $backupMtime = cronFileMtime($oldBackup, 'backup_retention_mtime');
-            if ($backupMtime !== null && $backupMtime < (time() - (7 * 86400))) {
-                cronDeleteFile($oldBackup, 'backup_retention_delete');
-            }
-        }
-    } else {
-        cronAppendLog($log, 'Chyba zálohy: nepodařilo se vytvořit privátní adresář pro zálohy');
+    if (!statsCleanup()) {
+        cronAppendLog($log, 'Přepočet návštěvnosti není dokončen. Pokračování při dalším spuštění.');
     }
+
+    cronDailyBackup($pdo, $backupDirectory ?? cronBackupDirectory(), $log);
 
     try {
         saveSetting('cron_last_run_at', date(DATE_ATOM));

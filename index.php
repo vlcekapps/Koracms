@@ -15,7 +15,7 @@ if (isModuleEnabled('news') && $homeNewsCount > 0) {
                 COALESCE(NULLIF(TRIM(u.nickname),''), NULLIF(TRIM(CONCAT_WS(' ',u.first_name,u.last_name)),'')) AS author_name,
                 u.author_public_enabled, u.author_slug, u.role AS author_role
          FROM cms_news n
-         LEFT JOIN cms_users u ON u.id = n.author_id
+         LEFT JOIN cms_users u ON u.id = n.author_id AND u.is_confirmed = 1 AND u.role != 'public'
          WHERE " . newsPublicVisibilitySql('n') . "
          ORDER BY n.created_at DESC
          LIMIT ?"
@@ -38,7 +38,7 @@ if (isModuleEnabled('blog')) {
                 b.slug AS blog_slug
          FROM cms_articles a
          LEFT JOIN cms_categories c ON c.id = a.category_id
-         LEFT JOIN cms_users u ON u.id = a.author_id
+         LEFT JOIN cms_users u ON u.id = a.author_id AND u.is_confirmed = 1 AND u.role != 'public'
          LEFT JOIN cms_blogs b ON b.id = a.blog_id
          WHERE a.deleted_at IS NULL AND a.status = 'published' AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())
          ORDER BY a.view_count DESC, a.created_at DESC, a.id DESC
@@ -59,7 +59,7 @@ if (isModuleEnabled('blog') && $homeBlogCount > 0) {
                 b.slug AS blog_slug
          FROM cms_articles a
          LEFT JOIN cms_categories c ON c.id = a.category_id
-         LEFT JOIN cms_users u ON u.id = a.author_id
+         LEFT JOIN cms_users u ON u.id = a.author_id AND u.is_confirmed = 1 AND u.role != 'public'
          LEFT JOIN cms_blogs b ON b.id = a.blog_id
          WHERE a.deleted_at IS NULL AND a.status = 'published' AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())
          ORDER BY a.created_at DESC LIMIT ?"

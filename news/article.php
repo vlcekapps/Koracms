@@ -31,7 +31,7 @@ if ($previewToken !== '') {
                     COALESCE(NULLIF(TRIM(u.nickname),''), NULLIF(TRIM(CONCAT_WS(' ',u.first_name,u.last_name)),'')) AS author_name,
                     u.author_public_enabled, u.author_slug, u.role AS author_role
              FROM cms_news n
-             LEFT JOIN cms_users u ON u.id = n.author_id
+             LEFT JOIN cms_users u ON u.id = n.author_id AND u.is_confirmed = 1 AND u.role != 'public'
              WHERE n.slug = ? AND n.preview_token = ? AND n.deleted_at IS NULL
              LIMIT 1"
         );
@@ -42,7 +42,7 @@ if ($previewToken !== '') {
                     COALESCE(NULLIF(TRIM(u.nickname),''), NULLIF(TRIM(CONCAT_WS(' ',u.first_name,u.last_name)),'')) AS author_name,
                     u.author_public_enabled, u.author_slug, u.role AS author_role
              FROM cms_news n
-             LEFT JOIN cms_users u ON u.id = n.author_id
+             LEFT JOIN cms_users u ON u.id = n.author_id AND u.is_confirmed = 1 AND u.role != 'public'
              WHERE n.id = ? AND n.preview_token = ? AND n.deleted_at IS NULL
              LIMIT 1"
         );
@@ -55,7 +55,7 @@ if ($previewToken !== '') {
                     COALESCE(NULLIF(TRIM(u.nickname),''), NULLIF(TRIM(CONCAT_WS(' ',u.first_name,u.last_name)),'')) AS author_name,
                     u.author_public_enabled, u.author_slug, u.role AS author_role
              FROM cms_news n
-             LEFT JOIN cms_users u ON u.id = n.author_id
+             LEFT JOIN cms_users u ON u.id = n.author_id AND u.is_confirmed = 1 AND u.role != 'public'
              WHERE n.slug = ? AND " . newsPublicVisibilitySql('n') . "
              LIMIT 1"
         );
@@ -66,7 +66,7 @@ if ($previewToken !== '') {
                     COALESCE(NULLIF(TRIM(u.nickname),''), NULLIF(TRIM(CONCAT_WS(' ',u.first_name,u.last_name)),'')) AS author_name,
                     u.author_public_enabled, u.author_slug, u.role AS author_role
              FROM cms_news n
-             LEFT JOIN cms_users u ON u.id = n.author_id
+             LEFT JOIN cms_users u ON u.id = n.author_id AND u.is_confirmed = 1 AND u.role != 'public'
              WHERE n.id = ? AND " . newsPublicVisibilitySql('n') . "
              LIMIT 1"
         );

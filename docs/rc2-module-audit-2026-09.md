@@ -1,5 +1,14 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Obnova, návštěvnost a profily, 2026-12-29
+
+- RC2-428: zálohy obsahovaly hodnotu generovaného `cms_pages.slug_scope_id`, kterou nelze při obnově běžně vložit. [SQL export](accessibility/modules/backups.md) přenáší definici, nikoli vypočtené hodnoty. Ruční soubor se nejprve dokončí. Denní zápis pod zámkem používá přejmenování, kontrolu konce a teprve poté úklid. Runtime audit má vlastní adresář. Test: `build/rc_backup_mysql_selftest.php`, HTTP a runtime audit.
+- RC2-429: úklid mohl smazat návštěvy mimo první dávku sedmi dnů. Cron a správa počítají od nejstarších dnů, neodstraňují nezpracované dny a oddělují chyby přepočtu od nulových hodnot. Nastavení modulů kontroluje dobu uchování před prvním zápisem a ukládá volby v jedné transakci. Test: `build/rc_statistics_mysql_selftest.php` a `settings_modules_http`.
+- RC2-430: [statistiky](accessibility/modules/statistics.md) drží identitu obsahu i po změně adresy, odstraňují parametry před uložením, ověřují dostupnost titulků a odkazů a chybný filtr nevyloží jako žádné omezení. Denní i měsíční grafy mají tabulkovou alternativu. Měsíční přehledy již neobsahují sedmý měsíc ani budoucí rezervace. Testy: `build/rc_statistics_selftest.php` a `visitor_content_trends_http`.
+- RC2-431: [veřejní autoři](accessibility/modules/authors.md) měli v mapě webu prázdné adresy a odkaz na články směřoval pouze na výchozí blog. Profily vyžadují potvrzený redakční účet. Odkazy rozlišují cíl i mimo kartu a stránkování zachovává typ obsahu. Testy: `author_content_hub_http` a `build/rc_authors_http.php`.
+
+Bez změny schématu. Před vydáním ověřit úplnou obnovu na oddělené instalaci a provést [ruční scénáře](accessibility/manual-test-protocol.md).
+
 ## Účty a hledání, 2026-12-29
 
 - RC2-424: starý GET odkaz ihned odhlašoval. Obě cesty nyní zobrazí potvrzení; stav mění jen POST pro odpovídající druh účtu s platným CSRF. Chybný pokus nabídne nový formulář bez zrušení relace. Ověření: `logout_cache_clear_http`, `rc_account_recovery_http`.

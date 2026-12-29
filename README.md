@@ -590,7 +590,7 @@ Zvolte cílovou zónu a přidejte widget. Přesun v zóně i řazení blogů pot
 
 Widgety pokrývají typické potřeby: úvodní text, nejnovější články, novinky, události, anketa, newsletter, ke stažení, FAQ, místa, podcasty, galerie, vybraný formulář, vyhledávání, kontaktní údaje, sociální sítě, statistiky návštěvnosti a vlastní HTML.
 
-Administrace i veřejný widget používají u základních statistik stejné pořadí a popisky `Online / Dnes / Měsíc / Celkem`. Detailní administrace statistik navíc za zvolené období ukazuje nejčtenější statické stránky, včetně blogových stránek, externí odkazující stránky a blok `Výkon obsahu`. Ten používá dlouhodobé denní agregace bez IP hashů, user-agentů a raw referrerů, umí souhrn podle modulů, nejčtenější obsah, největší nárůsty proti předchozímu stejně dlouhému období, filtr podle modulu a CSV export agregovaných výsledků přes samostatný review-and-confirm krok. Lazy agregace obsahových statistik dopočítává konkrétní nesouladné dny v omezené dávce, aby první otevření statistik po nových historických návštěvách nepřepočítávalo zbytečně velký souvislý rozsah. Kvůli soukromí se u referrerů ukládá jen schéma, host a cesta bez query stringu a fragmentu; interní přechody v rámci vlastního webu se do referrer přehledu nepočítají. Samostatná sekce `Ke stažení` navíc ukazuje dosavadní lokální downloady, otevření externích zdrojů a jejich součet u aktuálně zveřejněných položek. Tato čísla nejsou omezena filtrem období, neobsahují identitu návštěvníka a otevření externího zdroje neprokazuje dokončené stažení na cílovém webu. Měřený odkaz vždy zobrazuje cílovou doménu.
+Administrace i veřejný widget používají u základních statistik stejné pořadí a popisky `Online / Dnes / Měsíc / Celkem`. Detailní administrace statistik navíc za zvolené období ukazuje nejčtenější statické stránky, včetně blogových stránek, externí odkazující stránky a blok `Výkon obsahu`. Ten používá dlouhodobé denní agregace bez IP hashů, user-agentů a raw referrerů, umí souhrn podle modulů, nejčtenější obsah, největší nárůsty proti předchozímu stejně dlouhému období, filtr podle modulu a CSV export agregovaných výsledků přes samostatný review-and-confirm krok. Výchozí období je 30 dní včetně dneška. Cron a administrace průběžně počítají souhrny od nejstarších dnů. Neúplný přepočet nebo neplatný filtr zastaví export. Při změně adresy zůstane výkon téhož obsahu pod jedním ID. Kvůli soukromí se u referrerů ukládá jen schéma, host a cesta bez query stringu a fragmentu; interní přechody v rámci vlastního webu se do referrer přehledu nepočítají. Samostatná sekce `Ke stažení` navíc ukazuje dosavadní lokální downloady, otevření externích zdrojů a jejich součet u aktuálně zveřejněných položek. Tato čísla nejsou omezena filtrem období, neobsahují identitu návštěvníka a otevření externího zdroje neprokazuje dokončené stažení na cílovém webu. Měřený odkaz vždy zobrazuje cílovou doménu.
 
 Widget `Náhled galerie` vykresluje poslední veřejné fotografie jako responzivní náhledový grid. Na homepage, v sidebaru i ve footeru používá stejné šablonové CSS třídy, takže výstup zůstává konzistentní a bez inline layout stylů.
 
@@ -860,13 +860,13 @@ Změny týmu blogu a jednorázové doplnění zakladatele používají stejný W
 
 ### Automatické zálohy
 
-Cron každý den vytvoří SQL zálohu databáze do privátního úložiště (`../kora_storage/backups/`). Zálohy se uchovávají 7 dní. Ruční export v administraci i automatická cron záloha používají stejný SQL dump helper, který povoluje jen CMS tabulky s bezpečným názvem a exportuje řádky explicitně jako asociativní data.
+Cron vytváří denní SQL zálohu v privátním úložišti (`../kora_storage/backups/`). Nejprve dokončí zápis do souboru `.part`, pak jej přejmenuje. Denní soubory starší sedmi dnů odstraňuje až po kontrole dnešní zálohy. `health.php` hledá začátek i konec dokončeného souboru; nejde o zkoušku obnovy.
 
 ### Ruční záloha
 
 V administraci: **Import / Export → Záloha databáze**. Stránka nejdřív zobrazí review citlivosti exportu a vyžaduje potvrzení oprávnění ke stažení. Bez potvrzení server vrátí textovou chybu u checkboxu a SQL soubor neodešle; po potvrzení stáhne aktuální SQL export.
 
-Automatické i ruční SQL zálohy validují názvy tabulek a sloupců přes allowlist identifikátorů. Exportují se jen očekávané tabulky CMS s názvem `cms_*`.
+Automatické i ruční SQL zálohy validují názvy tabulek a sloupců přes allowlist identifikátorů. Exportují se jen očekávané tabulky CMS s názvem `cms_*`. Definice počítaných sloupců zůstávají ve schématu, jejich hodnoty při obnově dopočítá databáze. Ruční stažení vyžaduje místo na dočasný SQL soubor. Před nasazením zvlášť zálohujte nahrané soubory, konfiguraci a privátní úložiště a vyzkoušejte obnovu mimo živý web.
 
 ### JSON export a import
 

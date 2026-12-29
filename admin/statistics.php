@@ -3,29 +3,71 @@ require_once __DIR__ . '/layout.php';
 requireLogin(BASE_URL . '/admin/login.php');
 requireModuleEnabled('statistics');
 
-$isContentCsvExport = (string)($_GET['export'] ?? '') === 'content_csv';
+$isContentCsvExport = ($_GET['export'] ?? null) === 'content_csv';
 $requestMethod = requireHttpMethods($isContentCsvExport ? ['GET', 'HEAD', 'POST'] : ['GET', 'HEAD']);
+if ($requestMethod === 'POST') {
+    verifyCsrf();
+}
+
+$today = new DateTimeImmutable('today');
+$contentModuleOptions = statsContentModuleOptions();
+$filters = statsReportFilters($_GET, $contentModuleOptions, $today);
+$dateFrom = $filters['from'];
+$dateTo = $filters['to'];
+$contentModuleFilter = $filters['module'];
+$filterErrors = $filters['errors'];
+$invalidFields = array_keys($filterErrors);
+
+if (!$isContentCsvExport || $filterErrors !== []) {
+    adminHeader('Statistiky');
+    ?>
+<form method="get" action="statistics.php" class="admin-filter-form" aria-labelledby="statistics-filter-heading">
+  <fieldset class="admin-filter-fieldset admin-form-grid admin-form-grid--end">
+    <legend id="statistics-filter-heading">Období pro statistiky a modul obsahu</legend>
+    <?php if ($filterErrors !== []): ?>
+      <p class="error" role="alert" aria-atomic="true">Statistiky nelze zobrazit ani exportovat. Opravte filtr:
+        <?php foreach ($invalidFields as $field): ?>
+          <a href="#<?= h($field) ?>"><?= h(['from' => 'Od', 'to' => 'Do', 'module' => 'Modul obsahu'][$field]) ?></a>
+        <?php endforeach; ?>
+      </p>
+    <?php endif; ?>
+    <p id="statistics-date-help" class="field-help">Obě data se započítávají. Nejvýše <?= STATS_REPORT_MAX_DAYS ?> dní do dneška.
+      Období platí pro denní návštěvnost, odkazující stránky, výkon obsahu, jeho CSV a nejčtenější statické stránky.</p>
+    <?php foreach (['from' => 'Od', 'to' => 'Do'] as $field => $label): ?>
+      <div class="admin-form-grid__cell">
+        <label for="<?= h($field) ?>" class="admin-compact-label"><?= h($label) ?></label>
+        <input type="date" id="<?= h($field) ?>" name="<?= h($field) ?>" value="<?= h($filters[$field]) ?>"
+               min="1000-01-01" max="<?= h($today->format('Y-m-d')) ?>" required class="admin-input-auto"<?= adminFieldAttributes($field, $invalidFields, [], ['statistics-date-help']) ?>>
+        <?php adminRenderFieldError($field, $invalidFields, [], $filterErrors[$field] ?? ''); ?>
+      </div>
+    <?php endforeach; ?>
+    <div class="admin-form-grid__cell">
+      <label for="module" class="admin-compact-label">Modul obsahu</label>
+      <select id="module" name="module" required class="admin-input-auto"<?= adminFieldAttributes('module', $invalidFields, [], ['statistics-module-help']) ?>>
+        <?php if (isset($filterErrors['module'])): ?>
+          <option value="" selected>Vyberte modul</option>
+        <?php endif; ?>
+        <option value="all">Všechny moduly</option>
+        <?php foreach ($contentModuleOptions as $moduleKey => $moduleLabel): ?>
+          <option value="<?= h($moduleKey) ?>"<?= $contentModuleFilter === $moduleKey ? ' selected' : '' ?>><?= h($moduleLabel) ?></option>
+        <?php endforeach; ?>
+      </select>
+      <small id="statistics-module-help" class="field-help">Modul omezuje jen Výkon obsahu a jeho CSV.</small>
+      <?php adminRenderFieldError('module', $invalidFields, [], $filterErrors['module'] ?? ''); ?>
+    </div>
+    <button type="submit" class="btn">Zobrazit</button>
+    <a href="statistics.php">Obnovit posledních 30 dní a všechny moduly</a>
+  </fieldset>
+</form>
+    <?php
+    if ($filterErrors !== []) {
+        adminFooter();
+        return;
+    }
+}
 
 $pdo = db_connect();
-statsCleanup();
-
-// ── Filtr: výchozí posledních 30 dní ─────────────────────────────────────────
-$dateFrom = $_GET['from'] ?? date('Y-m-d', strtotime('-30 days'));
-$dateTo   = $_GET['to']   ?? date('Y-m-d');
-
-// Validace formátu
-if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateFrom)) {
-    $dateFrom = date('Y-m-d', strtotime('-30 days'));
-}
-if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateTo)) {
-    $dateTo   = date('Y-m-d');
-}
-if ($dateFrom > $dateTo) {
-    [$dateFrom, $dateTo] = [$dateTo, $dateFrom];
-}
-
-$contentModuleOptions = statsContentModuleOptions();
-$contentModuleFilter = statsNormalizeContentModuleFilter((string)($_GET['module'] ?? 'all'));
+$statisticsReady = statsCleanup();
 
 $fmt = fn (int $n) => number_format($n, 0, ',', "\u{00a0}");
 
@@ -37,185 +79,23 @@ function statisticsLogSectionError(string $section, \Throwable $e): void
     ]);
 }
 
-// ── Návštěvnost ─────────────────────────────────────────────────────────────
-$vs = getVisitorStats();
-
-// Denní data pro graf
-$dailyData = [];
-$maxViews  = 1;
-try {
-    // Kombinace: starší dny z agregátů, dnes z raw dat
-    $stmtAgg = $pdo->prepare(
-        "SELECT stat_date AS d, total_views AS views, unique_visitors AS uv
-         FROM cms_stats_daily
-         WHERE stat_date >= ? AND stat_date <= ? AND stat_date < CURDATE()
-         ORDER BY stat_date"
-    );
-    $stmtAgg->execute([$dateFrom, $dateTo]);
-    foreach ($stmtAgg->fetchAll() as $r) {
-        $dailyData[$r['d']] = ['views' => (int)$r['views'], 'uv' => (int)$r['uv']];
+/** @param array{title:string,path:string} $row */
+function statisticsContentLink(array $row): void
+{
+    if ($row['path'] === '') {
+        echo h($row['title']);
+        return;
     }
 
-    // Dnešní den z raw dat (pokud v rozsahu)
-    if ($dateTo >= date('Y-m-d')) {
-        $today = date('Y-m-d');
-        $todayViews = (int)$pdo->query(
-            "SELECT COUNT(*) FROM cms_page_views WHERE DATE(created_at) = CURDATE()"
-        )->fetchColumn();
-        $todayUv = (int)$pdo->query(
-            "SELECT COUNT(DISTINCT ip_hash) FROM cms_page_views WHERE DATE(created_at) = CURDATE()"
-        )->fetchColumn();
-        $dailyData[$today] = ['views' => $todayViews, 'uv' => $todayUv];
-    }
-} catch (\PDOException $e) {
-    statisticsLogSectionError('daily_visits', $e);
-}
-
-// Doplnit chybějící dny a spočítat maximum
-$chartDays = [];
-$totalViews = 0;
-$totalUv    = 0;
-$current = new DateTime($dateFrom);
-$end     = new DateTime($dateTo);
-while ($current <= $end) {
-    $d = $current->format('Y-m-d');
-    $v = $dailyData[$d]['views'] ?? 0;
-    $u = $dailyData[$d]['uv']    ?? 0;
-    $chartDays[] = ['date' => $d, 'label' => $current->format('j.n.'), 'views' => $v, 'uv' => $u];
-    $totalViews += $v;
-    $totalUv    += $u;
-    if ($v > $maxViews) {
-        $maxViews = $v;
-    }
-    $current->modify('+1 day');
-}
-$avgPerDay = count($chartDays) > 0 ? round($totalViews / count($chartDays), 1) : 0;
-
-$topReferrers = [];
-try {
-    $referrerStmt = $pdo->prepare(
-        "SELECT referrer, COUNT(*) AS visits
-         FROM cms_page_views
-         WHERE created_at >= ?
-           AND created_at < DATE_ADD(?, INTERVAL 1 DAY)
-           AND referrer <> ''
-         GROUP BY referrer
-         ORDER BY visits DESC
-         LIMIT 200"
-    );
-    $referrerStmt->execute([$dateFrom, $dateTo]);
-    /** @var array<string, array{url:string,label:string,visits:int}> $referrerTotals */
-    $referrerTotals = [];
-    foreach ($referrerStmt->fetchAll() as $referrerRow) {
-        $referrerUrl = statsNormalizeReferrer((string)($referrerRow['referrer'] ?? ''));
-        if ($referrerUrl === '') {
-            continue;
-        }
-
-        if (!isset($referrerTotals[$referrerUrl])) {
-            $referrerTotals[$referrerUrl] = [
-                'url' => $referrerUrl,
-                'label' => statsReferrerDisplayLabel($referrerUrl),
-                'visits' => 0,
-            ];
-        }
-        $referrerTotals[$referrerUrl]['visits'] += (int)($referrerRow['visits'] ?? 0);
-    }
-    uasort(
-        $referrerTotals,
-        static fn (array $a, array $b): int => $b['visits'] <=> $a['visits']
-    );
-    $topReferrers = array_slice(array_values($referrerTotals), 0, 20);
-} catch (\PDOException $e) {
-    statisticsLogSectionError('referrers', $e);
-}
-
-// ── Nejčtenější články ──────────────────────────────────────────────────────
-$topArticles = [];
-if (isModuleEnabled('blog')) {
-    try {
-        $topArticles = $pdo->query(
-            "SELECT id, title, view_count FROM cms_articles
-             WHERE status = 'published' AND view_count > 0
-             ORDER BY view_count DESC LIMIT 20"
-        )->fetchAll();
-    } catch (\PDOException $e) {
-        statisticsLogSectionError('top_articles', $e);
-    }
-}
-
-// ── Nejčtenější statické stránky ────────────────────────────────────────────
-$topPages = [];
-try {
-    $topPagesStmt = $pdo->prepare(
-        "SELECT p.id,
-                p.title,
-                p.slug,
-                p.blog_id,
-                b.name AS blog_name,
-                b.slug AS blog_slug,
-                COUNT(v.id) AS views
-         FROM cms_page_views v
-         INNER JOIN cms_pages p ON p.id = v.page_ref_id
-         LEFT JOIN cms_blogs b ON b.id = p.blog_id
-         WHERE v.page_type = 'page'
-           AND v.page_ref_id IS NOT NULL
-           AND v.created_at >= ?
-           AND v.created_at < DATE_ADD(?, INTERVAL 1 DAY)
-           AND p.deleted_at IS NULL
-           AND p.status = 'published'
-           AND p.is_published = 1
-         GROUP BY p.id, p.title, p.slug, p.blog_id, b.name, b.slug
-         ORDER BY views DESC, p.title ASC
-         LIMIT 20"
-    );
-    $topPagesStmt->execute([$dateFrom, $dateTo]);
-    $topPages = $topPagesStmt->fetchAll();
-} catch (\PDOException $e) {
-    statisticsLogSectionError('top_pages', $e);
-}
-
-// ── Skutečné interakce se zdroji ke stažení ────────────────────────────────
-$topDownloads = [];
-$totalDownloadCount = 0;
-$totalExternalClickCount = 0;
-$downloadInteractionItemsCount = 0;
-if (isModuleEnabled('downloads')) {
-    try {
-        $downloadSummary = $pdo->query(
-            "SELECT COALESCE(SUM(download_count), 0) AS total_downloads,
-                    COALESCE(SUM(external_click_count), 0) AS total_external_clicks,
-                    COALESCE(SUM(CASE WHEN download_count > 0 OR external_click_count > 0 THEN 1 ELSE 0 END), 0) AS interacted_items
-             FROM cms_downloads
-             WHERE deleted_at IS NULL
-               AND status = 'published'
-               AND is_published = 1
-               AND (filename <> '' OR external_url <> '')"
-        )->fetch();
-        $totalDownloadCount = (int)($downloadSummary['total_downloads'] ?? 0);
-        $totalExternalClickCount = (int)($downloadSummary['total_external_clicks'] ?? 0);
-        $downloadInteractionItemsCount = (int)($downloadSummary['interacted_items'] ?? 0);
-
-        $topDownloads = array_map(
-            static fn (array $download): array => hydrateDownloadPresentation($download),
-            $pdo->query(
-                "SELECT id, title, slug, download_type, version_label, filename, external_url,
-                        download_count, external_click_count, status, is_published
-                 FROM cms_downloads
-                 WHERE deleted_at IS NULL
-                   AND status = 'published'
-                   AND is_published = 1
-                   AND (download_count > 0 OR external_click_count > 0)
-                 ORDER BY (download_count + external_click_count) DESC, title ASC
-                 LIMIT 20"
-            )->fetchAll()
-        );
-    } catch (\PDOException $e) {
-        statisticsLogSectionError('top_downloads', $e);
-    }
+    echo '<a href="' . h($row['path']) . '" target="_blank" rel="noopener noreferrer">'
+        . h($row['title']) . newWindowLinkSrOnlySuffix() . '</a>';
 }
 
 // ── Dlouhodobé obsahové trendy ─────────────────────────────────────────────
+$contentFailed = !$statisticsReady;
+$contentFailureMessage = $statisticsReady
+    ? 'Výkon obsahu se nepodařilo načíst. CSV nelze stáhnout. Zkuste to později.'
+    : 'Přepočet starších návštěv není dokončen. Výkon obsahu a CSV budou dostupné po přepočtu. Zkuste stránku znovu načíst nebo zkontrolujte cron.';
 $contentTrendRows = [];
 $contentPreviousRows = [];
 $contentRowsWithTrend = [];
@@ -269,6 +149,7 @@ try {
     $contentTopRows = array_slice($contentTopRows, 0, 20);
     $contentGrowthRows = array_slice($contentGrowthRows, 0, 20);
 } catch (\PDOException $e) {
+    $contentFailed = true;
     statisticsLogSectionError('content_trends', $e);
 }
 
@@ -314,12 +195,14 @@ $renderStatisticsContentCsvExportForm = static function (bool $confirmExportErro
       <fieldset class="admin-fieldset-card">
         <legend>Export statistik obsahu</legend>
         <p id="statistics-content-csv-export-review-help" class="field-help field-help--flush">
-          CSV export obsahuje interní výkon obsahu, veřejné URL, počty zobrazení, unikátních návštěvníků a srovnání s předchozím obdobím <?= h($previousFrom) ?> – <?= h($previousTo) ?>.
+          CSV export obsahuje interní výkon obsahu, veřejné URL, počty zobrazení, součty denních návštěvníků a srovnání s předchozím obdobím <?= h($previousFrom) ?> – <?= h($previousTo) ?>.
+          Sloupec „Unikátní návštěvníci“ sčítá denní hodnoty, nikoli různé osoby za celé období. U starších dat se mohou sčítat i různé adresy téže položky.
+          U nedostupného obsahu se původní název ani URL neuvádějí.
           Neobsahuje IP hashe, user-agenty ani raw referrery, přesto může prozrazovat redakční a provozní priority webu.
           Export zahrne <?= count($contentRowsWithTrend) ?> řádků. <?= h($moduleSummary) ?> Soubor ukládejte jen do oprávněného a bezpečného úložiště.
         </p>
         <label for="confirm_statistics_content_csv_export" class="admin-checkbox-label">
-          <input type="checkbox" id="confirm_statistics_content_csv_export" name="confirm_statistics_content_csv_export" value="1" required aria-required="true"<?= adminFieldAttributes('confirm_statistics_content_csv_export', $exportErrorFields, [], ['statistics-content-csv-export-review-help'], 'confirm-statistics-content-csv-export-error') ?>>
+          <input type="checkbox" id="confirm_statistics_content_csv_export" name="confirm_statistics_content_csv_export" value="1" autocomplete="off" required aria-required="true"<?= adminFieldAttributes('confirm_statistics_content_csv_export', $exportErrorFields, [], ['statistics-content-csv-export-review-help'], 'confirm-statistics-content-csv-export-error') ?>>
           Potvrzuji, že jsem zkontroloval(a) rozsah statistik obsahu a mám oprávnění CSV stáhnout.
         </label>
         <?php adminRenderFieldError('confirm_statistics_content_csv_export', $exportErrorFields, [], 'Před stažením CSV exportu potvrďte, že rozumíte interní povaze metrik návštěvnosti a máte oprávnění soubor stáhnout.', 'confirm-statistics-content-csv-export-error'); ?>
@@ -335,6 +218,15 @@ $renderStatisticsContentCsvExportForm = static function (bool $confirmExportErro
 };
 
 if ($isContentCsvExport) {
+    if ($contentFailed) {
+        adminHeader('Export statistik obsahu');
+        ?>
+        <p class="error" role="alert"><?= h($contentFailureMessage) ?></p>
+        <p><a href="<?= h($contentReturnUrl) ?>">Zpět na statistiky</a></p>
+        <?php
+        adminFooter();
+        return;
+    }
     if ($requestMethod === 'HEAD') {
         header('Content-Type: text/html; charset=UTF-8');
         sendAdminNoStoreHeaders();
@@ -346,9 +238,8 @@ if ($isContentCsvExport) {
         exit;
     }
 
-    verifyCsrf();
     $confirmStatisticsContentCsvExport = isset($_POST['confirm_statistics_content_csv_export'])
-        && (string)$_POST['confirm_statistics_content_csv_export'] === '1';
+        && $_POST['confirm_statistics_content_csv_export'] === '1';
     if (!$confirmStatisticsContentCsvExport) {
         $renderStatisticsContentCsvExportForm(true);
         exit;
@@ -384,6 +275,197 @@ if ($isContentCsvExport) {
     exit;
 }
 
+// ── Návštěvnost ─────────────────────────────────────────────────────────────
+$vs = null;
+try {
+    $vs = getVisitorStats(true);
+} catch (\PDOException $e) {
+    statisticsLogSectionError('visitor_summary', $e);
+}
+
+// Denní data pro graf
+$dailyData = [];
+$dailyFailed = false;
+$maxViews  = 1;
+try {
+    // Kombinace: starší dny z agregátů, dnes z raw dat
+    $stmtAgg = $pdo->prepare(
+        "SELECT stat_date AS d, total_views AS views, unique_visitors AS uv
+         FROM cms_stats_daily
+         WHERE stat_date >= ? AND stat_date <= ? AND stat_date < CURDATE()
+         ORDER BY stat_date"
+    );
+    $stmtAgg->execute([$dateFrom, $dateTo]);
+    foreach ($stmtAgg->fetchAll() as $r) {
+        $dailyData[$r['d']] = ['views' => (int)$r['views'], 'uv' => (int)$r['uv']];
+    }
+
+    // Dnešní den z raw dat (pokud v rozsahu)
+    if ($dateTo === $today->format('Y-m-d')) {
+        $live = $pdo->query(
+            "SELECT COUNT(*) AS views, COUNT(DISTINCT ip_hash) AS uv FROM cms_page_views
+             WHERE created_at >= CURDATE() AND created_at < CURDATE() + INTERVAL 1 DAY"
+        )->fetch();
+        $dailyData[$dateTo] = ['views' => (int)$live['views'], 'uv' => (int)$live['uv']];
+    }
+} catch (\PDOException $e) {
+    $dailyFailed = true;
+    statisticsLogSectionError('daily_visits', $e);
+}
+
+// Doplnit chybějící dny a spočítat maximum
+$chartDays = [];
+$totalViews = 0;
+$totalUv    = 0;
+$current = new DateTime($dateFrom);
+$end     = new DateTime($dateTo);
+while (!$dailyFailed && $current <= $end) {
+    $d = $current->format('Y-m-d');
+    $v = $dailyData[$d]['views'] ?? 0;
+    $u = $dailyData[$d]['uv']    ?? 0;
+    $chartDays[] = ['label' => $current->format('j. n. Y'), 'views' => $v, 'uv' => $u];
+    $totalViews += $v;
+    $totalUv    += $u;
+    if ($v > $maxViews) {
+        $maxViews = $v;
+    }
+    $current->modify('+1 day');
+}
+$avgPerDay = count($chartDays) > 0 ? round($totalViews / count($chartDays), 1) : 0;
+
+$topReferrers = [];
+$referrersFailed = false;
+try {
+    $referrerStmt = $pdo->prepare(
+        "SELECT SUBSTRING_INDEX(SUBSTRING_INDEX(referrer, '?', 1), '#', 1) AS referrer, COUNT(*) AS visits
+         FROM cms_page_views
+         WHERE created_at >= ?
+           AND created_at < DATE_ADD(?, INTERVAL 1 DAY)
+           AND referrer <> ''
+         GROUP BY 1
+         ORDER BY visits DESC, 1
+         LIMIT 200"
+    );
+    $referrerStmt->execute([$dateFrom, $dateTo]);
+    /** @var array<string, array{url:string,label:string,visits:int}> $referrerTotals */
+    $referrerTotals = [];
+    foreach ($referrerStmt->fetchAll() as $referrerRow) {
+        $referrerUrl = statsNormalizeReferrer((string)($referrerRow['referrer'] ?? ''));
+        if ($referrerUrl === '') {
+            continue;
+        }
+
+        if (!isset($referrerTotals[$referrerUrl])) {
+            $referrerTotals[$referrerUrl] = [
+                'url' => $referrerUrl,
+                'label' => statsReferrerDisplayLabel($referrerUrl),
+                'visits' => 0,
+            ];
+        }
+        $referrerTotals[$referrerUrl]['visits'] += (int)($referrerRow['visits'] ?? 0);
+    }
+    uasort(
+        $referrerTotals,
+        static fn (array $a, array $b): int => $b['visits'] <=> $a['visits'] ?: strcmp($a['url'], $b['url'])
+    );
+    $topReferrers = array_slice(array_values($referrerTotals), 0, 20);
+} catch (\PDOException $e) {
+    $referrersFailed = true;
+    statisticsLogSectionError('referrers', $e);
+}
+
+// ── Nejčtenější články ──────────────────────────────────────────────────────
+$topArticles = [];
+if (isModuleEnabled('blog')) {
+    try {
+        $topArticles = $pdo->query(
+            "SELECT id, title, view_count FROM cms_articles a
+             WHERE " . commentArticlePublicSql() . " AND view_count > 0
+             ORDER BY view_count DESC, id LIMIT 20"
+        )->fetchAll();
+    } catch (\PDOException $e) {
+        statisticsLogSectionError('top_articles', $e);
+    }
+}
+
+// ── Nejčtenější statické stránky ────────────────────────────────────────────
+$topPages = [];
+try {
+    $topPagesStmt = $pdo->prepare(
+        "SELECT p.id,
+                p.title,
+                p.slug,
+                p.blog_id,
+                b.name AS blog_name,
+                b.slug AS blog_slug,
+                SUM(v.views) AS views
+         FROM (
+             SELECT page_ref_id, page_type, total_views AS views
+             FROM cms_stats_content_daily
+             WHERE page_type = 'page' AND stat_date BETWEEN ? AND ? AND stat_date < CURDATE()
+             UNION ALL
+             SELECT page_ref_id, page_type, COUNT(*) AS views
+             FROM cms_page_views
+             WHERE page_type = 'page' AND CURDATE() BETWEEN ? AND ?
+               AND created_at >= CURDATE() AND created_at < CURDATE() + INTERVAL 1 DAY
+             GROUP BY page_ref_id, page_type
+         ) v
+         INNER JOIN cms_pages p ON p.id = v.page_ref_id
+         LEFT JOIN cms_blogs b ON b.id = p.blog_id
+         WHERE v.page_type = 'page'
+           AND (" . pagePublicationStateSql(isModuleEnabled('blog')) . ") = 'published'
+         GROUP BY p.id, p.title, p.slug, p.blog_id, b.name, b.slug
+         ORDER BY views DESC, p.title ASC, p.id
+         LIMIT 20"
+    );
+    $topPagesStmt->execute([$dateFrom, $dateTo, $dateFrom, $dateTo]);
+    $topPages = $topPagesStmt->fetchAll();
+} catch (\PDOException $e) {
+    statisticsLogSectionError('top_pages', $e);
+}
+
+// ── Skutečné interakce se zdroji ke stažení ────────────────────────────────
+$topDownloads = [];
+$totalDownloadCount = 0;
+$totalExternalClickCount = 0;
+$downloadInteractionItemsCount = 0;
+if (isModuleEnabled('downloads')) {
+    try {
+        $downloadSummary = $pdo->query(
+            "SELECT COALESCE(SUM(download_count), 0) AS total_downloads,
+                    COALESCE(SUM(external_click_count), 0) AS total_external_clicks,
+                    COALESCE(SUM(CASE WHEN download_count > 0 OR external_click_count > 0 THEN 1 ELSE 0 END), 0) AS interacted_items
+             FROM cms_downloads
+             WHERE deleted_at IS NULL
+               AND status = 'published'
+               AND is_published = 1
+               AND (filename <> '' OR external_url <> '')"
+        )->fetch();
+        $totalDownloadCount = (int)($downloadSummary['total_downloads'] ?? 0);
+        $totalExternalClickCount = (int)($downloadSummary['total_external_clicks'] ?? 0);
+        $downloadInteractionItemsCount = (int)($downloadSummary['interacted_items'] ?? 0);
+
+        $topDownloads = array_map(
+            static fn (array $download): array => hydrateDownloadPresentation($download),
+            $pdo->query(
+                "SELECT id, title, slug, download_type, version_label, filename, external_url,
+                        download_count, external_click_count, status, is_published
+                 FROM cms_downloads
+                 WHERE deleted_at IS NULL
+                   AND status = 'published'
+                   AND is_published = 1
+                   AND (filename <> '' OR external_url <> '')
+                   AND (download_count > 0 OR external_click_count > 0)
+                 ORDER BY (download_count + external_click_count) DESC, title ASC
+                 LIMIT 20"
+            )->fetchAll()
+        );
+    } catch (\PDOException $e) {
+        statisticsLogSectionError('top_downloads', $e);
+    }
+}
+
+
 // ── Rezervace ───────────────────────────────────────────────────────────────
 $resMonthly   = [];
 $resStatus    = [];
@@ -393,7 +475,8 @@ if (isModuleEnabled('reservations')) {
         $resMonthly = $pdo->query(
             "SELECT DATE_FORMAT(booking_date, '%Y-%m') AS m, COUNT(*) AS cnt
              FROM cms_res_bookings
-             WHERE booking_date >= DATE_SUB(CURDATE(), INTERVAL 6 MONTH)
+             WHERE booking_date >= DATE_SUB(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 5 MONTH)
+               AND booking_date <= CURDATE()
              GROUP BY m ORDER BY m"
         )->fetchAll();
     } catch (\PDOException $e) {
@@ -413,7 +496,7 @@ if (isModuleEnabled('reservations')) {
             "SELECT r.name, COUNT(b.id) AS cnt
              FROM cms_res_bookings b
              JOIN cms_res_resources r ON r.id = b.resource_id
-             GROUP BY b.resource_id ORDER BY cnt DESC LIMIT 10"
+             GROUP BY b.resource_id, r.name ORDER BY cnt DESC, b.resource_id LIMIT 10"
         )->fetchAll();
     } catch (\PDOException $e) {
         statisticsLogSectionError('reservations_top_resources', $e);
@@ -431,7 +514,8 @@ if (isModuleEnabled('newsletter')) {
         $nlMonthly     = $pdo->query(
             "SELECT DATE_FORMAT(created_at, '%Y-%m') AS m, COUNT(*) AS cnt
              FROM cms_subscribers WHERE confirmed = 1
-               AND created_at >= DATE_SUB(CURDATE(), INTERVAL 6 MONTH)
+               AND created_at < CURDATE() + INTERVAL 1 DAY
+               AND created_at >= DATE_SUB(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 5 MONTH)
              GROUP BY m ORDER BY m"
         )->fetchAll();
     } catch (\PDOException $e) {
@@ -450,18 +534,13 @@ if (isModuleEnabled('blog')) {
         $commentStats    = $pdo->query(
             "SELECT DATE_FORMAT(created_at, '%Y-%m') AS m, COUNT(*) AS cnt
              FROM cms_comments
-             WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 6 MONTH)
+             WHERE status IN ('approved', 'pending')
+               AND created_at < CURDATE() + INTERVAL 1 DAY
+               AND created_at >= DATE_SUB(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 5 MONTH)
              GROUP BY m ORDER BY m"
         )->fetchAll();
     } catch (\PDOException $e) {
-        $commentApproved = (int)$pdo->query("SELECT COUNT(*) FROM cms_comments WHERE is_approved = 1")->fetchColumn();
-        $commentPending  = (int)$pdo->query("SELECT COUNT(*) FROM cms_comments WHERE is_approved = 0")->fetchColumn();
-        $commentStats    = $pdo->query(
-            "SELECT DATE_FORMAT(created_at, '%Y-%m') AS m, COUNT(*) AS cnt
-             FROM cms_comments
-             WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 6 MONTH)
-             GROUP BY m ORDER BY m"
-        )->fetchAll();
+        statisticsLogSectionError('comments', $e);
     }
 }
 
@@ -472,7 +551,8 @@ if (isModuleEnabled('contact')) {
         $contactStats = $pdo->query(
             "SELECT DATE_FORMAT(created_at, '%Y-%m') AS m, COUNT(*) AS cnt
              FROM cms_contact
-             WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 6 MONTH)
+             WHERE created_at < CURDATE() + INTERVAL 1 DAY
+               AND created_at >= DATE_SUB(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 5 MONTH)
              GROUP BY m ORDER BY m"
         )->fetchAll();
     } catch (\PDOException $e) {
@@ -503,41 +583,23 @@ $statusLabels = [
 
 $contentTotalTrendViews = array_sum(array_map(static fn (array $row): int => (int)$row['views'], $contentModuleSummary));
 
-adminHeader('Statistiky');
+$retentionDays = max(1, (int)getSetting('stats_retention_days', '90'));
 ?>
-
-<form method="get" class="admin-filter-form">
-  <fieldset class="admin-filter-fieldset admin-form-grid admin-form-grid--end">
-    <legend class="sr-only">Období pro statistiky</legend>
-    <div class="admin-form-grid__cell">
-      <label for="from" class="admin-compact-label">Od</label>
-      <input type="date" id="from" name="from" value="<?= h($dateFrom) ?>"
-             class="admin-input-auto">
-    </div>
-    <div class="admin-form-grid__cell">
-      <label for="to" class="admin-compact-label">Do</label>
-      <input type="date" id="to" name="to" value="<?= h($dateTo) ?>"
-             class="admin-input-auto">
-    </div>
-    <div class="admin-form-grid__cell">
-      <label for="module" class="admin-compact-label">Modul obsahu</label>
-      <select id="module" name="module" class="admin-input-auto">
-        <option value="all">Všechny moduly</option>
-        <?php foreach ($contentModuleOptions as $moduleKey => $moduleLabel): ?>
-          <option value="<?= h($moduleKey) ?>"<?= $contentModuleFilter === $moduleKey ? ' selected' : '' ?>>
-            <?= h($moduleLabel) ?>
-          </option>
-        <?php endforeach; ?>
-      </select>
-    </div>
-    <button type="submit" class="btn">Zobrazit</button>
-  </fieldset>
-</form>
+<p><a href="#sec-content-performance">Přejít na výkon obsahu a CSV</a></p>
 
 <!-- ── 1. Návštěvnost ──────────────────────────────────────────────────────── -->
 <section aria-labelledby="sec-visitors">
   <h2 id="sec-visitors">Návštěvnost</h2>
+  <?php if (getSetting('visitor_tracking_enabled', '0') !== '1'): ?>
+    <p role="status">Měření návštěvnosti je vypnuté. Přehledy obsahují jen dříve zaznamenaná data.</p>
+  <?php endif; ?>
+  <p class="field-help">Návštěvníky odhadujeme podle IP adresy v rámci dne, ne podle osob.
+    Při návratu v jiný den se návštěvník započítá znovu. Den bez záznamů se počítá jako nula, i když bylo měření vypnuté.</p>
 
+  <?php if ($vs === null): ?>
+    <p class="error" role="status">Průběžná počítadla se nepodařilo načíst.</p>
+  <?php else: ?>
+  <p>Průběžná počítadla nezávisí na filtrech. Online znamená posledních 5 minut. Měsíc a Celkem sčítají denní návštěvníky.</p>
   <div class="admin-summary-grid admin-stack-sm" role="list" aria-labelledby="sec-visitors">
     <div class="admin-summary-card" role="listitem">
       <div class="admin-summary-card__heading">Online:</div>
@@ -557,16 +619,20 @@ adminHeader('Statistiky');
     </div>
   </div>
 
+  <?php endif; ?>
+
+  <?php if ($dailyFailed): ?>
+    <p class="error" role="status">Denní návštěvnost se nepodařilo načíst. Zkuste to později.</p>
+  <?php else: ?>
   <p>Zobrazené období: <strong><?= h($dateFrom) ?></strong> – <strong><?= h($dateTo) ?></strong>
     · Celkem zobrazení: <strong><?= $fmt($totalViews) ?></strong>
-    · Unikátní návštěvníci: <strong><?= $fmt($totalUv) ?></strong>
-    · Průměr/den: <strong><?= $avgPerDay ?></strong>
+    · Součet denních návštěvníků: <strong><?= $fmt($totalUv) ?></strong>
+    · Průměr zobrazení za den: <strong><?= number_format($avgPerDay, 1, ',', "\u{00a0}") ?></strong>
   </p>
 
-  <?php if (!empty($chartDays)): ?>
   <figure class="admin-stat-chart">
     <figcaption>Denní návštěvnost</figcaption>
-    <ol class="admin-stat-bars">
+    <ol class="admin-stat-bars" aria-hidden="true">
       <?php foreach ($chartDays as $dayIndex => $d):
           $dayLabelId = 'statistics-day-label-' . $dayIndex;
           $dayValueId = 'statistics-day-value-' . $dayIndex;
@@ -588,10 +654,10 @@ adminHeader('Statistiky');
     <div class="sr-only">
       <table>
         <caption>Denní návštěvnost za období <?= h($dateFrom) ?> – <?= h($dateTo) ?></caption>
-        <thead><tr><th scope="col">Den</th><th scope="col">Zobrazení</th><th scope="col">Unikátní</th></tr></thead>
+        <thead><tr><th scope="col">Den</th><th scope="col">Zobrazení</th><th scope="col">Denní návštěvníci</th></tr></thead>
         <tbody>
         <?php foreach ($chartDays as $d): ?>
-          <tr><td><?= h($d['label']) ?></td><td><?= $d['views'] ?></td><td><?= $d['uv'] ?></td></tr>
+          <tr><th scope="row"><?= h($d['label']) ?></th><td><?= $d['views'] ?></td><td><?= $d['uv'] ?></td></tr>
         <?php endforeach; ?>
         </tbody>
       </table>
@@ -601,9 +667,12 @@ adminHeader('Statistiky');
 
   <h3 id="sec-referrers">Odkud návštěvníci přišli</h3>
   <p class="admin-description admin-description--flush admin-description--muted">
-    Přehled ukazuje externí odkazující stránky za zvolené období. Query string a fragment URL se kvůli soukromí neukládají.
+    Počítají se zobrazení s externím odkazem, nikoli různí lidé. Query string a fragment URL se nezobrazují.
+    Dostupné jsou jen uchované podrobné záznamy za zvolené období (nastavená doba uchování: <?= $fmt($retentionDays) ?> dní).
   </p>
-  <?php if ($topReferrers === []): ?>
+  <?php if ($referrersFailed): ?>
+    <p class="error" role="status">Odkazující stránky se nepodařilo načíst.</p>
+  <?php elseif ($topReferrers === []): ?>
     <p>Za zvolené období nejsou k dispozici žádné externí odkazující stránky.</p>
   <?php else: ?>
     <div class="table-responsive">
@@ -612,17 +681,17 @@ adminHeader('Statistiky');
         <thead>
           <tr>
             <th scope="col">Odkazující stránka</th>
-            <th scope="col">Návštěvy</th>
+            <th scope="col">Zobrazení</th>
           </tr>
         </thead>
         <tbody>
           <?php foreach ($topReferrers as $referrer): ?>
             <tr>
-              <td>
+              <th scope="row">
                 <a href="<?= h($referrer['url']) ?>" target="_blank" rel="noopener noreferrer">
                   <?= h($referrer['label']) ?><?= newWindowLinkSrOnlySuffix() ?>
                 </a>
-              </td>
+              </th>
               <td><?= $fmt((int)$referrer['visits']) ?></td>
             </tr>
           <?php endforeach; ?>
@@ -634,10 +703,17 @@ adminHeader('Statistiky');
 
 <!-- ── 2. Výkon obsahu ────────────────────────────────────────────────────── -->
 <section aria-labelledby="sec-content-performance">
-  <h2 id="sec-content-performance">Výkon obsahu</h2>
+  <h2 id="sec-content-performance" tabindex="-1">Výkon obsahu</h2>
+  <?php if ($contentFailed): ?>
+    <p class="error" role="status"><?= h($contentFailureMessage) ?></p>
+  <?php else: ?>
+  <p>Období: <strong><?= h($dateFrom) ?> – <?= h($dateTo) ?></strong>.
+    Modul: <strong><?= h($contentModuleOptions[$contentModuleFilter] ?? 'Všechny moduly') ?></strong>.
+    Předchozí období: <strong><?= h($previousFrom) ?> – <?= h($previousTo) ?></strong>.</p>
   <p class="field-help">
-    Dlouhodobé součty vycházejí z denních agregací bez IP hashů, user-agentů a raw referrerů. Dnešní návštěvy se přičítají živě z raw dat.
-    Předchozí období: <strong><?= h($previousFrom) ?></strong> – <strong><?= h($previousTo) ?></strong>.
+    Zahrnuty jsou položky se zobrazením ve zvoleném období. Dnešní data jsou průběžná.
+    Denní návštěvníci se sčítají za jednotlivé dny a v souhrnu i za položky. U starších dat se mohou sčítat také různé adresy jedné položky.
+    Podíl se vztahuje jen k vybranému obsahu. Žebříčky ukazují nejvýše 20 položek, CSV zahrnuje všechny.
   </p>
   <p>
     <a class="btn" href="<?= h($contentExportUrl) ?>">Zkontrolovat CSV export obsahu</a>
@@ -653,16 +729,16 @@ adminHeader('Statistiky');
         <thead>
           <tr>
             <th scope="col">Modul</th>
-            <th scope="col">Obsahů</th>
+            <th scope="col">Položky</th>
             <th scope="col">Zobrazení</th>
-            <th scope="col">Unikátní návštěvníci</th>
+            <th scope="col">Součet denních návštěvníků položek</th>
             <th scope="col">Podíl zobrazení</th>
           </tr>
         </thead>
         <tbody>
           <?php foreach ($contentModuleSummary as $moduleSummary): ?>
             <tr>
-              <td><?= h((string)$moduleSummary['module_label']) ?></td>
+              <th scope="row"><?= h((string)$moduleSummary['module_label']) ?></th>
               <td><?= $fmt((int)$moduleSummary['items']) ?></td>
               <td><?= $fmt((int)$moduleSummary['views']) ?></td>
               <td><?= $fmt((int)$moduleSummary['unique_visitors']) ?></td>
@@ -679,11 +755,11 @@ adminHeader('Statistiky');
         <caption class="sr-only">Nejčtenější obsah za období <?= h($dateFrom) ?> – <?= h($dateTo) ?></caption>
         <thead>
           <tr>
-            <th scope="col">#</th>
+            <th scope="col">Pořadí</th>
             <th scope="col">Obsah</th>
             <th scope="col">Modul</th>
             <th scope="col">Zobrazení</th>
-            <th scope="col">Unikátní</th>
+            <th scope="col">Součet denních návštěvníků</th>
             <th scope="col">Proti předchozímu období</th>
           </tr>
         </thead>
@@ -691,12 +767,12 @@ adminHeader('Statistiky');
           <?php foreach ($contentTopRows as $contentIndex => $trendRow): ?>
             <tr>
               <td><?= $contentIndex + 1 ?></td>
-              <td><a href="<?= h((string)$trendRow['path']) ?>" target="_blank" rel="noopener noreferrer"><?= h((string)$trendRow['title']) ?><?= newWindowLinkSrOnlySuffix() ?></a></td>
+              <th scope="row"><?php statisticsContentLink($trendRow); ?></th>
               <td><?= h((string)$trendRow['module_label']) ?></td>
               <td><?= $fmt((int)$trendRow['views']) ?></td>
               <td><?= $fmt((int)$trendRow['unique_visitors']) ?></td>
               <td>
-                <?= ((int)$trendRow['delta_views'] >= 0 ? '+' : '') . $fmt((int)$trendRow['delta_views']) ?>
+                <?= $trendRow['delta_views'] === 0 ? 'Beze změny' : ($trendRow['delta_views'] > 0 ? 'Nárůst o ' : 'Pokles o ') . $fmt(abs($trendRow['delta_views'])) ?>
                 <span class="field-help">(dříve <?= $fmt((int)$trendRow['previous_views']) ?>)</span>
               </td>
             </tr>
@@ -723,7 +799,7 @@ adminHeader('Statistiky');
           <tbody>
             <?php foreach ($contentGrowthRows as $growthRow): ?>
               <tr>
-                <td><a href="<?= h((string)$growthRow['path']) ?>" target="_blank" rel="noopener noreferrer"><?= h((string)$growthRow['title']) ?><?= newWindowLinkSrOnlySuffix() ?></a></td>
+                <th scope="row"><?php statisticsContentLink($growthRow); ?></th>
                 <td><?= h((string)$growthRow['module_label']) ?></td>
                 <td><?= $fmt((int)$growthRow['views']) ?></td>
                 <td>+<?= $fmt((int)$growthRow['delta_views']) ?></td>
@@ -734,14 +810,17 @@ adminHeader('Statistiky');
       </div>
     <?php endif; ?>
   <?php endif; ?>
+  <?php endif; ?>
 </section>
 
 <!-- ── 2. Nejčtenější články ────────────────────────────────────────────────── -->
 <?php if (isModuleEnabled('blog') && !empty($topArticles)): ?>
 <section aria-labelledby="sec-articles">
   <h2 id="sec-articles">Nejčtenější články</h2>
+  <p class="field-help">Celkové počty zobrazení aktuálně zveřejněných článků podle jejich vlastních počítadel, bez ohledu na filtry.</p>
   <div class="table-responsive">
     <table>
+      <caption class="sr-only">Nejčtenější články za celou dobu</caption>
       <thead>
         <tr><th scope="col">#</th><th scope="col">Článek</th><th scope="col">Zobrazení</th></tr>
       </thead>
@@ -760,10 +839,10 @@ adminHeader('Statistiky');
 <?php endif; ?>
 
 <!-- ── 3. Nejčtenější statické stránky ─────────────────────────────────────── -->
-<?php if (!empty($topPages)): ?>
+<?php if ($statisticsReady && !empty($topPages)): ?>
 <section aria-labelledby="sec-pages">
   <h2 id="sec-pages">Nejčtenější statické stránky</h2>
-  <p class="field-help">Součet vychází ze zobrazení za zvolené období. Zahrnuje globální statické stránky i statické stránky přiřazené ke konkrétním blogům.</p>
+  <p class="field-help">Zobrazení aktuálně zveřejněných stránek za zvolené období bez ohledu na filtr modulu. Zahrnuje globální stránky i stránky blogů.</p>
   <div class="table-responsive">
     <table>
       <caption class="sr-only">Nejčtenější statické stránky za období <?= h($dateFrom) ?> – <?= h($dateTo) ?></caption>
@@ -787,7 +866,7 @@ adminHeader('Statistiky');
           <td><?= $pageIndex + 1 ?></td>
           <td>
             <a href="page_form.php?id=<?= (int)$pageRow['id'] ?>"><?= h((string)$pageRow['title']) ?></a>
-            <br><small><a href="<?= h($publicPath) ?>" target="_blank" rel="noopener noreferrer">Zobrazit veřejně<?= newWindowLinkSrOnlySuffix() ?></a></small>
+            <br><small><a href="<?= h($publicPath) ?>" target="_blank" rel="noopener noreferrer">Zobrazit veřejně<span class="sr-only">: <?= h((string)$pageRow['title']) ?></span><?= newWindowLinkSrOnlySuffix() ?></a></small>
           </td>
           <td><?= h($pageContext) ?></td>
           <td><?= $fmt((int)$pageRow['views']) ?></td>
@@ -860,10 +939,11 @@ adminHeader('Statistiky');
   <h3>Stav rezervací</h3>
   <div class="table-responsive">
     <table>
+      <caption class="sr-only">Stav všech rezervací včetně budoucích</caption>
       <thead><tr><th scope="col">Stav</th><th scope="col">Počet</th></tr></thead>
       <tbody>
       <?php foreach ($resStatus as $r): ?>
-        <tr><td><?= h($statusLabels[$r['status']] ?? $r['status']) ?></td><td><?= $fmt((int)$r['cnt']) ?></td></tr>
+        <tr><th scope="row"><?= h($statusLabels[$r['status']] ?? $r['status']) ?></th><td><?= $fmt((int)$r['cnt']) ?></td></tr>
       <?php endforeach; ?>
       </tbody>
     </table>
@@ -877,9 +957,10 @@ adminHeader('Statistiky');
       }
       ?>
   <h3>Rezervace za posledních 6 měsíců</h3>
+  <p class="field-help">Podle dne konání do dneška včetně, ve všech stavech. Stav rezervací a nejžádanější zdroje zahrnují i budoucí termíny.</p>
   <figure class="admin-stat-chart admin-stat-chart--compact">
     <figcaption>Měsíční rezervace</figcaption>
-    <ol class="admin-stat-bars">
+    <ol class="admin-stat-bars" aria-hidden="true">
       <?php foreach ($resMonthly as $reservationIndex => $r):
           $reservationLabelId = 'statistics-reservation-label-' . $reservationIndex;
           $reservationValueId = 'statistics-reservation-value-' . $reservationIndex;
@@ -902,7 +983,7 @@ adminHeader('Statistiky');
         <thead><tr><th scope="col">Měsíc</th><th scope="col">Počet</th></tr></thead>
         <tbody>
         <?php foreach ($resMonthly as $r): ?>
-          <tr><td><?= h($fmtMonth($r['m'])) ?></td><td><?= $r['cnt'] ?></td></tr>
+          <tr><th scope="row"><?= h($fmtMonth($r['m'])) ?></th><td><?= $r['cnt'] ?></td></tr>
         <?php endforeach; ?>
         </tbody>
       </table>
@@ -914,10 +995,11 @@ adminHeader('Statistiky');
   <h3>Nejžádanější zdroje</h3>
   <div class="table-responsive">
     <table>
+      <caption class="sr-only">Nejžádanější zdroje podle počtu všech rezervací</caption>
       <thead><tr><th scope="col">Zdroj</th><th scope="col">Rezervací</th></tr></thead>
       <tbody>
       <?php foreach ($resTopRes as $r): ?>
-        <tr><td><?= h($r['name']) ?></td><td><?= $fmt((int)$r['cnt']) ?></td></tr>
+        <tr><th scope="row"><?= h($r['name']) ?></th><td><?= $fmt((int)$r['cnt']) ?></td></tr>
       <?php endforeach; ?>
       </tbody>
     </table>
@@ -942,7 +1024,7 @@ adminHeader('Statistiky');
   <h3>Noví odběratelé za posledních 6 měsíců</h3>
   <figure class="admin-stat-chart admin-stat-chart--compact">
     <figcaption>Noví odběratelé newsletteru</figcaption>
-    <ol class="admin-stat-bars">
+    <ol class="admin-stat-bars" aria-hidden="true">
       <?php foreach ($nlMonthly as $newsletterIndex => $r):
           $newsletterLabelId = 'statistics-newsletter-label-' . $newsletterIndex;
           $newsletterValueId = 'statistics-newsletter-value-' . $newsletterIndex;
@@ -965,7 +1047,7 @@ adminHeader('Statistiky');
         <thead><tr><th scope="col">Měsíc</th><th scope="col">Počet</th></tr></thead>
         <tbody>
         <?php foreach ($nlMonthly as $r): ?>
-          <tr><td><?= h($fmtMonth($r['m'])) ?></td><td><?= $r['cnt'] ?></td></tr>
+          <tr><th scope="row"><?= h($fmtMonth($r['m'])) ?></th><td><?= $r['cnt'] ?></td></tr>
         <?php endforeach; ?>
         </tbody>
       </table>
@@ -989,9 +1071,10 @@ adminHeader('Statistiky');
       }
       ?>
   <h3>Komentáře za posledních 6 měsíců</h3>
+  <p class="field-help">Počítají se pouze schválené a čekající komentáře.</p>
   <figure class="admin-stat-chart admin-stat-chart--compact">
     <figcaption>Aktivita komentářů</figcaption>
-    <ol class="admin-stat-bars">
+    <ol class="admin-stat-bars" aria-hidden="true">
       <?php foreach ($commentStats as $commentIndex => $r):
           $commentLabelId = 'statistics-comment-label-' . $commentIndex;
           $commentValueId = 'statistics-comment-value-' . $commentIndex;
@@ -1014,7 +1097,7 @@ adminHeader('Statistiky');
         <thead><tr><th scope="col">Měsíc</th><th scope="col">Počet</th></tr></thead>
         <tbody>
         <?php foreach ($commentStats as $r): ?>
-          <tr><td><?= h($fmtMonth($r['m'])) ?></td><td><?= $r['cnt'] ?></td></tr>
+          <tr><th scope="row"><?= h($fmtMonth($r['m'])) ?></th><td><?= $r['cnt'] ?></td></tr>
         <?php endforeach; ?>
         </tbody>
       </table>
@@ -1036,7 +1119,7 @@ adminHeader('Statistiky');
   <h3>Zprávy za posledních 6 měsíců</h3>
   <figure class="admin-stat-chart admin-stat-chart--compact">
     <figcaption>Kontaktní zprávy</figcaption>
-    <ol class="admin-stat-bars">
+    <ol class="admin-stat-bars" aria-hidden="true">
       <?php foreach ($contactStats as $contactIndex => $r):
           $contactLabelId = 'statistics-contact-label-' . $contactIndex;
           $contactValueId = 'statistics-contact-value-' . $contactIndex;
@@ -1059,7 +1142,7 @@ adminHeader('Statistiky');
         <thead><tr><th scope="col">Měsíc</th><th scope="col">Počet</th></tr></thead>
         <tbody>
         <?php foreach ($contactStats as $r): ?>
-          <tr><td><?= h($fmtMonth($r['m'])) ?></td><td><?= $r['cnt'] ?></td></tr>
+          <tr><th scope="row"><?= h($fmtMonth($r['m'])) ?></th><td><?= $r['cnt'] ?></td></tr>
         <?php endforeach; ?>
         </tbody>
       </table>

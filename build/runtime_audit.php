@@ -5703,8 +5703,15 @@ foreach ($pages as $page) {
         if (!str_contains($result['body'], 'Všichni autoři')) {
             $issues[] = 'public author page is missing back link to all authors';
         }
-        if (!str_contains($result['body'], 'Zpět na blog')) {
-            $issues[] = 'public author page is missing back link to blog';
+        $authorBlogChoices = isModuleEnabled('blog') ? getPublicBlogNavigationBlogs() : [];
+        $authorBlogTargets = array_filter($authorBlogChoices, static fn (array $candidate): bool =>
+            str_contains($result['body'], 'href="' . h(blogIndexPath($candidate)) . '">Přejít na blog: ' . h($candidate['name']) . '</a>')
+        );
+        if ($authorBlogChoices !== [] && $authorBlogTargets === []) {
+            $issues[] = 'public author page is missing a named link to a visible blog';
+        }
+        if ($authorBlogChoices === [] && str_contains($result['body'], '>Přejít na blog: ')) {
+            $issues[] = 'public author page links to a hidden blog';
         }
     }
 
@@ -6313,7 +6320,7 @@ if (!str_contains($presentationSource, "AND a.status = 'published'")
     || !str_contains($presentationSource, 'a.blog_id, b.slug AS blog_slug')) {
     $authorHubGuardIssues[] = 'public author content helper is missing article/news visibility or blog_id data';
 }
-if (!str_contains($authorSource, 'normalizeAuthorContentType((string)($_GET[\'typ\'] ?? \'\'))')
+if (!str_contains($authorSource, 'normalizeAuthorContentType(is_string($_GET[\'typ\'] ?? null) ? $_GET[\'typ\'] : \'\')')
     || !str_contains($authorSource, 'fetchPublicAuthorContentCounts($pdo, (int)$author[\'id\'])')
     || !str_contains($authorSource, 'fetchPublicAuthorContent($pdo, (int)$author[\'id\'], $contentType, $perPage, $offset)')) {
     $authorHubGuardIssues[] = 'author.php is not using the shared content hub helpers';
@@ -7856,7 +7863,8 @@ try {
     $cronRateLimitId = 'runtime_audit_' . bin2hex(random_bytes(8));
     $originalChatRetentionDays = getSetting('chat_retention_days', '0');
     $cronChatId = 0;
-    $cronBackupFile = cronBackupDirectory() . 'kora_backup_' . date('Y-m-d') . '.sql';
+    $cronTestDirectory = cronBackupDirectory() . 'audit-' . bin2hex(random_bytes(12)) . DIRECTORY_SEPARATOR;
+    $cronBackupFile = $cronTestDirectory . 'kora_backup_' . date('Y-m-d') . '.sql';
     $cronCspLogDirectory = cronLogDirectory();
     $oldCspReportFile = $cronCspLogDirectory . 'csp_reports-runtime-audit-old.jsonl';
     $recentCspReportFile = $cronCspLogDirectory . 'csp_reports-runtime-audit-recent.jsonl';
@@ -7899,7 +7907,7 @@ try {
         touch($recentCspReportFile, time());
     }
 
-    $cronLog = runKoraCron($pdo);
+    $cronLog = runKoraCron($pdo, $cronTestDirectory);
     $cronLastRunStmt = $pdo->prepare("SELECT value FROM cms_settings WHERE `key` = 'cron_last_run_at' LIMIT 1");
     $cronLastRunStmt->execute();
     $cronLastRunAt = (string)($cronLastRunStmt->fetchColumn() ?: '');
@@ -7933,7 +7941,7 @@ try {
     if (!is_file($recentCspReportFile)) {
         $cronIssues[] = 'cron removed a recent CSP report JSONL log';
     }
-    if (!is_file($cronBackupFile)) {
+    if (!koraDailyBackupComplete($cronBackupFile) || file_exists($cronBackupFile . '.part')) {
         $cronIssues[] = 'cron did not keep SQL backups in private storage';
     }
     if (is_file($legacyBackupFile)) {
@@ -7980,6 +7988,14 @@ try {
     }
     $failures++;
     echo '- cron runtime check failed: ' . $e->getMessage() . "\n";
+} finally {
+    if (isset($cronTestDirectory) && is_dir($cronTestDirectory)) {
+        foreach (glob($cronTestDirectory . 'kora_backup_*.sql*') ?: [] as $testDump) {
+            @unlink($testDump);
+        }
+        @unlink($cronTestDirectory . '.kora-sql.lock');
+        @rmdir($cronTestDirectory);
+    }
 }
 
 echo "=== cron_guardrails ===\n";
@@ -7993,8 +8009,13 @@ $cronGuardChecks = [
         && !str_contains($cronSource, "SET status = 'published', created_at = publish_at"),
     'unpublish required columns guard' => str_contains($cronSource, "['publish_at', 'unpublish_at', 'status', 'deleted_at']")
         && str_contains($cronSource, 'publish_at = NULL, unpublish_at = NULL'),
-    'cron backup table allowlist' => str_contains($cronSource, 'koraBackupTableNames($pdo)') && str_contains($cronSource, 'koraSqlWriteTableDump($pdo, $tableName'),
-    'manual backup table allowlist' => str_contains($adminBackupSource, 'koraBackupTableNames($pdo)') && str_contains($adminBackupSource, 'koraSqlWriteTableDump($pdo, $table'),
+    'cron backup table allowlist' => str_contains($cronSource, 'koraWriteDatabaseBackup($pdo, $stream, koraBackupTableNames($pdo), true)')
+        && str_contains($cronSource, 'rename($part, $today)') && str_contains($cronSource, 'koraDailyBackupComplete($today)'),
+    'manual backup table allowlist' => str_contains($adminBackupSource, 'koraWriteDatabaseBackup($pdo, $stream, koraBackupTableNames($pdo))')
+        && str_contains($adminBackupSource, 'renderDatabaseBackupForm(false, true);')
+        && str_contains($adminBackupSource, 'rewind($stream)'),
+    'backup snapshot excludes computed values' => str_contains($backupHelperSource, 'SHOW FULL COLUMNS')
+        && str_contains($backupHelperSource, 'REPEATABLE READ') && !str_contains($backupHelperSource, 'SELECT * FROM'),
     'backup helper validates identifiers' => str_contains($backupHelperSource, 'function koraSqlIdentifierAllowed') && str_contains($backupHelperSource, '/\A[A-Za-z0-9_]+\z/'),
     'backup helper centralizes table dump' => str_contains($backupHelperSource, 'function koraSqlWriteTableDump') && str_contains($backupHelperSource, 'PDO::FETCH_ASSOC') && str_contains($backupHelperSource, 'function koraSqlCreateTableStatement'),
     'CSP report log retention' => str_contains($cronSource, 'function cronLogDirectory(): string')
@@ -9527,7 +9548,8 @@ $foundationChecks = [
         && str_contains($healthSource, "getSetting('cron_last_run_at', '')")
         && str_contains($healthSource, "'last_run' => date(DATE_ATOM, \$cronLastRunTimestamp)"),
     'health endpoint reports latest backup timestamp' => str_contains($healthSource, "'last_backup' => date(DATE_ATOM, \$latestBackupTimestamp)")
-        && str_contains($healthSource, "'backup' => ['status' => 'unknown']"),
+        && str_contains($healthSource, "'backup' => ['status' => 'unknown']")
+        && str_contains($healthSource, 'koraDailyBackupComplete($backupFile)'),
     'csp report endpoint is a non-cacheable JSON receiver' => str_contains($cspReportSource, 'sendOperationalJsonHeaders();')
         && str_contains($cspReportSource, 'function cspReportJsonResponse')
         && str_contains($cspReportSource, "sendJsonResponse(['status' => \$status] + \$extra, \$statusCode);")
@@ -17036,7 +17058,7 @@ if (!str_contains($backupAdminSource, 'class="admin-description"')) {
     $adminFieldErrorIssues[] = 'admin backup page is missing shared description styling';
 }
 foreach ([
-    'function renderDatabaseBackupForm(bool $confirmBackupError = false): void',
+    'function renderDatabaseBackupForm(bool $confirmBackupError = false, bool $creationFailed = false): void',
     '$backupConfirmErrorMessage',
     'SQL zálohu nejde stáhnout bez potvrzení kontroly dopadu',
     'id="database-backup-form-error" class="error" role="alert" aria-atomic="true"',

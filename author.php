@@ -2,13 +2,9 @@
 
 require_once __DIR__ . '/db.php';
 checkMaintenanceMode();
+requireHttpMethods(['GET', 'HEAD']);
 
-$slug = authorSlug(trim($_GET['slug'] ?? ''));
-if ($slug === '') {
-    header('Location: ' . BASE_URL . '/index.php');
-    exit;
-}
-
+$slug = is_string($_GET['slug'] ?? null) ? authorSlug($_GET['slug']) : '';
 $pdo = db_connect();
 $author = fetchPublicAuthorBySlug($pdo, $slug);
 
@@ -22,33 +18,41 @@ if (!$author) {
     ]);
 }
 
-$contentType = normalizeAuthorContentType((string)($_GET['typ'] ?? ''));
+$contentType = normalizeAuthorContentType(is_string($_GET['typ'] ?? null) ? $_GET['typ'] : '');
 $contentCounts = fetchPublicAuthorContentCounts($pdo, (int)$author['id']);
 $contentFilterOptions = authorContentFilterOptions($contentCounts);
-$perPage = max(1, (int)getSetting('blog_per_page', '10'));
+$filterLabels = array_column($contentFilterOptions, 'label', 'type');
+if (!isset($filterLabels[$contentType])) {
+    $contentType = 'vse';
+}
+$blogEnabled = $contentCounts['articles_enabled'];
+$newsOnly = $contentType === 'novinky' || (!$blogEnabled && $contentCounts['news_enabled']);
+$perPage = max(1, (int)getSetting($newsOnly ? 'news_per_page' : 'blog_per_page', '10'));
 $contentTotal = authorContentCountForType($contentCounts, $contentType);
 $pagination = paginateArray($contentTotal, $perPage);
 ['totalPages' => $pages, 'page' => $page, 'offset' => $offset] = $pagination;
 $authorContentItems = fetchPublicAuthorContent($pdo, (int)$author['id'], $contentType, $perPage, $offset);
 
-$backBlog = null;
-if (isModuleEnabled('blog')) {
-    foreach ($authorContentItems as $contentItem) {
-        if (($contentItem['content_type'] ?? '') !== 'article') {
-            continue;
-        }
-        $backBlogId = (int)($contentItem['blog_id'] ?? 0);
-        if ($backBlogId > 0) {
-            $backBlog = getBlogById($backBlogId);
-        }
+$visibleBlogs = $blogEnabled ? getPublicBlogNavigationBlogs() : [];
+$blogsById = array_column($visibleBlogs, null, 'id');
+$backBlog = $visibleBlogs[0] ?? null;
+foreach ($authorContentItems as $item) {
+    $blogId = (int)($item['blog_id'] ?? 0);
+    if ($item['content_type'] === 'article' && isset($blogsById[$blogId])) {
+        $backBlog = $blogsById[$blogId];
         break;
     }
-
-    if (!$backBlog) {
-        $backBlog = getDefaultBlog();
-    }
 }
-
+$filterQuery = $contentType === 'vse' ? [] : ['typ' => $contentType];
+$pageQuery = $filterQuery;
+$pageTitle = (string)$author['author_display_name'];
+if ($contentType !== 'vse') {
+    $pageTitle .= ' – ' . $filterLabels[$contentType];
+}
+if ($page > 1) {
+    $pageQuery['strana'] = $page;
+    $pageTitle .= ' – strana ' . $page . ' z ' . $pages;
+}
 $siteName = getSetting('site_name', 'Kora CMS');
 $metaImage = '';
 if (!empty($author['author_avatar'])) {
@@ -56,12 +60,12 @@ if (!empty($author['author_avatar'])) {
 }
 
 renderPublicPage([
-    'title' => $author['author_display_name'] . ' – ' . $siteName,
+    'title' => $pageTitle . ' – ' . $siteName,
     'meta' => [
-        'title' => $author['author_display_name'] . ' – ' . $siteName,
-        'description' => trim((string)($author['author_bio'] ?? '')),
+        'title' => $pageTitle . ' – ' . $siteName,
+        'description' => normalizePlainText((string)($author['author_bio'] ?? '')),
         'image' => $metaImage,
-        'url' => authorPublicUrl($author),
+        'url' => appendUrlQuery(authorPublicUrl($author), $pageQuery),
         'type' => 'profile',
     ],
     'view' => 'account/author',
@@ -73,10 +77,10 @@ renderPublicPage([
         'contentFilterOptions' => $contentFilterOptions,
         'pages' => $pages,
         'page' => $page,
-        'pagerBaseUrl' => authorPublicPath($author) . '?' . ($contentType !== 'vse' ? http_build_query(['typ' => $contentType]) . '&' : ''),
-        'blogEnabled' => isModuleEnabled('blog'),
+        'pagerBaseUrl' => authorPublicPath($author) . '?' . ($filterQuery ? http_build_query($filterQuery) . '&' : ''),
+        'blogEnabled' => $blogEnabled,
         'backBlogPath' => $backBlog ? blogIndexPath($backBlog) : '',
-        'backBlogLabel' => $backBlog ? 'Zpět na blog' : '',
+        'backBlogLabel' => $backBlog ? 'Přejít na blog: ' . $backBlog['name'] : '',
     ],
     'body_class' => 'page-author',
     'page_kind' => 'detail',

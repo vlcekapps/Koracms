@@ -68,16 +68,19 @@ try {
 
 try {
     $authors = $pdo->query(
-        "SELECT author_slug AS slug, role,
+        "SELECT author_slug, author_public_enabled, role,
                 COALESCE(updated_at, created_at) AS sitemap_lastmod
          FROM cms_users
-         WHERE author_public_enabled = 1 AND role != 'public'
+         WHERE " . authorPublicVisibilitySql() . "
          ORDER BY is_superadmin DESC, id ASC"
     )->fetchAll();
     if ($authors !== []) {
         sitemapWriteUrl(authorIndexUrl(), 'weekly', '0.6');
         foreach ($authors as $author) {
-            sitemapWriteUrl(authorPublicUrl($author), 'monthly', '0.5', sitemapLastmod((string)($author['sitemap_lastmod'] ?? '')));
+            $authorUrl = authorPublicUrl($author);
+            if ($authorUrl !== '') {
+                sitemapWriteUrl($authorUrl, 'monthly', '0.5', sitemapLastmod((string)($author['sitemap_lastmod'] ?? '')));
+            }
         }
     }
 } catch (\PDOException $e) {

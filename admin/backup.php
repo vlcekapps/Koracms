@@ -6,7 +6,7 @@
 require_once __DIR__ . '/../db.php';
 requireCapability('import_export_manage', 'Přístup odepřen.');
 
-function renderDatabaseBackupForm(bool $confirmBackupError = false): void
+function renderDatabaseBackupForm(bool $confirmBackupError = false, bool $creationFailed = false): void
 {
     require_once __DIR__ . '/layout.php';
 
@@ -17,11 +17,15 @@ function renderDatabaseBackupForm(bool $confirmBackupError = false): void
     ?>
     <p class="admin-description">Stáhne kompletní zálohu databáze jako SQL soubor. Záloha obsahuje strukturu i data všech tabulek CMS.</p>
 
-    <?php if ($confirmBackupError): ?>
+    <p>Nahrané soubory a konfiguraci webu zálohujte zvlášť. Před nasazením ověřte obnovu do prázdné testovací databáze.</p>
+
+    <?php if ($creationFailed): ?>
+      <p id="database-backup-form-error" class="error" role="alert" aria-atomic="true">Zálohu se nepodařilo dokončit. Soubor nebyl odeslán. Zkontrolujte volné místo a oprávnění k zápisu do dočasné složky serveru a zkuste to znovu.</p>
+    <?php elseif ($confirmBackupError): ?>
       <p id="database-backup-form-error" class="error" role="alert" aria-atomic="true"><?= h($backupConfirmErrorMessage) ?></p>
     <?php endif; ?>
 
-    <form method="post" novalidate<?= $confirmBackupError ? ' aria-describedby="database-backup-form-error"' : '' ?>>
+    <form method="post" novalidate<?= ($confirmBackupError || $creationFailed) ? ' aria-describedby="database-backup-form-error"' : '' ?>>
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <fieldset class="admin-fieldset-card">
         <legend>Záloha databáze</legend>
@@ -45,41 +49,45 @@ function renderDatabaseBackupForm(bool $confirmBackupError = false): void
     adminFooter();
 }
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+if (requireHttpMethods(['GET', 'HEAD', 'POST']) !== 'POST') {
     renderDatabaseBackupForm();
     exit;
 }
 
 verifyCsrf();
 $confirmDatabaseBackup = isset($_POST['confirm_database_backup'])
-    && (string)$_POST['confirm_database_backup'] === '1';
+    && $_POST['confirm_database_backup'] === '1';
 if (!$confirmDatabaseBackup) {
     renderDatabaseBackupForm(true);
     exit;
 }
 set_time_limit(300);
 
-$pdo = db_connect();
-$dbName = $GLOBALS['database'] ?? 'database';
-$filename = 'kora_backup_' . date('Y-m-d_His') . '.sql';
-
-sendAdminAttachmentHeaders('application/sql; charset=utf-8', $filename);
-
-echo "-- Kora CMS database backup\n";
-echo "-- Generated: " . date('Y-m-d H:i:s') . "\n";
-echo "-- Database: " . $dbName . "\n\n";
-echo "SET NAMES utf8mb4;\n";
-echo "SET FOREIGN_KEY_CHECKS = 0;\n\n";
-
-$tables = koraBackupTableNames($pdo);
-
-foreach ($tables as $table) {
-    koraSqlWriteTableDump($pdo, $table, static function (string $sql): void {
-        echo $sql;
-    });
+$stream = @tmpfile();
+try {
+    if (!$stream) {
+        throw new RuntimeException('Dočasný soubor není dostupný.');
+    }
+    $pdo = db_connect();
+    koraWriteDatabaseBackup($pdo, $stream, koraBackupTableNames($pdo));
+    $size = ftell($stream);
+    if (!$size || !rewind($stream)) {
+        throw new RuntimeException('Soubor nelze načíst.');
+    }
+} catch (Throwable $e) {
+    if (is_resource($stream)) {
+        fclose($stream);
+    }
+    koraLog('error', 'database backup failed', ['exception' => get_class($e)]);
+    http_response_code(500);
+    renderDatabaseBackupForm(false, true);
+    exit;
 }
 
-echo "SET FOREIGN_KEY_CHECKS = 1;\n";
-
-logAction('database_backup');
+$filename = 'kora_backup_' . date('Y-m-d_His') . '.sql';
+sendAdminAttachmentHeaders('application/sql; charset=utf-8', $filename, $size);
+if (fpassthru($stream) === $size) {
+    logAction('database_backup');
+}
+fclose($stream);
 exit;

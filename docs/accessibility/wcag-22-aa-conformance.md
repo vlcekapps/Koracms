@@ -267,6 +267,8 @@ RC2-209 až RC2-213: [Přesměrování](modules/redirects.md) doplňují dílč�
 
 RC2-204 až RC2-208: [Galerie](modules/gallery.md) doplňuje podklady k 1.3.1, 2.4.4, 2.4.6, 3.3.1, 3.3.3 a 4.1.2. HTTP scénář `rc_gallery_navigation_http` ověřuje návraty podle výběru, jmenovité odkazy, kontext řazení a vazbu chyby na výběr souborů. Čtení ve čtečce a přiblížení zbývá ověřit ručně.
 
+RC2-428 až RC2-431: [Zálohy](modules/backups.md), [statistiky](modules/statistics.md) a [veřejní autoři](modules/authors.md) přidávají důkazy k 1.1.1, 1.3.1, 1.4.1, 2.4.2 až 2.4.4, 2.4.6, 2.5.3, 3.3.1 až 3.3.4, 4.1.2 a 4.1.3. Ohlášení chyb čtečkou, práce s grafem a fokus při zvětšení vyžadují ruční průchod.
+
 RC2-424 až RC2-427: [Účty](modules/accounts.md), [veřejné hledání](modules/search.md) a [command centrum](modules/command.md) doplňují dílčí důkazy k 1.3.1, 1.4.10, 2.1.1, 2.1.2, 2.4.1 až 2.4.4, 2.4.7, 2.4.11, 2.5.3, 3.3.1 až 3.3.3, 4.1.2 a 4.1.3. Skutečný průchod čtečkou a kontrola fokusu při zvětšení zůstávají ruční.
 
 [Volba přihlášení](modules/accounts.md): 1.3.1, 2.4.2, 2.4.3, 2.4.4, 2.4.6, 3.2.3, 3.2.4, 3.3.1, 3.3.8 a 4.1.2. HTTP testy ověřují názvy obou vstupů, propojení před zadáním údajů a nabídku podle relace. Přepnutí klávesnicí ověřeno v prohlížeči, poslech přes NVDA zbývá.

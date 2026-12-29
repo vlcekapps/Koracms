@@ -3,12 +3,10 @@
     <div class="section-heading">
       <div>
         <h1 id="authors-title" class="section-title section-title--hero">Autoři</h1>
-        <p class="section-subtitle">Poznejte autory, kteří na webu publikují články a další obsah.</p>
+        <p class="section-subtitle">Poznejte autory a jejich veřejný obsah.</p>
       </div>
-      <?php if ($blogEnabled): ?>
-        <?php $defBlog = getDefaultBlog(); if ($defBlog): ?>
-          <a class="section-link" href="<?= h(blogIndexPath($defBlog)) ?>"><?= h($defBlog['name']) ?> <span aria-hidden="true">→</span></a>
-        <?php endif; ?>
+      <?php if ($blogEnabled && !empty($navigationBlog)): ?>
+        <a class="section-link" href="<?= h(blogIndexPath($navigationBlog)) ?>"><?= h($navigationBlog['name']) ?> <span aria-hidden="true">→</span></a>
       <?php endif; ?>
     </div>
 
@@ -45,13 +43,12 @@
                     <p><?= h(mb_strimwidth(normalizePlainText((string)$author['author_bio']), 0, 220, '...', 'UTF-8')) ?></p>
                   <?php endif; ?>
                   <div class="button-row button-row--start">
-                    <a class="button-primary" href="<?= h($author['author_public_path']) ?>">Profil autora</a>
+                    <a class="button-primary" href="<?= h($author['author_public_path']) ?>">Profil autora<span class="sr-only">: <?= h($author['author_display_name']) ?></span></a>
                     <?php if ($blogEnabled && (int)($author['article_count'] ?? 0) > 0): ?>
-                      <?php $aBlog = getDefaultBlog(); ?>
-                      <a class="button-secondary" href="<?= h(blogIndexPath($aBlog ?? [])) ?>?autor=<?= rawurlencode((string)$author['author_slug']) ?>">Články autora</a>
+                      <a class="button-secondary" href="<?= h($author['author_public_path']) ?>?typ=clanky#author-content-title">Články autora<span class="sr-only">: <?= h($author['author_display_name']) ?></span></a>
                     <?php endif; ?>
-                    <?php if (isModuleEnabled('news') && (int)($author['news_count'] ?? 0) > 0): ?>
-                      <a class="button-secondary" href="<?= BASE_URL ?>/news/index.php?autor=<?= rawurlencode((string)$author['author_slug']) ?>">Novinky autora</a>
+                    <?php if (!empty($author['news_enabled']) && (int)($author['news_count'] ?? 0) > 0): ?>
+                      <a class="button-secondary" href="<?= h(BASE_URL) ?>/news/index.php?autor=<?= rawurlencode((string)$author['author_slug']) ?>">Novinky autora<span class="sr-only">: <?= h($author['author_display_name']) ?></span></a>
                     <?php endif; ?>
                   </div>
                 </div>
