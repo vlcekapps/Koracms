@@ -1,5 +1,16 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Přehled a provozní informace, 2026-12-29
+
+- RC2-449: [Poslední aktivita](accessibility/modules/audit-log.md) sdílí s Audit logem výběr sloupců podle oprávnění. Bez správy uživatelů se nečtou jména ani podrobnosti. Test: `build/rc_audit_log_selftest.php`.
+- RC2-450: [Provoz webu](accessibility/modules/operational-health.md) a veřejný monitoring rozlišují čas běhu a čas poslední úplné SQL zálohy. Testy: `build/rc_operational_health_selftest.php`, `build/http_integration.php`.
+- RC2-451: [Integrita souborů](accessibility/modules/integrity.md) v přehledu vychází z privátního snímku a časovaného porovnání v cronu. Test: `build/rc_integrity_selftest.php`.
+- RC2-452: Výsledek běhu rozlišuje problémy plánování publikace, úklidu záznamů, připomínek rezervací, statistik, záloh, integrity a [obchodu](accessibility/modules/shop.md). Přehled nezobrazuje výjimky ani data objednávek. Testy: `build/rc_admin_operations_selftest.php`, `build/rc_restore_mysql_selftest.php --isolated`.
+- RC2-453: [Kontrola aktualizací](accessibility/modules/updates.md) používá privátní cache, omezuje síť a odděluje stabilní vydání od RC. Test: `build/rc_admin_updates_selftest.php`.
+- RC2-454: neúplná evidence [Vývěsky](accessibility/modules/board.md) a připomínek [Rezervací](accessibility/modules/reservations.md) není úspěšný prázdný běh. Test: `build/rc_restore_mysql_selftest.php --isolated` mění schéma jen v dočasné obnovené kopii.
+
+Bez změny schématu a výměnných dat. Před vydáním ověřit [ruční scénáře](accessibility/manual-test-protocol.md), cron a doručování pošty na cílovém hostingu.
+
 ## Šablony, kontrola integrity a changelog, 2026-12-29
 
 - RC2-444: [Editor vzhledu](accessibility/modules/themes.md) ověřuje verzi konfigurace a konkrétní náhled. Uložení z jiné karty nesmí přepsat změny. Důkaz: `theme_live_preview`, `theme_package_roundtrip` a `build/rc_theme_editor_http.php`.

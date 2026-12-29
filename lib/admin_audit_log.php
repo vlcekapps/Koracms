@@ -73,6 +73,22 @@ function adminAuditLogConditions(array $filters): array
     return [$where === [] ? '' : 'WHERE ' . implode(' AND ', $where), $params];
 }
 
+/** @return array{join:string, name:string, select:string} */
+function adminAuditLogProjection(bool $canViewDetails): array
+{
+    $actorJoin = $canViewDetails ? 'LEFT JOIN cms_users u ON u.id = l.user_id' : '';
+    $actorName = $canViewDetails
+        ? "COALESCE(NULLIF(TRIM(u.nickname), ''), NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''))"
+        : 'NULL';
+    $detailColumn = $canViewDetails ? 'l.detail' : 'NULL';
+    return [
+        'join' => $actorJoin,
+        'name' => $actorName,
+        'select' => "SELECT l.id, l.action, {$detailColumn} AS detail, l.user_id, l.created_at, {$actorName} AS user_name
+            FROM cms_log l {$actorJoin}",
+    ];
+}
+
 function adminAuditLogActor(?int $id, ?string $name): string
 {
     if ($id === null) {

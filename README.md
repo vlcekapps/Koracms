@@ -899,11 +899,15 @@ V administraci: **Integrita souborů**. Porovná SHA-256 otisky PHP souborů a o
 
 Nejdřív spusťte kontrolu souborů. Snímek smí uložit administrátor po výslovném potvrzení téhož výsledku. Změna souborů nebo původního snímku vyžaduje novou kontrolu. Nečitelný snímek se nepřepíše. Při selhání zápisu se zachová původní snímek; starý `.integrity_snapshot.json` ve webrootu se už nenačítá a po úspěšném nahrazení se odstraní.
 
+**Přehled → Provoz webu** zobrazuje správci čas a výsledek posledního porovnání. Cron ho při existujícím platném snímku provádí nejvýše jednou za hodinu, po neúspěšném čtení zkusí kontrolu znovu nejdříve za pět minut. Změna snímku zneplatní staré srovnání. Samotné otevření přehledu nespouští sken. [Postup kontroly a řešení potíží](docs/admin-guide.md#provoz-webu-na-přehledu).
+
 ### Režim údržby
 
 Při [zapnuté údržbě](#režim-údržby) vracejí také RSS, mapa webu a služby App Marketu stav `503` s `Retry-After: 3600`. Aktualizační a publikační API vrací chybu `maintenance` v JSON. Automatické publikování zopakujte po vypnutí údržby. Údržba CMS nezastavuje cron ani provozní kontroly a nenahrazuje odstávku na úrovni hostingu.
 
 ### Health check
+
+Čas běhu cronu neříká, zda se zdařily všechny úlohy. Přehled v administraci rozlišuje čerstvost běhu (24 hodin), dokončenou denní zálohu (48 hodin) a hlášené potíže. Čas a výsledek posledního běhu se ukládají společně. Provozní klíče `cron_last_run_at`, `cron_last_result` a `integrity_last_check` vznikají v existujícím `cms_settings`, nepřenášejí se přes výměnný JSON a nepotřebují migraci. Výsledky úloh a integrity se ve veřejném monitoringu neuvádějí.
 
 JSON provozní endpointy pro monitoring a CSP reporty posílají vedle `Content-Type: application/json` také `X-Content-Type-Options: nosniff`, aby prohlížeč ani mezilehlá vrstva nehádaly jiný typ obsahu. Stejně jako citlivé veřejné tokenové akce jsou necacheované, neindexované přes `X-Robots-Tag: noindex, nofollow, noarchive` a posílají `Referrer-Policy: no-referrer`, aby monitoring a CSP sběr zbytečně neputovaly přes cache, index nebo referrer. Tyto provozní JSON hlavičky i odmítnutí nepovolených metod skládají sdílené helpery, aby se `health.php` a `csp-report.php` nerozjely do dvou mírně odlišných variant a každá `405` odpověď zůstala dohledatelná přes `request_id`.
 

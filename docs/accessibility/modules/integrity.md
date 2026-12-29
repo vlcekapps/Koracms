@@ -1,5 +1,7 @@
 # Kontrola integrity souborů
 
+RC2-451: [Přehled](operational-health.md) čte pouze výsledek cronu odpovídající verzi privátního snímku. Chybějící, neplatný, nečitelný, dosud neporovnaný či zastaralý stav není shoda. Čas a počet změn jsou textové, odkaz výslovně spouští ruční kontrolu, ne nahrazení snímku (1.3.1, 1.4.1, 2.4.4). `build/rc_integrity_selftest.php` ověřuje i změny v podadresářích, odklad, neúplné čtení, nový snímek a nepřítomnost cest v souhrnu. Ruční porovnání nemění čas výsledku cronu.
+
 Dílčí příloha ACR pro [kontrolu a potvrzení snapshotu](../../../admin/integrity.php) a [porovnání souborů](../../../lib/integrity.php). Posuzuje administrační postup, nikoli obnovu ze serverové zálohy.
 
 ## Dopad na přístupnost

@@ -1,5 +1,7 @@
 # Digitální obchod: modulový accessibility conformance pass
 
+RC2-452: [Provoz webu](operational-health.md) slovně odlišuje chybu kontroly plateb od problému s odesláním objednávky. Stav posledního běhu není potvrzením doručení. Přehled nepřidává informace o kupujících ani odkaz obcházející správu obchodu. Důkaz: `build/rc_restore_mysql_selftest.php --isolated` a `build/rc_admin_operations_selftest.php`. Ověření čtení stavů zůstává v [protokolu](../manual-test-protocol.md).
+
 RC2-404 až RC2-406: [ochrana při importu a kontrola čísla účtu](json-transfer.md). Při neshodě čísla účtu s IBAN odkazuje souhrn na pole čísla účtu, vysvětluje opravu a neprovede zápis. Stav nedostupné metody je uveden textem. HTTP test sleduje chybu v editoru, stav v přehledu, vyloučení z pokladny i návrat po opravě. MySQL test ověřuje odmítnutí objednávky i při přímém zadání čísla metody.
 
 ## Rozsah a stav

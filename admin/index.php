@@ -1,6 +1,8 @@
 <?php
 require_once __DIR__ . '/layout.php';
 requireLogin(BASE_URL . '/admin/login.php');
+requireHttpMethods(['GET', 'HEAD']);
+sendAdminNoStoreHeaders();
 
 $pdo = db_connect();
 autoCompleteBookings();
@@ -507,33 +509,27 @@ if ($showContentSecondaryBlocks && $showBlog) {
     }
 }
 
-// Kontrola integrity souborů (jen pro superadmina)
-$integrityWarning = false;
-if (isSuperAdmin()) {
-    $snapshotFile = dirname(__DIR__) . '/.integrity_snapshot.json';
-    if (is_file($snapshotFile)) {
-        $snapshot = json_decode(file_get_contents($snapshotFile), true);
-        if ($snapshot !== null && !empty($snapshot['files'])) {
-            $savedHashes = $snapshot['files'];
-            foreach ($savedHashes as $path => $hash) {
-                $fullPath = dirname(__DIR__) . '/' . $path;
-                if (!is_file($fullPath) || hash_file('sha256', $fullPath) !== $hash) {
-                    $integrityWarning = true;
-                    break;
-                }
-            }
-            // Rychlá kontrola nových PHP souborů v kořeni
-            if (!$integrityWarning) {
-                foreach (glob(dirname(__DIR__) . '/*.php') as $f) {
-                    $rel = basename($f);
-                    if (!isset($savedHashes[$rel])) {
-                        $integrityWarning = true;
-                        break;
-                    }
-                }
-            }
-        }
+$operations = [];
+if ($showOperationalOverview && $canManageSettings) {
+    require_once dirname(__DIR__) . '/lib/operational_health.php';
+    require_once dirname(__DIR__) . '/lib/integrity.php';
+    require_once dirname(__DIR__) . '/lib/admin_operations.php';
+
+    try {
+        $operations = adminOperationalSummary(
+            koraOperationalHealthChecks(false),
+            integrityMonitoringState(dirname(__DIR__), koraStoragePath('integrity/snapshot.json'), time()),
+            getSetting('cron_last_result', '')
+        );
+    } catch (Throwable $exception) {
+        adminDashboardLogSectionError('operations', $exception);
     }
+}
+
+$latestVersion = null;
+if (isSuperAdmin()) {
+    require_once dirname(__DIR__) . '/lib/admin_updates.php';
+    $latestVersion = adminAvailableUpdate();
 }
 
 adminHeader('Přehled', $pendingReviewTotal);
@@ -548,46 +544,40 @@ if (!empty($_SESSION['blog_team_access_ended'])) {
   Role vašeho účtu: <strong><?= h($accountLabel) ?></strong>.
 </p>
 
-<?php if ($integrityWarning): ?>
-<section class="admin-panel admin-panel--danger" role="alert" aria-labelledby="integrity-warning-heading">
-  <h2 id="integrity-warning-heading" class="admin-panel__heading">⚠ Změna integrity souborů</h2>
-  <p>Od posledního snapshotu byly detekovány změny v PHP souborech. To může být způsobeno legitimním nasazením nové verze, nebo neautorizovaným přístupem.</p>
-  <p class="admin-panel__footer"><a href="integrity.php?action=check" class="btn btn-danger">Zkontrolovat integritu</a></p>
+<?php if ($showOperationalOverview && $canManageSettings):
+    $needsAttention = $operations === [] || in_array(true, array_column($operations, 'attention'), true);
+    ?>
+<section class="admin-panel <?= $needsAttention ? 'admin-panel--warning' : 'admin-panel--info' ?>" aria-labelledby="operational-heading">
+  <h2 id="operational-heading" class="admin-panel__heading">Provoz webu</h2>
+  <details<?= $needsAttention ? ' open' : '' ?>>
+    <summary><?= $needsAttention ? 'Provoz vyžaduje kontrolu' : 'Zobrazit stav cronu, zálohy a souborů' ?></summary>
+    <?php if ($operations === []): ?>
+      <p>Provozní údaje nelze načíst. Zkuste to později.</p>
+    <?php else: ?>
+      <dl>
+        <?php foreach ($operations as $operation): ?>
+          <dt><strong><?= h($operation['label']) ?></strong></dt>
+          <dd>
+            <?= h($operation['text']) ?>
+            <?php if ($operation['at'] !== null): ?>
+              <time datetime="<?= h($operation['at']) ?>"><?= h(formatCzechDateTime($operation['at'])) ?></time>
+            <?php endif; ?>
+          </dd>
+        <?php endforeach; ?>
+      </dl>
+    <?php endif; ?>
+    <p><a href="audit_log.php?action=cron">Záznamy cronu</a></p>
+    <p><a href="integrity.php?action=check">Zkontrolovat integritu souborů nyní</a></p>
+  </details>
 </section>
 <?php endif; ?>
 
-<?php
-// Kontrola aktualizací (jen superadmin, max 1x za 24 hodin)
-if (isSuperAdmin()) {
-    $updateAvailable = false;
-    $latestVersion = '';
-    $cacheFile = __DIR__ . '/../uploads/tmp/.update_check';
-    $cached = is_file($cacheFile) ? json_decode((string)file_get_contents($cacheFile), true) : null;
-
-    if ($cached && isset($cached['checked_at']) && $cached['checked_at'] > time() - 86400) {
-        $latestVersion = $cached['version'] ?? '';
-    } else {
-        $ctx = stream_context_create(['http' => ['method' => 'GET', 'header' => "User-Agent: KoraCMS/" . KORA_VERSION . "\r\n", 'timeout' => 5]]);
-        $response = @file_get_contents('https://api.github.com/repos/vlcekapps/Koracms/releases/latest', false, $ctx);
-        if ($response !== false) {
-            $data = json_decode($response, true);
-            $latestVersion = ltrim($data['tag_name'] ?? '', 'v');
-        }
-        @file_put_contents($cacheFile, json_encode(['version' => $latestVersion, 'checked_at' => time()]));
-    }
-
-    if ($latestVersion !== '' && version_compare($latestVersion, KORA_VERSION, '>')) {
-        $updateAvailable = true;
-    }
-
-    if ($updateAvailable): ?>
-    <section class="admin-panel admin-panel--info" aria-labelledby="update-heading">
-      <h2 id="update-heading" class="admin-panel__heading">Dostupná aktualizace</h2>
-      <p>Je k dispozici nová verze Kora CMS: <strong><?= h($latestVersion) ?></strong> (nainstalovaná: <?= h(KORA_VERSION) ?>).</p>
-    </section>
-    <?php endif;
-}
-?>
+<?php if ($latestVersion !== null): ?>
+<section class="admin-panel admin-panel--info" aria-labelledby="update-heading">
+  <h2 id="update-heading" class="admin-panel__heading">Dostupná aktualizace</h2>
+  <p>Je k dispozici nová verze Kora CMS: <strong><?= h($latestVersion) ?></strong> (nainstalovaná: <?= h(KORA_VERSION) ?>).</p>
+</section>
+<?php endif; ?>
 
 <?php if ($pendingReviewItems !== []): ?>
 <section class="admin-panel admin-panel--warning" aria-labelledby="pending-attention-heading">
@@ -833,18 +823,10 @@ if (isSuperAdmin()) {
 <?php
 // Poslední aktivita – jen pro uživatele s přístupem k audit logu
 if ($showOperationalOverview && $canManageSettings):
-    $recentActivity = [];
+    require_once dirname(__DIR__) . '/lib/admin_audit_log.php';
     try {
-        $actStmt = $pdo->prepare(
-            "SELECT l.action, l.detail, l.created_at,
-                    COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),''), u.email, 'Systém') AS user_name
-             FROM cms_log l
-             LEFT JOIN cms_users u ON u.id = l.user_id
-             ORDER BY l.created_at DESC
-             LIMIT 15"
-        );
-        $actStmt->execute();
-        $recentActivity = $actStmt->fetchAll();
+        $projection = adminAuditLogProjection($canManageUsers);
+        $recentActivity = $pdo->query($projection['select'] . ' ORDER BY l.created_at DESC, l.id DESC LIMIT 15')->fetchAll();
     } catch (\PDOException $e) {
         adminDashboardLogSectionError('recent_activity', $e);
         $recentActivity = [];
@@ -853,32 +835,42 @@ if ($showOperationalOverview && $canManageSettings):
 <?php if ($recentActivity !== []): ?>
 <section class="admin-section-spaced" aria-labelledby="activity-feed-heading">
   <h2 id="activity-feed-heading">Poslední aktivita</h2>
-  <table>
-    <caption class="sr-only">Posledních 15 akcí v systému</caption>
-    <thead>
-      <tr>
-        <th scope="col">Čas</th>
-        <th scope="col">Uživatel</th>
-        <th scope="col">Akce</th>
-        <th scope="col">Detail</th>
-      </tr>
-    </thead>
-    <tbody>
-      <?php foreach ($recentActivity as $actEntry): ?>
+  <?php if (!$canManageUsers): ?>
+    <p>Bez oprávnění ke správě uživatelů se zobrazují pouze ID uživatelů a podrobnosti akcí jsou skryté.</p>
+  <?php endif; ?>
+  <div class="table-responsive" tabindex="0" role="region" aria-labelledby="recent-activity-caption">
+    <table>
+      <caption id="recent-activity-caption" class="sr-only">Posledních 15 akcí v systému</caption>
+      <thead>
         <tr>
-          <td>
-            <time datetime="<?= h(str_replace(' ', 'T', (string)$actEntry['created_at'])) ?>">
-              <?= h(relativeTime((string)$actEntry['created_at'])) ?>
-              <span class="sr-only">, přesně <?= h((string)$actEntry['created_at']) ?></span>
-            </time>
-          </td>
-          <td><?= h((string)$actEntry['user_name']) ?></td>
-          <td><code><?= h((string)$actEntry['action']) ?></code></td>
-          <td class="table-cell--detail"><?= h(mb_substr((string)$actEntry['detail'], 0, 80)) ?><?= mb_strlen((string)$actEntry['detail']) > 80 ? '…' : '' ?></td>
+          <th scope="col">Čas</th>
+          <th scope="col">Uživatel</th>
+          <th scope="col">Akce</th>
+          <?php if ($canManageUsers): ?><th scope="col">Detail</th><?php endif; ?>
         </tr>
-      <?php endforeach; ?>
-    </tbody>
-  </table>
+      </thead>
+      <tbody>
+        <?php foreach ($recentActivity as $actEntry): ?>
+          <tr>
+            <td>
+              <time datetime="<?= h(str_replace(' ', 'T', (string)$actEntry['created_at'])) ?>">
+                <?= h(relativeTime((string)$actEntry['created_at'])) ?>
+                <span class="sr-only">, přesně <?= h((string)$actEntry['created_at']) ?></span>
+              </time>
+            </td>
+            <td><?= h(adminAuditLogActor($actEntry['user_id'] === null ? null : (int)$actEntry['user_id'], $actEntry['user_name'])) ?></td>
+            <th scope="row"><code><?= h((string)$actEntry['action']) ?></code><span class="sr-only">, záznam <?= (int)$actEntry['id'] ?></span></th>
+            <?php if ($canManageUsers): ?>
+              <?php $detail = trim((string)$actEntry['detail']); ?>
+              <td class="table-cell--detail">
+                <?= $detail === '' ? 'Bez podrobností' : h(mb_substr($detail, 0, 80)) ?><?= mb_strlen($detail) > 80 ? '… (zkráceno)' : '' ?>
+              </td>
+            <?php endif; ?>
+          </tr>
+        <?php endforeach; ?>
+      </tbody>
+    </table>
+  </div>
   <p><a href="audit_log.php">Zobrazit celý log <span aria-hidden="true">→</span></a></p>
 </section>
 <?php endif; ?>

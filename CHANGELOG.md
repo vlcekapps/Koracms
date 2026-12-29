@@ -18,6 +18,11 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- **Rezervace a Vývěska:** pokud cron kvůli neúplnému schématu zapnutého modulu přeskočí připomínky nebo plánované zveřejnění, záznam doporučí ověřit migraci a přístup ke schématu.
+- **Přehled administrace:** část Provoz webu odlišuje poslední dokončený běh cronu od potíží jednotlivých úloh, ukazuje stáří poslední úplné denní zálohy a výsledek porovnání souborů s privátním snímkem. Kontrolu už nebrzdí procházení souborů při každém otevření přehledu.
+- **Soukromí poslední aktivity:** přehled respektuje stejná oprávnění jako Audit log. Bez správy uživatelů se nenačítají jména ani podrobnosti akcí. E-mail už nenahrazuje chybějící jméno.
+- **Monitoring a aktualizace:** neplatné a budoucí časy se nepovažují za čerstvé. Kontrola nových stabilních vydání pro superadmina má soukromou mezipaměť a neopakuje dotaz při každé návštěvě ani po výpadku služby.
+
 - **Vzhled a šablony:** stará karta nepřepíše novější nastavení ani neukončí jiný náhled. Barvy lze zadat textem a při chybě opravit bez ztráty ostatních voleb. Obnovení výchozího vzhledu vyžaduje samostatné potvrzení.
 - **Balíčky šablon:** import přijímá běžné ZIPy se složkami, kontroluje velikost před rozbalením a odmítá poškozené či duplicitní položky. Export kontroluje úplnost zápisu. Na starších verzích PHP se při opakovaném čtení stejné cesty použije aktuální velikost souboru.
 - **Integrita souborů:** kontrola odlišuje chybějící, nečitelný a poškozený snímek. Nový stav lze uložit až po kontrole a potvrzení aktuálního výsledku.

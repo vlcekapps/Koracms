@@ -157,6 +157,9 @@ if (getenv('KORA_RC_STRINGIFY_FETCHES') === '1' || in_array('--stringify', $argv
 // Omezená role musí fungovat i zcela bez tabulky účtů a bez sloupce detail.
 $fixture->exec('CREATE TABLE cms_log (id INTEGER PRIMARY KEY, action TEXT, user_id INTEGER, created_at TEXT)');
 $fixture->exec("INSERT INTO cms_log VALUES (1, 'test', 7, '2024-02-29 12:00:00')");
+$limitedDashboard = $fixture->query(adminAuditLogProjection(false)['select'] . ' ORDER BY l.created_at DESC, l.id DESC LIMIT 15')->fetch();
+check($limitedDashboard['detail'] === null && $limitedDashboard['user_name'] === null && (int)$limitedDashboard['user_id'] === 7,
+    'Přehled bez podrobností nesmí vyžadovat tabulku uživatelů ani sloupec detail.');
 $limited = inspect(request([], null, 'collaborator'));
 check($limited->evaluate('count(//th[@scope="col"])') === 3.0
     && $limited->evaluate('string(//option[@value="7"])') === 'Uživatel (ID 7)', 'Omezená projekce údajů');

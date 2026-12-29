@@ -1046,11 +1046,13 @@ function shopFioMethods(PDO $pdo): array
         ORDER BY m.id LIMIT 10")->fetchAll();
 }
 
-function shopCron(PDO $pdo): void
+/** @return list<string> Pouze obecné druhy potíží, bez údajů objednávek a plateb. */
+function shopCron(PDO $pdo): array
 {
     if (!isModuleEnabled('shop') || (int)$pdo->query("SELECT GET_LOCK('kora_shop_cron',0)")->fetchColumn() !== 1) {
-        return;
+        return [];
     }
+    $issues = [];
     try {
         $methods = shopFioMethods($pdo);
         foreach ($methods as $method) {
@@ -1059,6 +1061,7 @@ function shopCron(PDO $pdo): void
             try {
                 shopPollFio($pdo, $method);
             } catch (Throwable $exception) {
+                $issues['shop_payments'] = true;
                 $error = 'Kontrola Fio selhala. Ověřte klíč, účet, připojení a rozsah výpisu; token se neloguje.';
             }
             $pdo->prepare('UPDATE cms_shop_payment_methods SET fio_last_error=? WHERE id=?')->execute([$error,$method['id']]);
@@ -1067,8 +1070,17 @@ function shopCron(PDO $pdo): void
             AND mail_sent_status<>status AND mail_attempts<5 AND (mail_retry_at IS NULL OR mail_retry_at<=NOW())
             AND (mail_claim_until IS NULL OR mail_claim_until<=NOW()) ORDER BY id LIMIT 25")->fetchAll(PDO::FETCH_COLUMN);
         foreach ($ids as $id) {
-            shopDispatchOrder($pdo, (int)$id);
+            if (!shopDispatchOrder($pdo, (int)$id) && !isset($issues['shop_mail'])) {
+                // Bez převzetí zásilky může jít jen o souběh s ruční změnou objednávky.
+                $failure = $pdo->prepare("SELECT 1 FROM cms_shop_orders WHERE id=? AND mail_last_error<>''
+                    AND mail_sent_status<>status AND mail_retry_at IS NOT NULL AND mail_claim_token IS NULL");
+                $failure->execute([$id]);
+                if ($failure->fetchColumn()) {
+                    $issues['shop_mail'] = true;
+                }
+            }
         }
+        return array_keys($issues);
     } finally {
         $pdo->query("SELECT RELEASE_LOCK('kora_shop_cron')");
     }

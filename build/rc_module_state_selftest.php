@@ -296,7 +296,7 @@ try {
     $pdo = new RcModuleStatePdo();
 
     foreach ([
-        'cron.php' => '$totalPublished += cronProcessScheduledBoardPublications($pdo);',
+        'cron.php' => '$boardPublished = cronProcessScheduledBoardPublications($pdo);',
         'polls/index.php' => '$interactionState = pollDetailInteractionState($poll, $hasVoted, $voted);',
         'subscribe.php' => '$state = newsletterRequestSubscription($pdo, $email);',
         'admin/recipe_content.php' => 'recipeContentDeletePart($pdo, $recipeId, $part, $partId, currentUserId())',

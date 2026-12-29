@@ -98,7 +98,9 @@ function integrityReadSnapshot(string $snapshotFile): array
 {
     clearstatcache(true, $snapshotFile);
     $unreadable = ['state' => 'unreadable', 'version' => null, 'snapshot' => null];
-    if (@is_link($snapshotFile)) {
+    $parent = dirname($snapshotFile);
+    if (@is_link($snapshotFile) || @is_link($parent)
+        || (@is_dir($parent) && !koraDirectoryOutsideWebRoot($parent))) {
         return $unreadable;
     }
     if (!@file_exists($snapshotFile)) {
@@ -135,11 +137,59 @@ function integrityChanges(array $saved, array $current): array
 }
 
 /**
+ * Jen cron obnovuje výsledek. Změna snímku okamžitě zneplatní staré srovnání.
+ *
+ * @return array{status:string,checked_at?:int,changes?:int}
+ */
+function integrityMonitoringState(string $baseDir, string $snapshotFile, int $now, bool $refresh = false): array
+{
+    $stored = integrityReadSnapshot($snapshotFile);
+    if ($stored['snapshot'] === null) {
+        return ['status' => $stored['state']];
+    }
+
+    $report = json_decode(getSetting('integrity_last_check', ''), true);
+    $checked = $report['checked_at'] ?? null;
+    $changes = $report['changes'] ?? null;
+    $valid = is_array($report) && ($report['version'] ?? null) === $stored['version']
+        && is_int($checked) && $checked > 0 && $checked <= $now
+        && array_key_exists('changes', $report) && ($changes === null || (is_int($changes) && $changes >= 0));
+    if ($refresh && (!$valid || $checked <= $now - ($changes === null ? 300 : 3600))) {
+        $checked = $now;
+        $changes = null;
+        try {
+            $current = scanPhpFiles($baseDir);
+            if ($current !== []) {
+                $diff = integrityChanges($stored['snapshot']['files'], $current);
+                $changes = count($diff['new']) + count($diff['modified']) + count($diff['deleted']);
+            }
+        } catch (Throwable $exception) {
+            koraLog('error', 'cron integrity scan failed');
+        }
+        saveSetting('integrity_last_check', json_encode([
+            'version' => $stored['version'], 'checked_at' => $checked, 'changes' => $changes,
+        ], JSON_THROW_ON_ERROR));
+    } elseif (!$valid) {
+        return ['status' => 'pending'];
+    }
+    if ($changes === null) {
+        return ['status' => 'failed', 'checked_at' => $checked];
+    }
+    return [
+        'status' => $checked < $now - 86400 ? 'stale' : ($changes > 0 ? 'changed' : 'ok'),
+        'checked_at' => $checked,
+        'changes' => $changes,
+    ];
+}
+
+/**
  * @param array<string, mixed> $snapshot
  */
 function writeIntegritySnapshotFile(string $snapshotFile, array $snapshot, string $expectedVersion = 'missing'): bool
 {
-    if (integrityValidateSnapshot($snapshot) === null || !koraEnsureDirectory(dirname($snapshotFile), 0700)) {
+    if (integrityValidateSnapshot($snapshot) === null || @is_link(dirname($snapshotFile))
+        || !koraEnsureDirectory(dirname($snapshotFile), 0700)
+        || !koraDirectoryOutsideWebRoot(dirname($snapshotFile)) || @is_link($snapshotFile . '.lock')) {
         return false;
     }
     $encoded = json_encode($snapshot, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);

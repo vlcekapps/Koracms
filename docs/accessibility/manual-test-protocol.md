@@ -349,6 +349,15 @@ Podle [scénářů přesměrování](modules/redirects.md) projít hledání, dr
 2. S NVDA a Firefoxem projděte záhlaví, výběr stránky, názvy akcí a přechod 25. snímku dolů na další stránku. Zkontrolujte cíl a čtecí kurzor. S filtrem má být vysvětleno, jak se k řazení vrátit.
 3. Vraťte starou kartu po souběžné úpravě. Zkuste i chybu pořadí a společné nahrání platného a chybného obrázku. Ověřte srozumitelnost zprávy, vazbu chyby na pole a možnost opravit jen chybný soubor. Opakujte při 200 % a 400 % a šířce 320 CSS px. [Rozsah a důkazy](modules/gallery.md).
 
+### Provoz webu, aktivita a aktualizace (RC2-449 až RC2-454)
+
+Na oddělené instalaci s vypnutou odchozí poštou, klávesnicí a s NVDA ve Firefoxu. Zopakovat při 200 a 400 % a šířce 320 CSS px.
+
+1. Jako správce najděte nadpis Provoz webu. Enterem a mezerníkem otevřete a zavřete podrobnosti. Ověřte oznámení stavu rozbalení, pořadí fokusu a dvě jednoznačně pojmenované akce. Rozbalením se nic nespouští.
+2. Porovnejte čerstvou instalaci, úspěšný běh a připravené testovací stavy staré zálohy, změněných souborů a chyby úlohy. Při problému se podrobnosti zobrazí bez nutnosti rozbalení. Stav musí být srozumitelný bez barvy. Čas se čte u správné kontroly a žádný neznámý údaj se netváří jako úspěch.
+3. Projděte Poslední aktivitu s právem i bez práva spravovat uživatele. Ověřte záhlaví, čtení času a akce a posun tabulky klávesnicí. Bez oprávnění nesmí být přítomny ani skryté detaily. Autor bez správy nastavení nemá mít ani jeden z panelů.
+4. S připravenou novější stabilní verzí ověřte, že se superadminovi zobrazí právě jeden nadpis Dostupná aktualizace a obě verze. Po načtení se nesmí změnit fokus ani znovu přečíst celá stránka.
+
 ### Šablony, integrita a changelog (RC2-444 až RC2-448)
 
 Na testovací kopii s vypnutou produkční poštou, pouze klávesnicí, pak s NVDA a Firefoxem. Zopakovat při 200 a 400 % a šířce 320 CSS px. Zapsat prostředí, výsledek, případný rozdíl a navazující opravu.

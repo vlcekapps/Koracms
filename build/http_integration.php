@@ -752,6 +752,10 @@ try {
     if (!is_array($healthPayload) || ($healthPayload['status'] ?? '') !== 'ok' || !isset($healthPayload['checks']['database'], $healthPayload['checks']['storage'], $healthPayload['checks']['backup'], $healthPayload['checks']['cron'])) {
         $healthIssues[] = 'health.php nevrátil očekávaný JSON stav instalace';
     }
+    if (isset($healthPayload['checks']['cron']['issues']) || isset($healthPayload['checks']['integrity'])
+        || str_contains($healthResponse['body'], 'cron_last_result')) {
+        $healthIssues[] = 'Veřejný monitoring obsahuje neveřejné výsledky úloh';
+    }
     $healthCacheHeader = '';
     foreach ($healthResponse['headers'] as $healthHeader) {
         if (stripos($healthHeader, 'Cache-Control:') === 0) {
@@ -3890,6 +3894,13 @@ try {
 
     $adminConsistentHelpIssues = [];
     $adminDashboardForHelp = fetchUrl($baseUrl . BASE_URL . '/admin/index.php', $adminSession['cookie'], 0);
+    if (!httpIntegrationHeaderContains($adminDashboardForHelp, 'Cache-Control', 'no-store')
+        || !str_contains($adminDashboardForHelp['body'], 'aria-labelledby="operational-heading"')
+        || !str_contains($adminDashboardForHelp['body'], 'id="operational-heading" class="admin-panel__heading">Provoz webu')
+        || !str_contains($adminDashboardForHelp['body'], '<dt><strong>Záloha databáze</strong></dt>')
+        || !str_contains($adminDashboardForHelp['body'], 'href="audit_log.php?action=cron"')) {
+        $adminConsistentHelpIssues[] = 'Přehled správce postrádá provozní údaje, navigaci nebo ochranu před uložením do cache';
+    }
     $adminHelpPage = fetchUrl($baseUrl . BASE_URL . '/admin/help.php', $adminSession['cookie'], 0);
     $adminHelpHref = 'href="' . BASE_URL . '/admin/help.php"';
     $adminWebHref = 'href="' . BASE_URL . '/index.php"';

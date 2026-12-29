@@ -12,6 +12,7 @@
  *   define('CRON_TOKEN', 'nahodny-retezec');
  */
 require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/lib/integrity.php';
 
 function cronTempDirectory(): string
 {
@@ -114,7 +115,7 @@ function cronDeleteOldFiles(string $directory, array $patterns, int $maxAgeSecon
 }
 
 /**
- * @return array{sent:int, failed:int}
+ * @return array{sent:int, failed:int, missing_schema?:true}
  */
 function cronProcessReservationReminders(PDO $pdo, ?int $onlyBookingId = null): array
 {
@@ -141,7 +142,7 @@ function cronProcessReservationReminders(PDO $pdo, ?int $onlyBookingId = null): 
         'created_at',
     ]);
     if ($missingBookingColumns !== [] || $missingResourceColumns !== [] || $missingEventColumns !== []) {
-        return $result;
+        return $result + ['missing_schema' => true];
     }
 
     // Match reservationReminderIsDue: integer hours, default 24, minimum 1.
@@ -266,15 +267,19 @@ function cronMissingColumns(PDO $pdo, string $tableName, array $requiredColumns)
     return $missing;
 }
 
-function cronProcessScheduledBoardPublications(PDO $pdo): int
+/** Null odlišuje nedostupné schéma zapnuté vývěsky od nulového počtu publikací. */
+function cronProcessScheduledBoardPublications(PDO $pdo): ?int
 {
-    if (!isModuleEnabled('board') || cronMissingColumns($pdo, 'cms_board', [
+    if (!isModuleEnabled('board')) {
+        return 0;
+    }
+    if (cronMissingColumns($pdo, 'cms_board', [
         'publish_at', 'unpublish_at', 'posted_date', 'deleted_at', 'status', 'is_published', 'created_at', 'slug',
     ]) !== [] || cronMissingColumns($pdo, 'cms_board_publication_events', [
         'board_id', 'event_type', 'event_date', 'actor_user_id', 'public_path',
         'attachment_name', 'attachment_size', 'attachment_checksum',
     ]) !== []) {
-        return 0;
+        return null;
     }
 
     // A past publish_at can also remain after board_save already announced an
@@ -333,10 +338,11 @@ function cronProcessScheduledBoardPublications(PDO $pdo): int
 /**
  * @param list<string> $log
  */
-function cronProcessPublicationSchedules(PDO $pdo, array &$log): void
+function cronProcessPublicationSchedules(PDO $pdo, array &$log): bool
 {
     // Časové okno nikdy nenahrazuje schválení ani ruční volbu zveřejnění.
     $withVisibility = ['cms_pages', 'cms_events', 'cms_board'];
+    $ok = true;
     $totalUnpublished = 0;
     foreach (['cms_articles', 'cms_news', ...$withVisibility] as $tableName) {
         $requiredColumns = ['publish_at', 'unpublish_at', 'status', 'deleted_at'];
@@ -347,6 +353,7 @@ function cronProcessPublicationSchedules(PDO $pdo, array &$log): void
         }
         $missingColumns = cronMissingColumns($pdo, $tableName, $requiredColumns);
         if ($missingColumns !== []) {
+            $ok = false;
             cronAppendLog(
                 $log,
                 "Přeskočeno zrušení publikace pro {$tableName}: chybí sloupce " . implode(', ', $missingColumns)
@@ -363,6 +370,7 @@ function cronProcessPublicationSchedules(PDO $pdo, array &$log): void
             $statement->execute();
             $totalUnpublished += $statement->rowCount();
         } catch (\PDOException $e) {
+            $ok = false;
             cronAppendLog($log, 'Chyba zrušení publikace. Zkontrolujte provozní log.');
             koraLog('error', 'Chyba zrušení publikace', ['code' => $e->getCode()]);
         }
@@ -385,6 +393,7 @@ function cronProcessPublicationSchedules(PDO $pdo, array &$log): void
         }
         $missingColumns = cronMissingColumns($pdo, $tableName, $requiredColumns);
         if ($missingColumns !== []) {
+            $ok = false;
             cronAppendLog(
                 $log,
                 "Přeskočeno plánované publikování pro {$tableName}: chybí sloupce " . implode(', ', $missingColumns)
@@ -401,37 +410,46 @@ function cronProcessPublicationSchedules(PDO $pdo, array &$log): void
             $statement->execute();
             $totalPublished += $statement->rowCount();
         } catch (\PDOException $e) {
+            $ok = false;
             cronAppendLog($log, 'Chyba plánovaného publikování. Zkontrolujte provozní log.');
             koraLog('error', 'Chyba plánovaného publikování', ['code' => $e->getCode()]);
         }
     }
     // Nástěnka potřebuje kromě změny stavu také publikační událost a oznámení.
     try {
-        $totalPublished += cronProcessScheduledBoardPublications($pdo);
-    } catch (\PDOException $e) {
+        $boardPublished = cronProcessScheduledBoardPublications($pdo);
+        if ($boardPublished === null) {
+            $ok = false;
+            cronAppendLog($log, 'Přeskočeno plánované publikování vývěsky. Ověřte migraci a přístup ke schématu databáze.');
+        } else {
+            $totalPublished += $boardPublished;
+        }
+    } catch (Throwable $e) {
+        $ok = false;
         cronAppendLog($log, 'Chyba plánovaného publikování nástěnky. Zkontrolujte provozní log.');
         koraLog('error', 'Chyba plánovaného publikování nástěnky', ['code' => $e->getCode()]);
     }
     if ($totalPublished > 0) {
         cronAppendLog($log, "Publikováno {$totalPublished} naplánovaných položek");
     }
+    return $ok;
 }
 
 /**
  * @param list<string> $log
  */
-function cronDailyBackup(PDO $pdo, string $directory, array &$log): void
+function cronDailyBackup(PDO $pdo, string $directory, array &$log): bool
 {
     if (!koraEnsureDirectory($directory, 0700) || !koraDirectoryOutsideWebRoot($directory) || is_link(rtrim($directory, '/\\'))) {
         cronAppendLog($log, 'Chyba zálohy: zkontrolujte privátní adresář mimo veřejnou složku webu.');
-        return;
+        return false;
     }
     $directory = rtrim($directory, '/\\') . DIRECTORY_SEPARATOR;
     $today = $directory . 'kora_backup_' . date('Y-m-d') . '.sql';
     $lock = is_link($directory . '.kora-sql.lock') ? false : @fopen($directory . '.kora-sql.lock', 'cb');
     if (!$lock) {
         cronAppendLog($log, 'Chyba zálohy: nelze otevřít zámek pro zálohování');
-        return;
+        return false;
     }
     try {
         $busy = 0;
@@ -439,7 +457,7 @@ function cronDailyBackup(PDO $pdo, string $directory, array &$log): void
             if (!$busy) {
                 cronAppendLog($log, 'Chyba zálohy: nelze zajistit výhradní zápis');
             }
-            return;
+            return (bool)$busy;
         }
         clearstatcache(true, $today);
         if (!koraDailyBackupComplete($today)) {
@@ -480,9 +498,11 @@ function cronDailyBackup(PDO $pdo, string $directory, array &$log): void
     } catch (Throwable $e) {
         koraLog('error', 'cron database backup failed', ['exception' => get_class($e)]);
         cronAppendLog($log, 'Chyba zálohy: databázi se nepodařilo zálohovat. Zkontrolujte úložiště a přístup k databázi.');
+        return false;
     } finally {
         fclose($lock);
     }
+    return true;
 }
 
 /**
@@ -491,7 +511,11 @@ function cronDailyBackup(PDO $pdo, string $directory, array &$log): void
 function runKoraCron(PDO $pdo, ?string $backupDirectory = null): array
 {
     $log = [];
-    cronProcessPublicationSchedules($pdo, $log);
+    $issues = [];
+    $publicationOk = cronProcessPublicationSchedules($pdo, $log);
+    if (!$publicationOk) {
+        $issues[] = 'publishing';
+    }
     // 2. Čištění expirovaných rate-limit záznamů; neznámá expirace se zachová.
     try {
         $statement = $pdo->prepare(
@@ -504,6 +528,7 @@ function runKoraCron(PDO $pdo, ?string $backupDirectory = null): array
             cronAppendLog($log, "Smazáno {$deletedCount} expirovaných rate-limit záznamů");
         }
     } catch (\PDOException $e) {
+        $issues[] = 'cleanup';
         cronAppendLog($log, 'Chyba čištění rate-limit. Zkontrolujte provozní log.');
         koraLog('error', 'Chyba čištění rate-limit', ['code' => $e->getCode()]);
     }
@@ -541,6 +566,7 @@ function runKoraCron(PDO $pdo, ?string $backupDirectory = null): array
             cronAppendLog($log, "Smazáno {$deletedCount} starých audit log záznamů");
         }
     } catch (\PDOException $e) {
+        $issues[] = 'cleanup';
         cronAppendLog($log, 'Chyba čištění logu. Zkontrolujte provozní log.');
         koraLog('error', 'Chyba čištění logu', ['code' => $e->getCode()]);
     }
@@ -562,30 +588,42 @@ function runKoraCron(PDO $pdo, ?string $backupDirectory = null): array
             cronAppendLog($log, "Smazáno {$deletedCount} expirovaných zámků obsahu");
         }
     } catch (\PDOException $e) {
+        $issues[] = 'cleanup';
         cronAppendLog($log, 'Chyba čištění zámků obsahu. Zkontrolujte provozní log.');
         koraLog('error', 'Chyba čištění zámků obsahu', ['code' => $e->getCode()]);
     }
 
     try {
         $reservationReminders = cronProcessReservationReminders($pdo);
+        if (isset($reservationReminders['missing_schema'])) {
+            $issues[] = 'reservations';
+            cronAppendLog($log, 'Přeskočeny připomínky rezervací. Ověřte migraci a přístup ke schématu databáze.');
+        }
         if ($reservationReminders['sent'] > 0) {
             cronAppendLog($log, 'Odesláno ' . $reservationReminders['sent'] . ' připomínek rezervací');
         }
         if ($reservationReminders['failed'] > 0) {
+            $issues[] = 'reservations';
             cronAppendLog($log, 'Nepodařilo se odeslat ' . $reservationReminders['failed'] . ' připomínek rezervací');
         }
-    } catch (\PDOException $e) {
+    } catch (Throwable $e) {
+        $issues[] = 'reservations';
         cronAppendLog($log, 'Chyba připomínek rezervací. Zkontrolujte provozní log.');
         koraLog('error', 'Chyba připomínek rezervací', ['code' => $e->getCode()]);
     }
 
     try {
-        shopCron($pdo);
+        $shopIssues = shopCron($pdo);
+        if ($shopIssues !== []) {
+            $issues = array_merge($issues, $shopIssues);
+            cronAppendLog($log, 'Digitální obchod: zkontrolujte párování plateb a odesílání objednávek.');
+        }
     } catch (\Throwable $e) {
+        $issues[] = 'shop';
         cronAppendLog($log, 'Digitální obchod: zpracování se nezdařilo; ověřte nastavení a stav objednávek.');
     }
 
-    // 6. Automatická záloha databáze (1x denně)
+    // Čištění vyřízených zpráv chatu
     $chatRetentionDays = chatRetentionDays();
     if ($chatRetentionDays > 0) {
         try {
@@ -609,19 +647,38 @@ function runKoraCron(PDO $pdo, ?string $backupDirectory = null): array
                 cronAppendLog($log, 'Smazáno ' . $deletedChatCount . ' starých vyřízených chat zpráv');
             }
         } catch (\Throwable $e) {
+            $issues[] = 'cleanup';
             cronAppendLog($log, 'Chyba čištění chat zpráv. Zkontrolujte provozní log.');
             koraLog('error', 'Chyba čištění chat zpráv', ['code' => $e->getCode()]);
         }
     }
 
     if (!statsCleanup()) {
+        $issues[] = 'statistics';
         cronAppendLog($log, 'Přepočet návštěvnosti není dokončen. Pokračování při dalším spuštění.');
     }
 
-    cronDailyBackup($pdo, $backupDirectory ?? cronBackupDirectory(), $log);
+    if (!cronDailyBackup($pdo, $backupDirectory ?? cronBackupDirectory(), $log)) {
+        $issues[] = 'backup';
+    }
 
     try {
-        saveSetting('cron_last_run_at', date(DATE_ATOM));
+        $integrity = integrityMonitoringState(__DIR__, koraStoragePath('integrity/snapshot.json'), time(), true);
+        if (in_array($integrity['status'], ['invalid', 'unreadable', 'failed'], true)) {
+            $issues[] = 'integrity';
+        }
+    } catch (Throwable $exception) {
+        $issues[] = 'integrity';
+        koraLog('error', 'cron integrity check unavailable', ['exception' => get_class($exception)]);
+    }
+
+    try {
+        // Jediný zápis drží čas a výsledek pohromadě i při souběhu dvou běhů.
+        $completed = date(DATE_ATOM);
+        $result = json_encode(['at' => $completed, 'issues' => array_values(array_unique($issues))], JSON_THROW_ON_ERROR);
+        $pdo->prepare("INSERT INTO cms_settings (`key`, value) VALUES ('cron_last_run_at', ?), ('cron_last_result', ?)
+                       ON DUPLICATE KEY UPDATE value = VALUES(value)")->execute([$completed, $result]);
+        clearSettingsCache();
     } catch (\Throwable $e) {
         cronAppendLog($log, 'Chyba uložení času cronu. Zkontrolujte provozní log.');
         koraLog('error', 'Chyba uložení času cronu', ['code' => $e->getCode()]);

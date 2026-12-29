@@ -1,5 +1,7 @@
 # Audit log administrace
 
+RC2-449: tabulka **Poslední aktivita** v přehledu používá stejnou projekci jako Audit log. Bez `users_manage` se nezjišťují jména a není přítomen ani sloupec Detail. E-mail není náhradou jména. Popisek tabulky pojmenovává i oblast s klávesnicovým posunem, akce je záhlavím řádku, relativní čas doplňuje přesný údaj (1.3.1, 2.1.1, 2.4.6). Důkaz: `build/rc_audit_log_selftest.php` zkouší omezený dotaz i bez tabulky uživatelů; runtime audit hlídá sdílení projekce a režim autora. Ručně ověřit posun a čtení podle [protokolu](../manual-test-protocol.md).
+
 Dílčí příloha ACR pro [výpis a kontrolu CSV](../../../admin/audit_log.php) a [zpracování filtrů](../../../lib/admin_audit_log.php). Nehodnotí celý systém ani přístupnost tabulkového procesoru.
 
 ## Dopad na přístupnost

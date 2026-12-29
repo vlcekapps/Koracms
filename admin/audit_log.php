@@ -25,11 +25,7 @@ $filterDate = $filterParams['date'] ?? '';
 $invalidFields = array_keys($filterErrors);
 $canViewDetails = currentUserHasCapability('users_manage');
 $privacyNotice = 'Bez oprávnění ke správě uživatelů se místo jmen zobrazují pouze ID a podrobnosti akcí jsou skryté i v CSV.';
-$actorJoin = $canViewDetails ? 'LEFT JOIN cms_users u ON u.id = l.user_id' : '';
-$actorName = $canViewDetails
-    ? "COALESCE(NULLIF(TRIM(u.nickname), ''), NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''))"
-    : 'NULL';
-$detailColumn = $canViewDetails ? 'l.detail' : 'NULL';
+['join' => $actorJoin, 'name' => $actorName, 'select' => $projection] = adminAuditLogProjection($canViewDetails);
 $perPage = 50;
 $entries = [];
 $page = $pages = 1;
@@ -40,9 +36,7 @@ if ($filterErrors === []) {
     $countStmt->execute($params);
     $pag = paginateArray((int)$countStmt->fetchColumn(), $perPage, $requestedPage);
     ['total' => $totalEntries, 'totalPages' => $pages, 'page' => $page, 'offset' => $offset] = $pag;
-    $selectSql = "SELECT l.id, l.action, {$detailColumn} AS detail, l.user_id, l.created_at, {$actorName} AS user_name
-        FROM cms_log l {$actorJoin} {$whereSql}
-        ORDER BY l.created_at DESC, l.id DESC";
+    $selectSql = "{$projection} {$whereSql} ORDER BY l.created_at DESC, l.id DESC";
     if (!$isCsvExport) {
         $stmt = $pdo->prepare($selectSql . ' LIMIT ? OFFSET ?');
         $stmt->execute(array_merge($params, [$perPage, $offset]));

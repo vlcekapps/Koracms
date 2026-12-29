@@ -258,7 +258,47 @@ PHP;
     $backups = glob($root . '/private/backups/kora_backup_*.sql') ?: [];
     rehearsalCheck(count($backups) === 1 && koraDailyBackupComplete($backups[0]) && !is_file($backups[0] . '.part')
         && !glob($web . '/uploads/backups/*.sql'), 'Daily backup not complete and private');
-    echo "Isolated cron, retention and daily backup OK.\n";
+    $result = static fn () => json_decode((string)$target->query("SELECT value FROM cms_settings WHERE `key` = 'cron_last_result'")->fetchColumn(), true);
+    rehearsalCheck($result() === ['at' => $timestamp, 'issues' => []], 'Wrong result of completed cron');
+    [$code, $output, $errors] = rehearsalRun($root, $owned[1],
+        "require 'cron.php'; runKoraCron(db_connect(), __DIR__ . '/db.php');");
+    rehearsalCheck($code === 0 && $errors === '' && ($result()['issues'] ?? null) === ['backup'],
+        'Cron did not distinguish a failed backup from a missing heartbeat: ' . $errors . $output);
+    // Neplatná lokální hodnota se odmítne ještě před sestavením síťového požadavku.
+    $target->exec("INSERT INTO cms_settings (`key`, value) VALUES ('module_shop', '1') ON DUPLICATE KEY UPDATE value='1'");
+    $target->exec("INSERT INTO cms_shop_payment_methods (name,account_number,iban,fio_token_encrypted)
+        VALUES ('Test', 'local-only', 'local-only', 'invalid-local-fixture')");
+    [$code, $output, $errors] = rehearsalRun($root, $owned[1], "require 'cron.php'; runKoraCron(db_connect());");
+    rehearsalCheck($code === 0 && $errors === '' && ($result()['issues'] ?? null) === ['shop_payments'],
+        'Cron did not report shop payment failure safely: ' . $errors . $output);
+    // Poškozený testovací snapshot zastaví přípravu zprávy ještě před transportem.
+    $target->exec("UPDATE cms_shop_payment_methods SET fio_token_encrypted=NULL");
+    $target->exec("INSERT INTO cms_shop_orders (order_number,status,customer_name,email,address,city,postal_code,
+        country_code,payment_method_id,total_cents,tax_cents,seller_snapshot,legal_snapshot,payment_snapshot,
+        token_hash,token_encrypted,token_expires_at,consent_at)
+        VALUES ('1000000001','paid','Test','test@example.invalid','Test','Test','10000','CZ',1,100,0,'{','{}',
+            '{}','local-only','local-only',NOW(),NOW())");
+    [$code, $output, $errors] = rehearsalRun($root, $owned[1], "require 'cron.php'; runKoraCron(db_connect());");
+    rehearsalCheck($code === 0 && $errors === '' && ($result()['issues'] ?? null) === ['shop_mail'],
+        'Cron did not report shop mail failure safely: ' . $errors . $output);
+    [$code, $output, $errors] = rehearsalRun($root, $owned[1], "require 'cron.php'; runKoraCron(db_connect());");
+    rehearsalCheck($code === 0 && $errors === '' && ($result()['issues'] ?? null) === []
+        && (int)$target->query("SELECT COUNT(*) FROM cms_shop_orders WHERE status='paid' AND mail_attempts=1
+            AND mail_retry_at>NOW() AND mail_last_error<>''")->fetchColumn() === 1,
+        'Stale failure or premature retry: ' . $errors . $output);
+    $target->exec("ALTER TABLE cms_res_resources DROP COLUMN reminder_message");
+    $target->exec("ALTER TABLE cms_board_publication_events DROP COLUMN attachment_checksum");
+    foreach (['1', '0'] as $enabled) {
+        $target->prepare("INSERT INTO cms_settings (`key`, value) VALUES ('module_board', ?), ('module_reservations', ?)
+            ON DUPLICATE KEY UPDATE value=VALUES(value)")->execute([$enabled, $enabled]);
+        [$code, $output, $errors] = rehearsalRun($root, $owned[1],
+            "require 'cron.php'; echo implode(PHP_EOL, runKoraCron(db_connect()));");
+        $expectedIssues = $enabled === '1' ? ['publishing', 'reservations'] : [];
+        rehearsalCheck($code === 0 && $errors === '' && ($result()['issues'] ?? null) === $expectedIssues
+            && substr_count($output, 'Ověřte migraci') === count($expectedIssues),
+            'Missing schema did not respect module state: ' . $errors . $output);
+    }
+    echo "Isolated cron, retention, daily backup and failure reporting OK.\n";
 } finally {
     foreach ($owned as $schema) {
         $connection->exec('DROP DATABASE ' . koraSqlQuoteIdentifier($schema));

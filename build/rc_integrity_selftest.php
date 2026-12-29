@@ -109,6 +109,9 @@ function verifyCsrf() {
 function koraLog($level, $message, $context = []) {}
 function logAction($name, $details) { $GLOBALS['state']->actions[] = [$name, $details]; }
 function koraStoragePath($path) { return $GLOBALS['storage'] . '/' . $path; }
+function koraDirectoryOutsideWebRoot($path) { return str_starts_with($path, $GLOBALS['storage'] . '/'); }
+function getSetting($key, $default) { return $GLOBALS['integritySettings'][$key] ?? $default; }
+function saveSetting($key, $value) { $GLOBALS['integritySettings'][$key] = $value; }
 function koraEnsureDirectory($path, $mode) { return is_dir($path) || mkdir($path, $mode, true); }
 PHP;
     foreach (['adminFieldHasError', 'adminFieldErrorId', 'adminFieldAttributes', 'adminRenderFieldError'] as $helper) {
@@ -149,6 +152,12 @@ PHP;
     $baseline = integrityReadSnapshot($file);
     $valid = $baseline['snapshot'];
     integrityAssert($valid !== null && $valid['files'] === $hashes, 'Načtení uloženého snapshotu');
+    $now = time();
+    integrityAssert(integrityMonitoringState($root, $file, $now)['status'] === 'pending'
+        && !isset($GLOBALS['integritySettings']), 'Dashboard nesmí spouštět porovnání');
+    integrityAssert(integrityMonitoringState($root, $file, $now, true) === [
+        'status' => 'ok', 'checked_at' => $now, 'changes' => 0,
+    ], 'První kontrola cronu');
     $original = (string)file_get_contents($file);
     $same = integrityPage($root, 'check');
     integrityAssert(str_contains($same, 'odpovídají snapshotu') && str_contains($same, 'role="status"'), 'Shoda');
@@ -156,6 +165,15 @@ PHP;
     file_put_contents($root . '/themes/x/view.PHP', 'changed');
     file_put_contents($root . '/uploads/a&b.php', 'new');
     unlink($root . '/uploads/cache/new.php');
+    integrityAssert(integrityMonitoringState($root, $file, $now + 3599, true)['checked_at'] === $now
+        && integrityMonitoringState($root, $file, $now + 3600, true) === [
+            'status' => 'changed', 'checked_at' => $now + 3600, 'changes' => 3,
+        ], 'Interval cronu nebo počet všech změn včetně podadresářů');
+    integrityAssert(integrityMonitoringState($root, $file, $now + 90001)['status'] === 'stale'
+        && integrityMonitoringState($root, $file, $now)['status'] === 'pending'
+        && !str_contains(getSetting('integrity_last_check', ''), 'themes/'), 'Stará nebo budoucí kontrola, únik cesty');
+    integrityAssert(integrityMonitoringState($root . '/missing', $file, $now + 7200, true)['status'] === 'failed'
+        && integrityMonitoringState($root, $file, $now + 7500, true)['changes'] === 3, 'Neúplný sken nesmí hlásit shodu');
     $changed = integrityPage($root, '', $post);
     integrityAssert(str_contains($changed, 'Potvrzení neodpovídá') && str_contains($changed, 'Nové: 1. Změněné: 1. Smazané: 1.')
         && str_contains($changed, 'uploads/a&amp;b.php') && file_get_contents($file) === $original, 'Soubory změněné po kontrole');
@@ -178,6 +196,8 @@ PHP;
         && count($state->actions) === 1, 'Kolize zápisu');
     $renewed = integrityPage($root, '', $post);
     integrityAssert(str_contains($renewed, 'Snapshot byl uložen') && count($state->actions) === 2, 'Obnova snapshotu');
+    integrityAssert(integrityMonitoringState($root, $file, $now + 7501)['status'] === 'pending', 'Výsledek starého snímku');
+    integrityAssert(!writeIntegritySnapshotFile($root . '/snapshot.json', $valid), 'Veřejný adresář není privátní');
     $new = file_get_contents($file);
     integrityAssert(!writeIntegritySnapshotFile($file, $valid, (string)$baseline['version'])
         && file_get_contents($file) === $new, 'Stará revize pod zámkem');

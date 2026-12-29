@@ -1,5 +1,7 @@
 # Rezervace: modulová příloha ACR
 
+RC2-454: na [přehledu](operational-health.md) je přeskočení připomínek kvůli neúplnému schématu zapnutých Rezervací odlišeno od běhu bez splatných připomínek. Záznam cronu nabízí další postup textem, bez údajů zákazníků (1.4.1). Test: `build/rc_restore_mysql_selftest.php --isolated` porovnává zapnutý a vypnutý modul.
+
 ## Oddělení testovacích připomínek (RC2-441)
 
 HTTP test spouští připomínku pouze pro ID vlastní zkušební rezervace a po testu vrací předchozí režim doručování. Ostatní rezervace nesmějí být testem označeny jako obeslané. Běžný cron nadále zpracovává všechny způsobilé rezervace. Nejde o změnu formuláře ani důkaz doručení: provozovatel má před vydáním ověřit skutečnou poštu v testovací schránce. Důkazy: `build/http_integration.php`, `build/rc_module_state_selftest.php`, `build/rc_reservation_reminder_mysql_selftest.php`.

@@ -1,5 +1,7 @@
 # Vývěska: rozsah odběru a kategorie
 
+RC2-454: pokud při zapnuté Vývěsce chybí schéma evidence publikace, [Provoz webu](operational-health.md) upozorní na plánované publikování a záznam cronu doporučí ověřit migraci a přístup ke schématu. Vypnutá Vývěska takovou výstrahu nevytváří. Text není závislý na barvě (1.4.1); test: `build/rc_restore_mysql_selftest.php --isolated`.
+
 RC2-400 až RC2-403: [volitelný přenos odběrů](json-transfer.md) zachová celý výběr kategorií, nebo odběr přeskočí. Potvrzovací odkazy se nekopírují. Ověřeno v `rc_board_file_boundary_selftest.php` a pokryto v HTTP integraci.
 
 Modulový doplněk ACR, 26. 12. 2026, RC2-253 až RC2-261. Zahrnuje výchozí veřejný formulář odběru, evidenci na detailu, správu kategorií, přehled vývěsky a souhrn přenosu JSON. Nejde o prohlášení o úplné shodě.

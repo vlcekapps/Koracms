@@ -65,6 +65,7 @@ $htaccessSource = (string) file_get_contents(__DIR__ . '/../.htaccess');
 $uploadsHtaccessSource = is_file(__DIR__ . '/../uploads/.htaccess') ? (string) file_get_contents(__DIR__ . '/../uploads/.htaccess') : '';
 $robotsSource = (string) file_get_contents(__DIR__ . '/../robots.php');
 $healthSource = (string) file_get_contents(__DIR__ . '/../health.php');
+$operationalHealthSource = (string) file_get_contents(__DIR__ . '/../lib/operational_health.php');
 $sitemapSource = (string) file_get_contents(__DIR__ . '/../sitemap.php');
 $searchSource = (string) file_get_contents(__DIR__ . '/../search.php');
 $changelogSource = is_file(__DIR__ . '/../changelog.php') ? (string) file_get_contents(__DIR__ . '/../changelog.php') : '';
@@ -3592,6 +3593,10 @@ foreach ($pages as $page) {
         foreach ([
             'Na čem chcete pracovat',
             'Přehled administrace',
+            'aria-labelledby="operational-heading"',
+            'id="operational-heading" class="admin-panel__heading">Provoz webu',
+            'Plánované úlohy (cron)',
+            'href="integrity.php?action=check"',
         ] as $expectedFragment) {
             if (!str_contains($result['body'], $expectedFragment)) {
                 $issues[] = 'admin dashboard is missing fragment: ' . $expectedFragment;
@@ -6541,6 +6546,10 @@ if (!str_contains($authorIndexProbe['status'], '200')) {
     }
 }
 
+if (str_contains($authorIndexProbe['body'], 'id="operational-heading"')
+    || str_contains($authorIndexProbe['body'], 'id="activity-feed-heading"')) {
+    $roleAccessIssues[] = 'author dashboard exposes operational data';
+}
 $moderatorIndexProbe = fetchUrl($baseUrl . '/admin/index.php', 'PHPSESSID=' . ($roleAuditSessions['moderator'] ?? ''), 0);
 if (!str_contains($moderatorIndexProbe['status'], '200')) {
     $roleAccessIssues[] = 'moderator dashboard is not accessible';
@@ -9425,16 +9434,32 @@ $foundationChecks = [
     'health endpoint is minimal JSON' => str_contains($healthSource, 'sendOperationalJsonHeaders();')
         && str_contains($healthSource, "\$requestMethod = requireJsonHttpMethods(['GET', 'HEAD']);")
         && str_contains($healthSource, "if (\$isHeadRequest)")
-        && str_contains($healthSource, "db_connect()->query('SELECT 1')")
+        && str_contains($healthSource, 'koraOperationalHealthChecks();')
+        && !str_contains($operationalHealthSource, 'cron_last_result')
+        && str_contains($operationalHealthSource, "db_connect()->query('SELECT 1')")
         && str_contains($healthSource, 'sendJsonResponse(')
-        && str_contains($healthSource, "'database' => ['status' => 'fail']")
-        && str_contains($healthSource, "'storage' => ['status' => 'fail']"),
-    'health endpoint reports cron freshness' => str_contains($healthSource, "'cron' => ['status' => 'unknown']")
-        && str_contains($healthSource, "getSetting('cron_last_run_at', '')")
-        && str_contains($healthSource, "'last_run' => date(DATE_ATOM, \$cronLastRunTimestamp)"),
-    'health endpoint reports latest backup timestamp' => str_contains($healthSource, "'last_backup' => date(DATE_ATOM, \$latestBackupTimestamp)")
-        && str_contains($healthSource, "'backup' => ['status' => 'unknown']")
-        && str_contains($healthSource, 'koraDailyBackupComplete($backupFile)'),
+        && str_contains($operationalHealthSource, "'database' => ['status' => 'fail']")
+        && str_contains($operationalHealthSource, "'storage' => ['status' => 'fail']"),
+    'health endpoint reports cron freshness' => str_contains($operationalHealthSource, "'cron' => ['status' => 'unknown']")
+        && str_contains($operationalHealthSource, "getSetting('cron_last_run_at', '')")
+        && str_contains($operationalHealthSource, "'last_run' => date(DATE_ATOM, \$cronLastRunTimestamp)"),
+    'health endpoint reports latest backup timestamp' => str_contains($operationalHealthSource, "'last_backup' => date(DATE_ATOM, \$latestBackupTimestamp)")
+        && str_contains($operationalHealthSource, "'backup' => ['status' => 'unknown']")
+        && str_contains($operationalHealthSource, 'koraDailyBackupComplete($backupFile)'),
+    'admin overview isolates activity, integrity, updates and cron results' => str_contains($adminIndexSource, 'adminAuditLogProjection($canManageUsers)')
+        && str_contains($adminIndexSource, 'koraOperationalHealthChecks(false)')
+        && str_contains($adminIndexSource, 'adminOperationalSummary(')
+        && str_contains($adminIndexSource, 'adminAvailableUpdate()')
+        && str_contains($adminIndexSource, 'aria-labelledby="update-heading"')
+        && str_contains($adminIndexSource, '<h2 id="update-heading"')
+        && !str_contains($adminIndexSource, 'api.github.com')
+        && str_contains($adminIndexSource, 'aria-labelledby="recent-activity-caption"')
+        && str_contains($adminIndexSource, '<caption id="recent-activity-caption"')
+        && str_contains($adminIndexSource, "koraStoragePath('integrity/snapshot.json')")
+        && !str_contains($adminIndexSource, '.integrity_snapshot.json')
+        && !str_contains($adminIndexSource, 'uploads/tmp/.update_check')
+        && str_contains($cronSource, 'integrityMonitoringState(')
+        && str_contains($cronSource, 'cron_last_result'),
     'csp report endpoint is a non-cacheable JSON receiver' => str_contains($cspReportSource, 'sendOperationalJsonHeaders();')
         && str_contains($cspReportSource, 'function cspReportJsonResponse')
         && str_contains($cspReportSource, "sendJsonResponse(['status' => \$status] + \$extra, \$statusCode);")
@@ -16674,7 +16699,8 @@ if (preg_match('/<[^>]+\sstyle=/i', $adminIndexSource) === 1) {
     $adminFieldErrorIssues[] = 'admin dashboard still contains inline style attributes';
 }
 foreach ([
-    'class="admin-panel admin-panel--danger"',
+    'class="admin-panel <?= $needsAttention ? \'admin-panel--warning\' : \'admin-panel--info\' ?>"',
+    '<details<?= $needsAttention ? \' open\' : \'\' ?>>',
     'class="admin-section-spaced',
     'class="admin-summary-grid',
     'class="admin-summary-card__footer"',

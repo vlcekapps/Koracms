@@ -155,6 +155,18 @@ V **Integritě souborů** nejdřív spusťte kontrolu. Projděte změny proti ul
 
 Změny jednotlivých verzí najdete na **/changelog**. Starší verze rozbalíte v přehledu. Na konkrétní verzi lze odkázat přímo, například `/changelog#changelog-3-3-1`.
 
+## Provoz webu na přehledu
+
+S oprávněním ke správě nastavení otevřete **Přehled → Provoz webu**. Podrobnosti rozbalíte klávesou Enter nebo mezerníkem. Když je potřeba něco prověřit, jsou rovnou otevřené. Čtěte zvlášť tyto tři údaje:
+
+- **Plánované úlohy (cron).** Po prvním dokončeném běhu nové verze uvidíte vedle času také výsledek. Po více než 24 hodinách zkontrolujte plánování na hostingu. Pokud úloha hlásí potíže, otevřete **Záznamy cronu**. Chybu bankovní kontroly prověřte v nastavení plateb obchodu, nedoručené zprávy v přehledu objednávek. Panel popisuje jen poslední běh, ne stav všech objednávek. Další běh může na opakování pošty teprve čekat.
+- **Záloha databáze.** Zobrazuje se čas poslední dokončené denní SQL zálohy, ne začátek zápisu ani ruční export. Pokud je starší než 48 hodin nebo chybí, prověřte cron a přístup do privátního úložiště. Ani čerstvá záloha nenahrazuje zkušební obnovu.
+- **Integrita souborů.** Cron porovnává soubory s privátním snímkem zpravidla jednou za hodinu, podle četnosti spouštění. Výsledek starší než den je označený jako zastaralý. Odkaz **Zkontrolovat integritu souborů nyní** spustí samostatnou ruční kontrolu s podrobnostmi. Snímek se automaticky nepřepisuje. Po jeho výměně počkejte na další cron.
+
+V části **Poslední aktivita** uvidíte bez oprávnění ke správě uživatelů jen čas, identifikátor uživatele a akci. Stejné omezení platí v Audit logu. Superadminovi se navíc může zobrazit **Dostupná aktualizace**. Kontrola stabilního vydání používá cURL a soukromou mezipaměť mimo web. Probíhá nejvýše jednou za 24 hodin i při chybě. Výsledek se může objevit až při další návštěvě. Chybějící oznámení nezaručuje, že je instalace aktuální; CMS samo nic neinstaluje.
+
+Pokud záznam hlásí přeskočené připomínky rezervací nebo plánované publikování vývěsky, ověřte, že po poslední aktualizaci proběhla migrace a databázový účet může číst informace o sloupcích. Před opakováním migrace nejprve ověřte zálohu.
+
 ## Jak ověřit údržbu webu
 
 V **Obecných nastaveních → Provoz webu** můžete vyplnit zprávu pro návštěvníky. Nové řádky zůstanou zachované, při prázdném poli se zobrazí výchozí zpráva. Po zapnutí údržby otevřete web také v anonymním okně. Zprávu má vidět jak anonymní návštěvník, tak přihlášený zákazník. Účet s přístupem do administrace dál uvidí náhled webu.
