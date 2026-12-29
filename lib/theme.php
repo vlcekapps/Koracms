@@ -972,7 +972,12 @@ function themePortablePackageMaxDirectoryCount(): int
 
 function themePortableReadFile(string $path, int $limit): ?string
 {
-    if ($path === '' || str_contains($path, "\0") || is_link($path) || !is_file($path)) {
+    if ($path === '' || str_contains($path, "\0")) {
+        return null;
+    }
+    // Older PHP versions can retain the size of a previous file at this path.
+    clearstatcache(true, $path);
+    if (is_link($path) || !is_file($path)) {
         return null;
     }
 

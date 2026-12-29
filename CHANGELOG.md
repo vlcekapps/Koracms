@@ -19,7 +19,7 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 ### Opraveno
 
 - **Vzhled a šablony:** stará karta nepřepíše novější nastavení ani neukončí jiný náhled. Barvy lze zadat textem a při chybě opravit bez ztráty ostatních voleb. Obnovení výchozího vzhledu vyžaduje samostatné potvrzení.
-- **Balíčky šablon:** import přijímá běžné ZIPy se složkami, kontroluje velikost před rozbalením a odmítá poškozené či duplicitní položky. Export kontroluje úplnost zápisu.
+- **Balíčky šablon:** import přijímá běžné ZIPy se složkami, kontroluje velikost před rozbalením a odmítá poškozené či duplicitní položky. Export kontroluje úplnost zápisu. Na starších verzích PHP se při opakovaném čtení stejné cesty použije aktuální velikost souboru.
 - **Integrita souborů:** kontrola odlišuje chybějící, nečitelný a poškozený snímek. Nový stav lze uložit až po kontrole a potvrzení aktuálního výsledku.
 - **Veřejný changelog:** přehled verzí, odkazy přímo na nadpisy a návrat na přehled fungují bez JavaScriptu. Verze 3.3.1 už není součástí předchozí odrážky.
 

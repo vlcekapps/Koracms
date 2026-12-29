@@ -267,7 +267,7 @@ RC2-209 až RC2-213: [Přesměrování](modules/redirects.md) doplňují dílč�
 
 RC2-204 až RC2-208: [Galerie](modules/gallery.md) doplňuje podklady k 1.3.1, 2.4.4, 2.4.6, 3.3.1, 3.3.3 a 4.1.2. HTTP scénář `rc_gallery_navigation_http` ověřuje návraty podle výběru, jmenovité odkazy, kontext řazení a vazbu chyby na výběr souborů. Čtení ve čtečce a přiblížení zbývá ověřit ručně.
 
-RC2-444 až RC2-448: [Editor vzhledu](modules/themes.md), [přenos ZIP](modules/theme-packages.md), [integrita](modules/integrity.md) a [changelog](modules/changelog.md) doplňují dílčí důkazy k 1.3.1, 1.4.1, 2.4.1, 2.4.4, 2.4.6, 3.3.1 až 3.3.4, 4.1.2 a 4.1.3. Testy šablon ověřují vybrané kontrastní dvojice, nikoli kontrast celého webu.
+RC2-444 až RC2-448: [Editor vzhledu](modules/themes.md), [přenos ZIP](modules/theme-packages.md), [integrita](modules/integrity.md) a [changelog](modules/changelog.md) doplňují dílčí důkazy k 1.3.1, 1.4.1, 2.4.1, 2.4.4, 2.4.6, 3.3.1 až 3.3.4, 4.1.2 a 4.1.3. Testy šablon ověřují vybrané kontrastní dvojice, nikoli kontrast celého webu. U RC2-446 se ověřuje i správné rozlišení chyby čtení a změny velikosti po nahrazení souboru.
 
 RC2-438 až RC2-443: [Nastavení](modules/settings.md) a [Audit log](modules/audit-log.md) doplňují důkazy k 1.3.1, 2.4.4, 2.4.6, 3.3.1 až 3.3.4, 4.1.2 a 4.1.3. [XML mapa](modules/sitemap.md) a [izolace připomínek](modules/reservations.md) jsou nepřímé provozní kontroly, ne náhrada navigace a ručního ověření.
 

@@ -102,7 +102,11 @@ try {
     $css = 'body { color: #225577; }';
     $entries = [['sample/', ''], ['sample/assets/', ''], ['sample/theme.json', $json], ['sample/assets/public.css', $css]];
     $fixture = packageFixture($entries);
+    file_put_contents($zip, 'old');
+    packageCheck(themePortableReadFile($zip, 3) === 'old', 'Čtení původního souboru.');
     file_put_contents($zip, $fixture);
+    packageCheck(themePortableReadFile($zip, 3) === null, 'Přepsaný soubor nad limitem.');
+    packageCheck(themePortableReadFile($zip, strlen($fixture)) === $fixture, 'Čtení nové velikosti na stejné cestě.');
     $upload = packageUpload($zip);
     $missing = themeImportPortablePackageUpload(['name' => ''] + $upload);
     packageCheck(!$missing['ok'] && $missing['errors'] === [themeUploadErrorMessage(UPLOAD_ERR_NO_FILE)], 'Chyba inspekce uploadu.');
@@ -156,7 +160,8 @@ try {
     $one = str_repeat('b', $mib);
     $boundary = [['a', $two], ['b', $two], ['c', $one]];
     file_put_contents($zip, packageFixture($boundary));
-    packageCheck(themeReadZipArchive($zip)['ok'], 'Přesně 2 MiB na soubor a celkem 5 MiB.');
+    $boundaryRead = themeReadZipArchive($zip);
+    packageCheck($boundaryRead['ok'], 'Přesně 2 MiB na soubor a celkem 5 MiB: ' . implode(' ', $boundaryRead['errors']));
     packageReject($zip, packageFixture([...$boundary, ['d', 'x']]), 'Celkem více než 5 MiB.');
     packageReject($zip, packageFixture([['a', $two . 'x']]), 'Soubor větší než 2 MiB.');
     packageReject($zip, str_repeat('0', 6 * $mib + 1), 'ZIP větší než 6 MiB.');

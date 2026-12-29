@@ -4,7 +4,7 @@
 
 - RC2-444: [Editor vzhledu](accessibility/modules/themes.md) ověřuje verzi konfigurace a konkrétní náhled. Uložení z jiné karty nesmí přepsat změny. Důkaz: `theme_live_preview`, `theme_package_roundtrip` a `build/rc_theme_editor_http.php`.
 - RC2-445: chyby editoru odkazují na opravitelný text barvy, nedostupné volby se neodstraňují a obnova vzhledu má vlastní formulář. Kontrola: HTTP validace administrace a `build/rc_theme_editor_selftest.php`.
-- RC2-446: [Přenos šablon](accessibility/modules/theme-packages.md) rozlišuje složky a soubory, kontroluje velikosti a shodu záznamů, nevytváří šablonu z neúplných dat. Kontrola: `build/rc_theme_package_selftest.php`.
+- RC2-446: [Přenos šablon](accessibility/modules/theme-packages.md) rozlišuje složky a soubory, kontroluje velikosti a shodu záznamů, nevytváří šablonu z neúplných dat. Kontrola: `build/rc_theme_package_selftest.php`. Běhy GitHubu 52556323842 a 52556351413 odhalily zastaralou velikost souboru na stejné cestě. Chyba zopakována na PHP 8.1; nový scénář ověřuje i odmítnutí přepsaného nadlimitního souboru.
 - RC2-447: [Integrita](accessibility/modules/integrity.md) před uložením vyžaduje aktuální výsledek kontroly. Kontrola: `build/rc_integrity_selftest.php` a `integrity_snapshot_error_prevention_http`.
 - RC2-448: [Veřejný changelog](accessibility/modules/changelog.md) má navigaci po verzích, opravenou hierarchii nadpisů a společnou chybovou stránku. Kontrola: `build/rc_changelog_selftest.php` a `public_changelog_http`. Distribuční a zdrojový archiv kontroluje `build/release_smoke.php`.
 
