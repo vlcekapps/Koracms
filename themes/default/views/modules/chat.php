@@ -3,12 +3,12 @@
     <div class="section-heading">
       <div>
         <p class="section-kicker">Komunita</p>
-        <h1 id="chat-title" class="section-title section-title--hero"><?= h($activeTopic !== null ? 'Chat: ' . (string)$activeTopic['name'] : 'Chat') ?></h1>
+        <h1 id="chat-title" class="section-title section-title--hero" tabindex="-1"><?= h($activeTopic !== null ? 'Chat: ' . (string)$activeTopic['name'] : 'Chat') ?></h1>
       </div>
     </div>
 
     <?php if ($successState === 'pending'): ?>
-      <div class="status-message status-message--success" role="status" aria-atomic="true" aria-labelledby="chat-pending-message">
+      <div class="status-message status-message--success" role="status" aria-atomic="true" aria-labelledby="chat-pending-message" tabindex="-1" autofocus>
         <p id="chat-pending-message">Zpráva byla přijata a po schválení se objeví ve veřejném chatu.</p>
       </div>
     <?php elseif ($successState === 'support'): ?>
@@ -26,13 +26,14 @@
         Chat funguje jako moderovaná veřejná nástěnka. Zobrazujeme jen schválené zprávy a e-mail autora zůstává jen pro administraci.
       <?php endif; ?>
     </p>
+    <p><a href="#chat-form-title">Napsat zprávu nebo soukromý dotaz</a></p>
 
     <?php if (!empty($topics)): ?>
       <nav class="button-row" aria-labelledby="chat-topics-heading">
         <h2 id="chat-topics-heading" class="sr-only">Témata chatu</h2>
-        <a href="<?= BASE_URL ?>/chat/index.php" class="btn"<?= $activeTopic === null ? ' aria-current="page"' : '' ?>>Všechna témata</a>
+        <a href="<?= h(appendUrlQuery(BASE_URL . '/chat/index.php', $pagerParams)) ?>" class="btn"<?= $activeTopic === null ? ' aria-current="page"' : '' ?>>Všechna témata</a>
         <?php foreach ($topics as $topic): ?>
-          <a href="<?= h(chatTopicPath($topic)) ?>" class="btn"<?= $activeTopic !== null && (int)$activeTopic['id'] === (int)$topic['id'] ? ' aria-current="page"' : '' ?>>
+          <a href="<?= h(appendUrlQuery(chatTopicPath($topic), $pagerParams)) ?>" class="btn"<?= $activeTopic !== null && (int)$activeTopic['id'] === (int)$topic['id'] ? ' aria-current="page"' : '' ?>>
             <?= h((string)$topic['name']) ?>
           </a>
         <?php endforeach; ?>
@@ -60,7 +61,9 @@
       </fieldset>
     </form>
 
-    <?php if (empty($messages)): ?>
+    <?php if ($messages === null): ?>
+      <p class="status-message status-message--error" role="alert" aria-atomic="true">Zprávy se nepodařilo načíst. Zkuste se na chat vrátit později.</p>
+    <?php elseif (empty($messages)): ?>
       <p class="empty-state">
         <?= $searchQuery !== '' ? 'Pro zadané hledání jsme zatím nenašli žádnou schválenou zprávu.' : 'Zatím tu nejsou žádné schválené zprávy.' ?>
       </p>
@@ -84,14 +87,14 @@
                 <p class="meta-row">
                   Téma:
                   <?php if (trim((string)($message['topic_slug'] ?? '')) !== ''): ?>
-                    <a href="<?= h(chatTopicPath(['slug' => (string)$message['topic_slug']])) ?>"><?= h((string)($message['topic_name'] ?? $message['topic_label'])) ?></a>
+                    <a href="<?= h(appendUrlQuery(chatTopicPath(['slug' => (string)$message['topic_slug']]), $pagerParams)) ?>"><?= h((string)($message['topic_name'] ?? $message['topic_label'])) ?></a>
                   <?php else: ?>
                     <?= h((string)$message['topic_label']) ?>
                   <?php endif; ?>
                 </p>
               <?php endif; ?>
             </header>
-            <p class="chat-message__body"><?= nl2br(h((string)$message['message'])) ?></p>
+            <p class="chat-message__body"><?= h((string)$message['message']) ?></p>
             <p class="chat-message__actions">
               <a href="<?= h(appendUrlQuery(chatMessagePath($message), $threadParams)) ?>">Zobrazit vlákno<span class="sr-only">: <?= h((string)$message['name']) ?>, <?= formatCzechDate((string)$message['created_at']) ?>, číslo <?= (int)$message['id'] ?></span></a>
               <span>Počet odpovědí: <?= (int)($message['reply_count'] ?? 0) ?></span>
@@ -113,11 +116,11 @@
 
   <section class="surface surface--narrow" aria-labelledby="chat-form-title">
     <p class="section-kicker">Přidejte se</p>
-    <h2 id="chat-form-title" class="section-title">Napsat zprávu</h2>
-    <p class="field-help">Do textu nevkládejte odkazy. Každá nová zpráva před zveřejněním projde schválením.</p>
+    <h2 id="chat-form-title" class="section-title" tabindex="-1">Napsat zprávu</h2>
+    <p class="field-help">Veřejné zprávy se zobrazí až po schválení. Soukromé dotazy čte jen správa webu. Pole označená hvězdičkou jsou povinná.</p>
 
     <?php if (!empty($errors)): ?>
-      <div id="form-errors" class="status-message status-message--error" role="alert" aria-atomic="true" aria-labelledby="chat-errors-heading">
+      <div id="form-errors" class="status-message status-message--error" role="alert" aria-atomic="true" aria-labelledby="chat-errors-heading" tabindex="-1" autofocus>
         <p id="chat-errors-heading" class="sr-only">Zprávu do chatu se nepodařilo odeslat</p>
         <ul>
           <?php foreach ($errors as $key => $error): ?><li id="chat-error-<?= h((string)$key) ?>"><?= h($error) ?></li><?php endforeach; ?>
@@ -131,34 +134,38 @@
         $ids = trim($help . ($invalid ? ' chat-error-' . $key : ''));
         return ($invalid ? ' aria-invalid="true"' : '') . ($ids === '' ? '' : ' aria-describedby="' . h($ids) . '"');
     };
-    ?>
-    <form method="post" novalidate class="form-stack"<?php if (!empty($errors)): ?> aria-describedby="form-errors"<?php endif; ?>>
+        ?>
+    <form method="post" action="<?= h($formUrl) ?>" novalidate class="form-stack"<?php if (!empty($errors)): ?> aria-describedby="form-errors"<?php endif; ?>>
+      <input type="hidden" name="chat_form" value="1">
       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
       <?= honeypotField() ?>
 
       <fieldset class="form-fieldset">
         <legend>Přidat zprávu</legend>
 
-        <fieldset class="form-fieldset form-fieldset--nested"<?= $chatField('type', 'chat-type-help') ?>>
-          <legend>Typ zprávy</legend>
+        <fieldset class="form-fieldset form-fieldset--nested">
+          <legend>Typ zprávy <span aria-hidden="true">*</span></legend>
           <label class="checkbox-label" for="conversation_type_public">
-            <input id="conversation_type_public" type="radio" name="conversation_type" value="public"<?= ($formData['conversation_type'] ?? 'public') === 'public' ? ' checked' : '' ?>>
+            <input id="conversation_type_public" type="radio" name="conversation_type" value="public"<?= ($formData['conversation_type'] ?? 'public') === 'public' ? ' checked' : '' ?> required<?= $chatField('type', 'chat-type-help') ?>>
             Veřejná zpráva do moderovaného chatu
           </label>
           <label class="checkbox-label" for="conversation_type_support">
-            <input id="conversation_type_support" type="radio" name="conversation_type" value="support"<?= ($formData['conversation_type'] ?? 'public') === 'support' ? ' checked' : '' ?>>
+            <input id="conversation_type_support" type="radio" name="conversation_type" value="support"<?= ($formData['conversation_type'] ?? 'public') === 'support' ? ' checked' : '' ?> required<?= $chatField('type', 'chat-type-help') ?>>
             Soukromý dotaz správci
           </label>
           <p id="chat-type-help" class="help-text">Soukromý dotaz se veřejně nezobrazí a vyžaduje e-mail pro odpověď.</p>
         </fieldset>
 
-        <?php if (!empty($topics)): ?>
+        <?php if (!empty($topics) || isset($errors['topic'])): ?>
           <div class="field">
             <label for="topic_id">Téma</label>
             <select id="topic_id" name="topic_id" class="form-control"<?= $chatField('topic') ?>>
+              <?php if (isset($errors['topic'])): ?>
+                <option value="unavailable" selected>Nedostupné téma, zvolte jinou možnost</option>
+              <?php endif; ?>
               <option value="">Bez tématu</option>
               <?php foreach ($topics as $topic): ?>
-                <option value="<?= (int)$topic['id'] ?>"<?= (string)($formData['topic_id'] ?? '') === (string)(int)$topic['id'] ? ' selected' : '' ?>>
+                <option value="<?= (int)$topic['id'] ?>"<?= !isset($errors['topic']) && (string)($formData['topic_id'] ?? '') === (string)(int)$topic['id'] ? ' selected' : '' ?>>
                   <?= h((string)$topic['name']) ?>
                 </option>
               <?php endforeach; ?>

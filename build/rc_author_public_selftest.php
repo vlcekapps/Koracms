@@ -8,6 +8,7 @@ if (PHP_SAPI !== 'cli') {
 
 require_once __DIR__ . '/test_sqlite.php';
 require_once __DIR__ . '/../lib/presentation.php';
+require_once __DIR__ . '/../lib/comments.php';
 require_once __DIR__ . '/../lib/pagination.php';
 require_once __DIR__ . '/../lib/mail.php';
 
@@ -160,6 +161,20 @@ $fixture->exec("UPDATE cms_news SET publish_at='2026-02-26' WHERE id=1");
 $scheduled = fetchPublicAuthorContent($fixture, 1, 'vse', 1, 0);
 check(($scheduled[0]['content_type'] ?? '') === 'news' && $scheduled[0]['display_date'] === '2026-02-26',
     'Plánovaná novinka se musí na profilu řadit podle vydání ještě před cronem.');
+check(fetchPublicAuthors($fixture)[0]['latest_content_at'] === '2026-02-26', 'Přehled autora respektuje vydání novinky.');
+$fixture->exec("UPDATE cms_articles SET publish_at='2026-02-27' WHERE id=1");
+check(fetchPublicAuthors($fixture)[0]['latest_content_at'] === '2026-02-27', 'Přehled autora respektuje vydání článku.');
+$fixture->exec("UPDATE cms_articles SET publish_at='2025-01-01' WHERE id=1");
+check(fetchPublicAuthorContent($fixture, 1, 'clanky', 1, 0)[0]['display_date'] === '2026-02-25',
+    'Datum před založením článku nepřesune článek do staršího archivu.');
+$fixture->exec("UPDATE cms_articles SET publish_at=NULL WHERE id=1");
+$settings['comment_close_days'] = '7';
+$recent = date('Y-m-d H:i:s', strtotime('-1 day'));
+$old = date('Y-m-d H:i:s', strtotime('-10 days'));
+check(!articleCommentsClosedByAge(['publish_at' => $old, 'created_at' => $recent])
+    && !articleCommentsClosedByAge(['publish_at' => $recent, 'created_at' => $old])
+    && articleCommentsClosedByAge(['publish_at' => null, 'created_at' => $old]), 'Stáří diskuse odpovídá datu vydání.');
+unset($settings['comment_close_days']);
 $fixture->exec("UPDATE cms_news SET created_at='2026-02-25', publish_at=NULL WHERE id=1");
 $first = fetchPublicAuthorContent($fixture, 1, 'vse', 1, 0);
 $second = fetchPublicAuthorContent($fixture, 1, 'vse', 1, 1);

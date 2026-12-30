@@ -1339,6 +1339,8 @@ assert_false(
 assert_equals('dulezita-oznameni', boardCategorySlug('Důležitá oznámení'), 'board category slug normalizes Czech diacritics');
 assert_equals('/board/kategorie/dulezita-oznameni', boardCategoryRequestPath(['id' => 4, 'slug' => 'dulezita-oznameni']), 'board category clean request path uses slug');
 assert_equals('/board/index.php?kat=4', boardCategoryRequestPath(['id' => 4, 'slug' => '']), 'board category request path falls back to legacy filter');
+assert_equals('/board/index.php?kat=4', boardCategoryRequestPath(['id' => 4, 'slug' => 'zpravy!']), 'a malformed board category slug cannot alias another category');
+assert_equals('/board/document.php?id=4', boardPublicRequestPath(['id' => 4, 'slug' => 'oznameni!']), 'a malformed board slug cannot alias another document');
 assert_equals('casto-kladene-dotazy', faqCategorySlug('Často kladené dotazy'), 'FAQ category slug normalizes Czech diacritics');
 assert_equals('/faq/0', faqPublicRequestPath(['slug' => '0']), 'FAQ accepts zero as a slug');
 assert_equals('/polls/0', pollPublicRequestPath(['slug' => '0']), 'Poll accepts zero as a slug');
@@ -1820,6 +1822,11 @@ assert_equals('', podcastEpisodeAudioUrl($missingRecording), 'missing audio does
 assert_equals('audio/ogg', podcastEpisodeEnclosureMimeType($missingRecording), 'local audio extension takes priority over stale metadata');
 assert_equals('https://cdn.example.test/old.mp3', podcastEpisodeAudioUrl(['audio_file' => ''] + $missingRecording), 'explicit external audio remains available');
 
+$emptyTranscriptIssues = podcastFeedHealthIssues([], [['id' => 42, 'transcript' => '<p>&nbsp;<br></p>']]);
+assert_contains('chybí přepis epizody', implode(' ', array_column($emptyTranscriptIssues, 'message')), 'podcast diagnostics ignore empty transcript markup');
+assert_equals('/podcast/episode.php?id=42', podcastEpisodePublicRequestPath(['id' => 42, 'show_slug' => 'porad', 'slug' => 'uvad!']), 'a malformed episode slug cannot alias another episode');
+assert_equals('/podcast/index.php', podcastShowPublicRequestPath(['slug' => 'porad!']), 'a malformed show slug cannot alias another show');
+
 test_section('form field autocomplete purpose');
 
 assert_equals('email', formFieldAutocompletePurpose('email', 'email_pro_odpoved', 'E-mail pro odpověď'), 'email fields expose email autocomplete');
@@ -2257,6 +2264,36 @@ assert_equals('strasse', slugify('Straße'), 'German eszett');
 assert_equals('aerger', slugify('Ärger'), 'German umlaut ae');
 
 // ─── 6. formatCzechDate() ───────────────────────────────────────────────────
+
+test_section('Publication time before and after cron');
+
+$publicationCases = [
+    ['2026-01-31 16:00:00', null, '2026-01-31 16:00:00'],
+    ['2026-01-31 16:00:00', '2026-02-01 09:00:00', '2026-02-01 09:00:00'],
+    ['2026-02-01 09:00:00', '2026-01-31 16:00:00', '2026-02-01 09:00:00'],
+    ['2026-02-01 09:00:00', '2026-02-01 09:00:00', '2026-02-01 09:00:00'],
+];
+$publicationQuery = null;
+if (in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+    $publicationDb = new PDO('sqlite::memory:');
+    $publicationQuery = $publicationDb->prepare(
+        'SELECT ' . contentPublicationDateSql('p') . ', ' . contentModifiedDateSql('p')
+        . ' FROM (SELECT ? AS created_at, ? AS publish_at, ? AS updated_at) p'
+    );
+}
+foreach ($publicationCases as [$created, $planned, $expectedDate]) {
+    assert_equals($expectedDate, contentPublicationDate(['created_at' => $created, 'publish_at' => $planned]), 'Effective publication date');
+    if ($publicationQuery instanceof PDOStatement) {
+        foreach ([null, '2025-12-05 11:00:00', '2026-02-02 12:00:00'] as $edited) {
+            $publicationQuery->execute([$created, $planned, $edited]);
+            assert_equals(
+                [$expectedDate, max($expectedDate, (string)$edited)],
+                $publicationQuery->fetch(PDO::FETCH_NUM),
+                'SQL display date matches PHP and last change is not earlier than publication'
+            );
+        }
+    }
+}
 
 test_section('formatCzechDate()');
 

@@ -177,10 +177,11 @@ if ($tagSlug !== '') {
     }
 }
 
+$articleDateSql = contentPublicationDateSql('a');
 $blogArchives = [];
 try {
     $archiveStmt = $pdo->prepare(
-        "SELECT DATE_FORMAT(COALESCE(a.publish_at, a.created_at), '%Y-%m') AS archive_key,
+        "SELECT DATE_FORMAT({$articleDateSql}, '%Y-%m') AS archive_key,
                 COUNT(*) AS item_count
          FROM cms_articles a
          WHERE a.status = 'published'
@@ -250,7 +251,7 @@ if ($searchQuery !== '') {
 if ($archiveFilter !== '') {
     $archiveStart = $archiveFilter . '-01 00:00:00';
     $archiveEnd = date('Y-m-d H:i:s', strtotime($archiveStart . ' +1 month'));
-    $where .= " AND COALESCE(a.publish_at, a.created_at) >= ? AND COALESCE(a.publish_at, a.created_at) < ?";
+    $where .= " AND {$articleDateSql} >= ? AND {$articleDateSql} < ?";
     $params[] = $archiveStart;
     $params[] = $archiveEnd;
 }
@@ -266,7 +267,7 @@ $featuredArticleId = 0;
 if ($showFeaturedArticle) {
     try {
         $featuredStmt = $pdo->prepare(
-            "SELECT a.id, a.title, a.slug, a.perex, a.content, a.image_file, a.created_at, a.category_id, a.blog_id,
+            "SELECT a.id, a.title, a.slug, a.perex, a.content, a.image_file, {$articleDateSql} AS created_at, a.category_id, a.blog_id,
                     c.name AS category, {$categorySlugSelect}, b.slug AS blog_slug,
                     a.view_count,
                     COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),'')) AS author_name,
@@ -280,7 +281,7 @@ if ($showFeaturedArticle) {
                AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())
                AND a.blog_id = ?
                AND a.is_featured_in_blog = 1
-             ORDER BY COALESCE(a.publish_at, a.created_at) DESC, a.id DESC
+             ORDER BY {$articleDateSql} DESC, a.id DESC
              LIMIT 1"
         );
         $featuredStmt->execute([$blogId]);
@@ -300,7 +301,7 @@ $pag = paginate($pdo, "SELECT COUNT(*) FROM cms_articles a {$where}", $params, $
 ['totalPages' => $pages, 'page' => $page, 'offset' => $offset] = $pag;
 
 $stmt = $pdo->prepare(
-    "SELECT a.id, a.title, a.slug, a.perex, a.content, a.image_file, a.created_at, a.category_id, a.blog_id,
+    "SELECT a.id, a.title, a.slug, a.perex, a.content, a.image_file, {$articleDateSql} AS created_at, a.category_id, a.blog_id,
             c.name AS category, {$categorySlugSelect}, b.slug AS blog_slug,
             a.view_count,
             COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),'')) AS author_name,
@@ -310,7 +311,7 @@ $stmt = $pdo->prepare(
      LEFT JOIN cms_blogs b ON b.id = a.blog_id
      LEFT JOIN cms_users u ON u.id = a.author_id AND u.is_confirmed = 1 AND u.role != 'public'
      {$where}
-     ORDER BY COALESCE(a.publish_at, a.created_at) DESC, a.id DESC
+     ORDER BY {$articleDateSql} DESC, a.id DESC
      LIMIT ? OFFSET ?"
 );
 $stmt->execute(array_merge($params, [$perPage, $offset]));

@@ -50,7 +50,7 @@ $pagination = paginateArray((int)$count->fetchColumn(), $perPage, inputInt('get'
 // Do průchodu cronu odpovídá datum vydání pozdějšímu z časů založení a publikace.
 $stmt = $pdo->prepare(
     "SELECT n.id, n.title, n.slug, n.content, n.meta_title, n.meta_description, n.updated_at,
-            " . newsPublicationDateSql('n') . " AS created_at,
+            " . contentPublicationDateSql('n') . " AS created_at,
             COALESCE(NULLIF(TRIM(u.nickname),''), NULLIF(TRIM(CONCAT_WS(' ',u.first_name,u.last_name)),'')) AS author_name,
             u.author_public_enabled, u.author_slug, u.role AS author_role
      FROM cms_news n

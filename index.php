@@ -11,7 +11,7 @@ $homeNewsCount = (int)getSetting('home_news_count', '5');
 if (isModuleEnabled('news') && $homeNewsCount > 0) {
     $homeNewsFetchLimit = $homeNewsCount + 1;
     $stmt = db_connect()->prepare(
-        "SELECT n.id, n.title, n.slug, n.content, " . newsPublicationDateSql('n') . " AS created_at,
+        "SELECT n.id, n.title, n.slug, n.content, " . contentPublicationDateSql('n') . " AS created_at,
                 COALESCE(NULLIF(TRIM(u.nickname),''), NULLIF(TRIM(CONCAT_WS(' ',u.first_name,u.last_name)),'')) AS author_name,
                 u.author_public_enabled, u.author_slug, u.role AS author_role
          FROM cms_news n
@@ -32,7 +32,7 @@ $featuredBlogArticle = null;
 $homeBlogCount = (int)getSetting('home_blog_count', '5');
 if (isModuleEnabled('blog')) {
     $featuredBlogStmt = db_connect()->prepare(
-        "SELECT a.id, a.title, a.slug, a.perex, a.content, a.image_file, a.created_at, a.view_count, c.name AS category,
+        "SELECT a.id, a.title, a.slug, a.perex, a.content, a.image_file, " . contentPublicationDateSql('a') . " AS created_at, a.view_count, c.name AS category,
                 COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),'')) AS author_name,
                 u.author_public_enabled, u.author_slug, u.role AS author_role,
                 b.slug AS blog_slug
@@ -41,7 +41,7 @@ if (isModuleEnabled('blog')) {
          LEFT JOIN cms_users u ON u.id = a.author_id AND u.is_confirmed = 1 AND u.role != 'public'
          LEFT JOIN cms_blogs b ON b.id = a.blog_id
          WHERE a.deleted_at IS NULL AND a.status = 'published' AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())
-         ORDER BY a.view_count DESC, a.created_at DESC, a.id DESC
+         ORDER BY a.view_count DESC, created_at DESC, a.id DESC
          LIMIT 1"
     );
     $featuredBlogStmt->execute();
@@ -52,7 +52,7 @@ if (isModuleEnabled('blog')) {
 }
 if (isModuleEnabled('blog') && $homeBlogCount > 0) {
     $stmt = db_connect()->prepare(
-        "SELECT a.id, a.title, a.slug, a.perex, a.content, a.image_file, a.created_at, c.name AS category,
+        "SELECT a.id, a.title, a.slug, a.perex, a.content, a.image_file, " . contentPublicationDateSql('a') . " AS created_at, c.name AS category,
                 a.view_count,
                 COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),'')) AS author_name,
                 u.author_public_enabled, u.author_slug, u.role AS author_role,
@@ -62,7 +62,7 @@ if (isModuleEnabled('blog') && $homeBlogCount > 0) {
          LEFT JOIN cms_users u ON u.id = a.author_id AND u.is_confirmed = 1 AND u.role != 'public'
          LEFT JOIN cms_blogs b ON b.id = a.blog_id
          WHERE a.deleted_at IS NULL AND a.status = 'published' AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())
-         ORDER BY a.created_at DESC LIMIT ?"
+         ORDER BY created_at DESC, a.id DESC LIMIT ?"
     );
     $stmt->execute([$homeBlogCount]);
     $latestArticles = $stmt->fetchAll();

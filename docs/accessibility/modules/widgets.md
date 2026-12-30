@@ -1,5 +1,7 @@
 # Widgety, seznam blogů a výběr obsahu
 
+Po RC.3 (1.3.1): ve výpisech plánovaného obsahu má datum u odkazu odpovídat termínu vydání i před zpracováním plánu cronem. Automatický důkaz: `build/rc_widget_public_selftest.php`. Ručně porovnat pořadí a přednes data s cílovým detailem.
+
 ## Veřejné widgety (RC3)
 
 Rozsah ACR: úvodní stránka, postranní panel a patička. Automatický důkaz: `php build/rc_widget_public_selftest.php` (CLI, PDO SQLite v paměti, DOM, bez HTTP a provozní databáze).

@@ -9,7 +9,7 @@ if (!isModuleEnabled('podcast')) {
 }
 
 $pdo = db_connect();
-$slug = is_string($_GET['slug'] ?? null) ? podcastShowSlug(trim($_GET['slug'])) : '';
+$slug = publicRouteSlug($_GET['slug'] ?? null);
 if ($slug === '') {
     sendReadOnlyNotFoundResponse('Podcast nebyl nalezen.', $isHeadRequest);
 }
@@ -17,7 +17,7 @@ if ($slug === '') {
 $showStmt = $pdo->prepare("SELECT * FROM cms_podcast_shows WHERE slug = ? LIMIT 1");
 $showStmt->execute([$slug]);
 $show = $showStmt->fetch() ?: null;
-if (!$show) {
+if (!$show || publicRouteSlug($show['slug']) !== $slug) {
     sendReadOnlyNotFoundResponse('Podcast nebyl nalezen.', $isHeadRequest);
 }
 $show = hydratePodcastShowPresentation($show);
@@ -35,7 +35,7 @@ $episodesStmt = $pdo->prepare(
      WHERE p.show_id = ?
        AND COALESCE(p.block_from_feed, 0) = 0
        AND " . podcastEpisodePublicVisibilitySql('p') . "
-     ORDER BY COALESCE(p.publish_at, p.created_at) DESC, COALESCE(p.episode_num, 0) DESC, p.id DESC
+     ORDER BY " . contentPublicationDateSql('p') . " DESC, COALESCE(p.episode_num, 0) DESC, p.id DESC
      LIMIT {$feedEpisodeLimit}"
 );
 $episodesStmt->execute([(int)$show['id']]);
@@ -74,7 +74,7 @@ $showSummary = (string)($show['feed_summary'] ?? '');
 $buildTimestamp = strtotime((string)($show['updated_at'] ?? $show['created_at'] ?? 'now')) ?: time();
 foreach ($episodes as $episode) {
     $episodeUpdatedTimestamp = strtotime((string)($episode['updated_at'] ?? $episode['created_at'] ?? '')) ?: 0;
-    $buildTimestamp = max($buildTimestamp, $episodeUpdatedTimestamp);
+    $buildTimestamp = max($buildTimestamp, $episodeUpdatedTimestamp, strtotime((string)$episode['display_date']) ?: 0);
 }
 foreach (array_merge($showPeople, ...array_values($episodePeople)) as $person) {
     $personUpdatedTimestamp = strtotime((string)($person['updated_at'] ?? $person['created_at'] ?? '')) ?: 0;
@@ -200,7 +200,7 @@ echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
                  type="<?= feedXml($audioType) ?>"
                  length="<?= $enclosureLength > 0 ? $enclosureLength : 0 ?>"/>
 <?php endif; ?>
-<?php if (trim((string)($episode['transcript'] ?? '')) !== ''): ?>
+<?php if ($episode['transcript_plain'] !== ''): ?>
       <podcast:transcript url="<?= feedXml(podcastTranscriptPublicUrl($episode)) ?>" type="text/html"/>
 <?php endif; ?>
 <?php if ((int)($episode['chapter_count'] ?? 0) > 0): ?>

@@ -286,6 +286,7 @@ try {
     rcModuleLoadFunctions('admin/recipe_content.php', ['recipeContentDeletePart']);
     rcModuleLoadFunctions('admin/recipe_history.php', ['recipeHistoryRestoreSnapshot']);
     rcModuleLoadFunctions('lib/presentation.php', [
+        'contentPublicationDateSql',
         'pollVoteModeOptions', 'pollVoteMode', 'pollResultsVisibilityOptions', 'pollResultsVisibility',
         'pollAllowsMultipleChoices', 'pollConfiguredMaxChoices', 'pollResultsAreVisible',
         'pollResultPercentage', 'pollVoteSelectionLabel', 'reservationReminderIsDue',
@@ -540,6 +541,9 @@ try {
         $checkbox = in_array($table, ['cms_pages', 'cms_events'], true);
         $extra = $table === 'cms_podcasts' ? '' : ', unpublish_at TEXT';
         $extra .= $checkbox ? ', is_published INTEGER DEFAULT 1' : '';
+        if ($table === 'cms_articles') {
+            $extra .= ", updated_at TEXT DEFAULT '2025-01-02 12:00:00'";
+        }
         $pdo->exec("CREATE TABLE {$table} (id INTEGER PRIMARY KEY, created_at TEXT, publish_at TEXT,
             status TEXT, deleted_at TEXT {$extra})");
         $schedule = $pdo->prepare("INSERT INTO {$table} (id, created_at, publish_at, status) VALUES (?, ?, ?, ?)");
@@ -556,8 +560,16 @@ try {
             $pdo->exec("UPDATE {$table} SET is_published = 0 WHERE id = 7");
         }
     }
+    // SQLite lacks MySQL's ON UPDATE. Check that the schedule explicitly preserves
+    // updated_at on tables that have it, while still accepting tables without it.
+    $pdo->exec('CREATE TABLE schedule_update_checks (article_id INT)');
+    $pdo->exec('CREATE TRIGGER keep_schedule_edit_time AFTER UPDATE OF updated_at ON cms_articles
+        WHEN OLD.publish_at IS NOT NULL AND NEW.publish_at IS NULL AND NEW.updated_at = OLD.updated_at
+        BEGIN INSERT INTO schedule_update_checks VALUES (NEW.id); END');
     $scheduleLog = [];
     cronProcessPublicationSchedules($pdo, $scheduleLog);
+    rcModuleSame((int)$pdo->query('SELECT COUNT(*) FROM schedule_update_checks WHERE article_id = 3')->fetchColumn(), 1,
+        'Publishing preserves the editorial timestamp explicitly');
     rcModuleSame($scheduleLog, ['Zrušena publikace 5 položek', 'Publikováno 6 naplánovaných položek'], 'Only eligible windows, including expired board item');
     $scheduleLog = [];
     cronProcessPublicationSchedules($pdo, $scheduleLog);

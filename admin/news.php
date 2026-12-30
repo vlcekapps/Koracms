@@ -58,13 +58,14 @@ $pagination = paginate(
 ['totalPages' => $pages, 'page' => $page, 'offset' => $offset] = $pagination;
 
 $stmt = $pdo->prepare(
-    "SELECT n.id, n.title, n.slug, n.content, n.created_at, n.publish_at, n.unpublish_at,
+    "SELECT n.id, n.title, n.slug, n.content, n.publish_at, n.unpublish_at,
+            CASE WHEN {$visibility} THEN " . contentPublicationDateSql('n') . " ELSE n.created_at END AS created_at,
             ({$visibility}) AS publicly_visible, ({$expired}) AS expired, COALESCE(n.status, 'published') AS status,
             COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),''), u.email) AS author_name
      FROM cms_news n
      LEFT JOIN cms_users u ON u.id = n.author_id
      {$whereSql}
-     ORDER BY n.created_at DESC, n.id DESC
+     ORDER BY created_at DESC, n.id DESC
      LIMIT ? OFFSET ?"
 );
 $stmt->execute(array_merge($params, [$perPage, $offset]));

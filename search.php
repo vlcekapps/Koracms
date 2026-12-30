@@ -39,25 +39,25 @@ function publicSearchSources(): array
     $sources = [];
     if (isModuleEnabled('blog')) {
         $sources['blog'] = [
-            'select' => "SELECT a.id, a.blog_id, a.title, a.slug, a.perex, a.created_at, 'blog' AS type, b.slug AS blog_slug, b.name AS blog_name",
+            'select' => "SELECT a.id, a.blog_id, a.title, a.slug, a.perex, " . contentPublicationDateSql('a') . " AS created_at, 'blog' AS type, b.slug AS blog_slug, b.name AS blog_name",
             'from' => "FROM cms_articles a INNER JOIN cms_blogs b ON b.id = a.blog_id
                  WHERE a.deleted_at IS NULL AND a.status = 'published'
                    AND (a.publish_at IS NULL OR a.publish_at <= NOW())
                    AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())",
             'columns' => 'a.title, a.perex, a.content',
-            'order' => 'a.created_at DESC, a.id DESC',
+            'order' => 'created_at DESC, a.id DESC',
         ];
     }
     if (isModuleEnabled('news')) {
         $sources['news'] = [
-            'select' => "SELECT id, title, slug, content AS perex, " . newsPublicationDateSql() . " AS created_at, 'news' AS type",
+            'select' => "SELECT id, title, slug, content AS perex, " . contentPublicationDateSql() . " AS created_at, 'news' AS type",
             'from' => "FROM cms_news WHERE " . newsPublicVisibilitySql(),
             'columns' => 'title, content',
             'order' => 'created_at DESC, id DESC',
         ];
     }
     $sources['page'] = [
-        'select' => "SELECT p.id, p.title, '' AS perex, p.created_at, 'page' AS type, p.slug, p.blog_id, b.slug AS blog_slug, b.name AS blog_name",
+        'select' => "SELECT p.id, p.title, '' AS perex, " . contentPublicationDateSql('p') . " AS created_at, 'page' AS type, p.slug, p.blog_id, b.slug AS blog_slug, b.name AS blog_name",
         'from' => "FROM cms_pages p LEFT JOIN cms_blogs b ON b.id = p.blog_id
              WHERE TRIM(p.slug) <> '' AND p.is_published = 1 AND p.status = 'published' AND p.deleted_at IS NULL
                AND (p.publish_at IS NULL OR p.publish_at <= NOW())
@@ -87,13 +87,13 @@ function publicSearchSources(): array
         ];
         $sources['podcast_episode'] = [
             'select' => "SELECT p.id, p.title, p.slug, p.description AS perex,
-                        COALESCE(p.publish_at, p.updated_at, p.created_at) AS created_at,
+                        " . contentPublicationDateSql('p') . " AS created_at,
                         'podcast_episode' AS type, s.slug AS show_slug, s.title AS show_title",
             'from' => "FROM cms_podcasts p
                  INNER JOIN cms_podcast_shows s ON s.id = p.show_id
                  WHERE " . podcastEpisodePublicVisibilitySql('p', 's'),
             'columns' => 'p.title, p.description, s.title',
-            'order' => 'COALESCE(p.publish_at, p.created_at) DESC, p.id DESC',
+            'order' => 'created_at DESC, p.id DESC',
             'fulltext' => false,
         ];
     }

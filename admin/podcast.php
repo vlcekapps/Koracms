@@ -77,7 +77,7 @@ $episodesStmt = $pdo->prepare(
      FROM cms_podcasts p
      INNER JOIN cms_podcast_shows s ON s.id = p.show_id
      {$whereSql}
-     ORDER BY COALESCE(p.episode_num, 0) DESC, COALESCE(p.publish_at, p.created_at) DESC, p.id DESC
+     ORDER BY COALESCE(p.episode_num, 0) DESC, " . contentPublicationDateSql('p') . " DESC, p.id DESC
      LIMIT ? OFFSET ?"
 );
 $episodesStmt->execute(array_merge($params, [$perPage, $offset]));

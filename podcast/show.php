@@ -2,16 +2,16 @@
 
 require_once __DIR__ . '/../db.php';
 checkMaintenanceMode();
+$method = requireHttpMethods(['GET', 'HEAD']);
 
 if (!isModuleEnabled('podcast')) {
     header('Location: ' . BASE_URL . '/index.php');
     exit;
 }
 
-$slug = podcastShowSlug(is_string($_GET['slug'] ?? null) ? trim($_GET['slug']) : '');
+$slug = publicRouteSlug($_GET['slug'] ?? null);
 if ($slug === '') {
-    header('Location: ' . BASE_URL . '/podcast/index.php');
-    exit;
+    renderPublicNotFoundPage(['title' => 'Podcast nenalezen', 'body_class' => 'page-podcast-not-found']);
 }
 
 $pdo = db_connect();
@@ -21,7 +21,7 @@ $perPage = 10;
 $showStmt = $pdo->prepare(
     "SELECT s.*,
             COUNT(e.id) AS episode_count,
-            MAX(COALESCE(e.publish_at, e.created_at)) AS latest_episode_at
+            MAX(" . contentPublicationDateSql('e') . ") AS latest_episode_at
      FROM cms_podcast_shows s
      LEFT JOIN cms_podcasts e ON e.show_id = s.id
          AND " . podcastEpisodePublicVisibilitySql('e') . "
@@ -33,16 +33,11 @@ $showStmt = $pdo->prepare(
 $showStmt->execute([$slug]);
 $show = $showStmt->fetch() ?: null;
 
-if (!$show) {
-    renderPublicNotFoundPage([
-        'title' => 'Podcast nenalezen',
-        'meta' => [
-            'url' => siteUrl('/podcast/' . rawurlencode($slug)),
-        ],
-        'body_class' => 'page-podcast-not-found',
-    ]);
+if (!$show || publicRouteSlug($show['slug']) !== $slug) {
+    renderPublicNotFoundPage(['title' => 'Podcast nenalezen', 'body_class' => 'page-podcast-not-found']);
 }
 
+$show = hydratePodcastShowPresentation($show);
 $indexQuery = podcastListingContext($_GET);
 
 $seasonsStmt = $pdo->prepare(
@@ -78,8 +73,9 @@ $pagination = paginate(
 $pagerQuery = $indexQuery + ($seasonFilter !== null ? ['sezona' => $seasonFilter] : []);
 $episodeQuery = $pagerQuery + ($page > 1 ? ['strana' => $page] : []);
 $requestPath = (string)(parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?? '');
-if (str_contains($requestPath, '/podcast/show.php')) {
-    header('Location: ' . podcastShowPublicPath($show, $episodeQuery));
+if ($requestPath === BASE_URL . '/podcast/show.php') {
+    $target = internalRedirectTarget(podcastShowPublicPath($show, $episodeQuery), BASE_URL . '/podcast/index.php');
+    header('Location: ' . $target);
     exit;
 }
 
@@ -88,8 +84,8 @@ $episodesStmt = $pdo->prepare(
             s.status AS show_status, s.is_published AS show_is_published, s.deleted_at AS show_deleted_at
      FROM cms_podcasts p
      INNER JOIN cms_podcast_shows s ON s.id = p.show_id
-     WHERE {$episodeWhere}
-     ORDER BY COALESCE(p.publish_at, p.created_at) DESC, COALESCE(p.episode_num, 0) DESC, p.id DESC
+     WHERE {$episodeWhere} AND " . podcastShowPublicVisibilitySql('s') . "
+     ORDER BY " . contentPublicationDateSql('p') . " DESC, COALESCE(p.episode_num, 0) DESC, p.id DESC
      LIMIT ? OFFSET ?"
 );
 $episodesStmt->execute([...$episodeParams, $perPage, $offset]);
@@ -111,9 +107,15 @@ $platformStmt = $pdo->prepare(
      ORDER BY sort_order ASC, id ASC"
 );
 $platformStmt->execute([(int)$show['id']]);
-$platformLinks = $platformStmt->fetchAll();
+$platformLinks = [];
+foreach ($platformStmt->fetchAll() as $platformLink) {
+    $platformLink['url'] = normalizePodcastPlatformUrl((string)$platformLink['url']);
+    if ($platformLink['url'] !== '') {
+        $platformLinks[] = $platformLink;
+    }
+}
 
-if (!isset($_SESSION['cms_user_id'])) {
+if ($method === 'GET' && !isset($_SESSION['cms_user_id'])) {
     trackPageView('podcast_show', (int)$show['id']);
 }
 
@@ -149,6 +151,7 @@ renderPublicPage([
         'platformLinks' => $platformLinks,
         'seasons' => $seasons,
         'seasonFilter' => $seasonFilter,
+        'seasonUnavailable' => isset($_GET['sezona']) && $seasonFilter === null,
     ],
     'current_nav' => 'podcast',
     'body_class' => 'page-podcast-show',

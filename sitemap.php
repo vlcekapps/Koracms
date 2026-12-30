@@ -112,7 +112,7 @@ if (isModuleEnabled('blog')) {
 try {
     // Bez ID stránky se pagePublicUrl() nepokouší znovu dohledat blog globální stránky.
     $pages = $pdo->query(
-        "SELECT p.slug, p.blog_id, COALESCE(p.updated_at, p.created_at) AS sitemap_lastmod
+        "SELECT p.slug, p.blog_id, " . contentModifiedDateSql('p') . " AS sitemap_lastmod
          FROM cms_pages p
          WHERE p.status = 'published' AND p.is_published = 1 AND p.deleted_at IS NULL
            AND (p.publish_at IS NULL OR p.publish_at <= NOW())
@@ -158,11 +158,11 @@ try {
 if ($sitemapBlogs !== []) {
     try {
         $articles = $pdo->query(
-            "SELECT a.id, a.slug, a.blog_id, COALESCE(a.updated_at, a.publish_at, a.created_at) AS sitemap_lastmod, b.slug AS blog_slug
+            "SELECT a.id, a.slug, a.blog_id, " . contentModifiedDateSql('a') . " AS sitemap_lastmod, b.slug AS blog_slug
              FROM cms_articles a
              INNER JOIN cms_blogs b ON b.id = a.blog_id
              WHERE a.deleted_at IS NULL AND a.status = 'published' AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())
-             ORDER BY COALESCE(a.publish_at, a.created_at) DESC, a.id DESC"
+             ORDER BY " . contentPublicationDateSql('a') . " DESC, a.id DESC"
         )->fetchAll();
         foreach ($sitemapBlogs as $sitemapBlog) {
             sitemapWriteUrl(sitemapBlogScriptUrl(blogIndexUrl($sitemapBlog), $sitemapBlog), 'daily', '0.8');
@@ -182,7 +182,7 @@ if ($sitemapBlogs !== []) {
             "SELECT c.id, c.name, c.slug, c.blog_id,
                     GREATEST(
                         COALESCE(c.updated_at, c.created_at),
-                        COALESCE(MAX(COALESCE(a.updated_at, a.created_at)), c.updated_at, c.created_at)
+                        COALESCE(MAX(" . contentModifiedDateSql('a') . "), c.updated_at, c.created_at)
                     ) AS sitemap_lastmod
              FROM cms_categories c
              INNER JOIN cms_blogs b ON b.id = c.blog_id
@@ -217,7 +217,7 @@ if ($sitemapBlogs !== []) {
             "SELECT t.id, t.name, t.slug, t.blog_id,
                     GREATEST(
                         COALESCE(t.updated_at, t.created_at),
-                        COALESCE(MAX(COALESCE(a.updated_at, a.created_at)), t.updated_at, t.created_at)
+                        COALESCE(MAX(" . contentModifiedDateSql('a') . "), t.updated_at, t.created_at)
                     ) AS sitemap_lastmod
              FROM cms_tags t
              INNER JOIN cms_blogs b ON b.id = t.blog_id
@@ -283,9 +283,9 @@ if ($sitemapBlogs !== []) {
 
     try {
         $archiveList = $pdo->query(
-            "SELECT DATE_FORMAT(COALESCE(a.publish_at, a.created_at), '%Y-%m') AS archive_key,
+            "SELECT DATE_FORMAT(" . contentPublicationDateSql('a') . ", '%Y-%m') AS archive_key,
                     a.blog_id,
-                    MAX(COALESCE(a.updated_at, a.created_at)) AS sitemap_lastmod
+                    MAX(" . contentModifiedDateSql('a') . ") AS sitemap_lastmod
              FROM cms_articles a
              INNER JOIN cms_blogs b ON b.id = a.blog_id
              WHERE a.deleted_at IS NULL
@@ -315,7 +315,7 @@ if ($sitemapBlogs !== []) {
 if (isModuleEnabled('news')) {
     try {
         $newsItems = $pdo->query(
-            "SELECT id, slug, COALESCE(updated_at, created_at) AS sitemap_lastmod
+            "SELECT id, slug, " . contentModifiedDateSql() . " AS sitemap_lastmod
              FROM cms_news
              WHERE " . newsPublicVisibilitySql() . "
              ORDER BY created_at DESC"
@@ -344,6 +344,7 @@ if (isModuleEnabled('chat')) {
              INNER JOIN cms_chat c ON c.topic_id = t.id
                 AND c.conversation_type = 'public'
                 AND c.public_visibility = 'approved'
+                AND LENGTH(c.reference_code) = 0
              WHERE t.is_active = 1
              GROUP BY t.id, t.name, t.slug, t.sort_order, t.created_at, t.updated_at
              ORDER BY t.sort_order ASC, t.name ASC"
@@ -738,11 +739,11 @@ if (isModuleEnabled('podcast')) {
     try {
         $podcastEpisodes = $pdo->query(
             "SELECT p.id, p.slug, s.slug AS show_slug,
-                    COALESCE(p.updated_at, p.publish_at, p.created_at) AS sitemap_lastmod
+                    " . contentModifiedDateSql('p') . " AS sitemap_lastmod
              FROM cms_podcasts p
              INNER JOIN cms_podcast_shows s ON s.id = p.show_id
              WHERE " . podcastEpisodePublicVisibilitySql('p', 's') . "
-             ORDER BY COALESCE(p.publish_at, p.created_at) DESC, p.id DESC"
+             ORDER BY " . contentPublicationDateSql('p') . " DESC, p.id DESC"
         )->fetchAll();
         foreach ($podcastEpisodes as $podcastEpisode) {
             if (!sitemapHasRouteSlug((string)$podcastEpisode['slug']) || !sitemapHasRouteSlug((string)$podcastEpisode['show_slug'])) {

@@ -34,7 +34,7 @@ try {
     if (!$thread) {
         $errors['conflict'] = 'Vlákno se změnilo. Zkontrolujte aktuální údaje a porovnejte poznámky.';
     } else {
-        $public = $thread['conversation_type'] === 'public';
+        $public = chatThreadIsPublicType($thread);
         $visibility = $public ? $postedText('public_visibility') : 'hidden';
         $pin = $public && $visibility === 'approved' && ($_POST['is_pinned'] ?? null) === '1';
         $pinUntil = $pin && $until !== '' ? chatPinUntil($until) : null;

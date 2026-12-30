@@ -1,5 +1,7 @@
 # Veřejné profily a přehled autorů
 
+Po RC.3 (1.3.1, 2.4.4): nejnovější příspěvek a řazení článků a novinek používají čas vydání i mezi dosažením termínu a během cronu. Důkaz: `build/rc_author_public_selftest.php`. Ručně porovnat datum u autora a na detailu.
+
 Dílčí příloha ACR pro výchozí šablonu Kora CMS, WCAG 2.2 A/AA. Rozsah: přehled `/authors/`, profil `/author/slug`, jeho filtry, stránkování a odkazy na publikovaný obsah. Nejde o potvrzení plné shody.
 
 | Oblast | Chování a hranice ověření |

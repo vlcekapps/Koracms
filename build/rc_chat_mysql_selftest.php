@@ -40,7 +40,7 @@ require_once dirname(__DIR__) . '/config.php';
 const CUTOFF = '2020-02-01 00:00:00';
 const OLD_TIME = '2020-01-01 00:00:00';
 const NEW_TIME = '2020-03-01 00:00:00';
-const REPLY_LOCK = "SELECT id FROM cms_chat WHERE id = ? AND conversation_type = 'public' AND public_visibility = 'approved' FOR UPDATE";
+const REPLY_LOCK = "SELECT id FROM cms_chat WHERE id = ? AND conversation_type = 'public' AND public_visibility = 'approved' AND LENGTH(reference_code) = 0 FOR UPDATE";
 const DELETE_LOCK = 'SELECT id FROM cms_chat WHERE id = ? FOR UPDATE';
 const RETENTION_LOCK = "SELECT id FROM cms_chat WHERE id = ? AND status = 'handled' AND updated_at < ? FOR UPDATE";
 const SNAPSHOT_SQL = 'SELECT name, message, conversation_type, public_visibility, status, updated_at FROM cms_chat WHERE id = ? AND name = ? AND message = ?';

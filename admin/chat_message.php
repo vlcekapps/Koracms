@@ -37,7 +37,10 @@ if (!$message) {
 }
 
 $messageStatus = normalizeMessageStatus((string)($message['status'] ?? 'new'));
-$isPublic = $message['conversation_type'] === 'public';
+$isPublic = chatThreadIsPublicType($message);
+if (!$isPublic) {
+    $message['public_visibility'] = 'hidden';
+}
 $editFlash = [];
 if (isset($_GET['edit_error']) && ($_SESSION['chat_edit_error']['id'] ?? null) === $messageId) {
     $editFlash = $_SESSION['chat_edit_error'];
@@ -50,7 +53,8 @@ if ($editFlash && ($editFlash['revision'] ?? 0) !== (int)$message['thread_revisi
 $editFields = array_keys($editErrors);
 $noteValue = (string)($message['internal_note'] ?? '');
 $noteConflict = isset($editErrors['conflict']) && $editFlash['note'] !== $noteValue;
-$pinActive = $isPublic && $message['public_visibility'] === 'approved' && chatMessageIsPinned($message);
+$currentlyPinned = chatActionAllowed($message, 'pin') && chatMessageIsPinned($message);
+$pinActive = $currentlyPinned;
 $pinValue = $pinActive ? substr(str_replace(' ', 'T', (string)$message['pinned_until']), 0, 16) : '';
 $editStatus = $messageStatus;
 $editVisibility = $message['public_visibility'];
@@ -182,7 +186,7 @@ adminHeader('Chat zpráva č. ' . $messageId);
     </tr>
     <tr>
       <th scope="row">Typ zprávy</th>
-      <td><strong><?= h(chatConversationTypeLabel((string)($message['conversation_type'] ?? 'public'))) ?></strong></td>
+      <td><strong><?= h(chatConversationTypeLabel($isPublic ? 'public' : 'support')) ?></strong></td>
     </tr>
     <tr>
       <th scope="row">Referenční kód</th>
@@ -223,7 +227,7 @@ adminHeader('Chat zpráva č. ' . $messageId);
     <tr>
       <th scope="row">Připnutí</th>
       <td>
-        <?php if (chatMessageIsPinned($message)): ?>
+        <?php if ($currentlyPinned): ?>
           Připnuto<?= trim((string)($message['pinned_until'] ?? '')) !== '' ? ' do ' . h(formatCzechDate((string)$message['pinned_until'])) : '' ?>
         <?php else: ?>
           Nepřipnuto

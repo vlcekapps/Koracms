@@ -469,10 +469,12 @@ function cronProcessPublicationSchedules(PDO $pdo, array &$log): bool
             continue;
         }
         try {
+            // Zpracování plánu není redakční úprava. Potlačíme ON UPDATE i při zpoždění cronu.
+            $keepUpdated = cronMissingColumns($pdo, $tableName, ['updated_at']) === [] ? ', updated_at = updated_at' : '';
             $statement = $pdo->prepare(
                 "UPDATE {$tableName}
-                 SET created_at = CASE WHEN publish_at > created_at THEN publish_at ELSE created_at END,
-                     publish_at = NULL
+                 SET created_at = " . contentPublicationDateSql() . ",
+                     publish_at = NULL{$keepUpdated}
                  WHERE publish_at IS NOT NULL AND publish_at <= NOW() AND {$eligible}"
             );
             $statement->execute();

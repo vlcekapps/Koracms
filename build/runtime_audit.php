@@ -1634,7 +1634,7 @@ if (isModuleEnabled('podcast')) {
     $podcastShowStmt = $pdo->prepare(
         "SELECT s.*,
                 COUNT(e.id) AS episode_count,
-                MAX(COALESCE(e.publish_at, e.created_at)) AS latest_episode_at
+                MAX(" . contentPublicationDateSql('e') . ") AS latest_episode_at
          FROM cms_podcast_shows s
          LEFT JOIN cms_podcasts e ON e.show_id = s.id
              AND " . podcastEpisodePublicVisibilitySql('e', 's') . "
@@ -11891,7 +11891,7 @@ if ($postFormCsrfIssues === []) {
 echo "=== admin_bulk_select_label_guardrails ===\n";
 $adminBulkSelectLabelIssues = [];
 $adminBulkSelectLabelExpectations = [
-    'admin/blog.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
+    'admin/blog.php' => ['<label for="check-all" class="sr-only">Vybrat všechny články na této stránce</label><input type="checkbox" id="check-all" form="bulk-form" aria-describedby="article-selection-help">', 'id="article-selection-help"', 'Stránkování článků v administraci'],
     'admin/blog_cats.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
     'admin/board.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
     'admin/chat.php' => ['<label for="chat-check-all" class="sr-only">Vybrat všechny chat zprávy na této stránce</label><input type="checkbox" id="chat-check-all" form="chat-bulk-form" aria-describedby="chat-selection-help">'],

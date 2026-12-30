@@ -8,6 +8,18 @@ $filterText = static fn (string $key): string => is_string($_GET[$key] ?? null) 
 $q = $filterText('q');
 $cat = $filterText('cat');
 $blogFilter = $filterText('blog');
+$publicationFilters = [
+    'all' => 'Všechny stavy',
+    'draft' => 'Koncepty',
+    'pending' => 'Čeká na schválení',
+    'scheduled' => 'Naplánované',
+    'published' => 'Veřejné',
+    'expired' => 'Po skončení publikace',
+];
+$statusFilter = $filterText('status');
+if (!isset($publicationFilters[$statusFilter])) {
+    $statusFilter = 'all';
+}
 $message = $filterText('msg');
 $transferFlash = $_SESSION['blog_transfer_flash'] ?? null;
 unset($_SESSION['blog_transfer_flash']);
@@ -17,7 +29,7 @@ $availableBlogs = $hasBlogs
     ? (canManageOwnBlogOnly() ? getWritableBlogsForUser() : $allBlogs)
     : [];
 $availableBlogIds = array_map(static fn (array $blog): int => (int)$blog['id'], $availableBlogs);
-if ($blogFilter !== '' && ctype_digit($blogFilter) && !in_array((int)$blogFilter, $availableBlogIds, true)) {
+if (!in_array($blogFilter, array_map('strval', $availableBlogIds), true)) {
     $blogFilter = '';
 }
 $multiBlog = count($availableBlogs) > 1;
@@ -32,57 +44,66 @@ if ($q !== '') {
     $params[] = siteSearchLikePattern($q);
 }
 
-if ($cat === 'none') {
-    $whereParts[] = 'a.category_id IS NULL';
-} elseif ($cat !== '' && ctype_digit($cat)) {
-    $whereParts[] = 'a.category_id = ?';
-    $params[] = (int)$cat;
-}
-
-if ($blogFilter !== '' && ctype_digit($blogFilter)) {
+if ($blogFilter !== '') {
     $whereParts[] = 'a.blog_id = ?';
     $params[] = (int)$blogFilter;
 }
 
-$whereSql = 'WHERE ' . implode(' AND ', $whereParts);
-
-$categories = [];
-if ($hasBlogs) {
-    $catQuery = "SELECT id, name FROM cms_categories";
-    $catParams = [];
-    if ($blogFilter !== '' && ctype_digit($blogFilter)) {
-        $catQuery .= " WHERE blog_id = ?";
-        $catParams[] = (int)$blogFilter;
-    } elseif (canManageOwnBlogOnly() && blogMembershipsEnabled()) {
-        if ($availableBlogIds === []) {
-            $catQuery .= " WHERE 1 = 0";
-        } else {
-            $catQuery .= " WHERE blog_id IN (" . implode(',', array_fill(0, count($availableBlogIds), '?')) . ")";
-            foreach ($availableBlogIds as $availableBlogId) {
-                $catParams[] = $availableBlogId;
-            }
-        }
-    }
-    $catQuery .= " ORDER BY name";
-    $catStmt = $pdo->prepare($catQuery);
-    $catStmt->execute($catParams);
-    $categories = $catStmt->fetchAll();
+$expiredSql = 'a.unpublish_at IS NOT NULL AND a.unpublish_at <= NOW()';
+$publicSql = "a.status = 'published' AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND NOT ({$expiredSql})";
+if ($statusFilter === 'published') {
+    $whereParts[] = $publicSql;
+} elseif ($statusFilter === 'scheduled') {
+    $whereParts[] = "a.status = 'published' AND a.publish_at > NOW() AND NOT ({$expiredSql})";
+} elseif ($statusFilter === 'expired') {
+    $whereParts[] = "a.status = 'published' AND {$expiredSql}";
+} elseif ($statusFilter !== 'all') {
+    $whereParts[] = 'a.status = ?';
+    $params[] = $statusFilter;
 }
 
+$categories = [];
+if ($availableBlogIds !== []) {
+    $categoryBlogs = $blogFilter === '' ? $availableBlogIds : [(int)$blogFilter];
+    $slots = implode(',', array_fill(0, count($categoryBlogs), '?'));
+    $catStmt = $pdo->prepare(
+        "SELECT c.id, c.name, b.name AS blog_name FROM cms_categories c
+         JOIN cms_blogs b ON b.id = c.blog_id
+         WHERE c.blog_id IN ({$slots}) ORDER BY c.name, b.name, c.id"
+    );
+    $catStmt->execute($categoryBlogs);
+    $categories = $catStmt->fetchAll();
+}
+if ($cat === 'none') {
+    $whereParts[] = 'a.category_id IS NULL';
+} elseif (in_array($cat, array_map('strval', array_column($categories, 'id')), true)) {
+    $whereParts[] = 'a.category_id = ?';
+    $params[] = (int)$cat;
+} else {
+    $cat = '';
+}
+
+$whereSql = 'WHERE ' . implode(' AND ', $whereParts);
+$perPage = 25;
+$pagination = paginate($pdo, "SELECT COUNT(*) FROM cms_articles a {$whereSql}", $params, $perPage);
+$page = $pagination['page'];
 $stmt = $pdo->prepare(
-    "SELECT a.id, a.title, a.slug, a.created_at, a.publish_at, a.unpublish_at, a.preview_token,
+    "SELECT a.id, a.title, a.slug, a.publish_at, a.unpublish_at, a.preview_token,
+            CASE WHEN {$publicSql} THEN " . contentPublicationDateSql('a') . " ELSE a.created_at END AS display_date,
+            ({$expiredSql}) AS expired, (a.publish_at > NOW()) AS scheduled,
             COALESCE(a.status,'published') AS status, a.blog_id,
             c.name AS category,
             b.name AS blog_name, b.slug AS blog_slug,
             COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),''), u.email) AS author_name
      FROM cms_articles a
-     LEFT JOIN cms_categories c ON c.id = a.category_id
+     LEFT JOIN cms_categories c ON c.id = a.category_id AND c.blog_id = a.blog_id
      LEFT JOIN cms_users u ON u.id = a.author_id
      LEFT JOIN cms_blogs b ON b.id = a.blog_id
      {$whereSql}
-     ORDER BY a.created_at DESC"
+     ORDER BY display_date DESC, a.id DESC
+     LIMIT ? OFFSET ?"
 );
-$stmt->execute($params);
+$stmt->execute([...$params, $perPage, $pagination['offset']]);
 $articles = $stmt->fetchAll();
 $bulkDeleteErrorCode = is_array($transferFlash) ? trim((string)($transferFlash['code'] ?? '')) : '';
 $bulkDeleteHasError = is_array($transferFlash)
@@ -135,6 +156,13 @@ if ($cat !== '') {
 }
 if ($blogFilter !== '') {
     $filterParams['blog'] = $blogFilter;
+}
+if ($statusFilter !== 'all') {
+    $filterParams['status'] = $statusFilter;
+}
+$pagerBaseUrl = '?' . ($filterParams !== [] ? http_build_query($filterParams) . '&' : '');
+if ($page > 1) {
+    $filterParams['strana'] = $page;
 }
 $currentRedirect = BASE_URL . '/admin/blog.php' . ($filterParams !== [] ? '?' . http_build_query($filterParams) : '');
 $newArticleTargetBlog = $activeBlog ?? ($availableBlogs[0] ?? null);
@@ -218,7 +246,7 @@ adminHeader($blogCaptionTitle);
     <option value="">Všechny kategorie</option>
     <option value="none"<?= $cat === 'none' ? ' selected' : '' ?>>Bez kategorie</option>
     <?php foreach ($categories as $category): ?>
-      <option value="<?= (int)$category['id'] ?>"<?= $cat === (string)$category['id'] ? ' selected' : '' ?>><?= h($category['name']) ?></option>
+      <option value="<?= (int)$category['id'] ?>"<?= $cat === (string)$category['id'] ? ' selected' : '' ?>><?= h($category['name'] . ($multiBlog && !$activeBlog ? ' (' . $category['blog_name'] . ')' : '')) ?></option>
     <?php endforeach; ?>
   </select>
   <?php if ($multiBlog): ?>
@@ -230,8 +258,14 @@ adminHeader($blogCaptionTitle);
       <?php endforeach; ?>
     </select>
   <?php endif; ?>
+  <label for="article-status" class="visually-hidden">Stav publikace článku</label>
+  <select id="article-status" name="status">
+    <?php foreach ($publicationFilters as $value => $label): ?>
+      <option value="<?= h($value) ?>"<?= $statusFilter === $value ? ' selected' : '' ?>><?= h($label) ?></option>
+    <?php endforeach; ?>
+  </select>
   <button type="submit" class="btn">Použít filtr</button>
-  <?php if ($q !== '' || $cat !== '' || $blogFilter !== ''): ?>
+  <?php if ($filterParams !== []): ?>
     <a href="blog.php" class="btn">Zrušit filtr</a>
   <?php endif; ?>
   </fieldset>
@@ -240,8 +274,8 @@ adminHeader($blogCaptionTitle);
 
 <?php if ($availableBlogs !== [] && empty($articles)): ?>
   <p>
-    <?php if ($q !== '' || $cat !== '' || $blogFilter !== ''): ?>
-      <?php if ($activeBlog && $q === '' && $cat === ''): ?>
+    <?php if ($filterParams !== []): ?>
+      <?php if ($activeBlog && $q === '' && $cat === '' && $statusFilter === 'all'): ?>
         V blogu <?= h((string)$activeBlog['name']) ?> zatím nejsou žádné články.
       <?php else: ?>
         Pro zadaný filtr tu teď nejsou žádné články.
@@ -251,11 +285,13 @@ adminHeader($blogCaptionTitle);
     <?php endif; ?>
   </p>
 <?php elseif ($availableBlogs !== []): ?>
+  <p>Počet článků: <?= $pagination['total'] ?>. Strana <?= $page ?> z <?= $pagination['totalPages'] ?>.</p>
 <form method="post" action="blog_bulk.php" id="bulk-form"<?= $bulkDeleteHasError ? ' aria-describedby="' . h($bulkDeleteFormErrorId) . '"' : '' ?>>
   <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
   <input type="hidden" name="redirect" value="<?= h($currentRedirect) ?>">
   <fieldset class="admin-fieldset-card">
     <legend>Hromadné akce s vybranými články</legend>
+    <p id="article-selection-help" class="field-help">Výběr platí jen na této stránce. Před přechodem na jinou stránku dokončete hromadnou akci.</p>
     <p data-selection-status="blog" class="field-help field-help--flush" aria-live="polite">Zatím není vybraný žádný článek.</p>
     <p id="<?= h($bulkDeleteReviewId) ?>" class="field-help field-help--flush">
       Přesun do Koše skryje vybrané články z webu, ale zachová jejich obrázky, komentáře, štítky, série, související články, revize i redirecty. Články lze v Koši obnovit; trvale se odstraní až samostatně potvrzeným vysypáním.
@@ -290,7 +326,7 @@ adminHeader($blogCaptionTitle);
     <caption id="blog-table-caption">Přehled článků blogu</caption>
     <thead>
       <tr>
-        <th scope="col"><label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all"></th>
+        <th scope="col"><label for="check-all" class="sr-only">Vybrat všechny články na této stránce</label><input type="checkbox" id="check-all" form="bulk-form" aria-describedby="article-selection-help"></th>
         <th scope="col">Titulek</th>
         <?php if ($multiBlog): ?><th scope="col">Blog</th><?php endif; ?>
         <th scope="col">Autor</th>
@@ -317,16 +353,16 @@ adminHeader($blogCaptionTitle);
         <?php if ($multiBlog): ?><td><?= h($article['blog_name'] ?? '–') ?></td><?php endif; ?>
         <td><?= $article['author_name'] ? h($article['author_name']) : '<em>–</em>' ?></td>
         <td><?= h($article['category'] ?? '–') ?></td>
-        <td><?= h((string)$article['created_at']) ?></td>
+        <td><time datetime="<?= h(str_replace(' ', 'T', (string)$article['display_date'])) ?>"><?= h(formatCzechDate((string)$article['display_date'])) ?></time></td>
         <td>
           <?php if ($article['status'] === 'draft'): ?>
             <span class="status-badge status-badge--draft">✎ Koncept</span>
           <?php elseif ($article['status'] === 'pending'): ?>
             <strong class="status-badge status-badge--pending">⟳ Čeká na schválení</strong>
-          <?php elseif ($article['unpublish_at'] && strtotime((string)$article['unpublish_at']) <= time()): ?>
-            <small>Publikace skončila: <?= h((string)$article['unpublish_at']) ?></small>
-          <?php elseif ($article['publish_at'] && strtotime((string)$article['publish_at']) > time()): ?>
-            <small>Naplánováno: <?= h((string)$article['publish_at']) ?></small>
+          <?php elseif ($article['expired']): ?>
+            <small>Publikace skončila: <?= h(formatCzechDate((string)$article['unpublish_at'])) ?></small>
+          <?php elseif ($article['scheduled']): ?>
+            <small>Naplánováno: <?= h(formatCzechDate((string)$article['publish_at'])) ?></small>
           <?php else: ?>
             Publikováno
           <?php endif; ?>
@@ -400,6 +436,7 @@ adminHeader($blogCaptionTitle);
   <div class="table-note">
     Po výběru článků můžete nahoře použít hromadnou akci<?= $multiBlog ? ' včetně přesunu do jiného blogu' : '' ?>.
   </div>
+  <?= renderPager($page, $pagination['totalPages'], $pagerBaseUrl, 'Stránkování článků v administraci', 'Novější články', 'Starší články') ?>
 <?php endif; ?>
 
 <?php if ($hasBlogs): ?>

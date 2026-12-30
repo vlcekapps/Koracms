@@ -205,14 +205,14 @@ if (isMultiBlog()) {
     try {
         $excludeArticleId = $id ?? 0;
         $allRelatedStmt = $pdo->prepare(
-            "SELECT id, blog_id, title, COALESCE(publish_at, created_at) AS display_date
+            "SELECT id, blog_id, title, " . contentPublicationDateSql() . " AS display_date
              FROM cms_articles
              WHERE id <> ?
                AND deleted_at IS NULL
                AND status = 'published'
                AND (publish_at IS NULL OR publish_at <= NOW())
                AND (unpublish_at IS NULL OR unpublish_at > NOW())
-             ORDER BY blog_id ASC, COALESCE(publish_at, created_at) DESC, id DESC"
+             ORDER BY blog_id ASC, display_date DESC, id DESC"
         );
         $allRelatedStmt->execute([$excludeArticleId]);
         foreach ($allRelatedStmt->fetchAll() as $relatedRow) {

@@ -2044,11 +2044,26 @@ function articleExcerpt(string $content, int $limit = 220): string
     return mb_strimwidth($plain, 0, $limit, '…', 'UTF-8');
 }
 
-/** Stejný okamžik vydání před i po zpracování naplánované novinky cronem. */
-function newsPublicationDateSql(string $alias = ''): string
+/** Stejný okamžik vydání před i po zpracování naplánovaného obsahu cronem. */
+function contentPublicationDateSql(string $alias = ''): string
 {
     $prefix = $alias !== '' ? rtrim($alias, '.') . '.' : '';
     return "CASE WHEN {$prefix}publish_at > {$prefix}created_at THEN {$prefix}publish_at ELSE {$prefix}created_at END";
+}
+
+/** @param array<string,mixed> $row */
+function contentPublicationDate(array $row): string
+{
+    return max(trim((string)($row['created_at'] ?? '')), trim((string)($row['publish_at'] ?? '')));
+}
+
+/** Datum poslední změny nesmí předcházet vydání. */
+function contentModifiedDateSql(string $alias = ''): string
+{
+    $updated = ($alias !== '' ? rtrim($alias, '.') . '.' : '') . 'updated_at';
+    $published = contentPublicationDateSql($alias);
+    // Nulový historický údaj necháme zpracovat validátoru sitemapLastmod().
+    return "CASE WHEN {$updated} LIKE '0000-%' OR {$updated} > ({$published}) THEN {$updated} ELSE COALESCE({$published}, {$updated}) END";
 }
 
 function newsPublicVisibilitySql(string $alias = ''): string
@@ -3249,7 +3264,7 @@ function podcastFeedHealthIssues(array $show, array $episodes): array
                 $add('error', $title . ': externí audio nemá velikost souboru v bajtech.', $episodeId);
             }
         }
-        if (trim((string)($episode['transcript'] ?? '')) === '') {
+        if (normalizePlainText((string)($episode['transcript'] ?? '')) === '') {
             $add('warning', $title . ': chybí přepis epizody jako textová alternativa audia.', $episodeId);
         }
     }
@@ -6593,7 +6608,7 @@ function newsPublicRequestPath(array $news): string
  */
 function podcastShowPublicRequestPath(array $show): string
 {
-    $slug = podcastShowSlug((string)($show['slug'] ?? ''));
+    $slug = publicRouteSlug($show['slug'] ?? null);
     if ($slug !== '') {
         return '/podcast/' . rawurlencode($slug);
     }
@@ -6624,8 +6639,8 @@ function podcastShowPublicUrl(array $show, array $query = []): string
  */
 function podcastEpisodePublicRequestPath(array $episode): string
 {
-    $showSlug = podcastShowSlug((string)($episode['show_slug'] ?? ''));
-    $episodeSlug = podcastEpisodeSlug((string)($episode['slug'] ?? ''));
+    $showSlug = publicRouteSlug($episode['show_slug'] ?? null);
+    $episodeSlug = publicRouteSlug($episode['slug'] ?? null);
     if ($showSlug !== '' && $episodeSlug !== '') {
         return '/podcast/' . rawurlencode($showSlug) . '/' . rawurlencode($episodeSlug);
     }
@@ -7815,7 +7830,7 @@ function downloadExternalOpenPath(array $download): string
  */
 function boardPublicRequestPath(array $document): string
 {
-    $slug = boardSlug((string)($document['slug'] ?? ''));
+    $slug = publicRouteSlug($document['slug'] ?? null);
     if ($slug !== '') {
         return '/board/' . rawurlencode($slug);
     }
@@ -7846,7 +7861,7 @@ function boardPublicUrl(array $document, array $query = []): string
  */
 function boardCategoryRequestPath(array $category): string
 {
-    $slug = boardCategorySlug((string)($category['slug'] ?? ''));
+    $slug = publicRouteSlug($category['slug'] ?? null);
     if ($slug !== '') {
         return '/board/kategorie/' . rawurlencode($slug);
     }
@@ -9911,7 +9926,7 @@ function hydrateNewsPresentation(array $news): array
  */
 function hydratePodcastShowPresentation(array $show): array
 {
-    $show['slug'] = podcastShowSlug((string)($show['slug'] ?? ''));
+    $show['slug'] = publicRouteSlug($show['slug'] ?? null);
     $show['website_url'] = normalizePodcastWebsiteUrl((string)($show['website_url'] ?? ''));
     $show['subtitle'] = trim((string)($show['subtitle'] ?? ''));
     $show['owner_name'] = trim((string)($show['owner_name'] ?? ''));
@@ -9938,7 +9953,7 @@ function hydratePodcastShowPresentation(array $show): array
  */
 function hydratePodcastEpisodePresentation(array $episode): array
 {
-    $episode['slug'] = podcastEpisodeSlug((string)($episode['slug'] ?? ''));
+    $episode['slug'] = publicRouteSlug($episode['slug'] ?? null);
     $episode['transcript'] = (string)($episode['transcript'] ?? '');
     $episode['transcript_plain'] = normalizePlainText($episode['transcript']);
     $episode['audio_url'] = normalizePodcastEpisodeAudioUrl((string)($episode['audio_url'] ?? ''));
@@ -9961,11 +9976,7 @@ function hydratePodcastEpisodePresentation(array $episode): array
             'id' => (int)($episode['show_id'] ?? 0),
             'cover_image' => $fallbackShowCover,
         ]) : '');
-    $displayDate = trim((string)($episode['publish_at'] ?? ''));
-    if ($displayDate === '') {
-        $displayDate = trim((string)($episode['created_at'] ?? ''));
-    }
-    $episode['display_date'] = $displayDate;
+    $episode['display_date'] = contentPublicationDate($episode);
     $episode['feed_subtitle'] = podcastFeedSubtitle((string)($episode['subtitle'] !== '' ? $episode['subtitle'] : $episode['excerpt']));
     $episodeDescription = (string)($episode['description'] ?? '');
     $episode['feed_summary'] = podcastFeedSummary($episodeDescription !== '' ? $episodeDescription : $episode['transcript_plain']);
@@ -10231,7 +10242,7 @@ function fetchPublicAuthors(PDO $pdo): array
                AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW()))"
         : '0';
     $latestArticleSelect = isModuleEnabled('blog')
-        ? "(SELECT MAX(COALESCE(a.publish_at, a.created_at))
+        ? "(SELECT MAX(" . contentPublicationDateSql('a') . ")
              FROM cms_articles a
              WHERE a.author_id = u.id
                AND a.status = 'published'
@@ -10245,7 +10256,7 @@ function fetchPublicAuthors(PDO $pdo): array
                AND " . newsPublicVisibilitySql('n') . ")"
         : '0';
     $latestNewsSelect = isModuleEnabled('news')
-        ? "(SELECT MAX(n.created_at)
+        ? "(SELECT MAX(" . contentPublicationDateSql('n') . ")
              FROM cms_news n
              WHERE n.author_id = u.id
                AND " . newsPublicVisibilitySql('n') . ")"
@@ -10473,7 +10484,7 @@ function fetchPublicAuthorContent(PDO $pdo, int $authorId, string $contentType, 
 
     if (($contentType === 'vse' || $contentType === 'clanky') && isModuleEnabled('blog')) {
         $queries[] = "SELECT 'article' AS content_type, a.id AS id, a.title, a.slug, a.perex, a.content,
-                             a.image_file, a.created_at, COALESCE(a.publish_at, a.created_at) AS sort_date,
+                             a.image_file, a.created_at, " . contentPublicationDateSql('a') . " AS sort_date,
                              a.view_count, a.category_id, c.name AS category, a.blog_id, b.slug AS blog_slug,
                              '' AS meta_description
                       FROM cms_articles a
@@ -10488,7 +10499,7 @@ function fetchPublicAuthorContent(PDO $pdo, int $authorId, string $contentType, 
 
     if (($contentType === 'vse' || $contentType === 'novinky') && isModuleEnabled('news')) {
         $queries[] = "SELECT 'news' AS content_type, n.id AS id, n.title, n.slug, '' AS perex, n.content,
-                             '' AS image_file, n.created_at, " . newsPublicationDateSql('n') . " AS sort_date,
+                             '' AS image_file, n.created_at, " . contentPublicationDateSql('n') . " AS sort_date,
                              0 AS view_count, NULL AS category_id, '' AS category, NULL AS blog_id, '' AS blog_slug,
                              n.meta_description
                       FROM cms_news n
@@ -12608,7 +12619,7 @@ function publicBlogSeriesDetail(PDO $pdo, int $blogId, string $seriesSlug): ?arr
 
         $articlesStmt = $pdo->prepare(
             "SELECT a.id, a.title, a.slug, a.perex, a.content, a.image_file, a.blog_id,
-                    a.created_at, a.publish_at, a.view_count,
+                    " . contentPublicationDateSql('a') . " AS created_at, a.publish_at, a.view_count,
                     b.slug AS blog_slug,
                     COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),'')) AS author_name,
                     u.author_public_enabled, u.author_slug, u.role AS author_role
@@ -12621,7 +12632,7 @@ function publicBlogSeriesDetail(PDO $pdo, int $blogId, string $seriesSlug): ?arr
                AND a.deleted_at IS NULL
                AND a.status = 'published'
                AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())
-             ORDER BY si.sort_order ASC, a.created_at ASC, a.id ASC"
+             ORDER BY si.sort_order ASC, " . contentPublicationDateSql('a') . " ASC, a.id ASC"
         );
         $articlesStmt->execute([(int)$series['id'], $blogId]);
         $articles = array_map(
@@ -12680,7 +12691,7 @@ function articleSeriesNavigation(PDO $pdo, array $article): array
                AND a.deleted_at IS NULL
                AND a.status = 'published'
                AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())
-             ORDER BY si.sort_order ASC, a.created_at ASC, a.id ASC"
+             ORDER BY si.sort_order ASC, " . contentPublicationDateSql('a') . " ASC, a.id ASC"
         );
 
         $result = [];
@@ -12769,14 +12780,14 @@ function relatedArticleOptions(PDO $pdo, int $blogId, int $excludeArticleId = 0)
 
     try {
         $stmt = $pdo->prepare(
-            "SELECT id, title, COALESCE(publish_at, created_at) AS display_date
+            "SELECT id, title, " . contentPublicationDateSql() . " AS display_date
              FROM cms_articles
              WHERE blog_id = ?
                AND id <> ?
                AND deleted_at IS NULL
                AND status = 'published'
                AND (publish_at IS NULL OR publish_at <= NOW()) AND (unpublish_at IS NULL OR unpublish_at > NOW())
-             ORDER BY COALESCE(publish_at, created_at) DESC, id DESC"
+             ORDER BY display_date DESC, id DESC"
         );
         $stmt->execute([$blogId, max(0, $excludeArticleId)]);
         $rows = [];
@@ -12828,7 +12839,7 @@ function manualRelatedArticles(PDO $pdo, array $article, int $limit): array
     try {
         $stmt = $pdo->prepare(
             "SELECT a.id, a.title, a.slug, a.perex, a.image_file, a.blog_id,
-                    a.created_at, a.category_id,
+                    " . contentPublicationDateSql('a') . " AS created_at, a.category_id,
                     b.slug AS blog_slug,
                     100 AS relevance_score
              FROM cms_article_related ar
@@ -12918,7 +12929,7 @@ function relatedArticles(PDO $pdo, array $article, int $limit = 3): array
     try {
         $stmt = $pdo->prepare(
             "SELECT a.id, a.title, a.slug, a.perex, a.image_file, a.blog_id,
-                    a.created_at, a.category_id,
+                    " . contentPublicationDateSql('a') . " AS created_at, a.category_id,
                     b.slug AS blog_slug,
                     ({$scoreExpr}) AS relevance_score
              FROM cms_articles a
@@ -12929,7 +12940,7 @@ function relatedArticles(PDO $pdo, array $article, int $limit = 3): array
                AND a.status = 'published'
                AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())
              HAVING relevance_score > 0
-             ORDER BY relevance_score DESC, a.created_at DESC
+             ORDER BY relevance_score DESC, created_at DESC, a.id DESC
              LIMIT ?"
         );
         $stmt->execute($params);
@@ -12952,7 +12963,7 @@ function relatedArticles(PDO $pdo, array $article, int $limit = 3): array
         try {
             $fillStmt = $pdo->prepare(
                 "SELECT a.id, a.title, a.slug, a.perex, a.image_file, a.blog_id,
-                        a.created_at, a.category_id,
+                        " . contentPublicationDateSql('a') . " AS created_at, a.category_id,
                         b.slug AS blog_slug,
                         0 AS relevance_score
                  FROM cms_articles a
@@ -12962,7 +12973,7 @@ function relatedArticles(PDO $pdo, array $article, int $limit = 3): array
                    AND a.deleted_at IS NULL
                    AND a.status = 'published'
                    AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())
-                 ORDER BY a.created_at DESC
+                 ORDER BY created_at DESC, a.id DESC
                  LIMIT ?"
             );
             $fillStmt->execute($fillParams);

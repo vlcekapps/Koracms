@@ -2,29 +2,11 @@
 
 require_once __DIR__ . '/../db.php';
 checkMaintenanceMode();
+requireHttpMethods(['GET', 'HEAD']);
 
 if (!isModuleEnabled('board')) {
     header('Location: ' . BASE_URL . '/index.php');
     exit;
-}
-
-/**
- * @param list<array<string, mixed>> $items
- * @return array<string, list<array<string, mixed>>>
- */
-function groupBoardByCategory(array $items): array
-{
-    $grouped = [];
-    foreach ($items as $item) {
-        $grouped[$item['category_name'] ?: 'Ostatní'][] = $item;
-    }
-    ksort($grouped);
-    return $grouped;
-}
-
-function boardCountLabel(int $count): string
-{
-    return $count . ' ' . ($count === 1 ? 'položka' : ($count < 5 ? 'položky' : 'položek'));
 }
 
 $pdo = db_connect();
@@ -35,57 +17,54 @@ $allItemsLabel = boardModuleAllItemsLabel();
 $emptyState = boardModuleListingEmptyState();
 $perPage = max(1, (int)getSetting('board_per_page', '10'));
 
-$q = trim((string)($_GET['q'] ?? ''));
+$filterErrors = [];
+$search = siteSearchInput(is_string($_GET['q'] ?? '') ? trim((string)($_GET['q'] ?? '')) : null, true);
+$q = $search['query'];
+if ($search['error'] !== '') {
+    $filterErrors['q'] = $search['error'];
+}
 $categoryId = inputInt('get', 'kat');
-$categorySlug = boardCategorySlug(trim((string)($_GET['category_slug'] ?? '')));
-$monthFilter = trim((string)($_GET['month'] ?? ''));
-$scope = trim((string)($_GET['scope'] ?? 'current'));
-$allowedScopes = ['current', 'archive', 'all'];
-if (!in_array($scope, $allowedScopes, true)) {
+$categorySlug = publicRouteSlug($_GET['category_slug'] ?? null);
+$monthFilter = is_string($_GET['month'] ?? '') ? trim((string)($_GET['month'] ?? '')) : '';
+$scope = $_GET['scope'] ?? 'current';
+if (!in_array($scope, ['current', 'archive', 'all'], true)) {
+    $filterErrors['scope'] = 'Neplatný rozsah výpisu. Vyberte rozsah v nabídce nebo použijte filtr pro aktuální položky.';
     $scope = 'current';
 }
-if (!preg_match('/^\d{4}-\d{2}$/', $monthFilter)) {
+$monthPattern = '/\A[1-9][0-9]{3}-(?:0[1-9]|1[0-2])\z/';
+if (!is_string($_GET['month'] ?? '') || ($monthFilter !== '' && !preg_match($monthPattern, $monthFilter))) {
+    $filterErrors['month'] = 'Neplatné období vyvěšení. Vyberte měsíc z nabídky nebo všechna období.';
     $monthFilter = '';
 }
 
 $categories = $pdo->query(
-    "SELECT id, name, slug, description, meta_title, meta_description, updated_at
-     FROM cms_board_categories
-     ORDER BY sort_order, name"
+    "SELECT c.id, c.name, c.slug, c.description, c.meta_title, c.meta_description, c.updated_at
+     FROM cms_board_categories c
+     WHERE EXISTS (SELECT 1 FROM cms_board b WHERE b.category_id = c.id AND " . boardPublicVisibilitySql('b') . ")
+     ORDER BY c.sort_order, c.name, c.id"
 )->fetchAll();
 $activeCategory = null;
-if ($categorySlug !== '') {
-    foreach ($categories as $category) {
-        if (boardCategorySlug((string)($category['slug'] ?? '')) === $categorySlug) {
-            $activeCategory = $category;
-            $categoryId = (int)$category['id'];
-            break;
-        }
-    }
-    if ($activeCategory === null) {
-        renderPublicNotFoundPage([
-            'title' => 'Kategorie nenalezena',
-            'meta' => [
-                'url' => BASE_URL . '/board/kategorie/' . rawurlencode($categorySlug),
-            ],
-            'body_class' => 'page-board-category-not-found',
-        ]);
+$hasSlug = array_key_exists('category_slug', $_GET);
+$hasCategoryId = ($_GET['kat'] ?? '') !== '';
+foreach ($categories as $key => $category) {
+    $category['slug'] = publicRouteSlug($category['slug']);
+    $categories[$key] = $category;
+    if (($hasSlug || $hasCategoryId)
+        && (!$hasSlug || ($categorySlug !== '' && $category['slug'] === $categorySlug))
+        && (!$hasCategoryId || (int)$category['id'] === $categoryId)) {
+        $activeCategory = $category;
+        $categoryId = (int)$category['id'];
     }
 }
-$validCategoryIds = array_map(static fn (array $category): int => (int)$category['id'], $categories);
-if ($categoryId !== null && !in_array($categoryId, $validCategoryIds, true)) {
-    $categoryId = null;
-}
-if ($categoryId !== null && $activeCategory === null) {
-    foreach ($categories as $category) {
-        if ((int)$category['id'] === $categoryId) {
-            $activeCategory = $category;
-            break;
-        }
-    }
+if (($hasSlug || $hasCategoryId) && $activeCategory === null) {
+    renderPublicNotFoundPage([
+        'title' => 'Kategorie nenalezena',
+        'body_class' => 'page-board-category-not-found',
+    ]);
 }
 
 $monthOptions = [];
+$monthsUnavailable = false;
 try {
     $monthStmt = $pdo->query(
         "SELECT DATE_FORMAT(posted_date, '%Y-%m') AS month_key, COUNT(*) AS item_count
@@ -96,29 +75,33 @@ try {
     );
     foreach ($monthStmt->fetchAll() as $monthRow) {
         $monthKey = (string)($monthRow['month_key'] ?? '');
-        if (!preg_match('/^\d{4}-\d{2}$/', $monthKey)) {
+        if (!preg_match($monthPattern, $monthKey)) {
             continue;
         }
-        $monthDate = DateTimeImmutable::createFromFormat('Y-m', $monthKey);
-        $monthOptions[] = [
+        $monthDate = DateTimeImmutable::createFromFormat('!Y-m', $monthKey);
+        $monthOptions[$monthKey] = [
             'key' => $monthKey,
             'label' => $monthDate ? formatCzechMonthYear($monthDate) : $monthKey,
             'count' => (int)($monthRow['item_count'] ?? 0),
         ];
     }
 } catch (\PDOException $e) {
+    $monthsUnavailable = true;
     koraLog('warning', 'board archive months query failed', ['exception' => $e]);
 }
 
 $whereParts = [boardPublicVisibilitySql('b')];
 $params = [];
 
-if ($q !== '') {
-    $whereParts[] = "(b.title LIKE ? OR b.excerpt LIKE ? OR b.description LIKE ? OR b.original_name LIKE ?
-        OR b.contact_name LIKE ? OR b.contact_phone LIKE ? OR b.contact_email LIKE ? OR COALESCE(c.name, '') LIKE ?)";
-    for ($i = 0; $i < 8; $i++) {
-        $params[] = '%' . $q . '%';
+if ($filterErrors !== []) {
+    $whereParts[] = '1 = 0';
+} elseif ($q !== '') {
+    $searchParts = [];
+    foreach (['b.title', 'b.excerpt', 'b.description', 'b.original_name', 'b.contact_name', 'b.contact_phone', 'b.contact_email', 'c.name'] as $field) {
+        $searchParts[] = "{$field} LIKE ? ESCAPE '!'";
     }
+    $whereParts[] = '(' . implode(' OR ', $searchParts) . ')';
+    $params = array_fill(0, count($searchParts), siteSearchLikePattern($q));
 }
 
 if ($categoryId !== null) {
@@ -127,11 +110,12 @@ if ($categoryId !== null) {
 }
 
 if ($monthFilter !== '') {
-    $monthStart = $monthFilter . '-01';
-    $monthEnd = date('Y-m-d', strtotime($monthStart . ' +1 month'));
-    $whereParts[] = 'b.posted_date >= ? AND b.posted_date < ?';
-    $params[] = $monthStart;
-    $params[] = $monthEnd;
+    $selectedDate = new DateTimeImmutable($monthFilter . '-01');
+    // I měsíc bez výsledků musí jít ve formuláři poznat a zrušit.
+    $monthOptions[$monthFilter] ??= ['key' => $monthFilter, 'label' => formatCzechMonthYear($selectedDate), 'count' => 0];
+    $whereParts[] = 'b.posted_date BETWEEN ? AND ?';
+    $params[] = $selectedDate->format('Y-m-d');
+    $params[] = $selectedDate->format('Y-m-t');
 }
 
 $countBoardItemsForScope = static function (string $scopeKey) use ($pdo, $whereParts, $params): int {
@@ -164,53 +148,41 @@ if ($scope !== 'all') {
 }
 $whereSql = 'WHERE ' . implode(' AND ', $scopeWhereParts);
 
-$pagination = paginate(
-    $pdo,
-    "SELECT COUNT(*) FROM cms_board b LEFT JOIN cms_board_categories c ON c.id = b.category_id {$whereSql}",
-    $params,
-    $perPage
-);
+$pagination = paginateArray($scopeCounts[$scope], $perPage, inputInt('get', 'strana') ?? 1);
 ['total' => $totalItems, 'totalPages' => $pages, 'page' => $page, 'offset' => $offset] = $pagination;
 
 $stmt = $pdo->prepare(
-    "SELECT b.*, COALESCE(c.name, '') AS category_name, COALESCE(c.slug, '') AS category_slug
+    "SELECT b.*, NOW() AS visibility_now, COALESCE(c.name, '') AS category_name, COALESCE(c.slug, '') AS category_slug
      FROM cms_board b
      LEFT JOIN cms_board_categories c ON c.id = b.category_id
      {$whereSql}
-     ORDER BY b.is_pinned DESC, b.posted_date DESC, b.created_at DESC, b.title
+     ORDER BY b.is_pinned DESC, b.posted_date DESC, b.created_at DESC, b.title, b.id DESC
      LIMIT ? OFFSET ?"
 );
 $stmt->execute(array_merge($params, [$perPage, $offset]));
-$items = array_map(
-    static fn (array $document): array => hydrateBoardPresentation($document),
-    $stmt->fetchAll()
-);
-
-$itemsGrouped = groupBoardByCategory($items);
+$items = $itemsGrouped = [];
+foreach ($stmt->fetchAll() as $document) {
+    $canDownload = boardIsPubliclyReachable($document, (string)$document['visibility_now']);
+    $document['board_today'] = substr((string)$document['visibility_now'], 0, 10);
+    $document['slug'] = publicRouteSlug($document['slug']);
+    $document['category_slug'] = publicRouteSlug($document['category_slug']);
+    unset($document['preview_token'], $document['visibility_now']);
+    $document = hydrateBoardPresentation($document, $canDownload);
+    $items[] = $document;
+    $itemsGrouped[$document['category_name'] !== '' ? $document['category_name'] : 'Ostatní'][] = $document;
+}
+ksort($itemsGrouped);
 $showCategoryHeadings = count($itemsGrouped) > 1;
 
-$buildBoardIndexUrl = static function (array $overrides = []) use ($q, $categoryId, $activeCategory, $monthFilter, $scope): string {
-    $query = [];
-    $merged = array_merge([
-        'q' => $q,
-        'kat' => $activeCategory !== null && boardCategorySlug((string)($activeCategory['slug'] ?? '')) !== '' ? null : $categoryId,
-        'month' => $monthFilter,
-        'scope' => $scope,
-    ], $overrides);
-
-    foreach ($merged as $key => $value) {
-        if ($value === null || $value === '' || ($key === 'scope' && $value === 'current')) {
-            continue;
-        }
-        $query[$key] = $value;
-    }
-
-    $basePath = $activeCategory !== null && boardCategorySlug((string)($activeCategory['slug'] ?? '')) !== ''
-        ? boardCategoryPath($activeCategory)
-        : BASE_URL . '/board/index.php';
-
-    return $basePath . ($query !== [] ? (str_contains($basePath, '?') ? '&' : '?') . http_build_query($query) : '');
-};
+$listingBase = $activeCategory !== null ? boardCategoryPath($activeCategory) : BASE_URL . '/board/index.php';
+$filters = ['q' => isset($filterErrors['q']) ? '' : $q, 'month' => $monthFilter];
+$scopeUrl = static fn (string $key): string => appendUrlQuery($listingBase, $filters + ['scope' => $key !== 'current' ? $key : null]);
+$listingQuery = array_filter($filters + [
+    'scope' => $scope !== 'current' ? $scope : null,
+    'kat' => $categoryId,
+    'strana' => $page > 1 ? $page : null,
+], static fn ($value): bool => $value !== null && $value !== '');
+$listingCanonical = appendUrlQuery($listingBase, array_diff_key($listingQuery, ['kat' => true]));
 
 $scopeLinks = [
     [
@@ -218,65 +190,59 @@ $scopeLinks = [
         'label' => $boardLabel,
         'count' => $scopeCounts['current'],
         'active' => $scope === 'current',
-        'url' => $buildBoardIndexUrl(['scope' => 'current', 'strana' => null]),
+        'url' => $scopeUrl('current'),
     ],
     [
         'key' => 'archive',
         'label' => $archiveTitle,
         'count' => $scopeCounts['archive'],
         'active' => $scope === 'archive',
-        'url' => $buildBoardIndexUrl(['scope' => 'archive', 'strana' => null]),
+        'url' => $scopeUrl('archive'),
     ],
     [
         'key' => 'all',
         'label' => $allItemsLabel,
         'count' => $scopeCounts['all'],
         'active' => $scope === 'all',
-        'url' => $buildBoardIndexUrl(['scope' => 'all', 'strana' => null]),
+        'url' => $scopeUrl('all'),
     ],
 ];
 
 $filterSummary = [];
-if ($q !== '') {
+if ($filters['q'] !== '') {
     $filterSummary[] = 'hledání: „' . $q . '“';
 }
-if ($categoryId !== null) {
-    foreach ($categories as $category) {
-        if ((int)$category['id'] === $categoryId) {
-            $filterSummary[] = 'kategorie: ' . (string)$category['name'];
-            break;
-        }
-    }
-}
 if ($monthFilter !== '') {
-    foreach ($monthOptions as $monthOption) {
-        if ((string)$monthOption['key'] === $monthFilter) {
-            $filterSummary[] = 'období: ' . (string)$monthOption['label'];
-            break;
-        }
-    }
+    $filterSummary[] = 'období: ' . $monthOptions[$monthFilter]['label'];
 }
 
-$pageHeading = match ($scope) {
+$scopeHeading = match ($scope) {
     'archive' => $archiveTitle,
     'all' => $allItemsLabel,
     default => $boardLabel,
 };
-if ($activeCategory !== null) {
-    $pageHeading = 'Kategorie: ' . (string)($activeCategory['name'] ?? '');
+$pageHeading = $activeCategory !== null ? 'Kategorie: ' . $activeCategory['name'] : $scopeHeading;
+$metaTitle = trim((string)($activeCategory['meta_title'] ?? ''));
+if ($metaTitle === '') {
+    $metaTitle = $pageHeading;
 }
-
-$metaTitle = $pageHeading . ' - ' . $siteName;
-if ($activeCategory !== null && trim((string)($activeCategory['meta_title'] ?? '')) !== '') {
-    $metaTitle = trim((string)$activeCategory['meta_title']) . ' - ' . $siteName;
+if ($activeCategory !== null && $scope !== 'current') {
+    $metaTitle .= ' - ' . $scopeHeading;
 }
 if ($filterSummary !== []) {
-    $metaTitle = $pageHeading . ' - ' . implode(', ', $filterSummary) . ' - ' . $siteName;
+    $metaTitle .= ' - ' . implode(', ', $filterSummary);
+}
+if ($page > 1) {
+    $metaTitle .= ' - Strana ' . $page;
+}
+$metaTitle .= ' - ' . $siteName;
+if ($activeCategory !== null) {
+    array_unshift($filterSummary, 'kategorie: ' . $activeCategory['name']);
 }
 
-$paginBase = $buildBoardIndexUrl(['strana' => null]);
+$paginBase = $scopeUrl($scope);
 $paginBase .= str_contains($paginBase, '?') ? '&' : '?';
-$canonicalPath = str_replace(BASE_URL, '', $buildBoardIndexUrl(['strana' => null]));
+$canonicalPath = substr($listingCanonical, strlen(BASE_URL));
 $metaDescription = '';
 if ($activeCategory !== null) {
     $metaDescription = trim((string)($activeCategory['meta_description'] ?? ''));
@@ -307,11 +273,20 @@ renderPublicPage([
         'activeCategory' => $activeCategory,
         'selectedMonth' => $monthFilter,
         'categories' => $categories,
-        'monthOptions' => $monthOptions,
+        'monthOptions' => array_values($monthOptions),
+        'monthsUnavailable' => $monthsUnavailable,
+        'listingQuery' => $listingQuery,
+        'filterErrors' => $filterErrors,
         'filterSummary' => $filterSummary,
-        'resultCountLabel' => boardCountLabel($totalItems),
+        'resultCountLabel' => $totalItems . ' ' . match ($totalItems) {
+            1 => 'položka',
+            2, 3, 4 => 'položky',
+            default => 'položek',
+        },
         'pagerHtml' => renderPager($page, $pages, $paginBase, 'Stránkování sekce ' . $boardLabel, 'Předchozí stránka', 'Další stránka'),
-        'hasActiveFilters' => $q !== '' || $categoryId !== null || $monthFilter !== '' || $scope !== 'current',
+        'hasActiveFilters' => $filterErrors !== [] || $filterSummary !== [] || $scope !== 'current',
+        'otherScopeUrl' => $totalItems === 0 && $scopeCounts['all'] > 0
+            ? $scopeUrl($scope === 'current' ? 'archive' : 'current') : '',
         'clearUrl' => BASE_URL . '/board/index.php',
     ],
     'current_nav' => 'board',

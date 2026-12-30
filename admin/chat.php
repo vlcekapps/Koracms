@@ -27,9 +27,11 @@ $perPage = chatAdminMessagesPerPage();
 $whereSql = 'WHERE 1';
 $queryParams = [];
 
+$publicTypeSql = "(c.conversation_type = 'public' AND LENGTH(c.reference_code) = 0)";
+$visibilitySql = "CASE WHEN {$publicTypeSql} THEN c.public_visibility ELSE 'hidden' END";
+$pinnedSql = "({$publicTypeSql} AND c.public_visibility = 'approved' AND c.is_pinned = 1 AND (c.pinned_until IS NULL OR c.pinned_until >= NOW()))";
 if ($conversationTypeFilter !== 'all') {
-    $whereSql .= ' AND c.conversation_type = ?';
-    $queryParams[] = $conversationTypeFilter;
+    $whereSql .= $conversationTypeFilter === 'public' ? " AND {$publicTypeSql}" : " AND NOT {$publicTypeSql}";
 }
 
 if ($topicFilterId !== null && $topicFilterId > 0) {
@@ -38,7 +40,7 @@ if ($topicFilterId !== null && $topicFilterId > 0) {
 }
 
 if ($pinFilter === 'pinned') {
-    $whereSql .= ' AND c.is_pinned = 1 AND (c.pinned_until IS NULL OR c.pinned_until >= NOW())';
+    $whereSql .= " AND {$pinnedSql}";
 }
 
 if ($replyFilter === 'pending') {
@@ -46,8 +48,9 @@ if ($replyFilter === 'pending') {
 }
 
 if ($queryText !== '') {
-    $whereSql .= ' AND (c.name LIKE ? OR c.email LIKE ? OR c.web LIKE ? OR c.message LIKE ? OR c.reference_code LIKE ? OR c.topic_label LIKE ?)';
-    $queryNeedle = '%' . $queryText . '%';
+    $whereSql .= " AND (c.name LIKE ? ESCAPE '!' OR c.email LIKE ? ESCAPE '!' OR c.web LIKE ? ESCAPE '!'
+        OR c.message LIKE ? ESCAPE '!' OR c.reference_code LIKE ? ESCAPE '!' OR c.topic_label LIKE ? ESCAPE '!')";
+    $queryNeedle = siteSearchLikePattern($queryText);
     $queryParams[] = $queryNeedle;
     $queryParams[] = $queryNeedle;
     $queryParams[] = $queryNeedle;
@@ -59,7 +62,7 @@ if ($queryText !== '') {
 // Both groups of counts include the other filters, but not their own selection.
 $statusCounts = array_fill_keys(array_keys(messageStatusDefinitions()), 0);
 $visibilityCounts = array_fill_keys(array_keys(chatPublicVisibilityDefinitions()), 0);
-$counts = $pdo->prepare("SELECT c.status, c.public_visibility, COUNT(*) AS cnt FROM cms_chat c {$whereSql} GROUP BY c.status, c.public_visibility");
+$counts = $pdo->prepare("SELECT c.status, {$visibilitySql} AS public_visibility, COUNT(*) AS cnt FROM cms_chat c {$whereSql} GROUP BY c.status, 2");
 $counts->execute($queryParams);
 foreach ($counts as $row) {
     if ($visibilityFilter === 'all' || $visibilityFilter === $row['public_visibility']) {
@@ -74,13 +77,13 @@ if ($statusFilter !== 'all') {
     $queryParams[] = $statusFilter;
 }
 if ($visibilityFilter !== 'all') {
-    $whereSql .= ' AND c.public_visibility = ?';
+    $whereSql .= " AND {$visibilitySql} = ?";
     $queryParams[] = $visibilityFilter;
 }
 $pagination = paginateArray($statusFilter === 'all' ? array_sum($statusCounts) : $statusCounts[$statusFilter], $perPage);
 
 $messagesStmt = $pdo->prepare(
-    "SELECT c.id, c.name, c.email, c.web, LEFT(c.message, 500) AS message, c.thread_revision, c.status, c.public_visibility, c.created_at, c.updated_at,
+    "SELECT c.id, c.name, c.email, c.web, LEFT(c.message, 500) AS message, c.thread_revision, c.status, {$visibilitySql} AS public_visibility, c.created_at, c.updated_at,
             c.approved_at, c.replied_at, c.topic_id, c.topic_label, c.conversation_type, c.reference_code,
             c.is_pinned, c.pinned_until,
             t.name AS topic_name,
@@ -89,8 +92,8 @@ $messagesStmt = $pdo->prepare(
      FROM cms_chat c
      LEFT JOIN cms_chat_topics t ON t.id = c.topic_id
      {$whereSql}
-     ORDER BY (c.is_pinned = 1 AND (c.pinned_until IS NULL OR c.pinned_until >= NOW())) DESC,
-              FIELD(c.public_visibility, 'pending', 'approved', 'hidden'),
+     ORDER BY {$pinnedSql} DESC,
+              FIELD({$visibilitySql}, 'pending', 'approved', 'hidden'),
               FIELD(c.status, 'new', 'read', 'handled'),
               c.created_at DESC, c.id DESC
      LIMIT ? OFFSET ?"
@@ -166,7 +169,7 @@ foreach ($messages as $message) {
         ),
         'normalized_status' => $messageStatus,
         'normalized_visibility' => $messageVisibility,
-        'normalized_type' => normalizeChatConversationType((string)($message['conversation_type'] ?? 'public')),
+        'normalized_type' => chatThreadIsPublicType($message) ? 'public' : 'support',
         'is_currently_pinned' => chatActionAllowed($message, 'pin') && chatMessageIsPinned($message),
     ];
 }

@@ -144,6 +144,10 @@ try {
     checkFeed((string)$main->item[0]->pubDate === 'Sun, 01 Mar 2026 09:00:00 +0000', 'Čas vydání novinky podle databáze');
     checkFeed((string)$main->item[1]->pubDate === 'Sat, 28 Feb 2026 14:00:00 +0000', 'Čas vydání článku podle databáze');
     checkFeed((string)$main->item[2]->link === $base . '/blog/stejny' && (string)$main->item[2]->description === 'Perex', 'Článek prvního blogu');
+    $fixture->exec("UPDATE cms_articles SET publish_at='2025-01-01 12:00:00' WHERE id=1");
+    checkFeed((string)readFeed()->item[2]->pubDate === (string)$main->item[2]->pubDate,
+        'Starší plán nesmí změnit řazení nebo datum vytvořeného článku.');
+    $fixture->exec("UPDATE cms_articles SET publish_at=NULL WHERE id=1");
     $blog = ['blog' => 'druhy'];
     foreach (['' => 'Druhý', 'category' => 'Kategorie Čtení', 'tag' => 'Štítek #Čtení'] as $filter => $label) {
         if ($filter === 'category') {

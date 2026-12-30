@@ -22,7 +22,7 @@ $stmt = $pdo->prepare(
 );
 $stmt->execute([$episodeId]);
 $episode = $stmt->fetch() ?: null;
-if ($episode === null || !podcastEpisodeIsPublic($episode) || trim((string)($episode['transcript'] ?? '')) === '') {
+if ($episode === null || !podcastEpisodeIsPublic($episode) || normalizePlainText((string)($episode['transcript'] ?? '')) === '') {
     sendReadOnlyNotFoundResponse('Přepis nebyl nalezen.', $isHeadRequest);
 }
 

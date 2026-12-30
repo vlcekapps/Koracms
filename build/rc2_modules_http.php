@@ -1269,6 +1269,20 @@ function rc2ChatInboxHttpChecks(PDO $pdo, string $baseUrl): array
             'internal_note' => 'Should not save', 'conversation_type' => 'public', 'public_visibility' => 'approved', 'is_pinned' => '1']);
         $post('chat_bulk', ['ids' => $ids, 'thread_revision' => $revisions, 'action' => 'approve']);
         $check($state($private) === $privateBefore && $state($public) === $publicBefore, 'Mixed approval or changed private type was accepted');
+        $pdo->prepare("UPDATE cms_chat SET conversation_type='public', public_visibility='approved', is_pinned=1, updated_at=updated_at WHERE id=?")->execute([$private]);
+        $privateDetail = $get($privatePath)['body'];
+        $check(str_contains($privateDetail, 'Nepřipnuto') && !str_contains($privateDetail, 'name="is_pinned"')
+            && !str_contains($get($path . '&pin=pinned')['body'], $prefix . '-support'),
+            'A stale pin must not be announced or listed for a private message');
+        $pdo->prepare('UPDATE cms_chat SET is_pinned=0, updated_at=updated_at WHERE id=?')->execute([$private]);
+        $inconsistent = $state($private);
+        $check(str_contains($get($path . '&type=support&visibility=hidden')['body'], $prefix . '-support')
+            && !str_contains($get($path . '&type=public')['body'], $prefix . '-support')
+            && !str_contains($get($path . '%25')['body'], $prefix . '-support'),
+            'Support reference must override inconsistent visibility; search wildcards are literal');
+        $post('chat_action', ['id' => $private, 'action' => 'pin', 'thread_revision' => '1']);
+        $check($state($private) === $inconsistent, 'A referenced private message must not be pinned');
+        $pdo->prepare("UPDATE cms_chat SET conversation_type='support', public_visibility='hidden', updated_at=updated_at WHERE id=?")->execute([$private]);
         $post('chat_action', ['id' => $public, 'action' => 'approve', 'thread_revision' => '1']);
         $check(str_contains($get($path)['body'], 'name="action" value="pin"'), 'Approved message needs a pin action');
         $post('chat_update', ['id' => $public, 'thread_revision' => '2', 'topic_id' => $topic, 'status' => 'read',
@@ -1277,6 +1291,7 @@ function rc2ChatInboxHttpChecks(PDO $pdo, string $baseUrl): array
         $review = $get($publicPath . '&edit_error=1')['body'];
         $check(str_contains($review, 'value="2000-01-01T10:00" aria-invalid="true" aria-describedby="chat-pin-help chat-pin-error"')
             && str_contains($review, 'id="chat-pin-error"') && str_contains($review, 'Correct my date')
+            && str_contains($review, 'Nepřipnuto') && str_contains($review, 'aria-describedby="chat-pin-help" checked')
             && str_contains($review, 'value="read" selected') && $state($public)['status'] === 'new',
             'Invalid pin date must retain the draft with a linked field error, without a partial save');
         $post('chat_action', ['id' => $public, 'action' => 'pin', 'thread_revision' => '2']);

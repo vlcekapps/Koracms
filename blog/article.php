@@ -108,6 +108,12 @@ if (!$article) {
     ]);
 }
 $article = hydrateAuthorPresentation($article);
+if ($previewToken === '') {
+    $article['created_at'] = contentPublicationDate($article);
+    if (isset($article['updated_at']) && $article['updated_at'] < $article['created_at']) {
+        $article['updated_at'] = $article['created_at'];
+    }
+}
 $isPostRequest = $_SERVER['REQUEST_METHOD'] === 'POST';
 $commentResult = !$isPostRequest && in_array($_GET['komentar'] ?? null, ['approved', 'pending'], true) ? $_GET['komentar'] : '';
 $commentPage = inputInt('get', 'strana');
@@ -301,8 +307,8 @@ renderPublicPage([
         'image_alt' => $articleSeoTitle,
         'url' => articlePublicUrl($article),
         'type' => 'article',
-        'published_time' => (string)($article['publish_at'] ?? $article['created_at'] ?? ''),
-        'modified_time' => (string)($article['updated_at'] ?? $article['publish_at'] ?? $article['created_at'] ?? ''),
+        'published_time' => contentPublicationDate($article),
+        'modified_time' => (string)($article['updated_at'] ?? $article['created_at'] ?? ''),
     ],
     'view' => 'modules/blog-article',
     'view_data' => [

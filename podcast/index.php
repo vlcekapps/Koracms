@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../db.php';
 checkMaintenanceMode();
+requireHttpMethods(['GET', 'HEAD']);
 
 if (!isModuleEnabled('podcast')) {
     header('Location: ' . BASE_URL . '/index.php');
@@ -11,30 +12,38 @@ if (!isModuleEnabled('podcast')) {
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 $perPage = 12;
+// Pořad na rozdíl od epizody nemá náhradní veřejnou adresu podle ID.
+$showWhere = podcastShowPublicVisibilitySql('s') . " AND s.slug REGEXP '^[a-zA-Z0-9]+(-[a-zA-Z0-9]+)*$'";
 $categoryStmt = $pdo->query(
     "SELECT DISTINCT TRIM(s.category) AS category
      FROM cms_podcast_shows s
-     WHERE " . podcastShowPublicVisibilitySql('s') . "
+     WHERE {$showWhere}
        AND TRIM(COALESCE(s.category, '')) <> ''
      ORDER BY category ASC"
 );
-$categories = array_values(array_filter(array_map(
-    static fn (mixed $category): string => normalizePodcastCategoryFilter((string)$category),
-    $categoryStmt->fetchAll(PDO::FETCH_COLUMN)
-)));
+$categoryValues = [];
+foreach ($categoryStmt->fetchAll(PDO::FETCH_COLUMN) as $rawCategory) {
+    $label = normalizePodcastCategoryFilter((string)$rawCategory);
+    if ($label !== '') {
+        $categoryValues[$label][] = (string)$rawCategory;
+    }
+}
+$categories = array_map('strval', array_keys($categoryValues));
 $query = normalizePodcastDiscoveryQuery(is_string($_GET['q'] ?? null) ? $_GET['q'] : '');
 $requestedCategory = normalizePodcastCategoryFilter(is_string($_GET['kategorie'] ?? null) ? $_GET['kategorie'] : '');
-$categoryFilter = in_array($requestedCategory, $categories, true) ? $requestedCategory : '';
-$whereParts = [podcastShowPublicVisibilitySql('s')];
+$categoryFilter = isset($categoryValues[$requestedCategory]) ? $requestedCategory : '';
+$whereParts = [$showWhere];
 $params = [];
 if ($query !== '') {
-    $whereParts[] = '(s.title LIKE ? OR s.author LIKE ? OR s.description LIKE ? OR s.category LIKE ?)';
-    $searchTerm = '%' . $query . '%';
+    $whereParts[] = "(s.title LIKE ? ESCAPE '!' OR s.author LIKE ? ESCAPE '!'
+        OR s.description LIKE ? ESCAPE '!' OR s.category LIKE ? ESCAPE '!')";
+    $searchTerm = siteSearchLikePattern($query);
     array_push($params, $searchTerm, $searchTerm, $searchTerm, $searchTerm);
 }
 if ($categoryFilter !== '') {
-    $whereParts[] = 'TRIM(s.category) = ?';
-    $params[] = $categoryFilter;
+    $values = $categoryValues[$categoryFilter];
+    $whereParts[] = 'TRIM(s.category) IN (' . implode(',', array_fill(0, count($values), '?')) . ')';
+    array_push($params, ...$values);
 }
 $whereSql = implode(' AND ', $whereParts);
 
@@ -49,13 +58,13 @@ $pagination = paginate(
 $stmt = $pdo->prepare(
     "SELECT s.*,
             COUNT(e.id) AS episode_count,
-            MAX(COALESCE(e.publish_at, e.created_at)) AS latest_episode_at
+            MAX(" . contentPublicationDateSql('e') . ") AS latest_episode_at
      FROM cms_podcast_shows s
      LEFT JOIN cms_podcasts e ON e.show_id = s.id
          AND " . podcastEpisodePublicVisibilitySql('e') . "
      WHERE {$whereSql}
      GROUP BY s.id
-     ORDER BY latest_episode_at DESC, s.title ASC
+     ORDER BY latest_episode_at DESC, s.title ASC, s.id ASC
      LIMIT ? OFFSET ?"
 );
 $stmt->execute([...$params, $perPage, $offset]);
@@ -89,6 +98,7 @@ renderPublicPage([
         'query' => $query,
         'categories' => $categories,
         'categoryFilter' => $categoryFilter,
+        'categoryUnavailable' => $categoryFilter !== $requestedCategory,
     ],
     'current_nav' => 'podcast',
     'body_class' => 'page-podcast-index',

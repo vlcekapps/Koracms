@@ -160,10 +160,7 @@ function articleCommentsClosedByAge(array $article): bool
         return false;
     }
 
-    $reference = trim((string)($article['publish_at'] ?? ''));
-    if ($reference === '') {
-        $reference = trim((string)($article['created_at'] ?? ''));
-    }
+    $reference = contentPublicationDate($article);
     if ($reference === '') {
         return false;
     }

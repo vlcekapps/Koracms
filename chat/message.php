@@ -10,7 +10,7 @@ if (!isModuleEnabled('chat')) {
 
 $messageId = inputInt('get', 'id');
 if ($messageId === null) {
-    header('Location: ' . BASE_URL . '/chat/index.php');
+    renderPublicNotFoundPage(['title' => 'Zpráva v chatu nenalezena', 'body_class' => 'page-chat-not-found']);
     exit;
 }
 
@@ -24,12 +24,20 @@ $stmt = $pdo->prepare(
      WHERE c.id = ?
        AND c.conversation_type = 'public'
        AND c.public_visibility = 'approved'
+       AND LENGTH(c.reference_code) = 0
      LIMIT 1"
 );
 $stmt->execute([$messageId]);
 $message = $stmt->fetch() ?: null;
 
-if (!$message) {
+$isPostRequest = $_SERVER['REQUEST_METHOD'] === 'POST';
+$threadAvailable = $message !== null;
+// Jen formulář dříve otevřený v této relaci pro toto vlákno může nabídnout vlastní koncept.
+$challengeId = $_POST['captcha_id'] ?? null;
+$hasReplyForm = is_string($challengeId)
+    && ($_SESSION['captcha_challenges'][$challengeId]['scope'] ?? null) === 'chat-reply:' . $messageId;
+if (!$threadAvailable && (!$isPostRequest || !$hasReplyForm || !csrfTokenMatchesSession($_POST['csrf_token'] ?? null)
+    || !is_string($_POST['message'] ?? null) || trim($_POST['message']) === '')) {
     renderPublicNotFoundPage([
         'title' => 'Zpráva v chatu nenalezena',
         'meta' => [
@@ -40,21 +48,21 @@ if (!$message) {
 }
 
 $errors = [];
-$threadAvailable = true;
 $successState = '';
 $listingParams = chatListingParams(
     chatSearchQuery($_GET['q'] ?? null),
     normalizeChatSort(is_string($_GET['razeni'] ?? null) ? $_GET['razeni'] : ''),
     inputInt('get', 'strana') ?? 1
 );
-$fromTopic = ($_GET['z'] ?? '') === 'tema' && !empty($message['topic_slug']);
-$replyParams = ['reply' => 'pending'] + $listingParams;
+$fromTopic = ($_GET['z'] ?? '') === 'tema' && publicRouteSlug($message['topic_slug'] ?? null) !== '';
+$replyParams = $listingParams;
 if ($fromTopic) {
     $replyParams['z'] = 'tema';
 }
+$messagePath = chatMessagePath(['id' => $messageId]);
+$formUrl = appendUrlQuery($messagePath, $replyParams);
 $contactDefaults = currentUserContactDefaults($pdo);
-$isPostRequest = $_SERVER['REQUEST_METHOD'] === 'POST';
-if (!$isPostRequest && ($_GET['reply'] ?? '') === 'pending'
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['reply'] ?? '') === 'pending'
     && ($_SESSION['chat_reply_pending'][$messageId] ?? 0) >= time()) {
     $successState = 'pending';
     unset($_SESSION['chat_reply_pending'][$messageId]);
@@ -69,7 +77,7 @@ if ($isPostRequest) {
     rateLimit('chat_reply', 5, 120);
 
     if (honeypotTriggered()) {
-        header('Location: ' . appendUrlQuery(chatMessagePath($message), ['reply' => 'pending']));
+        header('Location: ' . internalRedirectTarget($formUrl, $messagePath));
         exit;
     }
 
@@ -98,9 +106,9 @@ if ($isPostRequest) {
         $errors['message'] = 'Do textu odpovědi nevkládejte webové adresy ani odkazy.';
     }
     if (!captchaVerify('chat-reply:' . $messageId)) {
-        $errors['captcha'] = 'Nesprávná odpověď na ověřovací příklad.';
+        $errors['captcha'] = publicCaptchaErrorMessage();
     }
-    if ($errors === []) {
+    if ($threadAvailable && $errors === []) {
         try {
             $replyStored = chatCreatePublicReply(
                 $pdo,
@@ -112,21 +120,33 @@ if ($isPostRequest) {
             if ($replyStored) {
                 $_SESSION['chat_reply_pending'][$messageId] = time() + 600;
                 $_SESSION['chat_reply_pending'] = array_slice($_SESSION['chat_reply_pending'], -5, null, true);
-                header('Location: ' . internalRedirectTarget(appendUrlQuery(chatMessagePath($message), $replyParams), chatMessagePath($message)));
+                $target = appendUrlQuery($messagePath, ['reply' => 'pending'] + $replyParams);
+                header('Location: ' . internalRedirectTarget($target, $messagePath));
                 exit;
             }
             $threadAvailable = false;
-            http_response_code(409);
-            $errors[] = 'Na tuto zprávu již nelze odpovědět. Vlákno bylo skryto nebo odstraněno; rozepsaná odpověď zůstala zachovaná.';
         } catch (\Throwable $e) {
             koraLog('warning', 'chat reply insert failed', ['exception' => $e]);
             $errors[] = 'Odpověď se nepodařilo uložit. Rozepsaný obsah zůstal zachovaný; zkuste to prosím později.';
         }
     }
+    if (!$threadAvailable) {
+        http_response_code(409);
+        $message = ['id' => $messageId];
+        $errors = ['Na tuto zprávu již nelze odpovědět. Vlákno není dostupné. Rozepsanou odpověď si můžete zkopírovat.'];
+    }
 }
 
-$replies = $threadAvailable ? chatPublicReplies($pdo, (int)$message['id']) : [];
-[$captchaExpr, $captchaId] = captchaGenerate('chat-reply:' . $messageId);
+try {
+    $replies = $threadAvailable ? chatPublicReplies($pdo, $messageId) : [];
+} catch (PDOException $e) {
+    koraLog('warning', 'chat replies fetch failed', ['exception' => $e]);
+    $replies = null;
+    if (!$isPostRequest && $successState === '') {
+        http_response_code(503);
+    }
+}
+[$captchaExpr, $captchaId] = captchaGenerate('chat-reply:' . $messageId, $threadAvailable);
 $siteName = getSetting('site_name', 'Kora CMS');
 $pageTitle = $threadAvailable ? 'Zpráva od ' . (string)$message['name'] : 'Vlákno chatu již není dostupné';
 $backPath = $threadAvailable && $fromTopic
@@ -139,7 +159,7 @@ renderPublicPage([
     'meta' => [
         'title' => $pageTitle . ' – Chat – ' . $siteName,
         'description' => $threadAvailable ? mb_strimwidth(normalizePlainText((string)$message['message']), 0, 180, '…', 'UTF-8') : $pageTitle,
-        'url' => chatMessagePath($message),
+        'url' => $messagePath,
         'type' => 'article',
     ],
     'view' => 'modules/chat-message',
@@ -152,10 +172,11 @@ renderPublicPage([
         'captchaId' => $captchaId,
         'captchaExpr' => $captchaExpr,
         'formData' => $formData,
+        'formUrl' => $formUrl,
         'backUrl' => $backUrl,
     ],
     'current_nav' => 'chat',
     'body_class' => 'page-chat-message',
     'page_kind' => 'detail',
-    'admin_edit_url' => BASE_URL . '/admin/chat_message.php?id=' . (int)$message['id'],
+    'admin_edit_url' => $threadAvailable ? BASE_URL . '/admin/chat_message.php?id=' . (int)$message['id'] : '',
 ]);

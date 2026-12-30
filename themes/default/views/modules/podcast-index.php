@@ -36,11 +36,14 @@
       </fieldset>
     </form>
 
+    <?php if (!empty($categoryUnavailable)): ?>
+      <p>Vybraná kategorie není dostupná. Výsledky nejsou omezené kategorií.</p>
+    <?php endif; ?>
     <?php if (empty($shows)): ?>
       <p class="empty-state"><?= $query !== '' || $categoryFilter !== '' ? 'Zadanému filtru neodpovídá žádný zveřejněný podcast.' : 'Zatím nejsou zveřejněné žádné podcasty.' ?></p>
     <?php else: ?>
       <?php if (!empty($resultCount)): ?>
-        <p class="meta-row meta-row--tight"><?= (int)$resultCount ?> pořadů</p>
+        <p class="meta-row meta-row--tight">Počet pořadů: <?= (int)$resultCount ?></p>
       <?php endif; ?>
       <div class="card-grid">
         <?php foreach ($shows as $show): ?>
@@ -59,18 +62,18 @@
                 </h2>
 
                 <p class="meta-row meta-row--tight">
-                  <?php if (!empty($show['author'])): ?>
+                  <?php if (trim((string)($show['author'] ?? '')) !== ''): ?>
                     <span><?= h((string)$show['author']) ?></span>
                   <?php endif; ?>
-                  <span><?= (int)($show['episode_count'] ?? 0) ?> epizod</span>
+                  <span>Počet epizod: <?= (int)($show['episode_count'] ?? 0) ?></span>
                   <?php if (!empty($show['latest_episode_at'])): ?>
                     <time datetime="<?= h(str_replace(' ', 'T', (string)$show['latest_episode_at'])) ?>">
-                      <?= h(formatCzechDate((string)$show['latest_episode_at'])) ?>
+                      Nejnovější epizoda: <?= h(formatCzechDate((string)$show['latest_episode_at'])) ?>
                     </time>
                   <?php endif; ?>
                 </p>
 
-                <?php if (!empty($show['description_plain'])): ?>
+                <?php if (($show['description_plain'] ?? '') !== ''): ?>
                   <p class="podcast-card__description">
                     <?= h(mb_strimwidth((string)$show['description_plain'], 0, 220, '…', 'UTF-8')) ?>
                   </p>

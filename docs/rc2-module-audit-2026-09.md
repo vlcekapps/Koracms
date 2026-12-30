@@ -1,5 +1,12 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Po RC.3: termíny vydání, přehled článků a veřejné moduly
+
+- [Blog](accessibility/modules/blog.md), novinky a podcasty: porovnat výstupy mezi dosažením termínu a zpracováním cronu i po něm. Rozhoduje pozdější z časů založení a plánovaného vydání. Nejde o nové pravidlo zpřístupnění obsahu. Archiv, pořadí, čas pro komentáře, vyhledávání, autor, widgety, RSS a sitemap nesmějí čekáním na cron vrátit článek k datu konceptu. Důkazy: `rc_module_state_selftest.php`, `rc_editor_publication_selftest.php`, `rc_article_integrity_http.php`, testy autorů, widgetů, RSS a mapy webu v `build/`.
+- [Chat](accessibility/modules/chat.md): rozpor mezi referencí a příznakem veřejnosti řešit ve prospěch soukromí i při moderaci, počítání, sestavení mapy a zápisu odpovědi. Testy `rc_chat_integrity_selftest.php`, `rc_chat_mysql_selftest.php`, `rc2_modules_http.php` a `rc_sitemap_selftest.php` doplňují kontrolu veřejných šablon.
+- [Vývěska](accessibility/modules/board.md), [Chat](accessibility/modules/chat.md) a [Podcasty](accessibility/modules/podcasts.md): nové testy `rc_board_public_selftest.php`, `rc_chat_public_selftest.php` a `rc_podcast_public_selftest.php` v sadě `test:rc-core` ověřují skutečné kontrolery a DOM bez sdílených provozních dat. V obou režimech PDO ověřit filtry a návrat z detailu, chybové stavy a soukromí.
+- Bez změn schématu a bez přepisu historických dat. Před stabilním vydáním zbývá na cílovém hostingu s klávesnicí a odečítačem zkontrolovat změnu stavu filtrů, návrat fokusu, čtení chyb a přehrávač. Automatická kontrola nenahrazuje tyto scénáře.
+
 ## Po RC.3: spolupráce redaktorů a cesty zpět z detailu
 
 - [Editory](accessibility/modules/blog.md): získání zámku je podmíněný zápis nad stávajícím unikátem. Časy spravuje databáze stejně jako při úklidu. Obnova neprodlužuje cizí ani propadlý zámek, souběh karet ve stejné sekundě se nehlásí jako chyba. Zámky jsou nadále poradní. Chybějící jméno redaktora se v upozornění nenahrazuje e-mailem.

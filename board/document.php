@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../db.php';
 checkMaintenanceMode();
+$method = requireHttpMethods(['GET', 'HEAD']);
 
 if (!isModuleEnabled('board')) {
     header('Location: ' . BASE_URL . '/index.php');
@@ -9,85 +10,109 @@ if (!isModuleEnabled('board')) {
 }
 
 $id = inputInt('get', 'id');
-$slug = boardSlug(trim($_GET['slug'] ?? ''));
-if ($id === null && $slug === '') {
+$slug = publicRouteSlug($_GET['slug'] ?? null);
+$isPreview = array_key_exists('preview', $_GET);
+if ($isPreview) {
+    sendNoStoreNoIndexHeaders();
+}
+if (!$isPreview && !array_key_exists('id', $_GET) && !array_key_exists('slug', $_GET)) {
     header('Location: ' . BASE_URL . '/board/index.php');
     exit;
 }
 
 $pdo = db_connect();
-
-$previewToken = trim($_GET['preview'] ?? '');
-if ($previewToken !== '') {
-    if ($slug !== '') {
-        $stmt = $pdo->prepare(
-            "SELECT b.*, NOW() AS visibility_now, COALESCE(c.name, '') AS category_name, COALESCE(c.slug, '') AS category_slug
-             FROM cms_board b
-             LEFT JOIN cms_board_categories c ON c.id = b.category_id
-             WHERE b.slug = ? AND b.preview_token = ? AND b.deleted_at IS NULL
-             LIMIT 1"
-        );
-        $stmt->execute([$slug, $previewToken]);
+$previewToken = is_string($_GET['preview'] ?? null) ? $_GET['preview'] : '';
+$validTarget = array_key_exists('slug', $_GET) ? $slug !== '' : $id !== null;
+$document = null;
+if ($validTarget && (!$isPreview || (trim($previewToken) !== '' && mb_check_encoding($previewToken, 'UTF-8')))) {
+    $where = $slug !== '' ? 'b.slug = ?' : 'b.id = ?';
+    $params = [$slug !== '' ? $slug : $id];
+    if ($isPreview) {
+        $where .= ' AND b.preview_token = ? AND b.deleted_at IS NULL';
+        $params[] = $previewToken;
     } else {
-        $stmt = $pdo->prepare(
-            "SELECT b.*, NOW() AS visibility_now, COALESCE(c.name, '') AS category_name, COALESCE(c.slug, '') AS category_slug
-             FROM cms_board b
-             LEFT JOIN cms_board_categories c ON c.id = b.category_id
-             WHERE b.id = ? AND b.preview_token = ? AND b.deleted_at IS NULL
-             LIMIT 1"
-        );
-        $stmt->execute([$id, $previewToken]);
+        $where .= ' AND ' . boardPublicVisibilitySql('b');
     }
-} else {
-    if ($slug !== '') {
-        $stmt = $pdo->prepare(
-            "SELECT b.*, COALESCE(c.name, '') AS category_name, COALESCE(c.slug, '') AS category_slug
-             FROM cms_board b
-             LEFT JOIN cms_board_categories c ON c.id = b.category_id
-             WHERE b.slug = ? AND " . boardPublicVisibilitySql('b') . "
-             LIMIT 1"
-        );
-        $stmt->execute([$slug]);
-    } else {
-        $stmt = $pdo->prepare(
-            "SELECT b.*, COALESCE(c.name, '') AS category_name, COALESCE(c.slug, '') AS category_slug
-             FROM cms_board b
-             LEFT JOIN cms_board_categories c ON c.id = b.category_id
-             WHERE b.id = ? AND " . boardPublicVisibilitySql('b') . "
-             LIMIT 1"
-        );
-        $stmt->execute([$id]);
-    }
+    $stmt = $pdo->prepare(
+        "SELECT b.*, NOW() AS visibility_now, COALESCE(c.name, '') AS category_name, COALESCE(c.slug, '') AS category_slug
+         FROM cms_board b
+         LEFT JOIN cms_board_categories c ON c.id = b.category_id
+         WHERE {$where}
+         LIMIT 1"
+    );
+    $stmt->execute($params);
+    $document = $stmt->fetch() ?: null;
 }
 
-$document = $stmt->fetch() ?: null;
-if (!$document) {
-    $missingPath = $slug !== ''
-        ? BASE_URL . '/board/' . rawurlencode($slug)
-        : BASE_URL . '/board/document.php?id=' . urlencode((string)$id);
-
+if (!$document || ($slug !== '' && publicRouteSlug($document['slug']) !== $slug)
+    || ($isPreview && !hash_equals((string)$document['preview_token'], $previewToken))) {
     renderPublicNotFoundPage([
         'title' => 'Položka nenalezena',
-        'meta' => [
-            'url' => $missingPath,
-        ],
         'body_class' => 'page-board-not-found',
     ]);
 }
 
-$canDownload = $previewToken === ''
-    || boardIsPubliclyReachable($document, (string)$document['visibility_now'])
+$canDownload = boardIsPubliclyReachable($document, (string)$document['visibility_now'])
     || currentUserHasCapability('content_manage_shared')
     || currentUserHasCapability('content_approve_shared');
-$document = hydrateBoardPresentation($document, $canDownload);
-$publicationEvents = boardPublicationEvents($pdo, (int)$document['id']);
+$document['slug'] = publicRouteSlug($document['slug']);
+$document['category_slug'] = publicRouteSlug($document['category_slug']);
+$currentDate = substr((string)$document['visibility_now'], 0, 10);
+unset($document['preview_token'], $document['visibility_now']);
+$archived = !empty($document['removal_date']) && $document['removal_date'] < $currentDate;
+$listingQuery = [];
+if (!$isPreview) {
+    $search = siteSearchInput($_GET['q'] ?? '', true);
+    $sameFilters = $search['error'] === '';
+    if ($sameFilters && $search['query'] !== '') {
+        $listingQuery['q'] = $search['query'];
+    }
+    if (($_GET['month'] ?? '') !== '') {
+        if ($_GET['month'] === substr((string)$document['posted_date'], 0, 7)) {
+            $listingQuery['month'] = $_GET['month'];
+        } else {
+            $sameFilters = false;
+        }
+    }
+    if (isset($_GET['scope'])) {
+        $scope = $_GET['scope'];
+        if ($scope !== 'all' && $scope !== ($archived ? 'archive' : 'current')) {
+            $sameFilters = false;
+        } elseif ($scope !== 'current') {
+            $listingQuery['scope'] = $scope;
+        }
+    }
+    if (($_GET['kat'] ?? '') !== '') {
+        $categoryId = inputInt('get', 'kat');
+        if ($categoryId !== null && $categoryId === (int)$document['category_id'] && $document['category_name'] !== '') {
+            $listingQuery['kat'] = $categoryId;
+        } else {
+            $sameFilters = false;
+        }
+    }
+    $page = inputInt('get', 'strana') ?? 1;
+    if ($sameFilters && $page > 1) {
+        $listingQuery['strana'] = $page;
+    }
+}
 
-if ($slug === '' && !empty($document['slug'])) {
-    header('Location: ' . boardPublicPath($document));
+if (!$isPreview && $slug === '' && $document['slug'] !== '') {
+    $target = internalRedirectTarget(boardPublicPath($document, $listingQuery), BASE_URL . '/board/index.php');
+    header('Location: ' . $target);
     exit;
 }
 
-if (!isset($_SESSION['cms_user_id'])) {
+$category = ['id' => (int)($document['category_id'] ?? 0), 'slug' => $document['category_slug']];
+if ($archived) {
+    $listingQuery['scope'] ??= 'archive';
+}
+$backBase = isset($listingQuery['kat']) ? boardCategoryPath($category) : BASE_URL . '/board/index.php';
+unset($listingQuery['kat']);
+$backUrl = appendUrlQuery($backBase, $listingQuery);
+$document = hydrateBoardPresentation($document, $canDownload);
+$publicationEvents = boardPublicationEvents($pdo, (int)$document['id']);
+
+if (!$isPreview && $method === 'GET' && !isset($_SESSION['cms_user_id'])) {
     trackPageView('board', (int)$document['id']);
 }
 
@@ -99,8 +124,8 @@ if ($metaDescription === '') {
 }
 
 renderPublicPage([
-    'title' => (string)$document['title'] . ' - ' . $siteName,
-    'meta' => [
+    'title' => ($isPreview ? 'Náhled položky' : (string)$document['title']) . ' - ' . $siteName,
+    'meta' => $isPreview ? ['description' => 'Neveřejný náhled položky vývěsky.'] : [
         'title' => (string)$document['title'] . ' - ' . $siteName,
         'description' => $metaDescription,
         'url' => boardPublicUrl($document),
@@ -109,6 +134,10 @@ renderPublicPage([
     'view' => 'modules/board-article',
     'view_data' => [
         'boardLabel' => $boardLabel,
+        'isPreview' => $isPreview,
+        'currentDate' => $currentDate,
+        'backUrl' => $backUrl,
+        'categoryScope' => $listingQuery['scope'] ?? 'current',
         'document' => $document,
         'publicationEvents' => $publicationEvents,
     ],

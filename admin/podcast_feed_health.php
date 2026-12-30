@@ -23,7 +23,7 @@ $episodesStmt = $pdo->prepare(
      WHERE p.show_id = ?
        AND COALESCE(p.block_from_feed, 0) = 0
        AND " . podcastEpisodePublicVisibilitySql('p') . "
-     ORDER BY COALESCE(p.publish_at, p.created_at) DESC, p.id DESC"
+     ORDER BY " . contentPublicationDateSql('p') . " DESC, p.id DESC"
 );
 $episodesStmt->execute([$showId]);
 $episodes = $episodesStmt->fetchAll();

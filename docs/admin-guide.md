@@ -899,6 +899,22 @@ Feed respektuje:
 
 ---
 
+## Blog – přehled a termíny vydání
+
+V přehledu článků lze kombinovat text, blog, kategorii a stav. **Naplánované** jsou články s budoucím termínem, **Veřejné** již vyšly a **Po skončení publikace** mají za sebou čas stažení. Tento poslední filtr je přechodný: po zpracování cronem najdete tyto články mezi koncepty. Koncepty a články čekající na schválení mají vlastní filtry. Kategorie patří konkrétnímu blogu: po přepnutí blogu vyberte případnou kategorii znovu.
+
+Na jedné stránce je nejvýše 25 článků. Volba „Vybrat všechny články na této stránce“ nevybere výsledky na jiných stránkách. Hromadnou akci dokončete před přechodem dál. Zkontrolujte souhrn skutečně změněných položek.
+
+U konceptu založeného v lednu a naplánovaného na únor se po vydání veřejně zobrazí únorový termín i před dalším během cronu. Do února patří také v archivu blogu. Obdobně se řídí datum novinek a epizod podcastů. Cron ponechte zapnutý.
+
+## Kontrola veřejných modulů
+
+- **Chat:** dotaz s přidělenou soukromou referencí spravujte jako soukromý i při chybném označení v přenesených datech. Nelze ho připnout ani zveřejnit. Když moderátor skryje vlákno během psaní, návštěvník si může zkopírovat svou odpověď, ale odpověď se neuloží.
+- **Vývěska:** při neplatném období vyberte měsíc z nabídky nebo všechna období. Návrat z detailu ponechá filtry a stránku. Pro sdílení dokumentu použijte trvalý veřejný odkaz, nikoli náhled.
+- **Podcasty:** ověřte dostupnost přehrávače, přímého odkazu na zvuk a přepisu. Prázdný odstavec ani nedělitelná mezera nejsou textový přepis. Označení přepisu za neprázdný neověřuje jeho věcnou úplnost.
+
+---
+
 ## Blog – měsíční archiv
 
 Veřejný přehled blogu vytváří pro měsíce s publikovanými články sekci `Archiv blogu`. Odkazy používají stabilní adresu `/{slug-blogu}/archiv/RRRR/MM`, například `/snd/archiv/2026/07`, mají vlastní canonical URL a neprázdné měsíce se zapisují do sitemap. Starší odkazy s parametrem `?archiv=RRRR-MM` zůstávají funkční; při změně slugu blogu se čistá archivní URL přesměruje na aktuální slug stejně jako ostatní blogové adresy.

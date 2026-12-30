@@ -1,7 +1,7 @@
 <div class="listing-shell">
   <section class="surface surface--accent" aria-labelledby="podcast-show-title">
     <div class="button-row button-row--start">
-      <a class="button-secondary" href="<?= h($indexUrl ?? BASE_URL . '/podcast/index.php') ?>"><span aria-hidden="true">&larr;</span> Všechny podcasty</a>
+      <a class="button-secondary" href="<?= h($indexUrl ?? BASE_URL . '/podcast/index.php') ?>"><span aria-hidden="true">&larr;</span> Zpět na přehled podcastů</a>
     </div>
 
     <div class="podcast-hero">
@@ -15,21 +15,21 @@
         <p class="section-kicker">Podcast</p>
         <h1 id="podcast-show-title" class="section-title section-title--hero"><?= h((string)$show['title']) ?></h1>
         <p class="meta-row">
-          <?php if (!empty($show['author'])): ?>
+          <?php if (trim((string)($show['author'] ?? '')) !== ''): ?>
             <span><?= h((string)$show['author']) ?></span>
           <?php endif; ?>
-          <span><?= (int)($resultCount ?? count($episodes)) ?> epizod</span>
-          <?php if (!empty($show['category'])): ?>
+          <span>Počet epizod: <?= (int)($show['episode_count'] ?? count($episodes)) ?></span>
+          <?php if (trim((string)($show['category'] ?? '')) !== ''): ?>
             <span class="pill"><?= h((string)$show['category']) ?></span>
           <?php endif; ?>
         </p>
 
-        <?php if (!empty($show['description'])): ?>
+        <?php if (trim((string)($show['description'] ?? '')) !== ''): ?>
           <div class="prose"><?= renderContent((string)$show['description']) ?></div>
         <?php endif; ?>
 
         <div class="button-row button-row--start">
-          <a class="button-secondary" href="<?= h($feedUrl) ?>">RSS feed</a>
+          <a class="button-secondary" href="<?= h($feedUrl) ?>">RSS feed<span class="sr-only">: <?= h((string)$show['title']) ?></span></a>
           <?php if (!empty($show['website_url'])): ?>
             <a class="button-secondary" href="<?= h((string)$show['website_url']) ?>" target="_blank" rel="noopener noreferrer">Web pořadu<?= newWindowLinkSrOnlySuffix() ?></a>
           <?php endif; ?>
@@ -56,14 +56,18 @@
       </div>
       <ul class="listing-list">
         <?php foreach ($people as $person): ?>
+          <?php
+          $personImage = normalizePodcastPersonUrl((string)($person['image_url'] ?? ''));
+            $personProfile = normalizePodcastPersonUrl((string)($person['profile_url'] ?? ''));
+            ?>
           <li>
-            <?php if (trim((string)($person['image_url'] ?? '')) !== ''): ?>
-              <img src="<?= h((string)$person['image_url']) ?>" alt="<?= h((string)$person['name']) ?>" loading="lazy" class="avatar avatar--small">
+            <?php if ($personImage !== ''): ?>
+              <img src="<?= h($personImage) ?>" alt="" loading="lazy" class="avatar avatar--small">
             <?php endif; ?>
             <strong><?= h((string)$person['name']) ?></strong>
             <span><?= h(podcastPersonRoleLabel((string)$person['role_key'])) ?></span>
-            <?php if (trim((string)($person['profile_url'] ?? '')) !== ''): ?>
-              <a href="<?= h((string)$person['profile_url']) ?>" target="_blank" rel="noopener noreferrer">Veřejný profil<span class="sr-only">: <?= h((string)$person['name']) ?></span><?= newWindowLinkSrOnlySuffix() ?></a>
+            <?php if ($personProfile !== ''): ?>
+              <a href="<?= h($personProfile) ?>" target="_blank" rel="noopener noreferrer">Veřejný profil<span class="sr-only">: <?= h((string)$person['name']) ?></span><?= newWindowLinkSrOnlySuffix() ?></a>
             <?php endif; ?>
           </li>
         <?php endforeach; ?>
@@ -90,8 +94,10 @@
         </nav>
       <?php endif; ?>
 
-      <?php if (!empty($resultCount)): ?>
-        <p class="meta-row meta-row--tight"><?= (int)$resultCount ?> epizod</p>
+      <?php if (!empty($seasonUnavailable)): ?>
+        <p>Vybraná sezóna není dostupná. Zobrazují se všechny zveřejněné epizody.</p>
+      <?php elseif ($seasonFilter !== null): ?>
+        <p class="meta-row meta-row--tight">Sezóna <?= (int)$seasonFilter ?>. Počet epizod v sezóně: <?= (int)$resultCount ?></p>
       <?php endif; ?>
 
     <?php if (empty($episodes)): ?>
@@ -127,15 +133,18 @@
                 </p>
               </header>
 
-              <?php if (!empty($episode['audio_unavailable'])): ?>
+              <?php if ((string)$episode['audio_src'] === ''): ?>
                 <p>Nahrávka teď není dostupná.</p>
               <?php endif; ?>
               <?php if ((string)$episode['excerpt'] !== ''): ?>
                 <p class="card__description"><?= h((string)$episode['excerpt']) ?></p>
               <?php endif; ?>
 
-              <footer class="episode-card__footer">
+              <footer class="episode-card__footer button-row button-row--start">
                 <a class="section-link" href="<?= h(podcastEpisodePublicPath($episode, $episodeQuery ?? [])) ?>">Zobrazit epizodu<span class="sr-only">: <?= h((string)$episode['title']) ?></span> <span aria-hidden="true">&rarr;</span></a>
+                <?php if ($episode['transcript_plain'] !== ''): ?>
+                  <a class="section-link" href="<?= h(podcastEpisodePublicPath($episode, $episodeQuery ?? [])) ?>#podcast-episode-transcript">Přepis<span class="sr-only">: <?= h((string)$episode['title']) ?></span></a>
+                <?php endif; ?>
               </footer>
             </div>
           </article>

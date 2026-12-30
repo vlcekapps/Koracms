@@ -145,11 +145,18 @@ function rcArticleIntegrityHttpChecks(
         $check(str_contains($blocked['body'], 'cílová adresa je již přesměrovaná')
             && (int)$read($firstMove)['blog_id'] === $blog && (int)$read($secondMove)['blog_id'] === $blog,
             'Nesouvisející přesměrování musí zastavit celý přesun.');
-        $pdo->prepare("UPDATE cms_articles SET updated_at = '2025-01-02 12:00:00' WHERE id = ?")->execute([$own]);
+        $pdo->prepare("UPDATE cms_articles SET created_at='2025-01-01 10:00:00', updated_at='2025-01-02 12:00:00',
+            publish_at='2025-02-03 14:15:00' WHERE id = ?")->execute([$own]);
         $public = fetchUrl($baseUrl . BASE_URL . '/blog/article.php?slug=' . $prefix . '-own');
         $original = $read($own);
         $check(httpIntegrationStatusCode($public) === 200 && (int)$original['view_count'] === 1 && $original['updated_at'] === '2025-01-02 12:00:00',
             'Přečtení má zvýšit čítač, nikoli změnit čas poslední editace.');
+        $check(str_contains($public['body'], '<time datetime="2025-02-03T14:15:00"')
+            && str_contains($public['body'], 'property="article:published_time" content="2025-02-03T14:15:00')
+            && str_contains($public['body'], 'property="article:modified_time" content="2025-02-03T14:15:00'),
+            'Detail a metadata před cronem musí uvádět datum vydání, nikoli datum vytvoření konceptu.');
+        $pdo->prepare('UPDATE cms_articles SET created_at=publish_at, publish_at=NULL, updated_at=updated_at WHERE id=?')->execute([$own]);
+        $original = $read($own);
         $save = [
             'id' => (string)$own, 'blog_id' => (string)$blog, 'title' => $original['title'], 'slug' => $original['slug'],
             'content' => 'Rozepsaný článek', 'article_status' => 'published', 'tags' => [(string)$tag],
@@ -161,6 +168,41 @@ function rcArticleIntegrityHttpChecks(
         $list = $get('blog.php?q=' . $prefix)['body'];
         $check(str_contains($list, 'Publikace skončila:') && str_contains($list, 'Duplikovat<span class="sr-only"> článek ' . $original['title'])
             && !str_contains($list, $prefix . ' former'), 'Stav, dostupné články a názvy akcí přehledu.');
+        $filtered = 'blog.php?q=' . $prefix . '&blog=' . $blog;
+        $publicList = $get($filtered . '&status=published&cat=' . $category)['body'];
+        $expiredList = $get($filtered . '&status=expired')['body'];
+        $check(httpIntegrationSelectHasSelectedValue($publicList, 'article-status', 'published')
+            && str_contains($publicList, 'id="article-select-' . $own . '"')
+            && !str_contains($publicList, 'id="article-select-' . $ids['expired'] . '"')
+            && str_contains($expiredList, 'id="article-select-' . $ids['expired'] . '"')
+            && !str_contains($expiredList, 'id="article-select-' . $own . '"'), 'Veřejné a ukončené články se nesmí míchat.');
+        $targetList = $get('blog.php?q=' . $prefix . '&blog=' . $target . '&cat=' . $category . '&status=draft')['body'];
+        $check(str_contains($targetList, 'id="article-select-' . $secondId . '"')
+            && !str_contains($targetList, '&amp;cat=' . $category . '&amp;'), 'Po změně blogu se musí zrušit filtr cizí kategorie.');
+
+        $schedule = $pdo->prepare("INSERT INTO cms_articles
+            (blog_id, author_id, title, slug, content, status, publish_at, created_at)
+            VALUES (?, ?, ?, ?, 'Text', 'published', DATE_ADD(NOW(), INTERVAL 1 DAY), '2025-01-01 10:00:00')");
+        $batch = [];
+        for ($i = 1; $i <= 27; $i++) {
+            $schedule->execute([$blog, $i === 27 ? $otherAuthorId : $ownerId, $prefix . ' plan ' . $i, $prefix . '-plan-' . $i]);
+            $batch[$i] = (int)$pdo->lastInsertId();
+        }
+        $schedulePath = $filtered . '&status=scheduled';
+        $firstPage = $get($schedulePath)['body'];
+        $lastPage = $get($schedulePath . '&strana=999')['body'];
+        $returnPath = h(BASE_URL . '/admin/' . $schedulePath . '&strana=2');
+        $check(str_contains($firstPage, 'Počet článků: 26. Strana 1 z 2.')
+            && str_contains($firstPage, 'Stránkování článků v administraci')
+            && str_contains($firstPage, 'aria-describedby="article-selection-help"')
+            && str_contains($firstPage, 'id="article-selection-help"')
+            && str_contains($firstPage, 'id="article-select-' . $batch[26] . '"')
+            && !str_contains($firstPage, 'id="article-select-' . $batch[27] . '"')
+            && !str_contains($firstPage, 'id="article-select-' . $batch[1] . '"')
+            && str_contains($lastPage, 'id="article-select-' . $batch[1] . '"')
+            && str_contains($lastPage, 'name="redirect" value="' . $returnPath . '"')
+            && substr_count($lastPage, 'id="article-select-') === 1,
+            'Stránkování musí zachovat oprávnění, filtry, návrat z akce a stabilní pořadí při shodě času.');
         foreach (['foreign', 'former', 'trash'] as $name) {
             $other = $ids[$name];
             $before = $read($other);

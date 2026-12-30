@@ -1,5 +1,7 @@
 # Novinky a plánovaná publikace
 
+Po RC.3 (1.3.1, 2.4.6): administrace a veřejné výstupy používají pro vydanou novinku shodný termín i při zpoždění cronu. Ověření plánů: `build/rc_module_state_selftest.php`, návaznosti: `build/rc_author_public_selftest.php` a `build/rc_feed_selftest.php`. Ručně porovnat přednes data ve výpisu a na detailu.
+
 Dílčí příloha ACR, 26. 12. 2026, RC2-306 až RC2-315. Rozsah: výchozí veřejný výpis a detail, přehled novinek, editor, kopie a návaznost na schválení, import a cron. Nejde o prohlášení shody celého produktu.
 
 | Oblast | Důkaz a hranice ověření |

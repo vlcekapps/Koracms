@@ -4,6 +4,12 @@ Stav: modulová příloha k hlavnímu WCAG/ACR draftu pro Kora CMS.
 
 Tento dokument hodnotí Blog jako součást produktu Kora CMS podle WCAG 2.2 Level AA. Nejde o právní certifikaci. Cílem je prakticky popsat pokryté obrazovky, automatické důkazy, ruční scénáře a místa, kde odpovědnost přechází z CMS na autora obsahu.
 
+## Termín vydání a výběr článků po RC.3
+
+- WCAG 1.3.1, 2.4.4, 2.4.6, 3.3.2, 4.1.2: filtr stavu rozlišuje i plánované, veřejné a ukončené publikace. Stránkování v administraci má vlastní název. Popisek výběru všech článků i propojená nápověda vysvětlují rozsah aktuální stránky. Po změně blogu se nepoužije kategorie z původního blogu.
+- Důkaz: `build/rc_article_integrity_http.php` ověřuje termín detailu před cronem, přístup autora, filtrování, stránkování 26 článků a návratovou adresu. `build/rc_module_state_selftest.php` pokrývá zpracování plánů. Čas poslední úpravy není totéž co plánovaný čas vydání.
+- Ručně: bez myši změnit blog a stav, přečíst rozsah výběru u zaškrtávátka, přejít na druhou stranu a zkontrolovat fokus i přednes počtu výsledků. Ověřit shodu data článku s archivem po změně měsíce. Samotné HTTP nepotvrzuje přednes NVDA.
+
 ## Dlouhá editace po RC.3
 
 - **3.3.1, 3.3.3, 4.1.3:** sdílený editor článku a stránky, Novinky, Vývěska, Události a Recepty zobrazují přetrvávající stav v `role="status"`. Po dvou výpadcích spojení čtečka dostane jednu zprávu, ne opakování každou minutu. Přihlášení, ověření a ztráta zámku mají vlastní pokyn. Upozornění nepřebírá fokus, nepřesměruje ani automaticky neodešle rozepsaný text.

@@ -36,7 +36,7 @@ try {
     $reply->execute([$chatId, $replyId]);
     $status = $reply->fetchColumn();
     $approve = $action === 'approve';
-    if (!$thread || $status === false || ($approve && ($thread['conversation_type'] !== 'public' || $thread['public_visibility'] !== 'approved'))) {
+    if (!$thread || $status === false || ($approve && (!chatThreadIsPublicType($thread) || $thread['public_visibility'] !== 'approved'))) {
         $pdo->rollBack();
         $_SESSION['admin_content_error'] = 'Zkontrolujte aktuální vlákno. Odpověď lze schválit jen u zveřejněné zprávy.';
     } elseif ($action !== 'delete' && $status === ($approve ? 'approved' : 'hidden')) {

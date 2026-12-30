@@ -2030,6 +2030,21 @@ try {
             $podcastFeedIntegrityIssues[] = 'nezměněný kanál nebo přepis nevrátil 304: ' . $url;
         }
     }
+    if (httpIntegrationStatusCode(fetchUrl($rssTestUrl . '%21', '', 0)) !== 404) {
+        $podcastFeedIntegrityIssues[] = 'neplatný slug RSS se nesmí přepsat na platný pořad';
+    }
+    $replaceTranscript = $pdo->prepare('UPDATE cms_podcasts SET transcript=?, updated_at=updated_at WHERE id=?');
+    try {
+        $replaceTranscript->execute(['<p>&nbsp;<br></p>', $podcastFeedEpisodeId]);
+        $emptyTranscript = fetchUrlWithHeaders($transcriptTestUrl, [$textValidator], '', 0);
+        $emptyFeed = fetchUrlWithHeaders($rssTestUrl, [$rssValidator], '', 0);
+        if (httpIntegrationStatusCode($emptyTranscript) !== 404 || !httpIntegrationHeaderContains($emptyTranscript, 'Cache-Control', 'no-store')
+            || httpIntegrationStatusCode($emptyFeed) !== 200 || str_contains($emptyFeed['body'], '<podcast:transcript ')) {
+            $podcastFeedIntegrityIssues[] = 'prázdný HTML přepis nesmí zůstat dostupný ani v RSS';
+        }
+    } finally {
+        $replaceTranscript->execute(['<p>Veřejný HTTP přepis epizody.</p>', $podcastFeedEpisodeId]);
+    }
     $rssCategory = 'Hudba "Test" & Jazz';
     $rssHtml = '<p>Ukázka ]]> &amp; text</p>';
     $rssTestShow = $pdo->prepare('UPDATE cms_podcast_shows SET category = ?, is_published = ?, updated_at = updated_at WHERE id = ?');

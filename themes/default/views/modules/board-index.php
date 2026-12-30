@@ -1,5 +1,7 @@
 <?php
-$documentLink = static fn(array $document): string => boardPublicPath($document);
+$listingQuery = $listingQuery ?? [];
+$categoryQuery = array_diff_key($listingQuery, ['kat' => true, 'strana' => true]);
+$filterErrors = $filterErrors ?? [];
 $boardLabel = $boardLabel ?? boardModulePublicLabel();
 $emptyMessage = $emptyState ?? boardModuleListingEmptyState();
 $filterSummaryLabel = implode(', ', $filterSummary ?? []);
@@ -34,15 +36,34 @@ $activeCategoryDescription = $activeCategory !== null ? trim((string)($activeCat
       <a class="button-secondary" href="<?= BASE_URL ?>/board/subscribe.php">Odebírat nové položky vývěsky</a>
     </p>
 
+    <?php if ($filterErrors !== []): ?>
+      <div class="status-message status-message--error" role="alert" aria-atomic="true" aria-labelledby="board-filter-error-title">
+        <p id="board-filter-error-title"><strong>Výpis se nepodařilo filtrovat.</strong> Opravte výběr nebo zrušte filtr.</p>
+        <ul>
+          <?php if (isset($filterErrors['scope'])): ?>
+            <li id="board-error-scope"><?= h($filterErrors['scope']) ?></li>
+          <?php endif; ?>
+          <?php if (isset($filterErrors['q'])): ?>
+            <li id="board-error-q"><?= h($filterErrors['q']) ?></li>
+          <?php endif; ?>
+          <?php if (isset($filterErrors['month'])): ?>
+            <li id="board-error-month"><?= h($filterErrors['month']) ?></li>
+          <?php endif; ?>
+        </ul>
+      </div>
+    <?php endif; ?>
+
     <?php if ($scopeLinks !== []): ?>
       <h2 id="board-scope-heading" class="sr-only">Rozsah výpisu vývěsky</h2>
-      <nav class="tab-nav" aria-labelledby="board-scope-heading">
+      <nav class="tab-nav" aria-labelledby="board-scope-heading"<?php if (isset($filterErrors['scope'])): ?> aria-describedby="board-error-scope"<?php endif; ?>>
         <?php foreach ($scopeLinks as $scopeLink): ?>
           <a class="tab-nav__link<?= !empty($scopeLink['active']) ? ' is-active' : '' ?>"
              href="<?= h((string)$scopeLink['url']) ?>"
-             <?= !empty($scopeLink['active']) ? 'aria-current="page"' : '' ?>>
+             <?= !empty($scopeLink['active']) && !isset($filterErrors['scope']) ? 'aria-current="page"' : '' ?>>
             <?= h((string)$scopeLink['label']) ?>
-            <span class="tab-nav__count"><?= h((string)($scopeLink['count'] ?? 0)) ?></span>
+            <?php if ($filterErrors === []): ?>
+              <span class="tab-nav__count"><span class="sr-only">Počet položek: </span><?= h((string)($scopeLink['count'] ?? 0)) ?></span>
+            <?php endif; ?>
           </a>
         <?php endforeach; ?>
       </nav>
@@ -62,7 +83,10 @@ $activeCategoryDescription = $activeCategory !== null ? trim((string)($activeCat
               name="q"
               value="<?= h($searchQuery) ?>"
               placeholder="Název, text, kontakt nebo příloha"
+              aria-describedby="board-search-help<?= isset($filterErrors['q']) ? ' board-error-q' : '' ?>"
+              <?php if (isset($filterErrors['q'])): ?>aria-invalid="true"<?php endif; ?>
             >
+            <small id="board-search-help" class="field-help">Hledá se včetně názvu kategorie a názvu přílohy. Nejvýše 200 znaků.</small>
           </div>
 
           <div class="form-group">
@@ -80,7 +104,9 @@ $activeCategoryDescription = $activeCategory !== null ? trim((string)($activeCat
 
           <div class="form-group">
             <label for="board-filter-month">Období vyvěšení</label>
-            <select id="board-filter-month" class="form-control" name="month">
+            <select id="board-filter-month" class="form-control" name="month"
+              <?php if (isset($filterErrors['month'])): ?>aria-invalid="true" aria-describedby="board-error-month<?= !empty($monthsUnavailable) ? ' board-month-notice' : '' ?>"
+              <?php elseif (!empty($monthsUnavailable)): ?>aria-describedby="board-month-notice"<?php endif; ?>>
               <option value="">Všechna období</option>
               <?php foreach ($monthOptions as $monthOption): ?>
                 <?php $monthKey = (string)($monthOption['key'] ?? ''); ?>
@@ -89,6 +115,9 @@ $activeCategoryDescription = $activeCategory !== null ? trim((string)($activeCat
                 </option>
               <?php endforeach; ?>
             </select>
+            <?php if (!empty($monthsUnavailable)): ?>
+              <small id="board-month-notice" class="field-help">Nabídku měsíců se nepodařilo načíst. Pro změnu období zkuste stránku načíst znovu.</small>
+            <?php endif; ?>
           </div>
         </div>
 
@@ -110,37 +139,47 @@ $activeCategoryDescription = $activeCategory !== null ? trim((string)($activeCat
       </p>
     <?php endif; ?>
 
-    <?php if (!empty($resultCountLabel)): ?>
+    <?php if ($filterErrors === [] && !empty($resultCountLabel)): ?>
       <p class="meta-row meta-row--tight">
         <span><?= h((string)$resultCountLabel) ?></span>
       </p>
     <?php endif; ?>
 
-    <?php if (!$hasItems): ?>
+    <?php if (!$hasItems && $filterErrors === []): ?>
       <p class="empty-state">
-        <?= h(!empty($hasActiveFilters) ? 'Pro zadaný filtr se nenašla žádná položka vývěsky.' : $emptyMessage) ?>
+        <?php if (!empty($otherScopeUrl)): ?>
+          <?php if ($scope === 'current'): ?>
+            Odpovídající položky jsou pouze v archivu. <a href="<?= h($otherScopeUrl) ?>">Zobrazit archivní položky</a>
+          <?php else: ?>
+            Odpovídající položky jsou pouze v aktuálním výpisu. <a href="<?= h($otherScopeUrl) ?>">Zobrazit aktuální položky</a>
+          <?php endif; ?>
+        <?php else: ?>
+          <?= h(!empty($hasActiveFilters) ? 'Pro zadaný filtr se nenašla žádná položka vývěsky.' : $emptyMessage) ?>
+        <?php endif; ?>
       </p>
-    <?php else: ?>
+    <?php elseif ($hasItems): ?>
       <div class="stack-sections">
-        <?php $groupIndex = 0; foreach (($itemsGrouped ?? []) as $categoryName => $files): ?>
+        <?php $groupIndex = 0;
+        foreach (($itemsGrouped ?? []) as $categoryName => $files): ?>
           <section aria-labelledby="board-group-<?= $groupIndex ?>">
             <?php if (!empty($showCategoryHeadings)): ?>
               <h2 id="board-group-<?= $groupIndex ?>" class="section-title section-title--compact"><?= h((string)$categoryName) ?></h2>
             <?php else: ?>
-              <h2 id="board-group-<?= $groupIndex ?>" class="sr-only"><?= h($pageHeading) ?></h2>
+              <h2 id="board-group-<?= $groupIndex ?>" class="sr-only">Položky: <?= h((string)$categoryName) ?></h2>
             <?php endif; ?>
 
-            <ul class="link-list">
+            <ul class="link-list" role="list">
               <?php foreach ($files as $document): ?>
+                <?php $detailUrl = boardPublicPath($document, $listingQuery); ?>
                 <li class="link-list__item board-item">
                   <?php if ((string)($document['image_url'] ?? '') !== ''): ?>
-                    <a class="board-item__media" href="<?= h($documentLink($document)) ?>" aria-hidden="true" tabindex="-1">
+                    <div class="board-item__media">
                       <img class="board-item__image" src="<?= h((string)$document['image_url']) ?>" alt="" loading="lazy">
-                    </a>
+                    </div>
                   <?php endif; ?>
 
                   <div class="board-item__content">
-                    <a class="link-list__title" href="<?= h($documentLink($document)) ?>">
+                    <a class="link-list__title" href="<?= h($detailUrl) ?>">
                       <?= h((string)($document['title'] ?? '')) ?>
                     </a>
 
@@ -155,9 +194,9 @@ $activeCategoryDescription = $activeCategory !== null ? trim((string)($activeCat
                             'id' => (int)($document['category_id'] ?? 0),
                             'slug' => (string)($document['category_slug'] ?? ''),
                         ];
-                        ?>
-                        <?php if (boardCategorySlug((string)$documentCategory['slug']) !== ''): ?>
-                          <a class="pill" href="<?= h(boardCategoryPath($documentCategory)) ?>"><?= h((string)$document['category_name']) ?></a>
+                          ?>
+                        <?php if ($documentCategory['id'] > 0 && $activeCategory === null): ?>
+                          <a class="pill" href="<?= h(boardCategoryPath($documentCategory, $categoryQuery)) ?>"><?= h((string)$document['category_name']) ?></a>
                         <?php else: ?>
                           <span class="pill"><?= h((string)$document['category_name']) ?></span>
                         <?php endif; ?>
@@ -166,7 +205,9 @@ $activeCategoryDescription = $activeCategory !== null ? trim((string)($activeCat
                         <span>Vyvěšeno <time datetime="<?= h((string)$document['posted_date']) ?>"><?= formatCzechDate((string)$document['posted_date']) ?></time></span>
                       <?php endif; ?>
                       <?php if (!empty($document['removal_date'])): ?>
-                        <span>Sejmuto <time datetime="<?= h((string)$document['removal_date']) ?>"><?= formatCzechDate((string)$document['removal_date']) ?></time></span>
+                        <?php $isArchived = $document['removal_date'] < ($document['board_today'] ?? ''); ?>
+                        <?php if ($isArchived): ?><span class="pill">Archivní položka</span><?php endif; ?>
+                        <span><?= $isArchived ? 'Sejmuto' : 'Datum sejmutí' ?> <time datetime="<?= h((string)$document['removal_date']) ?>"><?= formatCzechDate((string)$document['removal_date']) ?></time></span>
                       <?php endif; ?>
                     </p>
 
@@ -196,7 +237,11 @@ $activeCategoryDescription = $activeCategory !== null ? trim((string)($activeCat
                     <?php endif; ?>
 
                     <div class="button-row button-row--start">
-                      <a class="section-link" href="<?= h($documentLink($document)) ?>">Zobrazit detail<span class="sr-only">: <?= h((string)$document['title']) ?></span> <span aria-hidden="true">→</span></a>
+                      <?php if ($listingQuery !== []): ?>
+                        <a class="section-link" href="<?= h(boardPublicPath($document)) ?>">Trvalý odkaz bez filtrů<span class="sr-only">: <?= h((string)$document['title']) ?></span></a>
+                      <?php else: ?>
+                        <a class="section-link" href="<?= h($detailUrl) ?>">Zobrazit detail<span class="sr-only">: <?= h((string)$document['title']) ?></span> <span aria-hidden="true">→</span></a>
+                      <?php endif; ?>
                       <?php if (!empty($document['has_attachment'])): ?>
                         <a class="section-link" href="<?= h(moduleFileUrl('board', (int)$document['id'])) ?>" download="<?= h((string)$document['original_name']) ?>">Stáhnout přílohu<span class="sr-only">: <?= h((string)$document['title']) ?></span> <span aria-hidden="true">→</span></a>
                       <?php endif; ?>

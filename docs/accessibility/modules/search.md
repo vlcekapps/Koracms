@@ -1,5 +1,7 @@
 # Veřejné vyhledávání
 
+Po RC.3 (1.3.1, 2.4.4): při řazení podle data používá hledání u plánovaných publikací datum vydání, ne založení konceptu. `build/unit_tests.php` porovnává datum v PHP a SQL. `build/rc_public_search_selftest.php` kontroluje použití ve zdrojích novinek, epizod a stránek. Stránky si zachovávají abecední řazení. Ručně porovnat pořadí s detailem před a po běhu cronu.
+
 ## Lístky a recepty po RC.3
 
 WCAG 2.4.4, 2.4.5: položky lístků a suroviny receptů rozšiřují možnosti hledání, nikoli počet výsledků pro tentýž dokument. `build/rc_public_search_selftest.php` ověřuje obě varianty dotazu, příslušnost položek a vazby v HTML. Skutečné hledání podle vloženého pokrmu a suroviny ověřuje `build/http_integration.php`. Ručně zbývá ověřit orientaci v návratu z detailu a při kombinaci typů obsahu.

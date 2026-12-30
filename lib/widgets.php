@@ -839,10 +839,10 @@ function renderWidget_latest_articles(array $widget, array $settings, string $zo
     $params[] = widgetItemCount($settings);
 
     $stmt = $pdo->prepare(
-        "SELECT a.id, a.title, a.slug, a.perex, a.content, a.image_file, a.created_at, a.blog_id, a.view_count,
+        "SELECT a.id, a.title, a.slug, a.perex, a.content, a.image_file, " . contentPublicationDateSql('a') . " AS created_at, a.blog_id, a.view_count,
                 b.slug AS blog_slug
          {$where}
-         ORDER BY a.created_at DESC, a.id DESC LIMIT ?"
+         ORDER BY created_at DESC, a.id DESC LIMIT ?"
     );
     $stmt->execute($params);
     $articles = array_map(static fn (array $a): array => widgetNamedItem($a, 'Článek'), $stmt->fetchAll());
@@ -905,7 +905,7 @@ function renderWidget_latest_news(array $widget, array $settings, string $zone):
     $count = widgetItemCount($settings);
     $pdo = db_connect();
     $stmt = $pdo->prepare(
-        "SELECT id, title, slug, content, " . newsPublicationDateSql() . " AS created_at FROM cms_news
+        "SELECT id, title, slug, content, " . contentPublicationDateSql() . " AS created_at FROM cms_news
          WHERE " . newsPublicVisibilitySql() . "
          ORDER BY created_at DESC, id DESC LIMIT ?"
     );
@@ -1180,7 +1180,7 @@ function renderWidget_latest_podcast_episodes(array $widget, array $settings, st
          FROM cms_podcasts p
          INNER JOIN cms_podcast_shows s ON s.id = p.show_id
          {$where}
-         ORDER BY COALESCE(p.publish_at, p.created_at) DESC, COALESCE(p.episode_num, 0) DESC, p.id DESC
+         ORDER BY " . contentPublicationDateSql('p') . " DESC, COALESCE(p.episode_num, 0) DESC, p.id DESC
          LIMIT ?"
     );
     $stmt->execute($params);
@@ -1647,7 +1647,7 @@ function renderWidget_featured_article(array $widget, array $settings, string $z
         $article = $pdo->query(
             "SELECT a.id, a.title, a.slug, a.perex, a.blog_id, b.slug AS blog_slug"
              . widgetPublicArticleFromSql() . "
-             ORDER BY a.view_count DESC, a.created_at DESC, a.id DESC LIMIT 1"
+             ORDER BY a.view_count DESC, " . contentPublicationDateSql('a') . " DESC, a.id DESC LIMIT 1"
         )->fetch();
         if (!$article) {
             return '';

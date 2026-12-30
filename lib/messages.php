@@ -728,7 +728,7 @@ function lockChatThreads(PDO $pdo, array $selection): array
     }
     $marks = implode(',', array_fill(0, count($selection), '?'));
     $stmt = $pdo->prepare(
-        "SELECT id, thread_revision, name, email, status, conversation_type, public_visibility,
+        "SELECT id, thread_revision, name, email, status, conversation_type, reference_code, public_visibility,
                 is_pinned, pinned_until, pinned_at, pinned_by_user_id, internal_note, topic_id, topic_label,
                 approved_at, approved_by_user_id
          FROM cms_chat WHERE id IN ({$marks}) ORDER BY id FOR UPDATE"
@@ -751,7 +751,7 @@ function chatActionAllowed(array $thread, string $action): bool
     if (isset(messageStatusDefinitions()[$action]) || $action === 'delete') {
         return true;
     }
-    if ($thread['conversation_type'] !== 'public') {
+    if (!chatThreadIsPublicType($thread)) {
         return false;
     }
     return in_array($action, ['approve', 'hide'], true)
@@ -949,16 +949,16 @@ function normalizeChatConversationType(string $conversationType): string
 }
 
 /** @param array<string,mixed> $row */
+function chatThreadIsPublicType(array $row): bool
+{
+    // Soukromá reference má přednost i při rozporném příznaku ve starých datech.
+    return ($row['conversation_type'] ?? null) === 'public' && ($row['reference_code'] ?? '') === '';
+}
+
+/** @param array<string,mixed> $row */
 function chatImportedType(array $row): string
 {
-    // A support reference wins even when an inconsistent export claims the thread is public.
-    if (!in_array($row['reference_code'] ?? null, [null, ''], true)) {
-        return 'support';
-    }
-    if (!array_key_exists('conversation_type', $row)) {
-        return 'public';
-    }
-    return $row['conversation_type'] === 'public' ? 'public' : 'support';
+    return chatThreadIsPublicType($row + ['conversation_type' => 'public']) ? 'public' : 'support';
 }
 
 function chatConversationTypeLabel(string $conversationType): string
@@ -1050,7 +1050,7 @@ function chatCreatePublicReply(PDO $pdo, int $chatId, string $name, string $emai
         $lock = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
         $parent = $pdo->prepare(
             "SELECT id FROM cms_chat
-             WHERE id = ? AND conversation_type = 'public' AND public_visibility = 'approved'" . $lock
+             WHERE id = ? AND conversation_type = 'public' AND public_visibility = 'approved' AND LENGTH(reference_code) = 0" . $lock
         );
         $parent->execute([$chatId]);
         if ($parent->fetchColumn() === false) {
@@ -1215,9 +1215,10 @@ function chatPublicVisibilityCounts(PDO $pdo): array
 
     try {
         $rows = $pdo->query(
-            "SELECT public_visibility, COUNT(*) AS cnt
+            "SELECT CASE WHEN conversation_type = 'public' AND LENGTH(reference_code) = 0
+                         THEN public_visibility ELSE 'hidden' END AS public_visibility, COUNT(*) AS cnt
              FROM cms_chat
-             GROUP BY public_visibility"
+             GROUP BY 1"
         )->fetchAll();
         foreach ($rows as $row) {
             $visibilityKey = normalizeChatPublicVisibility((string)($row['public_visibility'] ?? 'pending'));

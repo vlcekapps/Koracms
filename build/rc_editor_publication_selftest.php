@@ -659,7 +659,7 @@ try {
     foreach (['appendUrlQuery', 'faqListingContext', 'faqAdminListingContext', 'faqAnswerVersion', 'faqEditorReview'] as $function) {
         loadFunction('lib/presentation.php', $function);
     }
-    foreach (['publicRouteSlug', 'isValidArticlePreviewToken', 'newsPublicationDateSql', 'newsPublicVisibilitySql', 'eventPublicVisibilitySql', 'faqCategoryLabels', 'faqCategoryBreadcrumbs'] as $function) {
+    foreach (['publicRouteSlug', 'isValidArticlePreviewToken', 'contentPublicationDateSql', 'newsPublicVisibilitySql', 'eventPublicVisibilitySql', 'faqCategoryLabels', 'faqCategoryBreadcrumbs'] as $function) {
         loadFunction('lib/presentation.php', $function);
     }
     loadFunction('auth.php', 'sendNoStoreNoIndexHeaders');

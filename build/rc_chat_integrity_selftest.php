@@ -421,6 +421,7 @@ function replyTests(bool $stringify, bool $mysqlLockSql): void
     // proves live eligibility checks, not real SQLite concurrency or row locking.
     foreach (["UPDATE cms_chat SET public_visibility = 'hidden' WHERE id = 1",
         "UPDATE cms_chat SET conversation_type = 'support' WHERE id = 1",
+        "UPDATE cms_chat SET reference_code = 'CHT-PRIVATE' WHERE id = 1",
         'DELETE FROM cms_chat WHERE id = 1'] as $change) {
         $pdo = fixture($stringify, $mysqlLockSql);
         $current = null;

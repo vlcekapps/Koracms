@@ -1,5 +1,7 @@
 # Veřejné RSS kanály
 
+Po RC.3: `build/rc_feed_selftest.php` ověřuje datum a pořadí při plánované publikaci. Při ručním průchodu porovnat `pubDate` s datem u titulku na cílové stránce (1.3.1); čtečka může zobrazovat jiné časové pásmo.
+
 Rozsah: `feed.php`, společný kanál webu a odběry blogu, kategorie a štítku. Výstupem je RSS 2.0 s odkazem Atom `rel="self"` na přesnou adresu odběru, nikoli samostatný dokument Atom. CMS poskytuje XML a textové chyby. Ovládání, fokus a způsob předčítání v externí čtečce nejsou součástí tohoto posouzení.
 
 | WCAG 2.2 | Dopad na čtenáře |

@@ -292,11 +292,11 @@ try {
 
 $articleRows = [];
 $articleStmt = $pdo->prepare(
-    "SELECT id, title, COALESCE(status, 'published') AS status, COALESCE(publish_at, created_at) AS display_date
+    "SELECT id, title, COALESCE(status, 'published') AS status, " . contentPublicationDateSql() . " AS display_date
      FROM cms_articles
      WHERE blog_id = ?
        AND deleted_at IS NULL
-     ORDER BY COALESCE(publish_at, created_at) DESC, id DESC"
+     ORDER BY display_date DESC, id DESC"
 );
 $articleStmt->execute([$blogId]);
 $articleRows = $articleStmt->fetchAll() ?: [];

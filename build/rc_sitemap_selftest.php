@@ -180,6 +180,8 @@ CREATE TABLE cms_articles (id INTEGER, blog_id INTEGER, category_id INTEGER, slu
 INSERT INTO cms_articles (id, blog_id, category_id, slug, publish_at) VALUES
     (1,1,1,'stejny',NULL), (2,2,3,'stejny',NOW()), (3,99,1,'sirotek',NULL), (4,3,4,'bez-blogu',NULL),
     (5,4,NULL,'nula',NULL), (6,1,NULL,'',NULL), (7,6,NULL,'cizi',NULL);
+UPDATE cms_articles SET updated_at='2025-11-03' WHERE id=2;
+UPDATE cms_articles SET publish_at='2024-09-01' WHERE id=1;
 CREATE TABLE cms_categories (id INTEGER, name TEXT, slug TEXT, blog_id INTEGER, parent_id INTEGER, created_at TEXT, updated_at TEXT);
 INSERT INTO cms_categories VALUES (1,'Tipy','tipy',1,NULL,NOW(),NULL), (2,'Tipy','tipy',2,NULL,NOW(),NULL),
     (3,'Knihy','knihy',2,2,NOW(),NULL), (4,'Chyba','chyba',3,NULL,NOW(),NULL), (5,'Skryté','skryte',1,NULL,NOW(),NULL);
@@ -255,6 +257,8 @@ CREATE TABLE cms_chat (topic_id INTEGER, conversation_type TEXT, public_visibili
 INSERT INTO cms_chat VALUES (1,'public','approved','2025-03-10',NULL), (1,'support','approved',NOW(),NOW()),
     (2,'public','pending',NOW(),NULL), (3,'support','approved',NOW(),NULL), (4,'public','approved',NOW(),NULL),
     (5,'public','approved',NOW(),NULL), (6,'public','approved',NOW(),NULL);
+ALTER TABLE cms_chat ADD COLUMN reference_code TEXT NOT NULL DEFAULT '';
+INSERT INTO cms_chat VALUES (2,'public','approved',NOW(),NULL,'CHT-PRIVATE');
 CREATE TABLE cms_board_categories AS SELECT * FROM cms_chat_topics WHERE id=1;
 CREATE TABLE cms_board AS SELECT *, 1 AS is_published, 1 AS category_id, CURDATE() AS posted_date FROM cms_news WHERE id IN (1,3);
 CREATE TABLE cms_downloads AS SELECT *, 1 AS dl_category_id, 1 AS download_series_id FROM cms_board;
@@ -322,6 +326,7 @@ if ($urls === false) {
 }
 $actual = [];
 $dates = ['/page.php?slug=uvod' => '2025-01-02', '/blog/stejny' => '2025-11-02',
+    '/denik/stejny' => '2026-03-01', '/denik/archiv/2026/03' => '2026-03-01',
     '/chat/tema/0' => '2025-03-10', '/events/typ/0' => '2025-03-02', '/podcast/0/zprava' => '2025-06-02'];
 foreach ($urls as $url) {
     $location = (string)$xpath->evaluate('string(sm:loc)', $url);

@@ -8,6 +8,12 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- Články, novinky a podcasty po dosažení plánovaného termínu ukazují datum vydání místo data založení konceptu i před spuštěním cronu. Výpisy, archiv blogu, RSS a mapa webu používají stejný základ.
+- Přehled článků v administraci načítá 25 záznamů na stránku. Rozlišuje naplánované, veřejné a ukončené publikace, při změně blogu nezůstává skrytý filtr cizí kategorie a hromadný výběr platí jen na otevřené stránce.
+- Chat chrání i soukromé dotazy s rozporným stavem po importu. Potvrzení s referencí patří odesílateli. Po skrytí vlákna při psaní lze vlastní odpověď zkopírovat bez zobrazení obsahu vlákna.
+- Vývěska, Chat a Podcasty zachovávají kontext návratu z detailu a hledají doslovně i znaky `%` a `_`. Vývěska vysvětlí neplatné období a odliší archiv i náhled.
+- Podcasty oddělují počet dílů sezóny od celého pořadu a nenabízejí nefunkční přehrávač ani odkaz na prázdný přepis. Neplatná adresa neotevře jinou epizodu.
+
 - Editory respektují platný zámek jiného redaktora i při současném otevření. Zrušení odchodu ze stránky nezastaví obnovu. Výpadek spojení, ztrátu zámku a vypršení přihlášení editor oznámí bez přesunu kurzoru.
 - Galerie pamatuje hledání a stránku při průchodu podalby i fotografiemi. Adresu snímku bez filtrů lze zkopírovat i ručně.
 - Novinky a Místa zachovávají filtry při návratu z detailu, vysvětlují chyby ve výběru a stejně jako Galerie rozlišují neplatnou adresu od chybějícího slugu. Náhled novinky nenabízí sdílení.

@@ -133,6 +133,14 @@ foreach (range(1, 21) as $id) {
         'id' => $id, 'slug' => 'zprava-' . $id, 'type' => 'news', 'title' => 'Zpráva ' . $id, 'perex' => '<b>Text</b>',
     ];
 }
+$sources = publicSearchSources();
+foreach (['news' => '', 'podcast_episode' => 'p', 'page' => 'p'] as $sourceType => $alias) {
+    searchCheck(str_contains($sources[$sourceType]['select'], contentPublicationDateSql($alias) . ' AS created_at'),
+        'Search result must use publication time: ' . $sourceType);
+    if ($sourceType !== 'page') {
+        searchCheck(str_starts_with($sources[$sourceType]['order'], 'created_at DESC,'), 'Search order: ' . $sourceType);
+    }
+}
 $filtered = ['q' => $literal, 'type' => 'news', 'extra' => 'private'];
 $dom = searchRender($filtered + ['strana' => '2']);
 searchCheck(!$fixture->errors && count($fixture->queries) === 2, 'Filtered search queried another source');

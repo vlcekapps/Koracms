@@ -5,7 +5,8 @@ $documentPostedDate = (string)($document['posted_date'] ?? '');
 $documentRemovalDate = (string)($document['removal_date'] ?? '');
 $currentDate = (string)($currentDate ?? '');
 $documentIsArchived = $documentRemovalDate !== '' && $currentDate !== '' && $documentRemovalDate < $currentDate;
-$backUrl = BASE_URL . '/board/index.php' . ($documentIsArchived ? '?scope=archive' : '');
+$backUrl = $backUrl ?? BASE_URL . '/board/index.php' . ($documentIsArchived ? '?scope=archive' : '');
+$categoryScope = $categoryScope ?? ($documentIsArchived ? 'archive' : 'current');
 $leadText = normalizePlainText((string)($document['excerpt'] ?? ''));
 $hasAttachment = !empty($document['has_attachment']);
 $attachmentNotice = (string)($document['attachment_notice'] ?? '');
@@ -15,6 +16,9 @@ $publicationEvents = is_array($publicationEvents ?? null) ? $publicationEvents :
 <div class="article-layout">
   <article class="surface" aria-labelledby="dokument-nadpis">
     <p class="section-kicker"><?= h((string)($document['board_type_label'] ?? 'Položka')) ?></p>
+    <?php if (!empty($isPreview)): ?>
+      <p class="status-message"><strong>Náhled položky.</strong> Tento náhled nepotvrzuje zveřejnění na webu.</p>
+    <?php endif; ?>
     <header class="section-heading">
       <div>
         <h1 id="dokument-nadpis" class="section-title section-title--hero"><?= h((string)$document['title']) ?></h1>
@@ -24,17 +28,20 @@ $publicationEvents = is_array($publicationEvents ?? null) ? $publicationEvents :
           <?php endif; ?>
           <?php if ($documentCategory !== ''): ?>
             <?php
-            $categoryLink = boardCategorySlug((string)($document['category_slug'] ?? '')) !== ''
-                ? boardCategoryPath(['id' => (int)($document['category_id'] ?? 0), 'slug' => (string)$document['category_slug']])
+            $categoryLink = empty($isPreview) && (int)($document['category_id'] ?? 0) > 0
+                ? boardCategoryPath(
+                    ['id' => (int)$document['category_id'], 'slug' => (string)($document['category_slug'] ?? '')],
+                    ['scope' => $categoryScope === 'current' ? null : $categoryScope]
+                )
                 : '';
-            ?>
+              ?>
             <?php if ($categoryLink !== ''): ?>
               <a class="pill" href="<?= h($categoryLink) ?>"><?= h($documentCategory) ?></a>
             <?php else: ?>
               <span class="pill"><?= h($documentCategory) ?></span>
             <?php endif; ?>
           <?php endif; ?>
-          <time datetime="<?= h($documentPostedDate) ?>"><?= formatCzechDate($documentPostedDate) ?></time>
+          <span>Datum vyvěšení: <time datetime="<?= h($documentPostedDate) ?>"><?= formatCzechDate($documentPostedDate) ?></time></span>
           <?php if ($documentIsArchived): ?>
             <span>Archivní položka</span>
           <?php endif; ?>
@@ -59,7 +66,7 @@ $publicationEvents = is_array($publicationEvents ?? null) ? $publicationEvents :
           <div class="card__body">
             <h2 id="dokument-detaily" class="card__title">Další informace</h2>
             <?php if ($documentRemovalDate !== ''): ?>
-              <p><strong>Sejmuto:</strong> <time datetime="<?= h($documentRemovalDate) ?>"><?= formatCzechDate($documentRemovalDate) ?></time></p>
+              <p><strong><?= $documentIsArchived ? 'Sejmuto:' : 'Datum sejmutí:' ?></strong> <time datetime="<?= h($documentRemovalDate) ?>"><?= formatCzechDate($documentRemovalDate) ?></time></p>
             <?php endif; ?>
             <?php if ($hasAttachment): ?>
               <p><strong>Příloha:</strong> <?= h((string)$document['original_name']) ?> (<?= h(formatFileSize((int)$document['file_size'])) ?>)</p>
@@ -135,8 +142,10 @@ $publicationEvents = is_array($publicationEvents ?? null) ? $publicationEvents :
       <?php if ($hasAttachment): ?>
         <a class="button-primary" href="<?= h(moduleFileUrl('board', (int)$document['id'])) ?>" download="<?= h((string)$document['original_name']) ?>">Stáhnout přílohu<span class="sr-only">: <?= h((string)$document['original_name']) ?></span></a>
       <?php endif; ?>
-      <button type="button" class="button-secondary js-copy-link"
-              data-url="<?= h(boardPublicUrl($document)) ?>">Kopírovat odkaz<span class="sr-only"> na dokument</span></button>
+      <?php if (empty($isPreview)): ?>
+        <button type="button" class="button-secondary js-copy-link"
+                data-url="<?= h(boardPublicUrl($document)) ?>">Kopírovat odkaz<span class="sr-only"> na dokument</span></button>
+      <?php endif; ?>
     </div>
   </article>
 </div>

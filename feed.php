@@ -224,11 +224,11 @@ if (isModuleEnabled('blog')) {
 
     $articleStmt = $pdo->prepare(
         "SELECT a.id, a.title, a.slug, a.perex, a.content, a.blog_id, b.slug AS blog_slug,
-                UNIX_TIMESTAMP(COALESCE(a.publish_at, a.created_at)) AS published_ts
+                UNIX_TIMESTAMP(" . contentPublicationDateSql('a') . ") AS published_ts
          FROM cms_articles a
          INNER JOIN cms_blogs b ON b.id = a.blog_id
          WHERE " . implode(' AND ', $articleWhere) . "
-         ORDER BY COALESCE(a.publish_at, a.created_at) DESC, a.id DESC
+         ORDER BY published_ts DESC, a.id DESC
          LIMIT ? OFFSET ?"
     );
     foreach ($feedRows($articleStmt, $articleParams, $feedItemLimit) as $article) {
@@ -244,7 +244,7 @@ if (isModuleEnabled('blog')) {
 
 if (!$isBlogFeed && isModuleEnabled('news')) {
     $newsStmt = $pdo->prepare(
-        "SELECT id, title, slug, content, UNIX_TIMESTAMP(" . newsPublicationDateSql() . ") AS published_ts
+        "SELECT id, title, slug, content, UNIX_TIMESTAMP(" . contentPublicationDateSql() . ") AS published_ts
          FROM cms_news
          WHERE " . newsPublicVisibilitySql() . "
          ORDER BY published_ts DESC, id DESC

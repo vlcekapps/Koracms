@@ -1,4 +1,5 @@
 <?php
+$hasTranscript = $episode['transcript_plain'] !== '';
 $episodeHeroImageUrl = (string)($episode['display_image_url'] ?? '');
 $episodeHeroAlt = (string)($episode['image_url'] ?? '') !== ''
     ? (string)$episode['title']
@@ -26,6 +27,9 @@ $episodeHeroAlt = (string)($episode['image_url'] ?? '') !== ''
         <h1 id="podcast-episode-title" class="section-title section-title--hero"><?= h((string)$episode['title']) ?></h1>
         <p class="meta-row">
           <a href="<?= h($showBackUrl ?? (string)$show['public_path']) ?>"><?= h((string)$show['title']) ?></a>
+          <?php if ((int)$episode['season_num'] > 0): ?>
+            <span>Sezóna <?= (int)$episode['season_num'] ?></span>
+          <?php endif; ?>
           <?php if (!empty($episode['episode_num'])): ?>
             <span>Epizoda <?= (int)$episode['episode_num'] ?></span>
           <?php endif; ?>
@@ -48,14 +52,19 @@ $episodeHeroAlt = (string)($episode['image_url'] ?? '') !== ''
           <p><a href="<?= h((string)$episode['audio_src']) ?>">Stáhnout nebo otevřít audio<span class="sr-only">: <?= h((string)$episode['title']) ?></span></a></p>
         <?php elseif (!empty($episode['audio_unavailable'])): ?>
           <p>Nahrávka teď není dostupná. Zkuste to prosím později.</p>
+        <?php else: ?>
+          <p>Nahrávka teď není dostupná.</p>
+        <?php endif; ?>
+        <?php if (!$hasTranscript): ?>
+          <p>Přepis této epizody není k dispozici.</p>
         <?php endif; ?>
 
         <div class="button-row button-row--start">
           <a class="button-secondary" href="<?= h($showBackUrl ?? (string)$show['public_path']) ?>"><span aria-hidden="true">&larr;</span> Zpět na pořad</a>
-          <?php if (trim((string)($episode['transcript'] ?? '')) !== ''): ?>
+          <?php if ($hasTranscript): ?>
             <a class="button-secondary" href="#podcast-episode-transcript">Přejít na přepis</a>
           <?php endif; ?>
-          <a class="button-secondary" href="<?= h($feedUrl) ?>">RSS feed</a>
+          <a class="button-secondary" href="<?= h($feedUrl) ?>">RSS feed<span class="sr-only">: <?= h((string)$show['title']) ?></span></a>
           <?php if (!empty($show['website_url'])): ?>
             <a class="button-secondary" href="<?= h((string)$show['website_url']) ?>" target="_blank" rel="noopener noreferrer">Web pořadu<?= newWindowLinkSrOnlySuffix() ?></a>
           <?php endif; ?>
@@ -71,7 +80,7 @@ $episodeHeroAlt = (string)($episode['image_url'] ?? '') !== ''
       </div>
     </div>
 
-    <?php if ((string)$episode['description'] !== ''): ?>
+    <?php if (trim((string)$episode['description']) !== ''): ?>
       <div class="prose episode-detail__content"><?= renderContent((string)$episode['description']) ?></div>
     <?php else: ?>
       <p class="empty-state">Tato epizoda zatím nemá doplněný podrobný popis.</p>
@@ -87,10 +96,11 @@ $episodeHeroAlt = (string)($episode['image_url'] ?? '') !== ''
       </div>
       <ol class="listing-list">
         <?php foreach ($chapters as $chapter): ?>
+          <?php $chapterUrl = normalizePodcastChapterUrl((string)($chapter['url'] ?? '')); ?>
           <li>
             <strong><?= h(podcastChapterTimeLabel($chapter['start_time_seconds'])) ?> – <?= h((string)$chapter['title']) ?></strong>
-            <?php if (trim((string)($chapter['url'] ?? '')) !== ''): ?>
-              <a href="<?= h((string)$chapter['url']) ?>" target="_blank" rel="noopener noreferrer">Související odkaz<span class="sr-only">: <?= h((string)$chapter['title']) ?></span><?= newWindowLinkSrOnlySuffix() ?></a>
+            <?php if ($chapterUrl !== ''): ?>
+              <a href="<?= h($chapterUrl) ?>" target="_blank" rel="noopener noreferrer">Související odkaz<span class="sr-only">: <?= h((string)$chapter['title']) ?></span><?= newWindowLinkSrOnlySuffix() ?></a>
             <?php endif; ?>
           </li>
         <?php endforeach; ?>
@@ -105,14 +115,18 @@ $episodeHeroAlt = (string)($episode['image_url'] ?? '') !== ''
       </div>
       <ul class="listing-list">
         <?php foreach ($people as $person): ?>
+          <?php
+          $personImage = normalizePodcastPersonUrl((string)($person['image_url'] ?? ''));
+            $personProfile = normalizePodcastPersonUrl((string)($person['profile_url'] ?? ''));
+            ?>
           <li>
-            <?php if (trim((string)($person['image_url'] ?? '')) !== ''): ?>
-              <img src="<?= h((string)$person['image_url']) ?>" alt="<?= h((string)$person['name']) ?>" loading="lazy" class="avatar avatar--small">
+            <?php if ($personImage !== ''): ?>
+              <img src="<?= h($personImage) ?>" alt="" loading="lazy" class="avatar avatar--small">
             <?php endif; ?>
             <strong><?= h((string)$person['name']) ?></strong>
             <span><?= h(podcastPersonRoleLabel((string)$person['role_key'])) ?></span>
-            <?php if (trim((string)($person['profile_url'] ?? '')) !== ''): ?>
-              <a href="<?= h((string)$person['profile_url']) ?>" target="_blank" rel="noopener noreferrer">Veřejný profil<span class="sr-only">: <?= h((string)$person['name']) ?></span><?= newWindowLinkSrOnlySuffix() ?></a>
+            <?php if ($personProfile !== ''): ?>
+              <a href="<?= h($personProfile) ?>" target="_blank" rel="noopener noreferrer">Veřejný profil<span class="sr-only">: <?= h((string)$person['name']) ?></span><?= newWindowLinkSrOnlySuffix() ?></a>
             <?php endif; ?>
           </li>
         <?php endforeach; ?>
@@ -120,7 +134,7 @@ $episodeHeroAlt = (string)($episode['image_url'] ?? '') !== ''
     </section>
   <?php endif; ?>
 
-  <?php if (trim((string)($episode['transcript'] ?? '')) !== ''): ?>
+  <?php if ($hasTranscript): ?>
     <section class="surface" aria-labelledby="podcast-episode-transcript">
       <div class="section-heading">
         <div>
