@@ -6,6 +6,11 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ## [Unreleased]
 
+### Opraveno
+
+- Copyright, RSS a odkaz na verzi Kora CMS v patičce se zarovnávají s ostatním obsahem místo u levého okraje okna.
+- Odkazy ve vzhledu tlačítek včetně přihlášení k odběru novinek zachovávají kontrastní text. V tmavé patičce je lépe vidět zaměření klávesnicí a ve vyhledávacím widgetu se tlačítko nedotýká pole.
+
 ## [5.0.0-rc.2] – 2026-12-30
 
 ### Přidáno

@@ -205,7 +205,7 @@ body.theme-editorial {
   background: #2c211c;
 }
 
-.theme-editorial .site-shell > footer a {
+.theme-editorial .site-shell > footer a:not(:where(.button-primary, .button-secondary, .button-danger)) {
   color: #f4d3aa;
 }
 

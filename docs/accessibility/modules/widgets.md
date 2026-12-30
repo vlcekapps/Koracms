@@ -1,5 +1,12 @@
 # Widgety, seznam blogů a výběr obsahu
 
+## Veřejná patička a tlačítka (RC3)
+
+- **1.4.10:** Odstavce s copyrightem, RSS a verzí zachovávají boční okraje společného sloupce. Na místní kopii patičky se statistikami, sociální sítí, vyhledáváním a odběrem se při deseti šířkách od 320 do 1 920 CSS px shodovaly levé okraje všech šesti bloků bez vodorovného posunu.
+- **1.4.3:** Pravidla pro běžné odkazy nepřebarvují odkazy ve vzhledu tlačítek. U odkazu „Přihlásit k odběru“ ve výchozí paletě na pozadí `#0f5f8c` stoupl poměr kontrastu z 4,01 : 1 (`#a8c8f0`) na 6,92 : 1 (`#ffffff`).
+- **1.4.11, 2.4.7:** Při průchodu klávesou Tab měl každý ovládací prvek patičky světlý obrys, včetně pole a tlačítka hledání. Pole a tlačítko odděluje mezera pro obrys.
+- **Důkaz a hranice:** `build/runtime_audit.php` (`contrast_focus_guardrails`) kontroluje pravidla pro okraje, výjimky pro tlačítka, obrys a rozestup. Měření rozložení a průchod klávesnicí byly provedeny v integrovaném prohlížeči s výchozí šablonou, nikoli přímo v Opeře nebo s NVDA. Po nasazení ověřit také při zvětšení a ve vlastní paletě webu.
+
 ## Aktualizace a pořadí obsahu (RC2-437)
 
 Migrace zachová i záměrně prázdnou zónu. Odebraný formulář vyhledávání ani odkaz na odběr se tak po aktualizaci nevrátí do pořadí klávesnice nebo do seznamu oblastí čtečky. `build/rc_restore_mysql_selftest.php --isolated` dokládá stav dat před převodem a po opakování, nikoli odezvu čtečky. Ručně ověřit pořadí čtení a fokusu (1.3.2, 2.4.3) podle [protokolu](../manual-test-protocol.md).

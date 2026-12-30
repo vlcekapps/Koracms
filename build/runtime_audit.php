@@ -15496,6 +15496,32 @@ $contrastAdminCssSource = (string)file_get_contents(dirname(__DIR__) . '/admin/a
 $contrastAdminLoginCssSource = (string)file_get_contents(dirname(__DIR__) . '/admin/assets/login.css');
 $contrastPublicCssSource = (string)file_get_contents(dirname(__DIR__) . '/themes/default/assets/public.css');
 $contrastPublicCoreCssSource = (string)file_get_contents(dirname(__DIR__) . '/themes/default/assets/public-core.css');
+$contrastEditorialCssSource = (string)file_get_contents(dirname(__DIR__) . '/themes/editorial/assets/public.css');
+
+// Běžné odkazy nesmí přebarvit text tlačítek na barevném pozadí.
+$plainLink = 'a:not(:where(.button-primary, .button-secondary, .button-danger))';
+foreach ([
+    'body.theme-public' => $contrastPublicCssSource,
+    '.site-shell > footer' => $contrastPublicCssSource,
+    '.footer-widgets .widget-card' => $contrastPublicCssSource,
+    '.theme-editorial .site-shell > footer' => $contrastEditorialCssSource,
+] as $linkScope => $linkCss) {
+    if (!str_contains($linkCss, $linkScope . ' ' . $plainLink)
+        || preg_match('~(?:^|\})\s*' . preg_quote($linkScope, '~') . '\s+a\s*\{[^}]*\bcolor\s*:~', $linkCss)) {
+        $contrastFocusIssues[] = 'link colours must exclude button links in ' . $linkScope;
+    }
+}
+if (!preg_match('~\.site-shell > footer > \*\s*\{[^}]*margin-left:\s*auto;[^}]*margin-right:\s*auto;~', $contrastPublicCssSource)
+    || preg_match('~\.site-shell > footer p\s*\{[^}]*\bmargin(?:-inline|-left|-right)?\s*:~', $contrastPublicCssSource)) {
+    $contrastFocusIssues[] = 'footer paragraphs must keep the centred column margins';
+}
+if (!preg_match('~\.site-shell > footer :focus-visible\s*\{[^}]*outline:\s*3px solid #ffffff;~', $contrastPublicCssSource)) {
+    $contrastFocusIssues[] = 'public footer needs a light focus outline on the dark background';
+}
+if (!preg_match('~\.widget-form-fieldset \.field \+ \.button-row\s*\{[^}]*margin-top:\s*0\.75rem;~', $contrastPublicCssSource)) {
+    $contrastFocusIssues[] = 'search widget must leave space for the focus outline between the field and the button';
+}
+
 $contrastCssHexVariable = static function (string $css, string $variableName, string $match = 'first'): string {
     $matches = [];
     $count = preg_match_all(

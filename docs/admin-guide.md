@@ -28,7 +28,7 @@ Blogové stránky se vkládají pod adresou příslušného blogu; stejné slugy
 
 V patičce výchozí šablony najdete jako nepřihlášený uživatel **Přihlášení do administrace** (`/admin/login.php`). Tudy vstupují také autoři, editoři a další členové redakce. Pokud máte zapnuté dvoufázové ověření, pokračujte po zadání hesla druhým krokem.
 
-Při zapnutých Rezervacích nebo Obchodu nabízí patička také **Přihlášení pro návštěvníky** (`/public_login.php`). Vypnutí veřejné registrace skryje registraci, ne přihlášení stávajících návštěvníků.
+Odkaz **Přihlášení pro návštěvníky** (`/public_login.php`) v patičce uvidíte, když je ve **Správě modulů** (`/admin/settings_modules.php`) zapnutý alespoň jeden z modulů **Rezervace** nebo **Digitální obchod**. Jsou-li oba vypnuté, je v patičce pro nepřihlášené jen vstup do administrace. Vypnutí veřejné registrace skryje registraci, ne přihlášení stávajících návštěvníků.
 
 Obě možnosti rozlišíte už v seznamu odkazů čtečky. Pokud jste otevřeli nesprávnou stránku, přejděte na druhý formulář odkazem před polem E-mail. Údaje ani návratový cíl se nepřenášejí. Po přihlášení se místo přihlašovacích odkazů zobrazí buď **Můj profil** a **Odhlásit se**, nebo administrační lišta. Chcete-li v jednom prohlížeči změnit účet, nejprve se odhlaste.
 
@@ -595,19 +595,21 @@ Multiblog je určený pro situace, kdy má jeden web více samostatných blogů 
 
 ### Bezpečnostní audit před RC (září 2026)
 
-#### Nasazení 5.0.0-rc.2
+#### Nasazení 5.0.0-rc.3
 
 RC je kandidát k ověření, ne stabilní vydání ani potvrzení úplné WCAG shody. Pokud je jediným dostupným prostředím ostrý hosting, ověření se provede po nahrání a je podmínkou přijetí nasazení. Nulová aktuální návštěvnost nezaručuje, že během kopírování nepřijde požadavek návštěvníka, bota nebo cronu.
 
 1. Uložte rozepsané editory a pořiďte odpovídající zálohu celé databáze, souborů webu a soukromého úložiště `KORA_STORAGE_DIR`, pokud je mimo webroot. Připravte si i původní balíček a přístup pro obnovu nezávislý na administraci CMS.
 2. Pro krátké nahrávání a migraci je vhodné pozastavit cron a použít údržbu hostingu, aby návštěvník nenarazil na kombinaci starých a nových souborů. Při přímém nahrávání za provozu nelze bezvýpadkový průběh zaručit.
-3. Použijte instalační asset `koracms-5.0.0-rc.2.zip` a ověřte jeho `.sha256`. Zachovejte vlastní `config.php`, obsah uploadů, soukromé úložiště a úpravy vlastní šablony; nahrajte také ochranné `.htaccess` soubory z balíčku. Lokální agentní metadata, cache formátovače a integrity snapshot do distribuce nepatří.
+3. Použijte instalační asset `koracms-5.0.0-rc.3.zip` a ověřte jeho `.sha256`. Zachovejte vlastní `config.php`, obsah uploadů, soukromé úložiště a úpravy vlastní šablony; nahrajte také ochranné `.htaccess` soubory z balíčku. Lokální agentní metadata, cache formátovače a integrity snapshot do distribuce nepatří.
 4. Znovu se přihlaste jako superadmin a spusťte `migrate.php`. Po dokončení zkontrolujte výsledek migrace i zobrazenou verzi. Desetiminutová platnost se týká jen nedokončeného 2FA, ne psaní obsahu.
 5. Ověřte homepage, blogový výpis/detail/stránku, přístup do administrace, uložení editoru, upload a stažení souboru, privátní náhled, formulář a newsletter. Podle používaných modulů vyzkoušejte i rezervaci nebo Appmarket. Zkontrolujte sitemap a feed.
 6. Ověřte skutečné doručení e-mailu, obnovte cron a sledujte PHP log i log aplikace. Lokální `smtp_connectivity = SKIP` není důkazem funkčního ani nefunkčního SMTP na hostingu. Zkontrolujte s NVDA alespoň login, chybu formuláře a opětovné uložení editoru; širší ruční ACR scénáře zůstávají otevřené.
 7. Při zásadní chybě zamezte novým zápisům a obnovte společně soubory i databázi ze stejné zálohy, nikoli pouze starý PHP kód nad novým schématem. Obnova DB zahodí nová data přijatá po záloze; před návratem je podle situace bezpečně uchovejte.
 
-Při přechodu z RC1 nevynechejte migraci. Po ní jako superadministrátor v přehledu **Provoz webu** porovnejte verzi souborů s poslední dokončenou verzí databáze. Obě mají odpovídat `5.0.0-rc.2`. Při nesouladu nejdřív zkontrolujte výsledek migrace a logy. Po obnovení cronu ověřte alespoň jeden skutečný běh. Testovací sady vývojářů na ostrém webu nespouštějte.
+RC3 oproti RC2 nemění schéma databáze. I při přechodu z RC2 spusťte migraci kvůli evidenci verze. Po ní jako superadministrátor v přehledu **Provoz webu** porovnejte verzi souborů s poslední dokončenou verzí databáze. Obě mají odpovídat `5.0.0-rc.3`. Při nesouladu nejdřív zkontrolujte výsledek migrace a logy. Po obnovení cronu ověřte alespoň jeden skutečný běh. Testovací sady vývojářů na ostrém webu nespouštějte.
+
+Po aktualizaci obnovte stránku bez mezipaměti (Ctrl+F5). V patičce porovnejte odsazení copyrightu, RSS a odkazu na verzi s přihlášením. Klávesou Tab projděte i vyhledávání a odběr novinek, pokud jsou zapnuté. Zaměření musí být zřetelné i na tmavém pozadí.
 
 Nový Digitální obchod je ve výchozím stavu vypnutý. Samotná aktualizace nepřenáší produkty ani objednávky z jiného obchodu. Před zahájením prodeje samostatně ověřte nastavení, přístup k soukromému úložišti, doručení dokladu i stažení z testovací objednávky.
 

@@ -77,9 +77,12 @@ body.theme-public.theme-embed {
 }
 
 body.theme-public a {
-  color: var(--accent-strong);
   text-decoration-thickness: 0.08em;
   text-underline-offset: 0.18em;
+}
+
+body.theme-public a:not(:where(.button-primary, .button-secondary, .button-danger)) {
+  color: var(--accent-strong);
 }
 
 body.theme-public a:hover {
@@ -2277,11 +2280,16 @@ body.theme-public textarea.form-control {
 }
 
 .site-shell > footer p {
-  margin: 0 0 0.8rem;
+  margin-block: 0 0.8rem;
 }
 
-.site-shell > footer a {
+.site-shell > footer a:not(:where(.button-primary, .button-secondary, .button-danger)) {
   color: #f1c98c;
+}
+
+.site-shell > footer :focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 2px;
 }
 
 .footer-help-nav {
@@ -2576,8 +2584,8 @@ body.theme-public textarea.form-control {
   margin: 0;
 }
 
-.widget-form-stack .button-row {
-  margin: 0;
+.widget-form-fieldset .field + .button-row {
+  margin-top: 0.75rem;
 }
 
 .widget-list {
@@ -2659,7 +2667,7 @@ body.theme-public textarea.form-control {
   color: #f5f7fa;
 }
 
-.footer-widgets .widget-card a {
+.footer-widgets .widget-card a:not(:where(.button-primary, .button-secondary, .button-danger)) {
   color: #a8c8f0;
 }
 
