@@ -74,6 +74,12 @@ function eventDom(string $html): DOMXPath
     return new DOMXPath($dom);
 }
 
+/** SQLite on PHP 8.0 returns numeric IDs as strings. Compare IDs, not driver-specific types. */
+function eventIds(array $items): array
+{
+    return array_map('intval', array_column($items, 'id'));
+}
+
 function checkEvent(bool $ok, string $message): void
 {
     $GLOBALS['checks']++;
@@ -87,6 +93,9 @@ $failures = [];
 $placesEnabled = true;
 $perPage = 20;
 $fixture = new KoraTestSqlite('sqlite::memory:', null, null, [PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
+if (getenv('KORA_RC_STRINGIFY_FETCHES') === '1' || in_array('--stringify', $argv, true)) {
+    $fixture->setAttribute(PDO::ATTR_STRINGIFY_FETCHES, true);
+}
 $fixture->createFunction('NOW', static fn () => '2026-01-01 12:00:00');
 $fixture->createFunction('CURDATE', static fn () => '2026-01-01');
 $fixture->exec("CREATE TABLE cms_event_types (id INTEGER PRIMARY KEY, title, slug, legacy_key, description,
@@ -108,7 +117,7 @@ $fixture->exec("CREATE TABLE cms_event_types (id INTEGER PRIMARY KEY, title, slu
 
 $html = eventRequest('index', ['period' => 'today', 'scope' => 'all']);
 $view = $page['view_data'];
-checkEvent(array_column($view['items'], 'id') === [1, 2], 'Dnes: přesah ze včerejška a hranice zítřka');
+checkEvent(eventIds($view['items']) === [1, 2], 'Dnes: přesah ze včerejška a hranice zítřka');
 checkEvent(array_column($view['scopeLinks'], 'count') === [1, 1, 0, 2], 'Počty při překryvu období');
 checkEvent(str_contains($html, 'Právě probíhá</span>') && str_contains($html, 'Připravujeme</span>'),
     'Stav karet odpovídá databázovému času filtru');
@@ -140,17 +149,17 @@ foreach (['this_week' => '2026-01-05', 'this_month' => '2026-02-01', 'next_30_da
     'this_year' => '2027-01-01'] as $period => $boundary) {
     $fixture->prepare('UPDATE cms_events SET event_date = ? WHERE id = 3')->execute([$boundary . ' 00:00:00']);
     eventRequest('index', ['period' => $period, 'scope' => 'all']);
-    checkEvent(array_column($page['view_data']['items'], 'id') === [1, 2], 'Překryv a horní mez: ' . $period);
+    checkEvent(eventIds($page['view_data']['items']) === [1, 2], 'Překryv a horní mez: ' . $period);
     $last = (new DateTimeImmutable($boundary))->modify('-1 second')->format('Y-m-d H:i:s');
     $fixture->prepare('UPDATE cms_events SET event_date = ? WHERE id = 3')->execute([$last]);
     eventRequest('index', ['period' => $period, 'scope' => 'upcoming']);
-    checkEvent(array_column($page['view_data']['items'], 'id') === [2, 3], 'Poslední sekunda: ' . $period);
+    checkEvent(eventIds($page['view_data']['items']) === [2, 3], 'Poslední sekunda: ' . $period);
 }
 
 $perPage = 1;
 $listing = eventDom(eventRequest('index', ['type_slug' => 'all', 'scope' => 'all', 'misto' => 'Dům dětí', 'strana' => '2']));
 $view = $page['view_data'];
-checkEvent(array_column($view['items'], 'id') === [2] && $view['resultCountLabel'] === '2 akce'
+checkEvent(eventIds($view['items']) === [2] && $view['resultCountLabel'] === '2 akce'
     && $view['selectedLocation'] === 'Dům dětí', 'Filtr místa, počet a druhá strana');
 checkEvent($listing->query('//label[@for="events-filter-location"]')->length === 1
     && $listing->query('//select[@id="events-filter-location"]/option[@selected and @value="Dům dětí"]')->length === 1,
@@ -167,7 +176,7 @@ checkEvent($page['view_data']['backUrl'] === '/cms/events/typ/all?' . http_build
 ]), 'Návrat na stránku typu, s místem i stránkováním');
 $perPage = 20;
 eventRequest('index', ['scope' => 'all', 'q' => 'Dům dětí']);
-checkEvent(array_column($page['view_data']['items'], 'id') === [1, 2], 'Hledání podle názvu připojeného veřejného místa');
+checkEvent(eventIds($page['view_data']['items']) === [1, 2], 'Hledání podle názvu připojeného veřejného místa');
 foreach (['Tajné místo', '%', '_'] as $term) {
     eventRequest('index', ['scope' => 'all', 'q' => $term]);
     checkEvent($page['view_data']['items'] === [], 'Skryté místo ani zástupné znaky nerozšíří výsledky: ' . $term);
@@ -176,7 +185,7 @@ $placesEnabled = false;
 eventRequest('index', ['scope' => 'all', 'q' => 'Dům dětí']);
 checkEvent($page['view_data']['items'] === [], 'Hledání bez vypnutých míst');
 $html = eventRequest('index', ['scope' => 'all', 'misto' => '0']);
-checkEvent(!str_contains($html, 'Dům dětí') && array_column($page['view_data']['items'], 'id') === [2],
+checkEvent(!str_contains($html, 'Dům dětí') && eventIds($page['view_data']['items']) === [2],
     'Vypnutá místa, ručně zadaná hodnota 0');
 $placesEnabled = true;
 checkEvent(eventRequest('index', ['type_slug' => 'skryty']) === null, 'Neaktivní typ');
@@ -186,7 +195,7 @@ foreach (["publish_at = '2026-01-01 12:00:01'", "unpublish_at = '2026-01-01 12:0
     $fixture->beginTransaction();
     $fixture->exec("UPDATE cms_events SET $change WHERE id = 2");
     eventRequest('index', ['scope' => 'all']);
-    checkEvent(!in_array(2, array_column($page['view_data']['items'], 'id'), true), 'Výpis: ' . $change);
+    checkEvent(!in_array(2, eventIds($page['view_data']['items']), true), 'Výpis: ' . $change);
     checkEvent(!str_contains(eventRequest('event', ['slug' => 'klub']), '/events/dalsi'), 'Série: ' . $change);
     foreach (['event', 'ics'] as $entry) {
         checkEvent(eventRequest($entry, ['slug' => 'dalsi']) === null, $entry . ': ' . $change);

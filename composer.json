@@ -162,6 +162,7 @@
       "php build/rc_appmarket_public_selftest.php",
       "php build/rc_widget_public_selftest.php",
       "node build/rc_navigation_selftest.js",
+      "node build/rc_shop_layout_selftest.js",
       "node build/rc_reservation_schedule_selftest.js",
       "php build/rc_pdo_fetch_selftest.php"
     ],

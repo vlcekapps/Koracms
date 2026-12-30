@@ -10,6 +10,9 @@ require_once __DIR__ . '/../lib/shop_public.php';
 shopPublicPrivate();
 $requestMethod = requireHttpMethods(['GET', 'HEAD', 'POST']);
 checkMaintenanceMode();
+if (!shopBuyerSessionValid()) {
+    shopPublicError('Přihlášení není platné', 'Přihlaste se znovu a zkontrolujte objednávku. Objednávka nebyla odeslána.', 403);
+}
 
 $protectionErrors = [];
 $action = $requestMethod === 'POST' ? shopPublicString($_POST, 'action') : '';

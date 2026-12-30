@@ -2553,6 +2553,8 @@ Content/media picker dál nabízí jen veřejná média. Výsledky vyhledáván�
 
 ## Digitální obchod
 
+V úzkém okně se u širokého přehledu posouvá jen tabulka. Klávesou Tab na ni přejdete, šipkami vlevo a vpravo zobrazíte další sloupce. Platí také pro **Moje objednávky** a detail objednávky. Při hlášení neplatného přihlášení se znovu přihlaste k návštěvnickému účtu a zkontrolujte košík. Host bez účtu může i nadále použít soukromý odkaz z e-mailu.
+
 V košíku Enter v poli množství aktualizuje počty. Jednotlivou položku lze odebrat tlačítkem nebo nastavením počtu na nulu. Pokud zákazník košík mezitím změnil v jiné kartě, vychází další úprava z aktuálního košíku. Před potvrzením zákazník vidí, zda nakupuje s účtem, nebo jako host.
 
 Změna bankovního účtu, názvu platby, obsahu košíku nebo údajů nabídky může vyžadovat novou rekapitulaci. Při změně přihlášení se údaje předchozího zákazníka nepřevezmou. Po obnově webu zkontrolujte také soukromé soubory produktů. Při chybějícím či nečitelném souboru nebo nesouladu velikosti zůstane detail viditelný, ale prodej položky se nenabídne. V košíku se pak zobrazuje součet jen dostupných položek, nikoli konečná částka.

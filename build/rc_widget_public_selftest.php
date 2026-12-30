@@ -111,6 +111,7 @@ $widgetConfig = ['board_public_label' => 'Vývěska'];
 $widgetDb = new KoraTestSqlite('sqlite::memory:', null, null, [
     PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
     PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+    PDO::ATTR_STRINGIFY_FETCHES => getenv('KORA_RC_STRINGIFY_FETCHES') === '1',
 ]);
 $widgetDb->createFunction('NOW', static fn (): string => '2025-03-01 10:00:00', 0);
 $widgetDb->createFunction('CURDATE', static fn (): string => '2025-03-01', 0);

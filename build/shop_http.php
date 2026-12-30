@@ -338,7 +338,8 @@ function shopHttpChecks(PDO $pdo, string $baseUrl, array $adminSession): array
         $pdo->prepare('UPDATE cms_shop_products SET price_cents=12100 WHERE id=?')->execute([$fixture->productIds[0]]);
 
         // Signed-in customers are subject to the same one-use CAPTCHA.
-        $signed = $newSession(['cms_user_id' => $fixture->accountIds[0], 'shop_cart' => $cart]);
+        $signed = $newSession(['cms_logged_in' => true, 'cms_user_role' => 'public',
+            'cms_user_id' => $fixture->accountIds[0], 'shop_cart' => $cart]);
         $signedPage = fetchUrl($url . 'checkout.php', $signed['cookie'], 0);
         $signedFields = shopHttpCheckoutFields($signed, $signedPage, $details);
         postUrl($url . 'checkout.php', $signedFields, $signed['cookie'], 0);
@@ -398,11 +399,26 @@ function shopHttpChecks(PDO $pdo, string $baseUrl, array $adminSession): array
                 && httpIntegrationStatusCode($badToken) === 404, 'Guest id, matching-email account and unknown token cannot authorize ' . $endpoint);
         }
         // An actual server-owned fixture checks positive and negative account authorization.
+        $_SESSION['cms_logged_in'] = true;
         $_SESSION['cms_user_id'] = $fixture->accountIds[0];
         $owned = $fixture->createOrder($country);
-        unset($_SESSION['cms_user_id']);
-        $other = $newSession(['cms_user_id' => $fixture->accountIds[1]]);
+        unset($_SESSION['cms_user_id'], $_SESSION['cms_logged_in']);
+        $other = $newSession(['cms_logged_in' => true, 'cms_user_role' => 'public', 'cms_user_id' => $fixture->accountIds[1]]);
+        $incomplete = $newSession(['cms_user_id' => $fixture->accountIds[0], 'shop_cart' => $cart]);
+        $partialOrder = fetchUrl($url . 'order.php?id=' . $owned['id'], $incomplete['cookie'], 0);
+        $partialBuyer = fetchUrl($url . 'checkout.php', $incomplete['cookie'], 0);
+        $check(httpIntegrationStatusCode($partialOrder) === 404 && httpIntegrationStatusCode($partialBuyer) === 403
+            && !str_contains($partialBuyer['body'], $fixture->email), 'An id without login neither reads an order nor prefills checkout');
         $ownerPage = fetchUrl($url . 'order.php?id=' . $owned['id'], $signed['cookie'], 0);
+        $myOrders = fetchUrl($url . 'my.php', $signed['cookie'], 0);
+        foreach (['my' => $myOrders, 'order' => $ownerPage] as $view => $response) {
+            $caption = 'shop-' . $view . '-caption';
+            $issues = array_merge($issues, shopHttpFormIssues($response['body'], false));
+            $check(httpIntegrationStatusCode($response) === 200 && shopHttpPrivateHeaders($response)
+                && str_contains($response['body'], 'role="region" aria-labelledby="' . $caption . '" tabindex="0"')
+                && str_contains($response['body'], '<caption id="' . $caption . '">'),
+                'Named and keyboard accessible order table: ' . $view);
+        }
         $otherPage = fetchUrl($url . 'order.php?id=' . $owned['id'], $other['cookie'], 0);
         $adminPage = fetchUrl($url . 'order.php?id=' . $owned['id'], $adminSession['cookie'], 0);
         $check(httpIntegrationStatusCode($ownerPage) === 200 && httpIntegrationStatusCode($otherPage) === 404

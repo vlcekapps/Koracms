@@ -2,6 +2,9 @@
 
 ## Po RC.3: košík a kontrola před odesláním
 
+- **1.4.10, 2.1.1, 2.4.7:** Výchozí šablona ponechá vodorovný posun široké tabulce, nikoli celé stránce. Popisek tabulky pojmenovává oblast i u seznamu a detailu objednávek. `node build/rc_shop_layout_selftest.js` kontroluje styly, vazby a vykreslení košíku. Volba `--browser` navíc vyžaduje místní Playwright a Chrome. Offline průchod ověřil šířku dokumentu při 320, 375, 720 a 1280 px, posun šipkou a oddělení obou akcí klávesou Enter. Nejde o ruční ověření všech stránek obchodu při zvětšení.
+- **Identita:** `build/shop_http.php` ověřuje pojmenované tabulky přihlášeného vlastníka, nepřístupnost cizí objednávky i prázdný přístup bez platného přihlášení. Při neúplném přihlášení se nezobrazí kontaktní údaje; pokladna vysvětlí další postup textem. Samostatný odkaz hosta zůstává funkční.
+
 - **1.3.1, 2.1.1, 2.4.6:** Tabulky košíku a rekapitulace mají popisek a pojmenovanou oblast dostupnou klávesnicí i při vodorovném posunu. Odebrání položky má vlastní formulář. Výchozí odeslání z pole množství tedy aktualizuje košík, nespouští první tlačítko Odebrat. Nula je výslovný pokyn k odebrání.
 - **3.3.1, 3.3.3, 3.3.4:** Neúplný košík ukazuje jen součet dostupných položek a nabízí návrat k opravě. Zastaralá karta nesmí přepsat změny košíku. Při změně nabídky nebo platby je nutná nová kontrola. Před odesláním je patrné, zda jde o nákup s účtem nebo bez něj. Souhlasy a CAPTCHA se neobnovují; opravované kontaktní údaje se nepřenášejí mezi účty.
 - **Důkaz:** `build/shop_http.php` v HTTP integraci kontroluje vazby ARIA, formuláře, chybové stavy, změnu košíku a rekapitulace. `build/shop_mysql_selftest.php` ověřuje i záměnu účtu pro platbu, kupujícího a přihlášení před uložením.

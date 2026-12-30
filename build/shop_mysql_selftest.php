@@ -313,7 +313,7 @@ function shopMysqlSelftest(PDO $pdo): int
     };
     try {
         $fixture->setup();
-        unset($_SESSION['cms_user_id']);
+        unset($_SESSION['cms_user_id'], $_SESSION['cms_logged_in']);
         $cart = [$fixture->productIds[0] => 2, $fixture->productIds[1] => 3];
         $customer = $fixture->customer();
         $quote = shopCartQuote($pdo, $cart, $customer, $fixture->methodId);
@@ -324,8 +324,12 @@ function shopMysqlSelftest(PDO $pdo): int
         $otherBuyer = array_replace($customer, ['email' => 'different@example.test']);
         $rejects(static fn (): array => shopCreateOrder($pdo, $otherBuyer, $cart, $fixture->methodId), 'A different buyer must review the order again');
         $_SESSION['cms_user_id'] = $fixture->accountIds[0];
+        $rejects(static fn (): array => $fixture->createOrder(), 'An account id without a login cannot own an order');
+        $_SESSION['cms_logged_in'] = true;
         $rejects(static fn (): array => shopCreateOrder($pdo, $customer, $cart, $fixture->methodId), 'Guest review cannot commit to an account');
         unset($_SESSION['cms_user_id']);
+        $rejects(static fn (): array => $fixture->createOrder(), 'An incomplete login cannot turn into a guest purchase');
+        unset($_SESSION['cms_logged_in']);
         $changeDestination = $pdo->prepare('UPDATE cms_shop_payment_methods SET account_number=?, iban=? WHERE id=?');
         $changeDestination->execute(['2000145399/0800', shopNormalizeIban('2000145399/0800'), $fixture->methodId]);
         $changedQuote = shopCartQuote($pdo, $cart, $customer, $fixture->methodId);
@@ -531,6 +535,7 @@ function shopMysqlSelftest(PDO $pdo): int
         $pdo->prepare('UPDATE cms_shop_orders SET token_expires_at=DATE_SUB(NOW(),INTERVAL 1 SECOND) WHERE id=?')->execute([$id]);
         $check(shopOrderByToken($pdo, $token) === null, 'Expired bearer rejected');
         $pdo->prepare('UPDATE cms_shop_orders SET token_expires_at=DATE_ADD(NOW(),INTERVAL 1 DAY) WHERE id=?')->execute([$id]);
+        $_SESSION['cms_logged_in'] = true;
         $_SESSION['cms_user_id'] = 0;
         $rejects(static fn (): array => $fixture->createOrder(), 'Order for missing account rejected');
         $_SESSION['cms_user_id'] = $fixture->accountIds[0];
@@ -539,7 +544,7 @@ function shopMysqlSelftest(PDO $pdo): int
         $check((int)(shopFindOwnedOrder($pdo, (int)$owned['id'])['id'] ?? 0) === (int)$owned['id'], 'Signed-in order belongs to server identity');
         $_SESSION['cms_user_id'] = $fixture->accountIds[1];
         $check(shopFindOwnedOrder($pdo, (int)$owned['id']) === null, 'Another owner cannot read order');
-        unset($_SESSION['cms_user_id']);
+        unset($_SESSION['cms_user_id'], $_SESSION['cms_logged_in']);
 
         $before = $fixture->order($id);
         $items = shopOrderItems($pdo, $id);
@@ -749,6 +754,7 @@ function shopMysqlSelftest(PDO $pdo): int
         }
         try {
             $pdo->exec("SET SESSION time_zone='+00:00'");
+            $_SESSION['cms_logged_in'] = true;
             $_SESSION['cms_user_id'] = $fixture->accountIds[0];
             foreach (['Pacific/Kiritimati', 'Etc/GMT+12'] as $timezone) {
                 date_default_timezone_set($timezone);

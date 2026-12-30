@@ -179,7 +179,10 @@ $checks = 0;
 $views = [];
 $hash = hash_file('sha256', __FILE__);
 $size = filesize(__FILE__);
-$fixture = new PDO('sqlite::memory:', null, null, [PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
+$fixture = new PDO('sqlite::memory:', null, null, [
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+    PDO::ATTR_STRINGIFY_FETCHES => getenv('KORA_RC_STRINGIFY_FETCHES') === '1',
+]);
 $fixture->exec(<<<'SQL'
     CREATE TABLE cms_appmarket_apps (id INTEGER PRIMARY KEY, slug TEXT, name TEXT, status TEXT,
         short_description TEXT DEFAULT '', description TEXT DEFAULT '', package_id TEXT,

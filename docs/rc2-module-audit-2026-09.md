@@ -2,6 +2,8 @@
 
 ## Po RC.3: objednávka, dostupnost souborů a veřejná navigace
 
+- Dodatečná kontrola v Chromu odhalila roztažení košíku na 573 px při šířce okna 320 px. Po opravě zůstává dokument široký 320 px a posouvá se jen tabulka. Reprodukce: `node build/rc_shop_layout_selftest.js --browser`. Testy obchodu rozlišují hosta, úplné přihlášení, cizí účet a neúplnou relaci.
+- Kontroly Událostí porovnávají pořadí číselných ID bez závislosti na tom, zda je PDO SQLite vrací jako čísla, nebo jako řetězce. Druhý režim lze ověřit přes `php build/rc_event_public_selftest.php --stringify`.
 - [Digitální obchod](accessibility/modules/shop.md): aktualizace počtu a odebrání jsou různé formuláře. Změny košíku mají vlastní revizi. Rekapitulace je vázaná na přihlášení, kupujícího, nabídku, daňová pravidla a cílový účet. Uložení kontroluje aktuální údaje v transakci. Dostupnost souboru se ověřuje už před přidáním a obsah souboru při objednání i stažení. Důkaz: `build/shop_http.php` a `build/shop_mysql_selftest.php`.
 - [Události](accessibility/modules/events.md): překryv období, stav vůči času databáze, veřejná místa a návrat mezi termíny. [Appmarket](accessibility/modules/appmarket.md): výběr stažitelné verze pro platformu, údaje o souboru, vyhledávání a odkazy v podadresáři. Formáty aktualizačního API se nemění.
 - [Widgety](accessibility/modules/widgets.md): viditelnost položek a cíle odkazů i při neúplných datech. [Navigace](accessibility/modules/navigation.md): dlouhé názvy, odkazy pro přeskočení navigace, označení aktuální položky a viditelnost fokusu. Důkazy v `composer test:rc-core`: `rc_event_public_selftest.php`, `rc_appmarket_public_selftest.php`, `rc_widget_public_selftest.php` a `rc_navigation_selftest.js`. Volitelný průchod rozložením v Chromu není test čtečky.

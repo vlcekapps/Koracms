@@ -498,6 +498,7 @@ function accessibilityConformanceValidateChangeImpact(array $changedLinesByFile,
 
     $evidencePaths = [
         'build/rc_navigation_selftest.js',
+        'build/rc_shop_layout_selftest.js',
         'build/rc_event_public_selftest.php',
         'build/rc_appmarket_public_selftest.php',
         'build/rc_widget_public_selftest.php',

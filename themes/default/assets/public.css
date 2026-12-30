@@ -1123,6 +1123,21 @@ body.theme-public textarea.form-control {
   overflow-x: auto;
 }
 
+/* O šířce košíku má rozhodovat stránka, ne nejširší řádek tabulky. */
+.page-shop .listing-shell > .surface,
+.page-shop .form-fieldset {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.page-shop .table-shell:focus-visible {
+  outline-offset: -3px;
+}
+
+.page-shop .data-table {
+  overflow-wrap: normal;
+}
+
 .data-table {
   width: 100%;
   border-collapse: collapse;

@@ -325,7 +325,7 @@ function shopOrderByToken(PDO $pdo, string $token): ?array
 function shopFindOwnedOrder(PDO $pdo, int $id): ?array
 {
     $uid = currentUserId();
-    if ($uid === null) {
+    if (!isLoggedIn() || $uid === null || $uid <= 0) {
         return null;
     }
     $stmt = $pdo->prepare('SELECT *, (token_expires_at > NOW()) AS token_active
@@ -437,6 +437,9 @@ function shopLockOrder(PDO $pdo, int $id): array
  */
 function shopCreateOrder(PDO $pdo, array $customer, array $cart, int $paymentId): array
 {
+    if (!shopBuyerSessionValid()) {
+        throw new DomainException('Přihlášení není platné. Přihlaste se znovu a zkontrolujte objednávku.');
+    }
     foreach (['customer_name' => 255,'email' => 255,'address' => 255,'city' => 150,'postal_code' => 30] as $key => $max) {
         if (!is_string($customer[$key] ?? null) || trim($customer[$key]) === '' || mb_strlen($customer[$key]) > $max
             || preg_match('/[\x00-\x1f\x7f]/', $customer[$key])) {
@@ -555,6 +558,12 @@ function shopCreateOrder(PDO $pdo, array $customer, array $cart, int $paymentId)
         }
         throw $exception;
     }
+}
+
+function shopBuyerSessionValid(): bool
+{
+    $accountId = currentUserId();
+    return isLoggedIn() ? $accountId !== null && $accountId > 0 : $accountId === null;
 }
 
 function shopPublicPathKey(string $path): string

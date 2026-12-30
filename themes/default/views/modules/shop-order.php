@@ -70,9 +70,9 @@ $confirmationSent = !empty($order['confirmation_sent_at'])
     </section>
     <section aria-labelledby="shop-order-items-title">
       <h2 id="shop-order-items-title" class="section-title">Zakoupené produkty</h2>
-      <div class="table-shell">
+      <div class="table-shell" role="region" aria-labelledby="shop-order-caption" tabindex="0">
         <table class="data-table">
-          <caption>Neměnný obsah objednávky a přístup k zakoupeným souborům</caption>
+          <caption id="shop-order-caption">Neměnný obsah objednávky a přístup k zakoupeným souborům</caption>
           <thead><tr><th scope="col">Produkt</th><th scope="col">Počet kusů</th><th scope="col">Cena za kus</th><th scope="col">Celkem</th><th scope="col">Soubor</th></tr></thead>
           <tbody>
             <?php foreach ($items as $item): ?>

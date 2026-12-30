@@ -10,9 +10,9 @@ $pages = (int)($pages ?? 1);
     <p>Zobrazují se pouze objednávky přiřazené k vašemu přihlášenému účtu při nákupu. Nákupy hosta se sem nepřiřazují podle e-mailu; použijte jejich soukromý odkaz.</p>
     <p><a href="<?= BASE_URL ?>/public_profile.php">Profil stávajícího účtu</a></p>
     <?php if ($orders === []): ?><p class="empty-state">K tomuto účtu zatím nejsou přiřazeny žádné objednávky.</p><?php else: ?>
-      <div class="table-shell">
+      <div class="table-shell" role="region" aria-labelledby="shop-my-caption" tabindex="0">
         <table class="data-table">
-          <caption>Objednávky vašeho účtu, jejich stav a konečná cena</caption>
+          <caption id="shop-my-caption">Objednávky vašeho účtu, jejich stav a konečná cena</caption>
           <thead><tr><th scope="col">Objednávka</th><th scope="col">Přijata</th><th scope="col">Stav</th><th scope="col">Celkem</th></tr></thead>
           <tbody>
             <?php foreach ($orders as $order): ?>

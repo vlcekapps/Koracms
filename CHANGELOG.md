@@ -8,6 +8,7 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- Na úzké obrazovce se v obchodě posouvá tabulka, nikoli celý košík. Tabulky v přehledu a detailu objednávek mají vlastní název a lze je procházet klávesnicí. Neúplné přihlášení neumožní načíst objednávku podle čísla ani předvyplnit osobní údaje.
 - Digitální obchod: Enter u množství aktualizuje košík místo odebrání první položky. Stará karta nezruší novější změny a zákazník musí znovu zkontrolovat změněnou objednávku nebo způsob platby. Produkty s nedostupným souborem nelze objednat.
 - Události zahrnují vícedenní akce do všech dotčených období. Výběr i hledání místa zohledňují veřejná místa konání. Přechod mezi termíny zachová cestu zpět k filtrovanému výpisu.
 - Appmarket rozlišuje dostupná vydání podle platformy a kanálu, vynechá poškozené souborové odkazy a správně odkazuje na verze i při instalaci v podadresáři.
