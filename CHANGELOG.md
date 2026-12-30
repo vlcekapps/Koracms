@@ -6,6 +6,8 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ## [Unreleased]
 
+## [5.0.0-rc.3] – 2026-12-30
+
 ### Opraveno
 
 - Copyright, RSS a odkaz na verzi Kora CMS v patičce se zarovnávají s ostatním obsahem místo u levého okraje okna.
