@@ -9,7 +9,10 @@ if (!isModuleEnabled('blog')) {
 }
 
 $id = inputInt('get', 'id');
-$slug = articleSlug(is_string($_GET['slug'] ?? null) ? trim($_GET['slug']) : '');
+$slug = publicRouteSlug($_GET['slug'] ?? null);
+if (isset($_GET['slug']) && $slug === '') {
+    renderPublicNotFoundPage(['body_class' => 'page-not-found']);
+}
 if ($id === null && $slug === '') {
     header('Location: index.php');
     exit;
@@ -40,7 +43,7 @@ if ($previewToken !== '') {
                     COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),'')) AS author_name,
                     u.author_public_enabled, u.author_slug, u.author_bio, u.author_avatar, u.author_website, u.role AS author_role
              FROM cms_articles a
-             LEFT JOIN cms_categories c ON c.id = a.category_id
+             LEFT JOIN cms_categories c ON c.id = a.category_id AND c.blog_id = a.blog_id
              LEFT JOIN cms_blogs b ON b.id = a.blog_id
              LEFT JOIN cms_users u ON u.id = a.author_id AND u.is_confirmed = 1 AND u.role != 'public'
              WHERE a.blog_id = ? AND a.slug = ? AND a.preview_token = ? AND a.deleted_at IS NULL"
@@ -52,7 +55,7 @@ if ($previewToken !== '') {
                     COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),'')) AS author_name,
                     u.author_public_enabled, u.author_slug, u.author_bio, u.author_avatar, u.author_website, u.role AS author_role
              FROM cms_articles a
-             LEFT JOIN cms_categories c ON c.id = a.category_id
+             LEFT JOIN cms_categories c ON c.id = a.category_id AND c.blog_id = a.blog_id
              LEFT JOIN cms_blogs b ON b.id = a.blog_id
              LEFT JOIN cms_users u ON u.id = a.author_id AND u.is_confirmed = 1 AND u.role != 'public'
              WHERE a.id = ? AND a.preview_token = ? AND a.deleted_at IS NULL"
@@ -66,7 +69,7 @@ if ($previewToken !== '') {
                     COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),'')) AS author_name,
                     u.author_public_enabled, u.author_slug, u.author_bio, u.author_avatar, u.author_website, u.role AS author_role
              FROM cms_articles a
-             LEFT JOIN cms_categories c ON c.id = a.category_id
+             LEFT JOIN cms_categories c ON c.id = a.category_id AND c.blog_id = a.blog_id
              LEFT JOIN cms_blogs b ON b.id = a.blog_id
              LEFT JOIN cms_users u ON u.id = a.author_id AND u.is_confirmed = 1 AND u.role != 'public'
              WHERE a.blog_id = ? AND a.slug = ? AND a.deleted_at IS NULL AND a.status = 'published' AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())"
@@ -78,7 +81,7 @@ if ($previewToken !== '') {
                     COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),'')) AS author_name,
                     u.author_public_enabled, u.author_slug, u.author_bio, u.author_avatar, u.author_website, u.role AS author_role
              FROM cms_articles a
-             LEFT JOIN cms_categories c ON c.id = a.category_id
+             LEFT JOIN cms_categories c ON c.id = a.category_id AND c.blog_id = a.blog_id
              LEFT JOIN cms_blogs b ON b.id = a.blog_id
              LEFT JOIN cms_users u ON u.id = a.author_id AND u.is_confirmed = 1 AND u.role != 'public'
              WHERE a.id = ? AND a.deleted_at IS NULL AND a.status = 'published' AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())"
@@ -125,7 +128,7 @@ if (!$isPostRequest && $previewToken === '' && $slug === '' && !empty($article['
 
 $articleId = (int)$article['id'];
 
-if (!$isPostRequest && $commentPage === null && $commentResult === '' && $previewToken === '' && !isset($_SESSION['cms_user_id'])) {
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && $commentPage === null && $commentResult === '' && $previewToken === '' && !isset($_SESSION['cms_user_id'])) {
     trackPageView('article', (int)$article['id']);
     try {
         // Reading is not an edit: suppress the automatic timestamp update.
@@ -141,9 +144,9 @@ try {
     $ts = $pdo->prepare(
         "SELECT t.name, t.slug FROM cms_tags t
          JOIN cms_article_tags at2 ON at2.tag_id = t.id
-         WHERE at2.article_id = ? ORDER BY t.name"
+         WHERE at2.article_id = ? AND t.blog_id = ? ORDER BY t.name"
     );
-    $ts->execute([$articleId]);
+    $ts->execute([$articleId, (int)$article['blog_id']]);
     $tags = $ts->fetchAll();
 } catch (\PDOException $e) {
     koraLog('warning', 'article tags query failed', ['article_id' => $articleId, 'exception' => $e]);

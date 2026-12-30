@@ -68,14 +68,15 @@
           <?php foreach ($results as $resultIndex => $result): ?>
             <?php
             $resultTitleId = 'search-result-title-' . (int)$resultIndex;
-            $resultType = typeLabel($result['type']);
-            $resultTitle = trim((string)$result['title']);
-            $resultContext = trim((string)($result['blog_name'] ?? $result['show_title'] ?? ''));
-            if ($resultTitle === '') {
-                $resultTitle = $resultType . ' č. ' . (int)$result['id'];
-            }
-            $linkLabel = $resultTitle . ', ' . $resultType . ($resultContext !== '' ? ', ' . $resultContext : '');
-            ?>
+              $resultType = typeLabel($result['type']);
+              $resultTitle = trim((string)$result['title']);
+              $excerpt = normalizePlainText((string)($result['perex'] ?? ''));
+              $resultContext = trim((string)($result['blog_name'] ?? $result['show_title'] ?? ''));
+              if ($resultTitle === '') {
+                  $resultTitle = $resultType . ' č. ' . (int)$result['id'];
+              }
+              $linkLabel = $resultTitle . ', ' . $resultType . ($resultContext !== '' ? ', ' . $resultContext : '');
+              ?>
             <article class="result-item" aria-labelledby="<?= h($resultTitleId) ?>">
               <p class="meta-row meta-row--tight">
                 <span class="pill"><?= h($resultType) ?></span>
@@ -84,8 +85,8 @@
               <h3 id="<?= h($resultTitleId) ?>" class="result-item__title">
                 <a href="<?= h(resultUrl($result)) ?>" aria-label="<?= h($linkLabel) ?>"><?= h($resultTitle) ?></a>
               </h3>
-              <?php if (!empty($result['perex'])): ?>
-                <p class="result-item__excerpt"><?= h(mb_substr(normalizePlainText($result['perex']), 0, 200)) ?></p>
+              <?php if ($excerpt !== ''): ?>
+                <p class="result-item__excerpt"><?= h(mb_substr($excerpt, 0, 200)) ?></p>
               <?php endif; ?>
             </article>
           <?php endforeach; ?>

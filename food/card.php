@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../db.php';
 checkMaintenanceMode();
+$method = requireHttpMethods(['GET', 'HEAD']);
 
 if (!isModuleEnabled('food')) {
     header('Location: ' . BASE_URL . '/index.php');
@@ -12,58 +13,24 @@ $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 
 $cardId = inputInt('get', 'id');
-$slug = foodCardSlug(is_string($_GET['slug'] ?? null) ? $_GET['slug'] : '');
-
-$archiveContext = [];
-$search = siteSearchInput($_GET['q'] ?? '', true);
-if ($search['error'] === '' && $search['query'] !== '') {
-    $archiveContext['q'] = $search['query'];
-}
-if (in_array($_GET['typ'] ?? null, ['food', 'beverage'], true)) {
-    $archiveContext['typ'] = $_GET['typ'];
-}
-if (in_array($_GET['scope'] ?? null, ['all', 'current', 'upcoming', 'archive'], true)) {
-    $archiveContext['scope'] = $_GET['scope'];
-}
-$archivePage = inputInt('get', 'strana');
-if ($archivePage !== null && $archivePage > 1) {
-    $archiveContext['strana'] = $archivePage;
-}
-$foodFilters = normalizeFoodStructuredFilters($_GET);
-$servingDateFilter = normalizeFoodServingDate(is_string($_GET['den'] ?? null) ? $_GET['den'] : '');
-$itemQuery = foodStructuredFilterQueryParams($foodFilters) + foodServingDateQueryParams($servingDateFilter);
-$listingQuery = $archiveContext + $itemQuery;
-
-if ($slug !== '') {
-    $stmt = $pdo->prepare(
-        "SELECT * FROM cms_food_cards
-         WHERE slug = ? AND " . foodCardPublicVisibilitySql() . "
-         LIMIT 1"
-    );
-    $stmt->execute([$slug]);
-} elseif ($cardId !== null) {
-    $stmt = $pdo->prepare(
-        "SELECT * FROM cms_food_cards
-         WHERE id = ? AND " . foodCardPublicVisibilitySql() . "
-         LIMIT 1"
-    );
-    $stmt->execute([$cardId]);
-} else {
+$slug = publicRouteSlug($_GET['slug'] ?? null);
+if (!array_key_exists('slug', $_GET) && !array_key_exists('id', $_GET)) {
     header('Location: ' . BASE_URL . '/food/archive.php');
     exit;
 }
 
-$cardRow = $stmt->fetch() ?: null;
-if (!$cardRow) {
-    $missingPath = $slug !== ''
-        ? BASE_URL . '/food/card/' . rawurlencode($slug)
-        : BASE_URL . '/food/card.php?id=' . urlencode((string)$cardId);
-
+$cardRow = null;
+if (array_key_exists('slug', $_GET) ? $slug !== '' : $cardId !== null) {
+    $target = $slug !== '' ? 'slug = ?' : 'id = ?';
+    $stmt = $pdo->prepare(
+        "SELECT * FROM cms_food_cards WHERE {$target} AND " . foodCardPublicVisibilitySql() . " LIMIT 1"
+    );
+    $stmt->execute([$slug !== '' ? $slug : $cardId]);
+    $cardRow = $stmt->fetch() ?: null;
+}
+if (!$cardRow || ($slug !== '' && publicRouteSlug($cardRow['slug']) !== $slug)) {
     renderPublicNotFoundPage([
         'title' => 'Lístek nebyl nalezen',
-        'meta' => [
-            'url' => $missingPath,
-        ],
         'view_data' => [
             'title' => 'Lístek nebyl nalezen',
             'message' => 'Požadovaný jídelní nebo nápojový lístek už není dostupný.',
@@ -73,32 +40,80 @@ if (!$cardRow) {
         'page_kind' => 'utility',
     ]);
 }
-
+$cardRow['slug'] = publicRouteSlug($cardRow['slug']);
 $card = hydrateFoodCardPresentation($cardRow);
-$card['sections'] = foodLoadCardSections($pdo, (int)$card['id']);
-$card = hydrateFoodCardPresentation($card);
-$card = foodApplyStructuredFiltersToCard($card, $foodFilters);
-$card = foodApplyServingDateToCard($card, $servingDateFilter);
+
+$archiveContext = [];
+$search = siteSearchInput($_GET['q'] ?? '', true);
+if ($search['error'] === '' && $search['query'] !== '') {
+    $archiveContext['q'] = $search['query'];
+}
+if (($_GET['typ'] ?? null) === $card['type']) {
+    $archiveContext['typ'] = $_GET['typ'];
+}
+if (in_array($_GET['scope'] ?? null, ['all', $card['state_key']], true)) {
+    $archiveContext['scope'] = $_GET['scope'];
+}
+$archivePage = inputInt('get', 'strana');
+if (isset($archiveContext['scope']) && $archivePage !== null && $archivePage > 1
+    && $search['error'] === '' && (!isset($_GET['typ']) || isset($archiveContext['typ']))) {
+    $archiveContext['strana'] = $archivePage;
+}
+$foodFilters = normalizeFoodStructuredFilters($_GET);
+$rawDay = $_GET['den'] ?? '';
+$servingDateFilter = is_string($rawDay) ? normalizeFoodServingDate($rawDay) : '';
+$dayError = $rawDay !== '' && $servingDateFilter === '' ? 'Neplatný den podávání. Vyberte den nebo celý lístek.' : '';
+$itemQuery = foodStructuredFilterQueryParams($foodFilters) + foodServingDateQueryParams($servingDateFilter);
+
+// Změna dne či položek v detailu nesmí přepsat původní výběr na stránce archivu.
+$originFilters = $foodFilters;
+$originDay = $servingDateFilter;
+if ($archiveContext !== [] && is_array($_GET['z_archivu'] ?? null)) {
+    $origin = $_GET['z_archivu'];
+    $originFilters = normalizeFoodStructuredFilters($origin);
+    $originDay = is_string($origin['den'] ?? null) ? normalizeFoodServingDate($origin['den']) : '';
+}
+$listingQuery = $archiveContext + foodStructuredFilterQueryParams($originFilters) + foodServingDateQueryParams($originDay);
+if ($archiveContext !== []) {
+    $archiveContext['z_archivu'] = array_filter([
+        'den' => $originDay,
+        'dieta' => implode(',', $originFilters['dietary_flags']),
+        'bez_alergenu' => implode(',', $originFilters['excluded_allergens']),
+        'pouze_dostupne' => $originFilters['available_only'] ? '1' : '0',
+    ], static fn (string $value): bool => $value !== '');
+}
+if (isset($archiveContext['q']) || foodStructuredFiltersAreActive($foodFilters)
+    || foodStructuredFiltersAreActive($originFilters) || $dayError !== '') {
+    sendNoStoreNoIndexHeaders();
+}
 $canonicalPath = foodCardPublicPath($card);
-$legacyPath = $cardId !== null ? BASE_URL . '/food/card.php?id=' . urlencode((string)$cardId) : '';
-if ($cardId !== null && $canonicalPath !== '' && $canonicalPath !== $legacyPath) {
-    header('Location: ' . internalRedirectTarget(foodCardPublicPath($card, $listingQuery), $canonicalPath), true, 302);
+if ($slug === '' && $card['slug'] !== '' && $dayError === '') {
+    if (!is_array($_GET['z_archivu'] ?? null)) {
+        unset($archiveContext['z_archivu']);
+    }
+    header('Location: ' . internalRedirectTarget(foodCardPublicPath($card, $archiveContext + $itemQuery), $canonicalPath), true, 302);
     exit;
 }
 
-trackPageView('food_card', (int)$card['id']);
+$card['sections'] = foodLoadCardSections($pdo, (int)$card['id']);
+$card = foodApplyStructuredFiltersToCard($card, $foodFilters);
+$card = foodApplyServingDateToCard($card, $servingDateFilter);
+if ($method === 'GET' && $dayError === '' && !isset($_SESSION['cms_user_id'])) {
+    trackPageView('food_card', (int)$card['id']);
+}
 
 $description = trim((string)($card['description'] ?? ''));
 if ($description === '') {
     $description = trim($card['type_label'] . ($card['validity_label'] !== '' ? ', ' . $card['validity_label'] : ''));
 }
 
+$currentUrl = appendUrlQuery(BASE_URL . '/food/index.php', $itemQuery) . '#' . $card['type'];
 $backUrl = BASE_URL . '/food/archive.php';
 $backLabel = 'Zpět do archivu';
 if ($archiveContext !== []) {
     $backUrl .= '?' . http_build_query($listingQuery);
-} elseif ((string)($card['state_key'] ?? 'current') === 'current') {
-    $backUrl = appendUrlQuery(BASE_URL . '/food/index.php', $itemQuery) . ((string)$card['type'] === 'beverage' ? '#beverage' : '#food');
+} elseif ($card['state_key'] === 'current' && !empty($card['is_current'])) {
+    $backUrl = $currentUrl;
     $backLabel = 'Zpět na aktuální lístek';
 } else {
     $backUrl = appendUrlQuery($backUrl, ['scope' => $card['state_key']] + $itemQuery);
@@ -119,6 +134,8 @@ renderPublicPage([
         'validityLabel' => $card['validity_label'],
         'backUrl' => $backUrl,
         'backLabel' => $backLabel,
+        'currentUrl' => $currentUrl,
+        'dayError' => $dayError,
         'archiveContext' => $archiveContext,
         'foodFilters' => $foodFilters,
         'servingDateFilter' => $servingDateFilter,
@@ -127,5 +144,5 @@ renderPublicPage([
     'body_class' => 'page-food-card',
     'page_kind' => 'detail',
     'admin_edit_url' => BASE_URL . '/admin/food_form.php?id=' . (int)$card['id'],
-    'extra_head_html' => foodCardStructuredData($card),
+    'extra_head_html' => $dayError === '' ? foodCardStructuredData($card) : '',
 ]);

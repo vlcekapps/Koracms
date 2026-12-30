@@ -147,7 +147,11 @@ function rcArticleIntegrityHttpChecks(
             'Nesouvisející přesměrování musí zastavit celý přesun.');
         $pdo->prepare("UPDATE cms_articles SET created_at='2025-01-01 10:00:00', updated_at='2025-01-02 12:00:00',
             publish_at='2025-02-03 14:15:00' WHERE id = ?")->execute([$own]);
-        $public = fetchUrl($baseUrl . BASE_URL . '/blog/article.php?slug=' . $prefix . '-own');
+        $publicUrl = $baseUrl . BASE_URL . '/blog/article.php?slug=' . $prefix . '-own';
+        $head = requestRawUrl('HEAD', $publicUrl);
+        $check(httpIntegrationStatusCode($head) === 200 && (int)$read($own)['view_count'] === 0,
+            'Kontrola hlaviček článku nesmí navýšit počet přečtení.');
+        $public = fetchUrl($publicUrl);
         $original = $read($own);
         $check(httpIntegrationStatusCode($public) === 200 && (int)$original['view_count'] === 1 && $original['updated_at'] === '2025-01-02 12:00:00',
             'Přečtení má zvýšit čítač, nikoli změnit čas poslední editace.');

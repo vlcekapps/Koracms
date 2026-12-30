@@ -13,23 +13,33 @@ header('Cache-Control: private, no-store, max-age=0');
 $pdo       = db_connect();
 $siteName  = getSetting('site_name', 'Kora CMS');
 $destEmail = getSetting('contact_email', '');
-$topics = contactTopics($pdo, true);
-$topicRequired = $topics !== [];
-$contactDefaults = currentUserContactDefaults($pdo);
 $isPostRequest = $_SERVER['REQUEST_METHOD'] === 'POST';
 
 $errors        = [];
 $fieldErrors   = [];
 $success       = false;
 $referenceCode = '';
-$receipt = is_string($_GET['odeslano'] ?? null) ? $_GET['odeslano'] : '';
-if (!$isPostRequest && isset($_SESSION['contact_receipts'][$receipt])) {
-    $result = $_SESSION['contact_receipts'][$receipt];
-    if ($result['expires'] >= time()) {
+$receiptRequested = !$isPostRequest && array_key_exists('odeslano', $_GET);
+if ($receiptRequested) {
+    header('Referrer-Policy: no-referrer');
+    header('X-Robots-Tag: noindex');
+    $receipt = is_string($_GET['odeslano']) ? $_GET['odeslano'] : '';
+    $result = $_SESSION['contact_receipts'][$receipt] ?? null;
+    if ($result !== null && $result['expires'] >= time()) {
         $success = true;
         $referenceCode = $result['reference'];
         $errors = $result['warnings'];
     }
+}
+
+$routeKey = static fn (?array $row): string => hash('sha256', serialize([
+    (string)($row['name'] ?? ''), (string)($row['description'] ?? ''), contactNotificationRecipient($destEmail, $row),
+]));
+$topics = $receiptRequested ? [] : loadContactTopics($pdo, true);
+$topicRequired = !empty($topics);
+$contactDefaults = ['name' => '', 'email' => ''];
+if (!$isPostRequest && !$receiptRequested && $topics !== null) {
+    $contactDefaults = currentUserContactDefaults($pdo);
 }
 $postedText = static fn (string $key): string => is_string($_POST[$key] ?? null) ? trim($_POST[$key]) : '';
 $senderName = $isPostRequest ? $postedText('sender_name') : $contactDefaults['name'];
@@ -46,8 +56,16 @@ if ($isPostRequest) {
         verifyCsrf();
 
         $topicId = inputInt('post', 'topic_id');
-        $topic = null;
-        $topicError = contactTopicSelectionError($topics, $topicId, isset($_POST['topic_id']) && $_POST['topic_id'] !== '');
+        $challenge = $postedText('captcha_id');
+        $routes = $_SESSION['captcha_challenges'][$challenge]['contact_routes'] ?? [];
+        $topic = $topics !== null && $topicId !== null ? (array_column($topics, null, 'id')[$topicId] ?? null) : null;
+        $topicError = $topics === null ? '' : contactTopicSelectionError($topics, $topicId, array_key_exists('topic_id', $_POST));
+        $changedTopic = 'Výběr tématu už neplatí. Zkontrolujte aktuální nabídku a vyberte téma znovu.';
+        if ($topics !== null && $topicError === '' && ($routes[$topicId ?? 0] ?? null) !== $routeKey($topic)) {
+            $topicError = $topicRequired
+                ? $changedTopic
+                : 'Původní nabídku už nelze použít. Zkontrolujte zprávu před odesláním bez tématu.';
+        }
 
         if (!is_string($_POST['sender_name'] ?? '') || mb_strlen($senderName) > 255 || preg_match('/[\r\n]/', $senderName)) {
             $fieldErrors['sender_name'] = 'Zadejte jméno na jednom řádku, nejvýše 255 znaků.';
@@ -68,7 +86,7 @@ if ($isPostRequest) {
         } elseif (strlen($message) > 65535) {
             $fieldErrors['message'] = 'Zpráva je příliš dlouhá. Zkraťte ji nebo rozdělte do více zpráv.';
         }
-        if (!captchaVerify('contact')) {
+        if (!captchaVerify('contact') && $topics !== null) {
             $fieldErrors['captcha'] = publicCaptchaErrorMessage();
         }
         $errors = $fieldErrors;
@@ -76,29 +94,30 @@ if ($isPostRequest) {
             $errors[] = $topicError;
         }
 
-        if (empty($errors)) {
-            $referenceCode = uniqueContactReferenceCode($pdo);
+        if (empty($errors) && $topics !== null) {
             $topicLabel = '';
             try {
                 $pdo->beginTransaction();
-                if ($topicId !== null) {
-                    // Serialize submission and topic removal, never reroute a stale selection.
-                    $current = $pdo->prepare('SELECT id, name, recipient_email FROM cms_contact_topics WHERE id = ? AND is_active = 1 FOR UPDATE');
-                    $current->execute([$topicId]);
-                    $topic = $current->fetch(PDO::FETCH_ASSOC) ?: null;
-                }
-                if ($topicId !== null && $topic === null) {
+                // Lock the selection, or check that no topic has become mandatory.
+                $lock = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' FOR UPDATE' : '';
+                $current = $pdo->prepare(
+                    'SELECT id, name, description, recipient_email FROM cms_contact_topics WHERE is_active = 1'
+                    . ($topicId === null ? ' LIMIT 1' : ' AND id = ?') . $lock
+                );
+                $current->execute($topicId === null ? [] : [$topicId]);
+                $topic = $current->fetch(PDO::FETCH_ASSOC) ?: null;
+                if (($topicId === null) !== ($topic === null) || $routeKey($topic) !== $routes[$topicId ?? 0]) {
                     $pdo->rollBack();
-                    $topics = contactTopics($pdo, true);
-                    $topicRequired = $topics !== [];
-                    $topicError = contactTopicSelectionError($topics, $topicId, true);
+                    $topics = loadContactTopics($pdo, true);
+                    $topicRequired = !empty($topics);
                     if ($topicRequired) {
-                        $fieldErrors['topic_id'] = $topicError ?: 'Nabídka témat se změnila. Zkontrolujte výběr.';
+                        $fieldErrors['topic_id'] = contactTopicSelectionError($topics, $topicId, true) ?: $changedTopic;
                         $errors = $fieldErrors;
-                    } else {
-                        $errors[] = $topicError;
+                    } elseif ($topics !== null) {
+                        $errors[] = contactTopicSelectionError([], $topicId, true);
                     }
                 } else {
+                    $referenceCode = uniqueContactReferenceCode($pdo);
                     $topicLabel = (string)($topic['name'] ?? '');
                     $pdo->prepare(
                         "INSERT INTO cms_contact
@@ -107,15 +126,16 @@ if ($isPostRequest) {
                     )->execute([$senderName, $from, $topicId, $topicLabel, $referenceCode, $subject, $message]);
                     $pdo->commit();
                 }
-            } catch (\PDOException $e) {
+            } catch (Throwable $e) {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
                 }
+                $referenceCode = '';
                 koraLog('warning', 'contact submission insert failed', ['code' => $e->getCode()]);
                 $errors[] = 'Zprávu se nepodařilo uložit. Zkuste to prosím později.';
             }
 
-            if (empty($errors)) {
+            if ($referenceCode !== '') {
                 $mailSent = true;
                 $recipientEmail = contactNotificationRecipient($destEmail, $topic);
                 if ($recipientEmail !== '') {
@@ -160,28 +180,46 @@ if ($isPostRequest && $success) {
     exit;
 }
 
-[$captchaExpr, $captchaId] = captchaGenerate('contact', !$success);
+if ($topics === null) {
+    http_response_code(503);
+    $errors[] = 'Nabídku témat se nepodařilo načíst. Zkuste to prosím později.';
+}
+[$captchaExpr, $captchaId] = captchaGenerate('contact', !$receiptRequested && $topics !== null);
+if ($captchaId !== '' && $topics !== null) {
+    // The per-tab challenge bounds the lifetime of the routing snapshot. Never expose addresses in HTML.
+    $routes = [];
+    foreach ($topics as $row) {
+        $routes[(int)$row['id']] = $routeKey($row);
+    }
+    $_SESSION['captcha_challenges'][$captchaId]['contact_routes'] = $routes ?: [0 => $routeKey(null)];
+}
 
+$contactTitle = $success ? 'Potvrzení zprávy' : ($receiptRequested ? 'Potvrzení není dostupné' : 'Kontakt');
 renderPublicPage([
-    'title' => 'Kontakt – ' . $siteName,
+    'title' => $contactTitle . ' – ' . $siteName,
     'meta' => [
-        'title' => 'Kontakt – ' . $siteName,
+        'title' => $contactTitle . ' – ' . $siteName,
         'url' => BASE_URL . '/contact/index.php',
     ],
     'view' => 'modules/contact',
     'view_data' => [
         'success' => $success,
+        'receiptUnavailable' => $receiptRequested && !$success,
+        'topicsUnavailable' => $topics === null,
+        'hasDraft' => $isPostRequest,
         'errors' => $errors,
         'fieldErrors' => $fieldErrors,
         'referenceCode' => $referenceCode,
-        'topics' => $topics,
+        'topics' => array_map(static fn (array $row): array => [
+            'id' => (int)$row['id'], 'name' => $row['name'], 'description' => $row['description'],
+        ], $topics ?? []),
         'topicRequired' => $topicRequired,
         'captchaId' => $captchaId,
         'captchaExpr' => $captchaExpr,
         'formData' => [
             'sender_name' => $senderName,
             'from' => $from,
-            'topic_id' => $postedText('topic_id'),
+            'topic_id' => isset($fieldErrors['topic_id']) ? '' : $postedText('topic_id'),
             'subject' => $subject,
             'message' => $message,
         ],

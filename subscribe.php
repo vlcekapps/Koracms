@@ -3,6 +3,7 @@
 require_once __DIR__ . '/db.php';
 sendNoStoreNoIndexHeaders();
 $method = requireHttpMethods(['GET', 'POST']);
+prepareEmailActionPage(BASE_URL . '/subscribe.php');
 checkMaintenanceMode();
 
 function newsletterRequestSubscription(PDO $pdo, string $email): string
@@ -48,6 +49,10 @@ if ($method === 'POST') {
 
     if (honeypotTriggered()) {
         $state = 'ok';
+    } elseif (!csrfTokenMatchesSession($_POST['csrf_token'] ?? null)) {
+        http_response_code(403);
+        $state = 'error';
+        $errors[] = 'Platnost formuláře se nepodařilo ověřit. Zadejte e-mail znovu do nového formuláře níže.';
     } else {
         verifyCsrf();
         $email = is_string($_POST['email'] ?? null) ? trim($_POST['email'], ' ') : '';

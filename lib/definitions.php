@@ -36,7 +36,12 @@ function coreModuleDefinitions(): array
             'admin_label' => 'Blog',
             'admin_capability' => 'blog_manage_own',
             'content_reference_types' => ['blog' => 'Články blogu'],
-            'search_result_types' => ['blog' => 'Článek'],
+            'search_result_types' => [
+                'blog' => 'Článek',
+                'blog_category' => 'Kategorie blogu',
+                'blog_tag' => 'Štítek blogu',
+                'blog_series' => 'Série článků',
+            ],
             'sitemap_sections' => [
                 'blog' => 'Blogy a články',
                 'blog_categories' => 'Kategorie blogu',

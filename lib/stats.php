@@ -842,7 +842,7 @@ function statsLoadContentTrendRows(PDO $pdo, string $dateFrom, string $dateTo, s
 function trackPageView(string $pageType = 'other', ?int $refId = null): void
 {
     static $done = false;
-    if ($done) {
+    if ($done || ($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'GET') {
         return;
     }
     $done = true;

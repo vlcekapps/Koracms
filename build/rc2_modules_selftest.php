@@ -261,7 +261,7 @@ try {
     }
     foreach (['foodOrderChoiceKey', 'foodValidateOrderQuantities', 'foodBuildOrderSnapshot', 'normalizeFoodCurrency',
         'foodOrderFulfillmentDefinitions', 'normalizeFoodOrderFulfillmentModes', 'foodPriceLabel',
-        'foodCardCanAcceptOrders', 'foodOrderSelectableChoices', 'foodOrderSelectableItems', 'foodItemVariantDisplayLabel',
+        'foodCardCanAcceptOrders', 'foodOrderSelectableChoices', 'foodItemIsAvailable', 'foodOrderSelectableItems', 'foodItemVariantDisplayLabel',
         'normalizeGalleryLicenseUrl', 'pollVoteMode', 'pollResultsVisibility', 'pollVoteModeOptions', 'pollResultsVisibilityOptions'] as $function) {
         loadFunction('lib/presentation.php', $function);
     }

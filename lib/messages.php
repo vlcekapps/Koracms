@@ -606,10 +606,8 @@ function uniqueContactTopicSlug(PDO $pdo, string $candidate, ?int $excludeId = n
     return uniqueMessageTopicSlug($pdo, true, $candidate, $excludeId);
 }
 
-/**
- * @return list<array<string,mixed>>
- */
-function contactTopics(PDO $pdo, bool $activeOnly = false): array
+/** @return list<array<string,mixed>>|null Null distinguishes a failed read from a site without topics. */
+function loadContactTopics(PDO $pdo, bool $activeOnly = false): ?array
 {
     $where = $activeOnly ? 'WHERE is_active = 1' : '';
     try {
@@ -617,11 +615,18 @@ function contactTopics(PDO $pdo, bool $activeOnly = false): array
             "SELECT id, name, slug, description, recipient_email, is_active, sort_order, created_at, updated_at
              FROM cms_contact_topics
              {$where}
-             ORDER BY sort_order, name"
-        )->fetchAll();
+             ORDER BY sort_order, name, id"
+        )->fetchAll(PDO::FETCH_ASSOC);
     } catch (\PDOException $e) {
-        return [];
+        koraLog('warning', 'contact topics unavailable', ['code' => $e->getCode()]);
+        return null;
     }
+}
+
+/** @return list<array<string,mixed>> */
+function contactTopics(PDO $pdo, bool $activeOnly = false): array
+{
+    return loadContactTopics($pdo, $activeOnly) ?? [];
 }
 
 /**

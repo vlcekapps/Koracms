@@ -1,5 +1,12 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Po RC.3: veřejné vyhledávání, nabídky a formuláře
+
+- [Blog](accessibility/modules/blog.md) a [hledání](accessibility/modules/search.md): ověřit kombinaci kategorie, štítku, hledání a měsíce i druhou stránku. Stejnojmenné rozcestníky mají odlišné cíle. Přesměrování po změně adresy blogu respektuje termín zveřejnění a stažení z webu.
+- [Kontakt](accessibility/modules/contact.md) a [newsletter](accessibility/modules/newsletter.md): vyzkoušet změnu příjemce v druhé kartě, vypršení formuláře a potvrzení bez opakovaného odeslání. Izolované testy nenahrazují ověření doručování na hostingu.
+- [Lístky](accessibility/modules/food.md): ověřit přechod mezi dny i bez JavaScriptu, návrat z detailu na stránku archivu a položku s vyprodanými variantami.
+- Automatické důkazy: `rc_blog_public_selftest.php`, `rc_public_search_selftest.php`, `rc_contact_public_selftest.php`, `rc_newsletter_public_selftest.php`, `rc_food_public_selftest.php` v adresáři `build/` a HTTP integrace. Bez změny schématu. Před stabilním vydáním ověřit nové scénáře s klávesnicí, NVDA a skutečnou poštou.
+
 ## Po RC.3: termíny vydání, přehled článků a veřejné moduly
 
 - [Blog](accessibility/modules/blog.md), novinky a podcasty: porovnat výstupy mezi dosažením termínu a zpracováním cronu i po něm. Rozhoduje pozdější z časů založení a plánovaného vydání. Nejde o nové pravidlo zpřístupnění obsahu. Archiv, pořadí, čas pro komentáře, vyhledávání, autor, widgety, RSS a sitemap nesmějí čekáním na cron vrátit článek k datu konceptu. Důkazy: `rc_module_state_selftest.php`, `rc_editor_publication_selftest.php`, `rc_article_integrity_http.php`, testy autorů, widgetů, RSS a mapy webu v `build/`.

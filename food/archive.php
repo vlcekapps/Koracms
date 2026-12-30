@@ -2,14 +2,14 @@
 
 require_once __DIR__ . '/../db.php';
 checkMaintenanceMode();
+requireHttpMethods(['GET', 'HEAD']);
 
 if (!isModuleEnabled('food')) {
     header('Location: ' . BASE_URL . '/index.php');
     exit;
 }
 
-function foodCardsCountLabel(int $count): string
-{
+$foodCardsCountLabel = static function (int $count): string {
     if ($count === 1) {
         return '1 lístek';
     }
@@ -18,7 +18,7 @@ function foodCardsCountLabel(int $count): string
     }
 
     return $count . ' lístků';
-}
+};
 
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
@@ -32,13 +32,19 @@ $foodFilters = normalizeFoodStructuredFilters($_GET);
 $rawDay = $_GET['den'] ?? '';
 $servingDateFilter = is_string($rawDay) ? normalizeFoodServingDate($rawDay) : '';
 $dayError = $rawDay !== '' && $servingDateFilter === '' ? 'Zadejte platný den podávání, nebo datum vymažte.' : '';
-$invalidFilter = $input['error'] !== '' || $dayError !== '';
-
-if (!in_array($filterType, ['food', 'beverage', 'vse'], true)) {
+$typeError = $scopeError = '';
+if ((isset($_GET['typ']) && !is_string($_GET['typ'])) || !in_array($filterType, ['food', 'beverage', 'vse'], true)) {
+    $typeError = 'Vyberte některý z nabízených typů lístku.';
     $filterType = 'vse';
 }
-if (!in_array($scope, ['current', 'upcoming', 'archive', 'all'], true)) {
+if ((isset($_GET['scope']) && !is_string($_GET['scope'])) || !in_array($scope, ['current', 'upcoming', 'archive', 'all'], true)) {
+    $scopeError = 'Neplatný rozsah výpisu. Zvolte období lístků.';
     $scope = 'all';
+}
+$invalidFilter = $input['error'] !== '' || $dayError !== '' || $typeError !== '' || $scopeError !== '';
+$privateFilter = $q !== '' || foodStructuredFiltersAreActive($foodFilters);
+if ($invalidFilter || $privateFilter) {
+    sendNoStoreNoIndexHeaders();
 }
 
 $whereParts = [foodCardPublicVisibilitySql()];
@@ -109,10 +115,11 @@ if ($totalItems > 0) {
     );
     $cardsStmt->execute($params);
     $cards = array_map(
-        static fn (array $card): array => foodApplyServingDateToCard(
-            foodApplyStructuredFiltersToCard(hydrateFoodCardPresentation($card), $foodFilters),
-            $servingDateFilter
-        ),
+        static function (array $card) use ($foodFilters, $servingDateFilter): array {
+            $card['slug'] = publicRouteSlug($card['slug']);
+            $card = foodApplyStructuredFiltersToCard(hydrateFoodCardPresentation($card), $foodFilters);
+            return foodApplyServingDateToCard($card, $servingDateFilter);
+        },
         foodAttachSectionsToCards($pdo, $cardsStmt->fetchAll())
     );
 }
@@ -187,15 +194,20 @@ $pageHeading = match ($scope) {
     default => 'Všechny jídelní a nápojové lístky',
 };
 
-$metaTitle = $pageHeading . ' - ' . $siteName;
+$metaTitle = $pageHeading;
 if ($invalidFilter) {
-    $metaTitle = $pageHeading . ' – opravte filtr - ' . $siteName;
+    $metaTitle .= ' – opravte filtr';
 } elseif ($filterSummary !== []) {
-    $metaTitle = $pageHeading . ' - ' . implode(', ', $filterSummary) . ' - ' . $siteName;
+    $metaTitle .= $privateFilter ? ' – filtrovaný výpis' : ' - ' . implode(', ', $filterSummary);
 }
 if ($pages > 1) {
-    $metaTitle = $pageHeading . ' – strana ' . $page . ' z ' . $pages . ' - ' . $siteName;
+    $metaTitle .= ' – strana ' . $page . ' z ' . $pages;
 }
+$metaTitle .= ' - ' . $siteName;
+$canonicalUrl = $invalidFilter ? BASE_URL . '/food/archive.php' : $buildFoodArchiveUrl([
+    'q' => null, 'dieta' => null, 'bez_alergenu' => null, 'pouze_dostupne' => null,
+    'strana' => $page > 1 ? $page : null,
+]);
 
 $pagerBase = $buildFoodArchiveUrl(['strana' => null]);
 $pagerBase .= str_contains($pagerBase, '?') ? '&' : '?';
@@ -226,7 +238,7 @@ renderPublicPage([
     'title' => $metaTitle,
     'meta' => [
         'title' => $metaTitle,
-        'url' => siteUrl($invalidFilter ? '/food/archive.php' : substr($buildFoodArchiveUrl(), strlen(BASE_URL))),
+        'url' => $canonicalUrl,
     ],
     'view' => 'modules/food-archive',
     'view_data' => [
@@ -235,6 +247,8 @@ renderPublicPage([
         'searchQuery' => $q,
         'searchError' => $input['error'],
         'dayError' => $dayError,
+        'typeError' => $typeError,
+        'scopeError' => $scopeError,
         'scope' => $scope,
         'foodFilters' => $foodFilters,
         'foodFilterHiddenFields' => [
@@ -251,7 +265,7 @@ renderPublicPage([
         ]),
         'scopeLinks' => $scopeLinks,
         'filterSummary' => $filterSummary,
-        'resultCountLabel' => foodCardsCountLabel($totalItems),
+        'resultCountLabel' => $foodCardsCountLabel($totalItems),
         'pagerHtml' => renderPager($page, $pages, $pagerBase, 'Stránkování archivu lístků', 'Předchozí stránka', 'Další stránka', 'food-archive-results'),
         'hasActiveFilters' => $q !== '' || $filterType !== 'vse' || $scope !== 'all' || $servingDateFilter !== '' || foodStructuredFiltersAreActive($foodFilters),
         'clearUrl' => BASE_URL . '/food/archive.php',

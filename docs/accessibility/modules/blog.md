@@ -4,6 +4,13 @@ Stav: modulová příloha k hlavnímu WCAG/ACR draftu pro Kora CMS.
 
 Tento dokument hodnotí Blog jako součást produktu Kora CMS podle WCAG 2.2 Level AA. Nejde o právní certifikaci. Cílem je prakticky popsat pokryté obrazovky, automatické důkazy, ruční scénáře a místa, kde odpovědnost přechází z CMS na autora obsahu.
 
+## Kombinované filtry a adresy po RC.3
+
+- WCAG 1.3.1, 2.4.2, 2.4.4, 3.2.3: název dokumentu odlišuje stránky výpisu. Odkaz „Číst článek“ doplňuje název článku i v seznamu odkazů odečítače. Archiv a série mají počty v textu. Každý filtr lze zrušit samostatně.
+- WCAG 3.3.1, 3.3.2, 4.1.2: při neplatném hledání vede odkaz přímo k popsanému vstupu, který odkazuje na chybu. Formulář zachová ostatní filtry bez JavaScriptu.
+- Důkaz: `build/rc_blog_public_selftest.php` ověřuje DOM, odkazy, únor, doslovné hledání, kombinace a přechod na druhou stranu včetně stejně pojmenovaných kategorií ve dvou blozích. `build/http_integration.php` doplňuje adresy po přejmenování blogu a nepřístupné cíle.
+- Ručně s NVDA: zkontrolovat seznam odkazů, zrušení právě jednoho filtru, přechod na další stránku a návrat na chybné pole. Zopakovat při zvětšení 400 %.
+
 ## Termín vydání a výběr článků po RC.3
 
 - WCAG 1.3.1, 2.4.4, 2.4.6, 3.3.2, 4.1.2: filtr stavu rozlišuje i plánované, veřejné a ukončené publikace. Stránkování v administraci má vlastní název. Popisek výběru všech článků i propojená nápověda vysvětlují rozsah aktuální stránky. Po změně blogu se nepoužije kategorie z původního blogu.

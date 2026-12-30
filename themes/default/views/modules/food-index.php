@@ -12,18 +12,25 @@
     $foodFilterTitleId = 'food-index-structured-filter-title';
     $foodFilters = is_array($foodFilters ?? null) ? $foodFilters : normalizeFoodStructuredFilters([]);
     $servingDateFilter = normalizeFoodServingDate((string)($servingDateFilter ?? ''));
-    $foodFilterHiddenFields = foodServingDateQueryParams($servingDateFilter);
-    $foodFilterClearUrl = appendUrlQuery($foodFilterAction, $foodFilterHiddenFields);
-    $detailQuery = foodStructuredFilterQueryParams($foodFilters) + $foodFilterHiddenFields;
+    $dayError = (string)($dayError ?? '');
+    $foodFilterShowDay = true;
+    $foodFilterHiddenFields = [];
+    $foodFilterClearUrl = appendUrlQuery($foodFilterAction, foodServingDateQueryParams($servingDateFilter));
+    $detailQuery = foodStructuredFilterQueryParams($foodFilters) + foodServingDateQueryParams($servingDateFilter);
     require __DIR__ . '/food-filters.php';
     ?>
-    <?php if ($servingDateFilter !== ''): ?>
-      <p>Den podávání: <?= h(foodServingDateLabel($servingDateFilter)) ?>.
+    <?php if ($servingDateFilter !== '' || $dayError !== ''): ?>
+      <p>
+        <?php if ($servingDateFilter !== ''): ?>Den podávání: <?= h(foodServingDateLabel($servingDateFilter)) ?>.<?php endif; ?>
         <a data-food-clear-day href="<?= h(appendUrlQuery($foodFilterAction, foodStructuredFilterQueryParams($foodFilters))) ?>">Zobrazit všechny dny</a>
       </p>
     <?php endif; ?>
 
+    <?php if ($dayError === ''): ?>
     <h2 id="food-tabs-heading" class="sr-only">Typ lístku</h2>
+    <noscript>
+      <p><a href="#food">Jídelní lístek</a> · <a href="#beverage">Nápojový lístek</a></p>
+    </noscript>
     <div class="tabs-nav" role="tablist" aria-labelledby="food-tabs-heading" hidden
          data-default-tab="<?= !$foodCard && $beverageCard ? 'beverage' : 'food' ?>">
       <button type="button" class="tabs-nav__tab" aria-controls="food-panel-food"
@@ -33,7 +40,7 @@
     </div>
 
     <section id="food-panel-food" class="tab-panel" aria-labelledby="food" data-panel="food">
-      <h2 id="food" class="sr-only">Jídelní lístek</h2>
+      <h2 id="food" tabindex="-1" class="section-title section-title--compact">Jídelní lístek</h2>
       <?php if ($foodCard): ?>
         <?php $foodCardActiveStructuredFilter = !empty($foodCard['structured_filter_active']) || !empty($foodCard['serving_date_filter_active']); ?>
         <h2 class="section-title section-title--compact">
@@ -83,7 +90,7 @@
     </section>
 
     <section id="food-panel-beverage" class="tab-panel" aria-labelledby="beverage" data-panel="beverage">
-      <h2 id="beverage" class="sr-only">Nápojový lístek</h2>
+      <h2 id="beverage" tabindex="-1" class="section-title section-title--compact">Nápojový lístek</h2>
       <?php if ($beverageCard): ?>
         <?php $beverageCardActiveStructuredFilter = !empty($beverageCard['structured_filter_active']) || !empty($beverageCard['serving_date_filter_active']); ?>
         <h2 class="section-title section-title--compact">
@@ -132,6 +139,7 @@
       <?php endif; ?>
     </section>
 
+    <?php endif; ?>
     <div class="article-actions">
       <a class="button-secondary" href="<?= h(appendUrlQuery(BASE_URL . '/food/archive.php', $detailQuery)) ?>">Archiv lístků</a>
     </div>

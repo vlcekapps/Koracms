@@ -11509,7 +11509,7 @@ if ($sendMailHeaderIssues === []) {
 echo "=== contact_module_guardrails ===\n";
 $contactModuleIssues = [];
 foreach ([
-    'contact public form loads active topics' => [$contactIndexSource, 'contactTopics($pdo, true)'],
+    'contact public form loads active topics' => [$contactIndexSource, 'loadContactTopics($pdo, true)'],
     'contact public form creates stable references' => [$contactIndexSource, 'uniqueContactReferenceCode($pdo)'],
     'contact public form routes notifications by topic' => [$contactIndexSource, 'contactNotificationRecipient($destEmail, $topic)'],
     'contact helpers normalize topic slugs' => [$messagesSource, 'function contactTopicSlug('],
@@ -12658,10 +12658,13 @@ if (str_contains($blogPresentationSource, "(string)(\$currentBlog['slug'] ?? '')
 if (!str_contains($blogPresentationSource, 'function blogLogoAltText')) {
     $blogAdminIssues[] = 'blog helpers are missing configurable blog logo alt text helper';
 }
-if (!str_contains($blogIndexControllerSource, "trim((string)(\$_GET['q'] ?? ''))")) {
+if (!str_contains($blogIndexControllerSource, "siteSearchInput(\$_GET['q'] ?? '', true)")
+    || !str_contains($blogIndexControllerSource, 'siteSearchLikePattern($searchQuery)')
+    || !str_contains($blogIndexViewSource, 'aria-describedby="blog-search-error"')) {
     $blogAdminIssues[] = 'public blog index is missing in-blog search';
 }
-if (!str_contains($blogIndexControllerSource, "normalizeBlogArchiveKey((string)(\$_GET['archiv'] ?? ''))")) {
+if (!str_contains($blogIndexControllerSource, 'normalizeBlogArchiveKey($archiveInput)')
+    || !str_contains($blogIndexControllerSource, "createFromFormat('!Y-m',")) {
     $blogAdminIssues[] = 'public blog index is missing archive filter support';
 }
 if (!str_contains($blogIndexControllerSource, 'is_featured_in_blog = 1')) {
@@ -21851,7 +21854,7 @@ if (!str_contains($blogPresentationSource, 'function navigationLinkAccessibleSuf
 if (preg_match('/function navigationLinkAnchorAttributes[\s\S]*?aria-label/s', $blogPresentationSource) === 1) {
     $blogStaticPageIssues[] = 'navigation link attributes still override visible link text with aria-label';
 }
-if (!str_contains($blogRouterSource, '$pageSlug = pageSlug') || !str_contains($blogRouterSource, "require __DIR__ . '/blog/page.php'")) {
+if (!str_contains($blogRouterSource, '$pageSlug = publicRouteSlug') || !str_contains($blogRouterSource, "require __DIR__ . '/blog/page.php'")) {
     $blogStaticPageIssues[] = 'blog router is missing dedicated handling for blog static pages';
 }
 if (!str_contains($blogStaticHtaccessSource, '/stranka/') || !str_contains($blogStaticHtaccessSource, 'page_slug=$2')) {
@@ -23164,7 +23167,9 @@ foreach ([
     }
 }
 if (!str_contains($themeContactViewSource, 'role="status" aria-atomic="true" aria-labelledby="contact-success-message"')
-    || !str_contains($themeContactViewSource, '<p id="contact-success-message">Zpráva byla odeslána. Děkujeme!</p>')) {
+    || !str_contains($themeContactViewSource, '<p id="contact-success-message">')
+    || !str_contains($themeContactViewSource, 'Zpráva byla odeslána. Děkujeme!')
+    || !str_contains($themeContactViewSource, 'Zprávu jsme přijali. Děkujeme!')) {
     $themeLayoutIssues[] = 'contact success message is missing text-backed status semantics';
 }
 foreach ([
@@ -23466,7 +23471,9 @@ foreach ([
         'source' => $themeContactViewSource,
         'fragments' => [
             'role="alert" aria-atomic="true" aria-labelledby="contact-errors-heading"',
-            '<p id="contact-errors-heading" class="sr-only">Kontaktní zprávu se nepodařilo odeslat</p>',
+            '<p id="contact-errors-heading"',
+            'Kontaktní zprávu se nepodařilo odeslat',
+            'Kontaktní formulář teď není dostupný.',
         ],
     ],
     'public form errors alert' => [

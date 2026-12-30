@@ -9,7 +9,7 @@ if (!isModuleEnabled('blog')) {
 }
 
 $blog = $GLOBALS['current_blog'] ?? null;
-$pageSlug = pageSlug(trim((string)($_GET['page_slug'] ?? '')));
+$pageSlug = publicRouteSlug($_GET['page_slug'] ?? null);
 
 if (!$blog || $pageSlug === '') {
     renderPublicNotFoundPage([

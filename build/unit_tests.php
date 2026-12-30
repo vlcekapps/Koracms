@@ -3146,6 +3146,8 @@ $foodStructuredData = foodCardStructuredData([
                     'has_nutrition' => true,
                     'energy_kcal' => 500,
                     'protein_g' => '21.50',
+                    'salt_g' => '2.25',
+                    'fat_g' => '0',
                     'image_url' => BASE_URL . '/uploads/media/syr.jpg',
                     'variants' => [
                         [
@@ -3176,6 +3178,8 @@ assert_contains('"availability":"https://schema.org/OutOfStock"', $foodStructure
 assert_contains('"priceCurrency":"CZK"', $foodStructuredData, 'food structured data keeps ISO currency');
 assert_contains('"image":"', $foodStructuredData, 'food structured data contains item image');
 assert_contains('"@type":"NutritionInformation"', $foodStructuredData, 'food structured data contains nutrition information');
+assert_true(!str_contains($foodStructuredData, 'sodiumContent'), 'salt is not a measurement of sodium');
+assert_contains('"fatContent":"0 g"', $foodStructuredData, 'zero nutrition values remain visible');
 
 $_SERVER['HTTP_USER_AGENT'] = 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)';
 assert_equals(true, isSocialPreviewCrawler(), 'Facebook crawler is detected as social preview crawler');

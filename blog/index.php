@@ -13,10 +13,12 @@ $siteName = getSetting('site_name', 'Kora CMS');
 $siteDesc = getSetting('site_description', '');
 $perPage = max(1, min(100, (int)getSetting('blog_per_page', '10')));
 
-$blogId = isset($_GET['blog_id']) ? (int)$_GET['blog_id'] : null;
-$blog = $blogId !== null ? getBlogById($blogId) : ($GLOBALS['current_blog'] ?? getDefaultBlog());
+$blogId = inputInt('get', 'blog_id');
+$blog = isset($_GET['blog_id'])
+    ? ($blogId !== null ? getBlogById($blogId) : null)
+    : ($GLOBALS['current_blog'] ?? getBlogBySlug('blog') ?? getDefaultBlog());
 if (!$blog) {
-    $blog = getDefaultBlog();
+    renderPublicNotFoundPage(['body_class' => 'page-not-found']);
 }
 $blogId = (int)$blog['id'];
 $blogName = (string)$blog['name'];
@@ -64,15 +66,21 @@ try {
 $blogSeries = publicBlogSeries($pdo, $blogId, 6);
 
 $katId = inputInt('get', 'kat');
-$categoryPathSlug = blogCategorySlug(trim((string)($_GET['category_slug'] ?? '')));
-$tagSlug = blogTagSlug(trim((string)($_GET['tag'] ?? '')));
-$tagPathSlug = blogTagSlug(trim((string)($_GET['tag_slug'] ?? '')));
-if ($tagPathSlug !== '') {
-    $tagSlug = $tagPathSlug;
+$categoryPathSlug = publicRouteSlug($_GET['category_slug'] ?? null);
+$tagPathSlug = publicRouteSlug($_GET['tag_slug'] ?? null);
+$tagSlug = $tagPathSlug !== '' ? $tagPathSlug : publicRouteSlug($_GET['tag'] ?? null);
+$authorSlug = publicRouteSlug($_GET['autor'] ?? null);
+['query' => $searchQuery, 'error' => $searchError] = siteSearchInput($_GET['q'] ?? '', true);
+$archiveInput = $_GET['archiv'] ?? '';
+$archiveFilter = is_string($archiveInput) ? normalizeBlogArchiveKey($archiveInput) : '';
+if ((isset($_GET['category_slug']) && $categoryPathSlug === '')
+    || (isset($_GET['tag_slug']) && $tagPathSlug === '')
+    || (($_GET['tag'] ?? '') !== '' && $tagSlug === '')
+    || (($_GET['autor'] ?? '') !== '' && $authorSlug === '')
+    || ($archiveInput !== '' && $archiveFilter === '')
+    || (($_GET['kat'] ?? '') !== '' && $katId === null)) {
+    renderPublicNotFoundPage(['body_class' => 'page-not-found']);
 }
-$authorSlug = authorSlug(trim((string)($_GET['autor'] ?? '')));
-$searchQuery = trim((string)($_GET['q'] ?? ''));
-$archiveFilter = normalizeBlogArchiveKey((string)($_GET['archiv'] ?? ''));
 
 $taxonomyLandingColumnsAvailable = true;
 try {
@@ -161,6 +169,10 @@ if ($categoryPathSlug !== '') {
     }
 }
 
+if ($katId !== null && $activeCategory === null) {
+    renderPublicNotFoundPage(['body_class' => 'page-not-found']);
+}
+
 $activeTag = null;
 if ($tagSlug !== '') {
     foreach ($allTags as $tagRow) {
@@ -170,7 +182,7 @@ if ($tagSlug !== '') {
         }
     }
 
-    if ($tagPathSlug !== '' && $activeTag === null) {
+    if ($activeTag === null) {
         renderPublicNotFoundPage([
             'body_class' => 'page-not-found',
         ]);
@@ -178,42 +190,17 @@ if ($tagSlug !== '') {
 }
 
 $articleDateSql = contentPublicationDateSql('a');
-$blogArchives = [];
-try {
-    $archiveStmt = $pdo->prepare(
-        "SELECT DATE_FORMAT({$articleDateSql}, '%Y-%m') AS archive_key,
-                COUNT(*) AS item_count
-         FROM cms_articles a
-         WHERE a.status = 'published'
-           AND a.deleted_at IS NULL
-           AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())
-           AND a.blog_id = ?
-         GROUP BY archive_key
-         ORDER BY archive_key DESC"
-    );
-    $archiveStmt->execute([$blogId]);
-    foreach ($archiveStmt->fetchAll() as $archiveRow) {
-        $archiveKey = (string)($archiveRow['archive_key'] ?? '');
-        if (!preg_match('/^\d{4}-\d{2}$/', $archiveKey)) {
-            continue;
-        }
-        $archiveDate = DateTimeImmutable::createFromFormat('Y-m', $archiveKey);
-        $blogArchives[] = [
-            'key' => $archiveKey,
-            'label' => $archiveDate ? formatCzechMonthYear($archiveDate) : $archiveKey,
-            'count' => (int)($archiveRow['item_count'] ?? 0),
-        ];
-    }
-} catch (\PDOException $e) {
-    koraLog('warning', 'blog index archives query failed', ['blog_id' => $blogId, 'exception' => $e]);
-}
-
 $where = "WHERE a.status = 'published' AND a.deleted_at IS NULL AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW()) AND a.blog_id = ?";
 $params = [$blogId];
 $categorySlugSelect = $taxonomyLandingColumnsAvailable ? 'c.slug AS category_slug' : "'' AS category_slug";
 
 if ($katId !== null) {
-    $catIds = categoryWithChildrenIds($pdo, $katId);
+    $catIds = [$katId];
+    foreach ($categories as $category) {
+        if ((int)$category['parent_id'] === $katId) {
+            $catIds[] = (int)$category['id'];
+        }
+    }
     $catPlaceholders = implode(',', array_fill(0, count($catIds), '?'));
     $where .= " AND a.category_id IN ({$catPlaceholders})";
     foreach ($catIds as $cid) {
@@ -240,18 +227,48 @@ if ($authorSlug !== '') {
     }
 }
 
-if ($searchQuery !== '') {
-    $where .= " AND (a.title LIKE ? OR a.perex LIKE ? OR a.content LIKE ?)";
-    $searchLike = '%' . $searchQuery . '%';
+if ($searchError !== '') {
+    $where .= " AND 1 = 0";
+} elseif ($searchQuery !== '') {
+    $where .= " AND (a.title LIKE ? ESCAPE '!' OR a.perex LIKE ? ESCAPE '!' OR a.content LIKE ? ESCAPE '!')";
+    $searchLike = siteSearchLikePattern($searchQuery);
     $params[] = $searchLike;
     $params[] = $searchLike;
     $params[] = $searchLike;
 }
 
+// Counts follow all other filters, but retain the choice of a different month.
+$blogArchives = [];
+try {
+    $archiveStmt = $pdo->prepare(
+        "SELECT DATE_FORMAT({$articleDateSql}, '%Y-%m') AS archive_key,
+                COUNT(*) AS item_count
+         FROM cms_articles a
+         {$where}
+         GROUP BY archive_key
+         ORDER BY archive_key DESC"
+    );
+    $archiveStmt->execute($params);
+    foreach ($archiveStmt->fetchAll() as $archiveRow) {
+        $archiveKey = (string)($archiveRow['archive_key'] ?? '');
+        if (!preg_match('/^\d{4}-\d{2}$/', $archiveKey)) {
+            continue;
+        }
+        $archiveDate = DateTimeImmutable::createFromFormat('!Y-m', $archiveKey);
+        $blogArchives[] = [
+            'key' => $archiveKey,
+            'label' => $archiveDate ? formatCzechMonthYear($archiveDate) : $archiveKey,
+            'count' => (int)($archiveRow['item_count'] ?? 0),
+        ];
+    }
+} catch (\PDOException $e) {
+    koraLog('warning', 'blog index archives query failed', ['blog_id' => $blogId, 'exception' => $e]);
+}
+
 if ($archiveFilter !== '') {
     $archiveStart = $archiveFilter . '-01 00:00:00';
-    $archiveEnd = date('Y-m-d H:i:s', strtotime($archiveStart . ' +1 month'));
-    $where .= " AND {$articleDateSql} >= ? AND {$articleDateSql} < ?";
+    $archiveEnd = (new DateTimeImmutable($archiveStart))->format('Y-m-t 23:59:59');
+    $where .= " AND {$articleDateSql} BETWEEN ? AND ?";
     $params[] = $archiveStart;
     $params[] = $archiveEnd;
 }
@@ -259,6 +276,7 @@ if ($archiveFilter !== '') {
 $showFeaturedArticle = $katId === null
     && $tagSlug === ''
     && $authorSlug === ''
+    && $searchError === ''
     && $searchQuery === ''
     && $archiveFilter === '';
 $featuredArticle = null;
@@ -273,7 +291,7 @@ if ($showFeaturedArticle) {
                     COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),'')) AS author_name,
                     u.author_public_enabled, u.author_slug, u.role AS author_role
              FROM cms_articles a
-             LEFT JOIN cms_categories c ON c.id = a.category_id
+             LEFT JOIN cms_categories c ON c.id = a.category_id AND c.blog_id = a.blog_id
              LEFT JOIN cms_blogs b ON b.id = a.blog_id
              LEFT JOIN cms_users u ON u.id = a.author_id AND u.is_confirmed = 1 AND u.role != 'public'
              WHERE a.status = 'published'
@@ -307,7 +325,7 @@ $stmt = $pdo->prepare(
             COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),'')) AS author_name,
             u.author_public_enabled, u.author_slug, u.role AS author_role
      FROM cms_articles a
-     LEFT JOIN cms_categories c ON c.id = a.category_id
+     LEFT JOIN cms_categories c ON c.id = a.category_id AND c.blog_id = a.blog_id
      LEFT JOIN cms_blogs b ON b.id = a.blog_id
      LEFT JOIN cms_users u ON u.id = a.author_id AND u.is_confirmed = 1 AND u.role != 'public'
      {$where}
@@ -328,7 +346,7 @@ if ($activeCategory) {
 } elseif ($activeAuthor) {
     $pageHeading = $blogName . ' – ' . $activeAuthor['author_display_name'];
 } elseif ($archiveFilter !== '') {
-    $archiveDate = DateTimeImmutable::createFromFormat('Y-m', $archiveFilter);
+    $archiveDate = DateTimeImmutable::createFromFormat('!Y-m', $archiveFilter);
     $pageHeading = $blogName . ' – archiv ' . ($archiveDate ? formatCzechMonthYear($archiveDate) : $archiveFilter);
 } elseif ($searchQuery !== '') {
     $pageHeading = $blogName . ' – hledání';
@@ -336,28 +354,22 @@ if ($activeCategory) {
     $pageHeading = $blogName . ' – autor';
 }
 
-$queryBase = [];
-if ($searchQuery !== '') {
-    $queryBase['q'] = $searchQuery;
-}
-if ($katId !== null && $activeCategory === null) {
-    $queryBase['kat'] = $katId;
-}
-if ($tagSlug !== '' && $activeTag === null) {
-    $queryBase['tag'] = $tagSlug;
-}
-if ($authorSlug !== '') {
-    $queryBase['autor'] = $authorSlug;
-}
-if ($archiveFilter !== '') {
-    $queryBase['archiv'] = $archiveFilter;
-}
+$filterQuery = array_filter([
+    'kat' => $katId,
+    'tag' => $tagSlug,
+    'autor' => $authorSlug,
+    'q' => $searchError === '' ? $searchQuery : '',
+    'archiv' => $archiveFilter,
+], static fn ($value): bool => $value !== null && $value !== '');
+$queryBase = $filterQuery;
 
 $blogIndexBase = blogIndexPath($blog);
 if ($activeCategory) {
     $blogIndexBase = blogCategoryPath($blog, $activeCategory);
+    unset($queryBase['kat']);
 } elseif ($activeTag) {
     $blogIndexBase = blogTagPath($blog, $activeTag);
+    unset($queryBase['tag']);
 } elseif ($archiveFilter !== '') {
     $blogIndexBase = blogArchivePath($blog, $archiveFilter);
     unset($queryBase['archiv']);
@@ -406,6 +418,16 @@ if ($metaDescription === '') {
     $metaDescription = $siteDesc !== '' ? $siteDesc : $blogName;
 }
 
+$pageTitle = $pageHeading;
+if ($searchError !== '') {
+    $pageTitle .= ' – opravte hledání';
+} elseif ($pages > 1) {
+    $pageTitle .= ' – strana ' . $page . ' z ' . $pages;
+}
+if ($page > 1 && $queryBase === []) {
+    $metaUrl = appendUrlQuery($metaUrl, ['strana' => $page]);
+}
+
 $blogLogoPath = blogLogoUrl($blog);
 $blogMetaImage = $blogLogoPath !== '' ? siteUrl(str_replace(BASE_URL, '', $blogLogoPath)) : '';
 $feedPath = blogFeedPath($blog);
@@ -432,7 +454,7 @@ $extraHeadHtml = '  <link rel="alternate" type="application/rss+xml" title="'
     . h($feedTitle) . '" href="' . h($feedUrl) . '">' . PHP_EOL;
 
 renderPublicPage([
-    'title' => $pageHeading . ' – ' . $siteName,
+    'title' => $pageTitle . ' – ' . $siteName,
     'meta' => [
         'title' => $metaTitle . ' – ' . $siteName,
         'description' => $metaDescription,
@@ -447,7 +469,7 @@ renderPublicPage([
         'categories' => $categories,
         'allTags' => $allTags,
         'articles' => $articles,
-        'featuredArticle' => $featuredArticle,
+        'featuredArticle' => $page === 1 ? $featuredArticle : null,
         'pages' => $pages,
         'page' => $page,
         'katId' => $katId,
@@ -460,6 +482,8 @@ renderPublicPage([
         'paginBase' => $paginBase,
         'blog' => $blog,
         'searchQuery' => $searchQuery,
+        'searchError' => $searchError,
+        'filterQuery' => $filterQuery,
         'archiveFilter' => $archiveFilter,
         'blogArchives' => $blogArchives,
         'blogPages' => $blogPages,

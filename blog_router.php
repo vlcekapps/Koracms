@@ -14,27 +14,29 @@ if (!isModuleEnabled('blog')) {
     ]);
 }
 
-$blogSlug = slugify(trim((string)($_GET['blog_slug'] ?? '')));
-$articleSlug = articleSlug(trim((string)($_GET['slug'] ?? '')));
-$pageSlug = pageSlug(trim((string)($_GET['page_slug'] ?? '')));
-$seriesSlug = blogSeriesSlug(trim((string)($_GET['series_slug'] ?? '')));
-$categorySlug = blogCategorySlug(trim((string)($_GET['category_slug'] ?? '')));
-$tagSlug = blogTagSlug(trim((string)($_GET['tag_slug'] ?? '')));
+$blogSlug = publicRouteSlug($_GET['blog_slug'] ?? null);
+$articleSlug = publicRouteSlug($_GET['slug'] ?? null);
+$pageSlug = publicRouteSlug($_GET['page_slug'] ?? null);
+$seriesSlug = publicRouteSlug($_GET['series_slug'] ?? null);
+$categorySlug = publicRouteSlug($_GET['category_slug'] ?? null);
+$tagSlug = publicRouteSlug($_GET['tag_slug'] ?? null);
 $archiveRequested = isset($_GET['archive_year']) || isset($_GET['archive_month']);
-$archiveKey = normalizeBlogArchiveKey(
-    trim((string)($_GET['archive_year'] ?? '')) . '-' . trim((string)($_GET['archive_month'] ?? ''))
-);
+$year = $_GET['archive_year'] ?? null;
+$month = $_GET['archive_month'] ?? null;
+$archiveKey = is_string($year) && is_string($month) ? normalizeBlogArchiveKey($year . '-' . $month) : '';
 
-if ($archiveRequested && $archiveKey === '') {
-    renderPublicNotFoundPage([
-        'body_class' => 'page-not-found',
-    ]);
+$targets = (int)$archiveRequested;
+foreach (['slug' => $articleSlug, 'page_slug' => $pageSlug, 'series_slug' => $seriesSlug,
+    'category_slug' => $categorySlug, 'tag_slug' => $tagSlug] as $key => $value) {
+    if (isset($_GET[$key])) {
+        if ($value === '') {
+            renderPublicNotFoundPage(['body_class' => 'page-not-found']);
+        }
+        ++$targets;
+    }
 }
-
-if ($blogSlug === '') {
-    renderPublicNotFoundPage([
-        'body_class' => 'page-not-found',
-    ]);
+if ($blogSlug === '' || $targets > 1 || ($archiveRequested && $archiveKey === '')) {
+    renderPublicNotFoundPage(['body_class' => 'page-not-found']);
 }
 
 $blog = getBlogBySlug($blogSlug);
@@ -56,6 +58,8 @@ if (!$blog) {
                    AND p.deleted_at IS NULL
                    AND p.status = 'published'
                    AND p.is_published = 1
+                   AND (p.publish_at IS NULL OR p.publish_at <= NOW())
+                   AND (p.unpublish_at IS NULL OR p.unpublish_at > NOW())
                  LIMIT 1"
             );
             $pageStmt->execute([(int)$legacyBlog['id'], $pageSlug]);
@@ -105,24 +109,10 @@ if (!$blog) {
         }
 
         if ($seriesSlug !== '') {
-            try {
-                $seriesStmt = $pdo->prepare(
-                    "SELECT s.id, s.slug, s.blog_id, b.slug AS blog_slug
-                     FROM cms_blog_series s
-                     INNER JOIN cms_blogs b ON b.id = s.blog_id
-                     WHERE s.blog_id = ?
-                       AND s.slug = ?
-                       AND s.is_active = 1
-                     LIMIT 1"
-                );
-                $seriesStmt->execute([(int)$legacyBlog['id'], $seriesSlug]);
-                $legacySeries = $seriesStmt->fetch() ?: null;
-                if ($legacySeries) {
-                    header('Location: ' . blogSeriesPath($legacyBlog, $legacySeries), true, 301);
-                    exit;
-                }
-            } catch (\PDOException $e) {
-                // Při postupném nasazení může být kód novější než DB migrace.
+            $detail = publicBlogSeriesDetail($pdo, (int)$legacyBlog['id'], $seriesSlug);
+            if ($detail !== null) {
+                header('Location: ' . blogSeriesPath($legacyBlog, $detail['series']), true, 301);
+                exit;
             }
         }
 
@@ -132,6 +122,9 @@ if (!$blog) {
                  FROM cms_articles a
                  LEFT JOIN cms_blogs b ON b.id = a.blog_id
                  WHERE a.blog_id = ? AND a.slug = ?
+                   AND a.status = 'published' AND a.deleted_at IS NULL
+                   AND (a.publish_at IS NULL OR a.publish_at <= NOW())
+                   AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())
                  LIMIT 1"
             );
             $articleStmt->execute([(int)$legacyBlog['id'], $articleSlug]);
@@ -142,6 +135,9 @@ if (!$blog) {
             }
         }
 
+        if ($targets !== 0) {
+            renderPublicNotFoundPage(['body_class' => 'page-not-found']);
+        }
         header('Location: ' . blogIndexPath($legacyBlog), true, 301);
         exit;
     }

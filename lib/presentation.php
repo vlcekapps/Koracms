@@ -4677,13 +4677,29 @@ function foodItemNutritionLabels(array $item): array
     return $labels;
 }
 
+/** @param array<string,mixed> $item */
+function foodItemIsAvailable(array $item): bool
+{
+    if ((int)($item['is_available'] ?? 1) !== 1) {
+        return false;
+    }
+    $variants = is_array($item['variants'] ?? null) ? $item['variants'] : [];
+    foreach ($variants as $variant) {
+        if (is_array($variant) && (int)($variant['is_available'] ?? 1) === 1) {
+            return true;
+        }
+    }
+
+    return $variants === [];
+}
+
 /**
  * @param array<string,mixed> $item
  * @param array{dietary_flags?:list<string>,excluded_allergens?:list<int>,available_only?:bool} $filters
  */
 function foodItemMatchesStructuredFilters(array $item, array $filters): bool
 {
-    if (!empty($filters['available_only']) && (int)($item['is_available'] ?? 1) !== 1) {
+    if (!empty($filters['available_only']) && !foodItemIsAvailable($item)) {
         return false;
     }
 
@@ -4784,7 +4800,11 @@ function foodStructuredFilterExistsSql(array $filters, string $cardAlias = 'cms_
         $params[] = $servingDate;
     }
     if (!empty($filters['available_only'])) {
-        $conditions[] = 'fi.is_available = 1';
+        // No variants means the item itself can be ordered.
+        $conditions[] = 'fi.is_available = 1 AND COALESCE((
+            SELECT MAX(fv.is_available) FROM cms_food_item_variants fv
+            WHERE fv.item_id = fi.id AND fv.card_id = fi.card_id
+        ), 1) = 1';
     }
     foreach (normalizeFoodDietaryFlags($filters['dietary_flags'] ?? []) as $flag) {
         $conditions[] = 'FIND_IN_SET(?, fi.dietary_flags) > 0';
@@ -5270,20 +5290,17 @@ function foodCardStructuredData(array $card): string
             }
             if (!empty($item['has_nutrition'])) {
                 $nutrition = ['@type' => 'NutritionInformation'];
-                if (!empty($item['energy_kcal'])) {
+                if (isset($item['energy_kcal']) && $item['energy_kcal'] !== '') {
                     $nutrition['calories'] = (int)$item['energy_kcal'] . ' kcal';
                 }
-                if (!empty($item['protein_g'])) {
+                if (isset($item['protein_g']) && $item['protein_g'] !== '') {
                     $nutrition['proteinContent'] = foodNutritionDecimalLabel((string)$item['protein_g'], 'g');
                 }
-                if (!empty($item['carbs_g'])) {
+                if (isset($item['carbs_g']) && $item['carbs_g'] !== '') {
                     $nutrition['carbohydrateContent'] = foodNutritionDecimalLabel((string)$item['carbs_g'], 'g');
                 }
-                if (!empty($item['fat_g'])) {
+                if (isset($item['fat_g']) && $item['fat_g'] !== '') {
                     $nutrition['fatContent'] = foodNutritionDecimalLabel((string)$item['fat_g'], 'g');
-                }
-                if (!empty($item['salt_g'])) {
-                    $nutrition['sodiumContent'] = foodNutritionDecimalLabel((string)$item['salt_g'], 'g soli');
                 }
                 if (count($nutrition) > 1) {
                     $menuItem['nutrition'] = $nutrition;
@@ -5312,7 +5329,7 @@ function foodCardStructuredData(array $card): string
                     '@type' => 'Offer',
                     'price' => $priceAmount,
                     'priceCurrency' => normalizeFoodCurrency((string)($item['price_currency'] ?? 'CZK')),
-                    'availability' => (int)($item['is_available'] ?? 1) === 1
+                    'availability' => foodItemIsAvailable($item)
                         ? 'https://schema.org/InStock'
                         : 'https://schema.org/OutOfStock',
                 ];
@@ -5513,21 +5530,8 @@ function foodOrderSelectableItems(array $sections): array
             continue;
         }
         foreach (($section['items'] ?? []) as $item) {
-            if (!is_array($item) || (int)($item['is_available'] ?? 1) !== 1) {
+            if (!is_array($item) || !foodItemIsAvailable($item)) {
                 continue;
-            }
-            $variants = is_array($item['variants'] ?? null) ? $item['variants'] : [];
-            if ($variants !== []) {
-                $hasAvailableVariant = false;
-                foreach ($variants as $variant) {
-                    if (is_array($variant) && (int)($variant['is_available'] ?? 1) === 1) {
-                        $hasAvailableVariant = true;
-                        break;
-                    }
-                }
-                if (!$hasAvailableVariant) {
-                    continue;
-                }
             }
             $item['order_section'] = trim(implode(' · ', array_filter([
                 (string)($section['title'] ?? ''), (string)($section['serving_label'] ?? ''),

@@ -1,5 +1,7 @@
 # Statistiky návštěvnosti a výkon obsahu
 
+Po RC.3: kontrola hlaviček a odeslání formulářů nejsou zobrazení stránky. Úprava se týká přesnosti hodnot, nikoli ovládání, názvů nebo pořadí tabulek (1.3.1). `build/rc_statistics_selftest.php` rozlišuje metody požadavku, `build/rc_article_integrity_http.php` porovnává počítadlo článku po HEAD a GET. Ručně ověřit čtení hodnoty v metadatech článku.
+
 Dílčí příloha ACR, 29. 12. 2026. Rozsah: filtry, návštěvnost, zdroje, obsahové trendy, pořadí článků a stránek a kontrola CSV v `admin/statistics.php`; zpracování v `lib/stats.php`. Nehodnotí veřejný widget, jiné moduly ani shodu celého CMS.
 
 ## Dopad na přístupnost

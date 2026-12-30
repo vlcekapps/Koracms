@@ -1,5 +1,13 @@
 # Food: Accessibility Conformance Report
 
+## Veřejné lístky: den, dostupnost a návrat (RC)
+
+- WCAG 1.3.1, 2.1.1, 2.4.3, 2.4.4, 2.4.6: bez JavaScriptu jsou obě nabídky viditelné, mají nadpisy a odkazy pro přímý přechod. Místo nefunkčního tlačítka tisku se zobrazí pokyn pro tisk z prohlížeče. Z detailu se návštěvník vrací na výsledky původní stránky archivu i po změně dne či položkového filtru. U aktuální nabídky se zachová typ lístku.
+- WCAG 1.4.1, 3.3.1, 3.3.2, 3.3.3, 4.1.2, 4.1.3: neplatný den není pokyn k zobrazení všech dnů. Chybný výraz, typ, rozsah nebo datum v archivu má textovou chybu u ovládacího prvku. Platný den bez položek je v detailu vypsán a odkaz „Celý lístek“ zruší jen den.
+- Náhled i detail sdělují nedostupnost textem. U nedostupné položky jsou nedostupné i její varianty. Filtr „Pouze dostupné“ vyloučí i položku bez dostupné varianty, pokud varianty má. Test ověřuje skrytí i návrat do archivu a detailu po změně dostupnosti. Neuvedený alergen není zárukou jeho nepřítomnosti.
+- Hledaný výraz a dietní či alergenové volby se nepřidávají do titulku ani kanonické adresy. Pro návrat jsou v místních adresách GET, a tedy mohou být v historii prohlížeče. Filtrované odpovědi s těmito údaji požadují zákaz ukládání a indexace.
+- Důkaz: `build/rc_food_public_selftest.php` spouští kontrolery a výchozí šablony s SQLite v paměti, čte DOM, prochází odkazy a simuluje odeslání GET. Spustit také s `KORA_RC_STRINGIFY_FETCHES=1`. Neověřuje MySQL, HTTP ani výsledné čtení. S NVDA a Firefoxem bez skriptů zbývá projít odkazy na obě nabídky, opravu dne, čtení nedostupných porcí a návrat z detailu na nadpis výsledků druhé stránky.
+
 ## Archiv, karty a hromadný výběr po RC.3
 
 - WCAG 1.3.1, 2.1.1, 2.4.4, 2.4.6: bez skriptů mají obě nabídky vlastní nadpis. S JavaScriptem lze ovládat záložky klávesnicí. Detail uchová kontext archivu. Správa lístků rozlišuje výběr podle tabulky a akce podle konkrétního lístku.

@@ -25,12 +25,14 @@
             <?php endif; ?>
           <?php endforeach; ?>
         </ul>
+        <?php if (!isset($errors['captcha'])): ?>
+          <p>Před dalším odesláním <a href="#captcha">spočítejte nový příklad</a>.</p>
+        <?php endif; ?>
       </div>
-    <?php else: ?>
-      <p class="section-subtitle">Po odeslání žádosti otevřete odkaz v e-mailu a na stránce zvolte „Potvrdit odběr novinek“. Odkaz pro odhlášení najdete na konci každé zprávy s novinkami.</p>
     <?php endif; ?>
 
     <?php if ($state === 'form' || $state === 'error'): ?>
+      <p class="section-subtitle">Po odeslání žádosti otevřete odkaz v e-mailu a na stránce zvolte „Potvrdit odběr novinek“. Odkaz pro odhlášení najdete na konci každé zprávy s novinkami.</p>
       <form method="post" action="<?= h(BASE_URL . '/subscribe.php') ?>" novalidate class="form-stack"<?php if ($state === 'error'): ?> aria-describedby="newsletter-form-errors"<?php endif; ?>>
         <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
         <?= honeypotField() ?>
@@ -58,7 +60,7 @@
                    inputmode="numeric" autocomplete="off" maxlength="3"
                    <?php if ($captchaHasError): ?>aria-invalid="true" aria-describedby="newsletter-captcha-error"<?php else: ?>aria-describedby="newsletter-captcha-help"<?php endif; ?>>
             <?php if ($captchaHasError): ?>
-              <small id="newsletter-captcha-error" class="field-error"><?= h(publicCaptchaErrorMessage()) ?></small>
+              <small id="newsletter-captcha-error" class="field-error"><?= h(publicCaptchaErrorMessage()) ?> Jde o nový příklad na násobení.</small>
             <?php else: ?>
               <small id="newsletter-captcha-help" class="field-help"><?= $state === 'error' ? 'Spočítejte nový příklad. ' : '' ?>Výsledek násobení zadejte jako číslo.</small>
             <?php endif; ?>

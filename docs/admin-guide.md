@@ -114,6 +114,8 @@ Pokud text začíná znakem `=`, `+`, `-` nebo `@`, a to i za mezerami, CMS pře
 
 ## Ověřovací otázky ve veřejných formulářích
 
+U newsletteru se změna provede až po výslovném potvrzení. Pokud stránka hlásí vypršení formuláře, postupujte podle pokynu na stránce. Znovu otevřete odkaz z e-mailu a ověřte, jakou změnu potvrzujete. Samotné otevření odkazu odběr nezmění.
+
 Při psaní zprávy v Kontaktu můžete na jiné kartě otevřít další formulář. Každý příklad má vlastní identifikátor. Po neúspěšném ověření odpovězte na příklad, který se zobrazí nyní. V Kontaktu vedou odkazy v souhrnu chyb přímo na pole k opravě. Platný text zprávy zůstane vyplněný.
 
 Platí pro Kontakt, komentáře blogu, zprávu a odpověď v Chatu, odběr newsletteru a Vývěsky, vlastní Formuláře, rezervaci hosta, poptávku Food a poslední krok nákupu. Ověření platí jen v dané relaci a pro příslušný formulář či obsah. CMS ponechává nejvýše 32 posledních nevyužitých příkladů. Neprodlužuje tím relaci ani nemění samostatnou kontrolu CSRF.
@@ -860,6 +862,10 @@ Server zároveň ověřuje, že ručně zvolená cílová kategorie nebo štíte
 
 ### Veřejný blog index
 
+Lze kombinovat kategorii, štítek, autora, měsíc a hledání. Počty u měsíců odpovídají ostatním podmínkám. Odkazy **Všechny štítky**, **Všechny kategorie** a **Všechny měsíce** ruší vždy jednu podmínku. **Zobrazit celý blog** ruší všechny. Hledaný text může mít nejvýše 200 znaků, procento a podtržítko se hledají doslovně.
+
+Ve vyhledávání celého webu můžete vybrat také **Kategorie blogu**, **Štítek blogu** nebo **Série článků**. Shoda se hledá v názvu a popisu. Prázdné rozcestníky ani neaktivní série se nenabízejí. U epizod podcastu se prohledává i přepis.
+
 Každý blog může mít na svém indexu:
 
 - název a volitelné logo
@@ -870,7 +876,7 @@ Každý blog může mít na svém indexu:
 - archiv po měsících
 - filtr podle autora, kategorie a štítků
 
-Pokud je nastavený doporučený článek blogu a návštěvník nemá aktivní filtr, default šablona ho zobrazí nad výpisem článků jako samostatný blok. Nejprve je vidět nadpis `Doporučený článek`, pod ním název článku jako hlavní odkaz a až potom metadata článku: datum, přibližná doba čtení, počet přečtení a autor.
+Pokud je nastavený doporučený článek blogu a návštěvník je na první straně bez filtrů, default šablona ho zobrazí nad výpisem článků jako samostatný blok. Nejprve je vidět nadpis `Doporučený článek`, pod ním název článku jako hlavní odkaz a až potom metadata článku: datum, přibližná doba čtení, počet přečtení a autor.
 
 Na detailu článku může být blok `Související články`. Pokud autor v editoru vybral konkrétní související články, zobrazí se jako první; pokud jich je méně než limit bloku, Kora CMS doplní další položky automaticky. Díky tomu lze u důležitých článků vést čtenáře přesněji, ale běžné články dál fungují bez ruční práce.
 
@@ -938,6 +944,8 @@ Kora CMS poskytuje globální RSS feed i samostatné feedy jednotlivých blogů.
 ## Jídelní a nápojové lístky
 
 ### Vyhledání nabídky a výběr lístků
+
+**Pouze dostupné** vyžaduje dostupnou položku a u položky s variantami alespoň jednu dostupnou variantu. Neplatné datum opravte nebo vymažte. Na detailu odkaz **Celý lístek** zruší pouze den, ne ostatní volby. Nabídky jídel a nápojů lze procházet i bez JavaScriptu a vytisknout z prohlížeče.
 
 V archivu můžete kombinovat výraz, den podávání, dietní štítky, vyloučené alergeny a dostupnost. Například při hledání veganského salátu na úterý nestačí úterní nabídka masa a veganský salát ve středu. Jestliže hledaný výraz odpovídá celému lístku, musí i tak alespoň jedna položka splnit zvolené podmínky. Filtry vycházejí z údajů zadaných provozovatelem. Z detailu se vrátíte ke zvolenému výpisu včetně čísla stránky.
 
@@ -1382,6 +1390,8 @@ Cleanup provádí `cron.php` a maže jen:
 ---
 
 ## Kontakt
+
+Pokud správce během psaní změní název, popis nebo příjemce vybraného tématu, návštěvník zkontroluje novou nabídku a vybere téma znovu. Pokud nabídku nelze načíst, formulář nesměruje zprávu na náhradní adresu. Při chybě zápisu lze text opravit a odeslání zopakovat. Jestliže už návštěvník dostal referenční kód, zpráva je v administraci i při selhání e-mailového upozornění. Nemá ji odesílat podruhé.
 
 Při úpravě tématu zkontrolujte zejména cílovou adresu. Pokud se téma změnilo v jiné kartě, postupujte podle [správy témat Chatu a Kontaktu](#chat). Přenos konfigurace nepřepisuje místní příjemce a nezahrnuje kontaktní zprávy.
 

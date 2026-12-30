@@ -12726,6 +12726,23 @@ try {
 
     $archiveKey = date('Y-m');
     $archivePath = '/' . rawurlencode($taxonomyBlogSlug) . '/archiv/' . date('Y') . '/' . date('m');
+    $combinedBlog = fetchUrl($baseUrl . BASE_URL . $categoryLandingPath . '?tag=' . rawurlencode($taxonomyTagSlug), '', 0);
+    if (httpIntegrationStatusCode($combinedBlog) !== 200
+        || !str_contains($combinedBlog['body'], $taxonomyArticleTitle)
+        || str_contains($combinedBlog['body'], $taxonomyOtherArticleTitle)
+        || !str_contains($combinedBlog['body'], 'name="tag" value="' . $taxonomyTagSlug . '"')
+        || !str_contains($combinedBlog['body'], $archivePath . '?kat=' . $taxonomyCategoryId . '&amp;tag=' . $taxonomyTagSlug)
+        || !str_contains($combinedBlog['body'], 'Číst článek<span class="sr-only">: ' . $taxonomyArticleTitle)) {
+        $blogTaxonomyIssues[] = 'Kombinace kategorie a štítku se nezachovala v hledání, archivu nebo názvu odkazu.';
+    }
+    foreach (['blog_category' => [$taxonomyCategoryName, $categoryLandingPath], 'blog_tag' => [$taxonomyTagName, $tagLandingPath]] as $type => [$needle, $path]) {
+        $landingSearch = fetchUrl($baseUrl . BASE_URL . '/search.php?type=' . $type . '&q=' . rawurlencode($needle), '', 0);
+        if (httpIntegrationStatusCode($landingSearch) !== 200
+            || !str_contains($landingSearch['body'], 'href="' . BASE_URL . $path . '" aria-label="' . $needle . ', ')) {
+            $blogTaxonomyIssues[] = 'Vyhledávání na webu nenabídlo veřejný rozcestník ' . $type;
+        }
+    }
+
     $archiveLandingResponse = fetchUrl($baseUrl . BASE_URL . $archivePath, '', 0);
     if (httpIntegrationStatusCode($archiveLandingResponse) !== 200
         || !str_contains($archiveLandingResponse['body'], $taxonomyArticleTitle)
@@ -21458,6 +21475,16 @@ try {
             if (isset($blogSlugCheck['expected_location'])
                 && !responseHasLocationHeader($blogSlugResponse['headers'], (string)$blogSlugCheck['expected_location'], $baseUrl)) {
                 $blogSlugRedirectIssues[] = $blogSlugCheck['label'] . ' is missing expected Location header';
+            }
+        }
+        $pdo->prepare('UPDATE cms_articles SET publish_at = DATE_ADD(NOW(), INTERVAL 1 DAY) WHERE blog_id = ? AND slug = ?')
+            ->execute([$blogSlugRedirectMainId, $blogSlugRedirectArticleSlug]);
+        $pdo->prepare('UPDATE cms_pages SET unpublish_at = DATE_SUB(NOW(), INTERVAL 1 DAY) WHERE blog_id = ? AND slug = ?')
+            ->execute([$blogSlugRedirectMainId, $blogSlugRedirectPageSlug]);
+        foreach ([$blogSlugRedirectArticleSlug, 'stranka/' . $blogSlugRedirectPageSlug, 'neznamy-clanek'] as $hiddenPath) {
+            $hiddenRedirect = fetchUrl($baseUrl . BASE_URL . '/' . $blogSlugRedirectOriginalSlug . '/' . $hiddenPath, '', 0);
+            if (httpIntegrationStatusCode($hiddenRedirect) !== 404) {
+                $blogSlugRedirectIssues[] = 'Stará adresa blogu přesměrovala na nedostupný obsah: ' . $hiddenPath;
             }
         }
     } finally {

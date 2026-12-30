@@ -1,5 +1,11 @@
 # Veřejné vyhledávání
 
+## Rozcestníky blogů a přepisy po RC.3
+
+WCAG 1.3.1, 2.4.4, 2.4.6, 4.1.2: výběr typu a výsledky používají stejné názvy kategorií, štítků a sérií. Název odkazu začíná viditelným názvem, pak rozlišuje typ a konkrétní blog. Vyhledávání epizod zahrnuje přepis, pokud jej autor dodal. Nehodnotíme správnost autorova přepisu.
+
+`build/rc_blog_public_selftest.php` ověřuje shodné názvy v různých blozích, neveřejné a cizí vazby, odkazy i vypnutý modul. `build/rc_public_search_selftest.php` pokrývá přepis a úryvek „0“. Ručně porovnat stejnojmenné cíle v seznamu odkazů NVDA a čitelnost po zvětšení.
+
 Po RC.3 (1.3.1, 2.4.4): při řazení podle data používá hledání u plánovaných publikací datum vydání, ne založení konceptu. `build/unit_tests.php` porovnává datum v PHP a SQL. `build/rc_public_search_selftest.php` kontroluje použití ve zdrojích novinek, epizod a stránek. Stránky si zachovávají abecední řazení. Ručně porovnat pořadí s detailem před a po běhu cronu.
 
 ## Lístky a recepty po RC.3

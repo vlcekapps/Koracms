@@ -140,6 +140,12 @@ foreach ([
 $_SERVER['HTTP_USER_AGENT'] = 'Zkušební prohlížeč';
 $_SERVER['REQUEST_URI'] = '/kora/page.php?token=tajny#soukrome';
 $_SERVER['HTTP_REFERER'] = 'https://zdroj.example:8443/cesta?token=tajny#soukrome';
+foreach (['HEAD', 'POST', 'OPTIONS'] as $method) {
+    $_SERVER['REQUEST_METHOD'] = $method;
+    trackPageView('page', 17);
+    statisticsCheck($fixture->insert === [], 'Metoda ' . $method . ' není návštěva stránky.');
+}
+$_SERVER['REQUEST_METHOD'] = 'GET';
 trackPageView('page', 17);
 statisticsCheck($fixture->insert[0] === '/kora/page.php' && $fixture->insert[5] === 'https://zdroj.example:8443/cesta', 'Únik parametrů adres při záznamu.');
 statisticsCheck(statsReferrerDisplayLabel($fixture->insert[5]) === 'zdroj.example:8443/cesta', 'Rozlišení portů.');

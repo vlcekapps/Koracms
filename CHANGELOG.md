@@ -8,6 +8,13 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- Blog při stránkování, změně měsíce i hledání zachová kombinaci filtrů. Odkazy „Číst článek“ obsahují pro odečítače název článku. Pořadí blogů nemění cíl adresy blogu se slugem `blog`. Staré adresy nepřesměrují na neveřejný obsah.
+- Vyhledávání na webu najde i kategorie, štítky a aktivní série s veřejnými články a text přepisů podcastů.
+- Kontroly hlaviček přes HEAD nezvyšují počet přečtení článku. Statistiky stránek počítají jen požadavky GET, nikoli odeslání formulářů.
+- Kontakt při změně směrování zpráv vyžádá kontrolu nové nabídky. Po chybě zápisu zachová text, po selhání e-mailového upozornění už uloženou zprávu nevyžaduje znovu.
+- Newsletter odliší kontrolu změny odběru od výsledku a po vypršení formuláře nabídne postup k novému ověření.
+- Jídelní lístky zachovají při návratu filtry a stránku archivu. Neplatné datum nerozšíří nabídku a filtr dostupnosti zahrnuje i dostupnost variant. Strukturovaná data již nezaměňují sůl za sodík.
+
 - Články, novinky a podcasty po dosažení plánovaného termínu ukazují datum vydání místo data založení konceptu i před spuštěním cronu. Výpisy, archiv blogu, RSS a mapa webu používají stejný základ.
 - Přehled článků v administraci načítá 25 záznamů na stránku. Rozlišuje naplánované, veřejné a ukončené publikace, při změně blogu nezůstává skrytý filtr cizí kategorie a hromadný výběr platí jen na otevřené stránce.
 - Chat chrání i soukromé dotazy s rozporným stavem po importu. Potvrzení s referencí patří odesílateli. Po skrytí vlákna při psaní lze vlastní odpověď zkopírovat bez zobrazení obsahu vlákna.

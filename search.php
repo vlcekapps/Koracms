@@ -38,14 +38,53 @@ function publicSearchSources(): array
 {
     $sources = [];
     if (isModuleEnabled('blog')) {
+        $articleVisible = "a.deleted_at IS NULL AND a.status = 'published'
+                   AND (a.publish_at IS NULL OR a.publish_at <= NOW())
+                   AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())";
         $sources['blog'] = [
             'select' => "SELECT a.id, a.blog_id, a.title, a.slug, a.perex, " . contentPublicationDateSql('a') . " AS created_at, 'blog' AS type, b.slug AS blog_slug, b.name AS blog_name",
             'from' => "FROM cms_articles a INNER JOIN cms_blogs b ON b.id = a.blog_id
-                 WHERE a.deleted_at IS NULL AND a.status = 'published'
-                   AND (a.publish_at IS NULL OR a.publish_at <= NOW())
-                   AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())",
+                 WHERE {$articleVisible}",
             'columns' => 'a.title, a.perex, a.content',
             'order' => 'created_at DESC, a.id DESC',
+        ];
+        $sources['blog_category'] = [
+            'select' => "SELECT c.id, c.name AS title, c.slug, c.description AS perex,
+                        'blog_category' AS type, b.slug AS blog_slug, b.name AS blog_name",
+            'from' => "FROM cms_categories c INNER JOIN cms_blogs b ON b.id = c.blog_id
+                 WHERE c.slug <> '' AND EXISTS (
+                    SELECT 1 FROM cms_articles a
+                    LEFT JOIN cms_categories child ON child.id = a.category_id AND child.blog_id = a.blog_id
+                    WHERE a.blog_id = c.blog_id AND (a.category_id = c.id OR child.parent_id = c.id)
+                      AND {$articleVisible}
+                 )",
+            'columns' => 'c.name, c.description',
+            'order' => 'c.name, c.id DESC',
+            'fulltext' => false,
+        ];
+        $sources['blog_tag'] = [
+            'select' => "SELECT t.id, t.name AS title, t.slug, t.description AS perex,
+                        'blog_tag' AS type, b.slug AS blog_slug, b.name AS blog_name",
+            'from' => "FROM cms_tags t INNER JOIN cms_blogs b ON b.id = t.blog_id
+                 WHERE t.slug <> '' AND EXISTS (
+                    SELECT 1 FROM cms_article_tags at2 INNER JOIN cms_articles a ON a.id = at2.article_id
+                    WHERE at2.tag_id = t.id AND a.blog_id = t.blog_id AND {$articleVisible}
+                 )",
+            'columns' => 't.name, t.description',
+            'order' => 't.name, t.id DESC',
+            'fulltext' => false,
+        ];
+        $sources['blog_series'] = [
+            'select' => "SELECT s.id, s.title, s.slug, s.description AS perex,
+                        'blog_series' AS type, b.slug AS blog_slug, b.name AS blog_name",
+            'from' => "FROM cms_blog_series s INNER JOIN cms_blogs b ON b.id = s.blog_id
+                 WHERE s.is_active = 1 AND s.slug <> '' AND EXISTS (
+                    SELECT 1 FROM cms_blog_series_items si INNER JOIN cms_articles a ON a.id = si.article_id
+                    WHERE si.series_id = s.id AND a.blog_id = s.blog_id AND {$articleVisible}
+                 )",
+            'columns' => 's.title, s.description',
+            'order' => 's.title, s.id DESC',
+            'fulltext' => false,
         ];
     }
     if (isModuleEnabled('news')) {
@@ -92,7 +131,7 @@ function publicSearchSources(): array
             'from' => "FROM cms_podcasts p
                  INNER JOIN cms_podcast_shows s ON s.id = p.show_id
                  WHERE " . podcastEpisodePublicVisibilitySql('p', 's'),
-            'columns' => 'p.title, p.description, s.title',
+            'columns' => 'p.title, p.description, p.transcript, s.title',
             'order' => 'created_at DESC, p.id DESC',
             'fulltext' => false,
         ];
@@ -184,6 +223,7 @@ function publicSearchSources(): array
                          AND " . appmarketReleasePublicVisibilitySql('r') . "
                    )",
             'columns' => 'a.name, a.short_description, a.description, a.package_id',
+            'fulltext' => false,
             'order' => 'a.is_featured DESC, a.sort_order, a.name, a.id DESC',
         ];
     }
@@ -229,6 +269,9 @@ function resultUrl(array $result): string
     $baseUrl = BASE_URL;
     return match($result['type']) {
         'blog' => articlePublicPath($result),
+        'blog_category' => blogCategoryPath([], $result),
+        'blog_tag' => blogTagPath([], $result),
+        'blog_series' => blogSeriesPath([], $result),
         'news' => newsPublicPath($result),
         'page' => pagePublicPath($result),
         'event' => eventPublicPath($result),

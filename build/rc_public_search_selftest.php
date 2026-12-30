@@ -134,6 +134,7 @@ foreach (range(1, 21) as $id) {
     ];
 }
 $sources = publicSearchSources();
+searchCheck(str_contains($sources['podcast_episode']['columns'], 'p.transcript'), 'Search must include episode transcripts');
 foreach (['news' => '', 'podcast_episode' => 'p', 'page' => 'p'] as $sourceType => $alias) {
     searchCheck(str_contains($sources[$sourceType]['select'], contentPublicationDateSql($alias) . ' AS created_at'),
         'Search result must use publication time: ' . $sourceType);
@@ -173,11 +174,13 @@ $fixture->fulltext = false;
 $fixture->failGallery = false;
 $fixture->rows['cms_podcasts'] = [[
     'type' => 'podcast_episode', 'title' => 'Zpráva 21', 'slug' => 'dil', 'show_slug' => 'porad', 'show_title' => 'Rozhovory',
+    'perex' => '0',
 ]];
 $fixture->rows['cms_gallery_photos'] = [[
     'type' => 'gallery_photo', 'title' => '', 'alt_text' => 'Květ <růže>', 'slug' => 'kvet', 'id' => 33,
 ]];
 $dom = searchRender(['q' => 'zpráva', 'strana' => '3']);
+searchCheck($dom->evaluate('boolean(//article[.//a[@href="/kora/podcast/porad/dil"]]/p[.="0"])'), 'Literal zero in result excerpt');
 searchCheck($dom->evaluate('count(//article)') === 3.0
     && $dom->evaluate('string(//h3/a[@href="/kora/news/zprava-21"]/@aria-label)') === 'Zpráva 21, Novinka'
     && $dom->evaluate('string(//h3/a[@href="/kora/podcast/porad/dil"]/@aria-label)') === 'Zpráva 21, Epizoda podcastu, Rozhovory'

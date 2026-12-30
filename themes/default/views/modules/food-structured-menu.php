@@ -30,7 +30,8 @@ $foodStructuredAllergenLegend = foodStructuredAllergenLegend($foodStructuredSect
           <?php endif; ?>
           <ul class="food-menu-list">
             <?php foreach ($section['items'] as $item): ?>
-              <li class="food-menu-item<?= (string)($item['image_thumb_url'] ?? '') !== '' ? ' food-menu-item--with-image' : '' ?><?= (int)$item['is_available'] === 1 ? '' : ' food-menu-item--unavailable' ?>">
+              <?php $itemAvailable = foodItemIsAvailable($item); ?>
+              <li class="food-menu-item<?= (string)($item['image_thumb_url'] ?? '') !== '' ? ' food-menu-item--with-image' : '' ?><?= $itemAvailable ? '' : ' food-menu-item--unavailable' ?>">
                 <?php if ((string)($item['image_thumb_url'] ?? '') !== ''): ?>
                   <img class="food-menu-item__image" src="<?= h((string)$item['image_thumb_url']) ?>" alt="<?= h((string)$item['image_alt']) ?>" loading="lazy">
                 <?php endif; ?>
@@ -39,9 +40,9 @@ $foodStructuredAllergenLegend = foodStructuredAllergenLegend($foodStructuredSect
                   <?php if (trim((string)($item['description'] ?? '')) !== ''): ?>
                     <p class="food-menu-item__description"><?= h((string)$item['description']) ?></p>
                   <?php endif; ?>
-                  <?php if (!empty($item['dietary_flag_labels']) || !empty($item['allergen_labels']) || (int)$item['is_available'] !== 1): ?>
+                  <?php if (!empty($item['dietary_flag_labels']) || !empty($item['allergen_labels']) || !$itemAvailable): ?>
                     <p class="food-menu-item__meta">
-                      <?php if ((int)$item['is_available'] !== 1): ?>
+                      <?php if (!$itemAvailable): ?>
                         <strong class="status-badge">Nedostupné</strong>
                       <?php endif; ?>
                       <?php if (!empty($item['dietary_flag_labels'])): ?>
@@ -69,7 +70,7 @@ $foodStructuredAllergenLegend = foodStructuredAllergenLegend($foodStructuredSect
                       <div>
                         <dt>
                           <?= h(foodItemVariantDisplayLabel($variant)) ?>
-                          <?php if ((int)$variant['is_available'] !== 1): ?><span> – nedostupná</span><?php endif; ?>
+                          <?php if (!$itemAvailable || (int)$variant['is_available'] !== 1): ?><span> – nedostupná</span><?php endif; ?>
                         </dt>
                         <dd><?= h((string)($variant['price_label'] !== '' ? $variant['price_label'] : 'Cena neuvedena')) ?></dd>
                       </div>

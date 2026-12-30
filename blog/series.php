@@ -11,8 +11,10 @@ if (!isModuleEnabled('blog')) {
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 $siteDesc = getSetting('site_description', '');
-$blogId = isset($_GET['blog_id']) ? (int)$_GET['blog_id'] : null;
-$blog = $blogId !== null ? getBlogById($blogId) : ($GLOBALS['current_blog'] ?? getDefaultBlog());
+$blogId = inputInt('get', 'blog_id');
+$blog = isset($_GET['blog_id'])
+    ? ($blogId !== null ? getBlogById($blogId) : null)
+    : ($GLOBALS['current_blog'] ?? getBlogBySlug('blog') ?? getDefaultBlog());
 if (!$blog) {
     renderPublicNotFoundPage([
         'body_class' => 'page-not-found',
@@ -20,7 +22,7 @@ if (!$blog) {
 }
 
 $blogId = (int)$blog['id'];
-$seriesSlug = blogSeriesSlug(trim((string)($_GET['series_slug'] ?? $_GET['slug'] ?? '')));
+$seriesSlug = publicRouteSlug($_GET['series_slug'] ?? $_GET['slug'] ?? null);
 $seriesDetail = publicBlogSeriesDetail($pdo, $blogId, $seriesSlug);
 if ($seriesDetail === null) {
     renderPublicNotFoundPage([
