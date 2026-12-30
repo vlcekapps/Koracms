@@ -117,6 +117,7 @@ try {
 }
 
 if ($historyParts) {
+    $_SESSION['admin_content_status'] = 'Workflow odpovědi formuláře byl aktualizován.';
     formInboxNotify($form, 'workflow_updated', array_merge($submission, [
         'reference_code' => $reference, 'status' => $status, 'priority' => $priority, 'labels' => $labels,
         'assigned_user_id' => $assignedUserId, 'updated_at' => date('Y-m-d H:i:s'),

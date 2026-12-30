@@ -1,5 +1,11 @@
 # Formuláře: přehled a zpracování odpovědí
 
+## Kontrola rozsahu exportu po RC.3
+
+`node build/rc_bulk_selection_selftest.js` spouští skutečné skripty přehledu, detailu a potvrzení CSV se simulovanou událostí `pageshow`. Kontroluje zachování výběru řádků a jeho počtu, zrušení souhlasu s hromadnou akcí, smazáním, exportem a předáním do GitHubu. Neověřuje samotnou mezipaměť prohlížeče ani oznámení čtečky.
+
+WCAG 3.3.1, 3.3.3, 3.3.4 a 3.3.7: pokud neplatí hledání, stav, priorita, přiřazení nebo filtr GitHubu, přehled nevydá odpovědi ani soubor CSV. Chybové shrnutí odkazuje na první dotčené pole, ostatní platné filtry lze ponechat. `build/rc_forms_overview_selftest.php` ověřuje pět chybných parametrů při načtení i potvrzeném odeslání exportu, včetně vazeb popisků a chyb. S NVDA ověřit přechod od chyby na první filtr a novou kontrolu rozsahu po opravě.
+
 ## Editor a přenos definic, RC2-414 až RC2-419
 
 Dílčí kontrola 29. 12. 2026. Další části: [veřejné vyplnění](forms-visitor.md), [výběr a smazání](forms-overview.md). Kvalitu textů otázek a srozumitelnost podmínek kontroluje autor.
@@ -25,7 +31,15 @@ RC2-174 až RC2-181, 22. 12. 2026. Administrace a reakce CMS při souběžné zm
 | 4.1.2, 4.1.3 | Výběr stránky má smíšený stav, počet se ohlašuje po změně výběru. Potvrzení se neobnovuje při návratu z historie. Úspěch a chyba jsou textové. | `build/rc_comment_selection_selftest.js`, HTTP a runtime audit |
 | 2.4.4, 3.3.1, 3.3.4 | Odkaz s počtem rozliší formulář a otevře všechny stavy. Smazání celého formuláře po příchodu nové odpovědi potřebuje novou kontrolu. Při změně během ukládání formulář radí zachovat text před obnovením stránky. | `rc2_forms_inbox_http`, `form_delete_error_prevention_http`, test revize při stejném počtu, runtime kontrola transakcí. Souběžné veřejné odeslání zatím ověřit ručně. |
 
-Otevřeno: [ruční protokol](../manual-test-protocol.md), zejména skutečná čitelnost s NVDA, pořadí fokusu a posun tabulky při zvětšení. Automatická kontrola HTML sama toto nepotvrzuje.
+### Kontrola před dalším RC
+
+- **1.3.1, 2.4.3, 3.3.2, 3.3.7:** další filtry mají legendu i trvalou nápovědu. Hledání znaků `%` a `_` je doslovné v počtech, seznamu i CSV. Změna stavu ponechá ostatní filtry, ale začne první stránkou. Stránkování míří na rozsah výsledků. Přímý detail bez odpovídající návratové adresy vede na všechny stavy skutečného formuláře.
+- **2.1.1, 2.4.4, 2.4.6, 4.1.2:** reference je záhlavím řádku a rozlišuje výběr, detail, rozbalovací ovladač smazání i jeho potvrzení. Hromadné smazání výslovně jmenuje vybrané odpovědi. Převzetí řešení uvádí i případnou změnu stavu.
+- **3.3.1, 3.3.3, 3.3.4, 4.1.3:** chyba odkryje konkrétní smazání a odkáže k potvrzení, nikoli k jinému řádku. Zavření oddílu ruší souhlas. Při návratu historií skripty ruší potvrzení v seznamu, detailu i kontrole CSV, nikoli výběr řádků. Samotné parametry `deleted` a `ok` nehlásí úspěch. Řešitel mimo aktuální nabídku se při úpravě poznámky zachová. Bez výslovné volby akce se issue nevytváří.
+
+Důkaz: `php build/rc_forms_overview_selftest.php` kontroluje parametry dotazů, odkazy mezi šablonami, názvy ovladačů, vazby ARIA, chybové stavy, zachování řešitele a vrácení transakce při nulovém počtu smazaných řádků. Používá syntetická data, neprovádí skutečné SQL, HTTP ani volání externích služeb. U skriptů kontroluje zapojení, nikoli chování prohlížeče.
+
+Otevřeno: [ruční protokol](../manual-test-protocol.md), zejména s NVDA ověřit pořadí fokusu po stránkování, otevření a zavření kontroly smazání pomocí klávesnice, návrat historií bez souhlasu a posun tabulky při zvětšení. Bez skriptů zkontrolovat výběr řádků a opravu chyb potvrzení.
 
 ## Soukromé přílohy odpovědí
 

@@ -17,18 +17,33 @@ function db_connect(): PDO { return $GLOBALS['fixture']; }
 function siteUrl(string $path): string { return 'https://example.test' . $path; }
 function getSetting(string $key, string $fallback): string { return $fallback; }
 function h(string $value): string { return htmlspecialchars($value, ENT_QUOTES, 'UTF-8'); }
-function inputInt(string $source, string $key): ?int { return isset($_GET[$key]) ? (int)$_GET[$key] : null; }
+function inputInt(string $source, string $key): ?int
+{
+    $value = filter_var($_GET[$key] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    return $value === false ? null : $value;
+}
 function csrfToken(): string { return 'fixture'; }
 function cspNonce(): string { return 'fixture'; }
 function verifyCsrf(): void {}
-function rateLimit(): void {}
+function rateLimit(string $action, int $max, int $window, ?callable $onExceeded = null): void
+{
+    if (!empty($GLOBALS['pollLimited'])) {
+        checkPoll($action === 'poll_vote' && $max === 5 && $window === 60 && $onExceeded !== null, 'Poll limit with recovery');
+        $onExceeded();
+        throw new RuntimeException('The shared limiter would exit here');
+    }
+}
 function honeypotTriggered(): bool { return false; }
 function honeypotField(): string { return ''; }
 function trackPageView(): void {}
 function adminHeader(): void {}
 function adminFooter(): void {}
 function adminEditorFormFlashTake(): array { return []; }
-function internalRedirectTarget(string $target, string $fallback): string { return $fallback; }
+function pollHeader(string $header): void { $GLOBALS['pollHeaders'][] = $header; }
+function koraLog(string $level, string $message, array $context): void
+{
+    checkPoll($level === 'warning' && $message === 'poll vote save failed' && $context['exception'] instanceof PDOException, 'Unexpected log');
+}
 function renderPublicPage(array $data): void
 {
     $GLOBALS['pageData'] = $data;
@@ -36,6 +51,11 @@ function renderPublicPage(array $data): void
     require dirname(__DIR__) . '/themes/default/views/modules/polls-index.php';
 }
 function renderPublicEmbedPage(array $data): void { renderPublicPage($data); }
+function renderPublicNotFoundPage(array $options): void
+{
+    checkPoll($options['body_class'] === 'page-poll-not-found', 'Use the shared missing poll page');
+    throw new OutOfBoundsException('Missing poll', 404);
+}
 
 function checkPoll(bool $ok, string $message): void
 {
@@ -58,6 +78,8 @@ function pollFragment(string $path, string $start, string $end = ''): string
 
 function pollPage(string $body, array $query = [], array $post = []): DOMXPath
 {
+    $GLOBALS['pollHeaders'] = [];
+    http_response_code(200);
     $_GET = $query;
     $_POST = $post;
     $_SERVER['REQUEST_METHOD'] = $post ? 'POST' : 'GET';
@@ -79,9 +101,10 @@ function pollPage(string $body, array $query = [], array $post = []): DOMXPath
     return $xpath;
 }
 
+eval(pollFragment('auth.php', 'function internalRedirectTarget(', 'function safePublicReturnTarget('));
 eval(pollFragment('admin/layout.php', 'function adminFieldHasError(', 'function adminRenderContentLockRefreshScript('));
-eval(pollFragment('polls/index.php', 'function pollIpHash(', '$pdo = db_connect();'));
-$public = pollFragment('polls/index.php', '$pdo = db_connect();');
+eval(str_replace('header(', 'pollHeader(', pollFragment('polls/index.php', 'function pollIpHash(', '$pdo = db_connect();')));
+$public = str_replace('header(', 'pollHeader(', pollFragment('polls/index.php', '$pdo = db_connect();'));
 $admin = pollFragment('admin/polls.php', '$pdo = db_connect();');
 $editor = pollFragment('admin/polls_form.php', '$pdo = db_connect();');
 $export = pollFragment('admin/polls_results_export.php', '$exportErrorFields =', 'adminFooter();');
@@ -105,10 +128,47 @@ $_SERVER['REMOTE_ADDR'] = '192.0.2.1';
 $detail = ['slug' => 'test'];
 $page = pollPage($public, $detail);
 $original = $page->evaluate('string(//input[@name="ballot_review"]/@value)');
-checkPoll($original !== '' && str_contains($page->evaluate('string(//*[@id="poll-vote-policy"])'), 'nejsou veřejné'), 'Policy before voting');
+checkPoll($original !== '' && str_contains($page->evaluate('string(//*[@id="poll-vote-policy"])'), 'nejsou veřejné')
+    && !$page->query('//a[@href="#poll-results-title"]')->length, 'Policy before voting, no link to hidden results');
+$post = ['vote' => '1', 'ballot_review' => $original];
+foreach ([['slug' => 'test!'], ['slug' => ['test'], 'id' => '1'], ['id' => 'wrong']] as $badLink) {
+    foreach ([[], $post + ['option_ids' => ['11']]] as $attempt) {
+        try {
+            pollPage($public, $badLink, $attempt);
+            checkPoll(false, 'Malformed address must not render a different poll or accept a vote');
+        } catch (OutOfBoundsException $missing) {
+            checkPoll($missing->getCode() === 404, 'Invalid poll path');
+        }
+    }
+}
+$page = pollPage($public, $detail, $post);
+checkPoll(str_contains($page->evaluate('string(//*[@role="alert"])'), 'alespoň jednu')
+    && $page->query('//input[@type="checkbox" and @aria-invalid="true"]')->length === 3, 'Missing multiple choice explains the minimum');
+$page = pollPage($public, $detail, $post + ['option_ids' => ['11', '12', '13']]);
+checkPoll(str_contains($page->evaluate('string(//*[@role="alert"])'), 'nejvýše 2')
+    && $page->query('//input[@checked and @aria-invalid="true"]')->length === 3, 'Excess choices stay checked with an actionable maximum');
+$page = pollPage($public, $detail, $post + ['option_ids' => ['12', ['11'], '999']]);
+checkPoll($page->query('//input[@checked]')->length === 1 && $page->query('//*[@id="poll-option-12" and @checked]')->length === 1
+    && $GLOBALS['pageData']['view_data']['selectedOptionIds'] === [12], 'Keep only valid choices, never accept a malformed ballot');
+checkPoll($page->query('//a[@href="#poll-options"]')->length === 1 && $page->query('//fieldset[@id="poll-options" and @tabindex="-1"]')->length === 1, 'Error links to the group for correction');
+$page = pollPage($public, $detail, $post + ['option_ids' => ['11', '13', '999']]);
+checkPoll($page->query('//input[@checked]')->length === 2 && str_contains($page->evaluate('string(//*[@role="alert"])'), 'není platná'), 'A foreign ID must not prompt removing a valid choice');
+$pollLimited = true;
+$page = pollPage($public, $detail + ['embed' => '1'], $post + ['option_ids' => ['11', '13']]);
+checkPoll(http_response_code() === 429 && in_array('Retry-After: 60', $pollHeaders, true)
+    && str_contains($page->evaluate('string(//*[@role="alert"])'), 'minutu')
+    && $page->query('//input[@checked]')->length === 2 && !$page->query('//*[@aria-invalid="true"]')->length
+    && $page->evaluate('string(//form/@action)') === '/polls/test?embed=1', 'Throttled embed can retry the same ballot without blaming the fields');
+$pollLimited = false;
+checkPoll((int)$fixture->query('SELECT COUNT(*) FROM cms_poll_vote_sessions')->fetchColumn() === 0, 'Rejected attempts never record votes');
 $newDescription = str_repeat('Dlouhý popis. ', 22) . "\nDůležité zadání <em>na konci</em>";
 $fixture->prepare('UPDATE cms_polls SET description=? WHERE id=1')->execute([$newDescription]);
 $ballot = ['vote' => '1', 'option_ids' => ['11', '12'], 'ballot_review' => $original];
+$pollLimited = true;
+$page = pollPage($public, $detail, $ballot);
+checkPoll(http_response_code() === 429 && !$page->query('//input[@checked]')->length
+    && str_contains($page->evaluate('string(//*[@role="alert"])'), 'změnila'), 'Rate limit recovery cannot restore stale choices');
+$pollLimited = false;
 $page = pollPage($public, $detail, $ballot);
 checkPoll(str_contains($page->evaluate('string(//p[@class="section-subtitle"])'), 'zadání <em>na konci</em>'), 'Full plain text, not an excerpt or HTML');
 checkPoll($page->query('//*[@role="alert"]')->length === 1 && !$page->query('//input[@checked]')->length, 'Changed instructions require a fresh selection');
@@ -148,6 +208,12 @@ $fixture->exec("UPDATE cms_polls SET results_visibility='hidden',status='closed'
 $page = pollPage($public, $detail);
 checkPoll(str_contains($page->evaluate('string(//body)'), 'anketa je uzavřena') && !$page->query('//progress|//form')->length, 'Closed poll with private results has a status');
 checkPoll(!isset($GLOBALS['pageData']['view_data']['options'][0]['vote_count']), 'No hidden counts in the view');
+foreach ([['x'], str_repeat('ž', 201)] as $invalidQuery) {
+    $page = pollPage($public, ['q' => $invalidQuery, 'archiv' => '1']);
+    checkPoll($page->query('//input[@id="poll-search" and @aria-invalid="true" and @aria-describedby="poll-search-error" and @autofocus]')->length === 1
+        && !$page->query('//article | //*[@class="empty-state"]')->length
+        && $page->query('//a[@href="/polls/index.php?archiv=1" and contains(.,"Zrušit hledání")]')->length === 1, 'Invalid search shows only the linked field error and keeps the archive reset link');
+}
 $page = pollPage($public, ['q' => '0']);
 checkPoll(str_ends_with($GLOBALS['pageData']['meta']['url'], '?q=0') && $page->query('//article//p[text()="0"]')->length === 1, 'Zero query and excerpt survive');
 $fixture->exec("UPDATE cms_polls SET status='active', description='A_B!' WHERE id=1");
@@ -162,4 +228,43 @@ $page = pollPage($admin, ['status' => 'scheduled']);
 checkPoll($page->query('//tbody/tr')->length === 1 && $page->query('//*[@id="poll-question-2"]')->length === 1, 'Scheduled filter matches the future poll');
 $fixture->exec("UPDATE cms_polls SET end_date='2000-01-01 10:00:00' WHERE id=2");
 checkPoll(!pollPage($admin, ['status' => 'scheduled'])->query('//tbody/tr')->length, 'An already expired poll cannot be scheduled');
+
+$insertPoll = $fixture->prepare("INSERT INTO cms_polls (id,slug,question,vote_mode,results_visibility) VALUES (?, ?, ?, 'single', 'always')");
+for ($id = 3; $id <= 13; $id++) {
+    $insertPoll->execute([$id, 'caj-' . $id, 'Čaj & 0: otázka ' . $id]);
+}
+$fixture->exec("INSERT INTO cms_poll_options VALUES (31,3,'Ano',0),(32,3,'Ne',1)");
+$filter = ['q' => 'Čaj & 0', 'strana' => '2'];
+$query = http_build_query($filter);
+$path = '/polls/caj-3?' . $query;
+$page = pollPage($public, ['strana' => '99'] + $filter);
+checkPoll(str_contains($pageData['title'], 'strana 2') && $page->evaluate('boolean(//p[contains(.,"Počet anket: 11. Strana 2 z 2.")])'), 'Search summary uses the actual page and total');
+checkPoll($page->query('//article//a[@href="' . $path . '"]')->length === 2
+    && str_ends_with($pageData['meta']['url'], '?' . $query), 'Both detail links preserve the actual last page and encoded search');
+pollPage($public, ['id' => '3', 'return' => '//example.invalid'] + $filter);
+checkPoll($pollHeaders === ['Location: ' . $path], 'ID redirect carries only listing parameters');
+$single = ['slug' => 'caj-3'] + $filter;
+$page = pollPage($public, $single);
+checkPoll($page->evaluate('string(//form/@action)') === $path && $pageData['meta']['url'] === 'https://example.test/polls/caj-3', 'Form retains context, canonical URL stays clean');
+checkPoll($page->query('//a[@href="#poll-results-title"]')->length === 1 && $page->query('//*[@id="poll-results-title" and @tabindex="-1"]')->length === 1
+    && str_contains($page->evaluate('string(//body)'), 'Zatím nikdo nehlasoval.'), 'Available empty results have a keyboard target and explanation');
+$oneVote = ['vote' => '1', 'option_id' => '32', 'ballot_review' => $page->evaluate('string(//input[@name="ballot_review"]/@value)')];
+$fixture->exec("CREATE TRIGGER reject_vote BEFORE INSERT ON cms_poll_votes WHEN NEW.poll_id=3 BEGIN SELECT RAISE(ABORT, 'fixture'); END");
+$page = pollPage($public, $single, $oneVote);
+checkPoll($page->query('//input[@type="radio" and @checked and @value="32"]')->length === 1
+    && !$page->query('//*[@aria-invalid="true"]')->length && str_contains($page->evaluate('string(//*[@role="alert"])'), 'nepodařilo uložit')
+    && $page->evaluate('string(//form/@action)') === $path && !$fixture->inTransaction(), 'Save failure keeps the radio and the filter, not an invalid state');
+$fixture->exec('DROP TRIGGER reject_vote');
+pollPage($public, $single, $oneVote);
+checkPoll($pollHeaders === ['Location: /polls/caj-3?voted=1&' . $query], 'Successful retry preserves the listing');
+$page = pollPage($public, $single + ['voted' => '1']);
+checkPoll($page->query('//*[@role="status"]')->length === 1 && $page->evaluate('string(//div[@class="article-actions"]/a/@href)') === '/polls/index.php?' . $query
+    && $page->query('//progress[@value="100" and @aria-labelledby="poll-result-option-32 poll-result-value-32"]')->length === 1, 'Confirmation returns to filtered results without replaying success');
+$fixture->exec("UPDATE cms_polls SET status='closed',slug='' WHERE id>=3");
+$archive = ['archiv' => '1', 'q' => '0', 'strana' => '2'];
+$page = pollPage($public, $archive);
+checkPoll($page->evaluate('string(//*[@id="poll-card-title-3"]/a/@href)') === '/polls/index.php?id=3&' . http_build_query($archive), 'Slugless archive links append to the existing query');
+$page = pollPage($public, ['id' => '3'] + $archive);
+checkPoll($page->evaluate('string(//div[@class="article-actions"]/a/@href)') === '/polls/index.php?' . http_build_query($archive)
+    && str_contains($page->evaluate('string(//div[@class="article-actions"]/a)'), 'archivu'), 'Archive back link preserves zero and page');
 echo "RC2-483: poll voting, results and overviews OK\n";

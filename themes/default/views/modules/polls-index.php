@@ -1,7 +1,10 @@
 <?php
 $isEmbedded = !empty($isEmbedded);
 $q = trim((string)($q ?? ''));
+$searchValue = $searchValue ?? $q;
+$searchError = $searchError ?? '';
 $selectedOptionIds = $selectedOptionIds ?? [];
+$pollContext = $pollContext ?? ($isEmbedded ? ['embed' => '1'] : []);
 ?>
 <div class="<?= $isEmbedded ? 'listing-shell listing-shell--embed' : 'listing-shell' ?>">
   <?php if ($poll !== null): ?>
@@ -20,10 +23,6 @@ $selectedOptionIds = $selectedOptionIds ?? [];
         </div>
       </div>
 
-      <?php if ($description !== ''): ?>
-        <p class="section-subtitle"><?= nl2br(h($description), false) ?></p>
-      <?php endif; ?>
-
       <?php $pollFeedbackIdSuffix = (int)($poll['id'] ?? 0); ?>
       <?php if ($voted): ?>
         <div class="status-message status-message--success" role="status" aria-atomic="true" aria-labelledby="poll-vote-success-message-<?= $pollFeedbackIdSuffix ?>">
@@ -35,6 +34,13 @@ $selectedOptionIds = $selectedOptionIds ?? [];
         <div class="status-message status-message--error" role="alert" aria-atomic="true" aria-labelledby="poll-vote-error-message-<?= $pollFeedbackIdSuffix ?>">
           <p id="poll-vote-error-message-<?= $pollFeedbackIdSuffix ?>"><?= h($voteErrorMessage) ?></p>
         </div>
+        <?php if ($showForm && !empty($choiceError)): ?>
+          <a href="#poll-options">Opravit výběr</a>
+        <?php endif; ?>
+      <?php endif; ?>
+
+      <?php if ($description !== ''): ?>
+        <p class="section-subtitle"><?= nl2br(h($description), false) ?></p>
       <?php endif; ?>
 
       <?php if ($showForm): ?>
@@ -47,13 +53,16 @@ $selectedOptionIds = $selectedOptionIds ?? [];
               default => 'Výsledky uvidíte po hlasování nebo po uzavření ankety.',
           } ?>
         </p>
-        <form method="post" action="<?= h(pollPublicPath($poll, $isEmbedded ? ['embed' => '1'] : [])) ?>" class="form-stack poll-vote-form" aria-labelledby="poll-title" aria-describedby="poll-vote-policy" novalidate>
+        <?php if ($resultsVisible): ?>
+          <a href="#poll-results-title">Přejít na výsledky</a>
+        <?php endif; ?>
+        <form method="post" action="<?= h(pollPublicPath($poll, $pollContext)) ?>" class="form-stack poll-vote-form" aria-labelledby="poll-title" aria-describedby="poll-vote-policy" novalidate>
           <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
           <input type="hidden" name="ballot_review" value="<?= h(pollBallotReview($poll, $options)) ?>">
           <?= honeypotField() ?>
 
-          <fieldset class="form-fieldset"<?= $voteErrorMessage !== '' ? ' aria-describedby="poll-vote-error-message-' . $pollFeedbackIdSuffix . '"' : '' ?>>
-            <legend><?= $multipleMode ? 'Vyberte jednu nebo více možností' : 'Vyberte jednu možnost' ?></legend>
+          <fieldset id="poll-options" tabindex="-1" class="form-fieldset"<?= $voteErrorMessage !== '' ? ' aria-describedby="poll-vote-error-message-' . $pollFeedbackIdSuffix . '"' : '' ?>>
+            <legend><?= $multipleMode && $maxChoices > 1 ? 'Vyberte jednu nebo více možností' : 'Vyberte jednu možnost' ?></legend>
             <?php if ($multipleMode): ?>
               <p id="poll-choice-limit" class="field-help">Můžete vybrat nejvýše <?= (int)$maxChoices ?> <?= $maxChoices === 1 ? 'možnost' : ($maxChoices <= 4 ? 'možnosti' : 'možností') ?>.</p>
             <?php endif; ?>
@@ -89,8 +98,10 @@ $selectedOptionIds = $selectedOptionIds ?? [];
 
       <?php if ($resultsVisible): ?>
         <section aria-labelledby="poll-results-title">
-          <h2 id="poll-results-title" class="section-title section-title--compact">Výsledky</h2>
-          <?php if ($multipleMode): ?>
+          <h2 id="poll-results-title" tabindex="-1" class="section-title section-title--compact">Výsledky</h2>
+          <?php if ($resultDenominator === 0): ?>
+            <p class="poll-note"><?= $isActive ? 'Zatím nikdo nehlasoval.' : 'V této anketě nikdo nehlasoval.' ?></p>
+          <?php elseif ($multipleMode): ?>
             <p class="poll-note">Procenta udávají podíl hlasujících, kteří vybrali danou odpověď. Součet může být vyšší než 100 %.</p>
           <?php endif; ?>
 
@@ -137,7 +148,7 @@ $selectedOptionIds = $selectedOptionIds ?? [];
 
       <?php if (!$isEmbedded): ?>
         <div class="article-actions">
-          <a class="button-secondary" href="<?= BASE_URL ?>/polls/index.php"><span aria-hidden="true">←</span> Zpět na přehled anket</a>
+          <a class="button-secondary" href="<?= h(appendUrlQuery(BASE_URL . '/polls/index.php', $pollContext)) ?>"><span aria-hidden="true">←</span> <?= !empty($archiv) ? 'Zpět do archivu anket' : 'Zpět na přehled anket' ?></a>
         </div>
       <?php endif; ?>
     </section>
@@ -190,16 +201,19 @@ $selectedOptionIds = $selectedOptionIds ?? [];
           <legend class="sr-only"><?= $archiv ? 'Hledání v archivu anket' : 'Hledání v aktivních anketách' ?></legend>
           <div>
             <label for="poll-search">Hledat v anketách</label>
-            <input type="search" id="poll-search" name="q" value="<?= h($q) ?>" placeholder="Otázka nebo popis">
+            <input type="search" id="poll-search" name="q" maxlength="200" value="<?= h($searchValue) ?>" placeholder="Otázka nebo popis"<?= $searchError !== '' ? ' aria-invalid="true" autofocus aria-describedby="poll-search-error"' : '' ?>>
+            <?php if ($searchError !== ''): ?>
+              <p class="field-error" id="poll-search-error"><?= h($searchError) ?></p>
+            <?php endif; ?>
           </div>
           <button type="submit" class="button-secondary">Hledat</button>
-          <?php if ($q !== ''): ?>
+          <?php if ($q !== '' || $searchError !== ''): ?>
             <a class="button-secondary" href="<?= h($clearUrl) ?>">Zrušit hledání</a>
           <?php endif; ?>
         </fieldset>
       </form>
 
-      <?php if (empty($polls)): ?>
+      <?php if ($searchError === '' && empty($polls)): ?>
         <p class="empty-state">
           <?php if ($q !== ''): ?>
             Pro zvolený dotaz jsme nenašli žádné ankety.
@@ -209,14 +223,18 @@ $selectedOptionIds = $selectedOptionIds ?? [];
             Žádné aktivní ankety.
           <?php endif; ?>
         </p>
-      <?php else: ?>
+      <?php elseif (!empty($polls)): ?>
+        <p>Počet anket: <?= (int)($resultCount ?? count($polls)) ?>. Strana <?= (int)$page ?> z <?= (int)$totalPages ?>.</p>
         <div class="stack-list">
           <?php foreach ($polls as $listPoll): ?>
-            <?php $pollTitleId = 'poll-card-title-' . (int)$listPoll['id']; ?>
+            <?php
+              $pollTitleId = 'poll-card-title-' . (int)$listPoll['id'];
+              $detailUrl = appendUrlQuery((string)$listPoll['public_path'], $pollContext);
+              ?>
             <article class="card poll-card" aria-labelledby="<?= h($pollTitleId) ?>">
               <div class="card__body">
                 <h2 id="<?= h($pollTitleId) ?>" class="card__title">
-                  <a href="<?= h((string)$listPoll['public_path']) ?>"><?= h((string)$listPoll['question']) ?></a>
+                  <a href="<?= h($detailUrl) ?>"><?= h((string)$listPoll['question']) ?></a>
                 </h2>
 
                 <p class="meta-row meta-row--tight">
@@ -238,9 +256,9 @@ $selectedOptionIds = $selectedOptionIds ?? [];
                 <div class="button-row button-row--start">
                   <?php
                     $canVote = empty($listPoll['has_voted']) && !$archiv && ($listPoll['state'] ?? '') === 'active';
-                    $actionLabel = $canVote ? 'Hlasovat' : (!empty($listPoll['results_visible']) ? 'Zobrazit výsledky' : 'Detail ankety');
-                    ?>
-                  <a class="button-secondary" href="<?= h((string)$listPoll['public_path']) ?>"><?= h($actionLabel) ?><span class="sr-only">: <?= h((string)$listPoll['question']) ?></span></a>
+              $actionLabel = $canVote ? 'Hlasovat' : (!empty($listPoll['results_visible']) ? 'Zobrazit výsledky' : 'Detail ankety');
+              ?>
+                  <a class="button-secondary" href="<?= h($detailUrl) ?>"><?= h($actionLabel) ?><span class="sr-only">: <?= h((string)$listPoll['question']) ?></span></a>
                 </div>
               </div>
             </article>

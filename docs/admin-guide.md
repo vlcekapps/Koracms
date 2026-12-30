@@ -270,6 +270,10 @@ Užitečné položky si administrátor může připnout. Připnuté položky jso
 
 ## Form Builder – typy polí a workflow
 
+V přehledu odpovědí můžete hledat i doslovné znaky `%` a `_`. Export CSV respektuje stejné filtry, nejen právě zobrazenou stránku. Neplatný filtr zastaví výpis i export. Přes odkaz **Opravit filtr** se dostanete přímo k chybnému poli. Po opravě zkontrolujte počet odpovědí a znovu potvrďte export.
+
+Při návratu z detailu se filtry zachovají. Pokud už původní řešitel není v nabídce, lze poznámku upravit bez změny přiřazení.
+
 ### Hledání a bezpečné úpravy
 
 V přehledu hledejte část názvu, adresy či popisu, případně zadejte přesné číslo jako `#42`. Stav omezíte na aktivní nebo neaktivní formuláře. U každého řádku otevřete odpovědi, případně rovnou nové či rozpracované. Odkaz **Zpět na formuláře** zachová výběr. Před smazáním rozbalte podrobnosti a zkontrolujte počty polí, odpovědí a historie. Smažou se i přílohy odpovědí.
@@ -465,6 +469,8 @@ Prakticky to znamená, že běžný export a následný import přes administrac
 ---
 
 ## Nastavení webu a správa modulů
+
+Ve správě přesměrování opravte neplatný dotaz nebo hledání zrušte. Při souběžné úpravě pravidla porovnejte své zadání s aktuální verzí. Pokud mezitím pravidlo zmizelo, formulář pro úpravu ho sám znovu nezaloží.
 
 Při práci ve dvou záložkách má přednost první uložená změna. Pokud mezitím někdo upraví dotčená nastavení nebo formulář nedorazí celý, CMS odmítne zápis a zobrazí aktuální hodnoty. Porovnejte je s požadovanou změnou a zadejte ji znovu. Běžné uložení nepřepíše skrytá nastavení vypnutého Chatu nebo Blogu. Obsah domovské stránky upravíte ve **Widgetech**.
 
@@ -1836,6 +1842,8 @@ JSON export/import přenáší konfiguraci rezervačních kategorií, zdrojů, o
 
 ## Znalostní báze – FAQ workflow
 
+Návrat z otázky vede na výsledky se stejnou kategorií, hledáním a stránkou. Pokud se odpověď během hodnocení změnila, návštěvník ji musí znovu posoudit. Rozepsaná poznámka zůstane ve formuláři. Poděkování za odeslané hodnocení patří konkrétní otázce i při práci s několika kartami.
+
 ### Hledání a hodnocení
 
 Kategorie zahrnuje i otázky v podkategoriích. Hledání prochází otázku, shrnutí, odpověď a název její kategorie. Znaky `%` a `_` se hledají doslova. Přepnutí na **Rozbalené odpovědi** zachová stránku výsledků. Z detailu i souvisejících otázek se můžete vrátit k výběru. Nadřazená kategorie s veřejnými otázkami jen v podkategoriích se také objeví v mapě webu.
@@ -2410,6 +2418,8 @@ Praktické poznámky:
 
 ## Ankety – režimy hlasování, výsledky, plánování a SEO
 
+Z detailu se návštěvník může vrátit na stejnou stránku aktivních anket nebo archivu včetně hledání. Po překročení limitu výběru může opravit označené možnosti. Při dočasném omezení počtu pokusů vyčká podle hlášky a hlas odešle znovu. Pokud se mezitím změnilo zadání, musí možnosti vybrat znovu.
+
 Modul ankety podporuje jednoduché hlasování jednou odpovědí i vícevýběrové ankety. Výsledky už nemusí být veřejné hned po hlasování; správce může rozhodnout, zda se ukážou vždy, po hlasování, až po uzavření nebo vůbec ne. Modul zároveň drží konzistentní veřejnou viditelnost s widgety, sitemapou a vyhledáváním, má revize a základní SEO workflow.
 
 Při změně popisu nebo viditelnosti výsledků musí hlasující znovu zkontrolovat zadání. Poděkování za přijatý hlas patří jen relaci, z níž byl odeslán, nikoli každému, kdo otevře stejný odkaz. U vícevýběru se procenta vztahují k počtu hlasujících, takže jejich součet může přesáhnout 100 %. Stav uzavřené ankety je vidět i bez zveřejnění výsledků.
@@ -2521,6 +2531,8 @@ Nepřenáší se:
 ---
 
 ## Knihovna médií – veřejné a soukromé soubory
+
+Vyhledávání bere znaky `%` a `_` doslova. Při listování i návratu z editoru zůstávají filtry zachované. Když se nahraje jen část souborů, před dalším pokusem zkontrolujte výpis, kolekci a viditelnost. Znovu vyberte pouze neúspěšné soubory. Pokud kolekce mezitím zmizela, zvolte cíl znovu.
 
 ### Souběžné úpravy a import médií
 

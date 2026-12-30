@@ -281,6 +281,12 @@ try {
     $namespace = requestNamespace();
     $find = $namespace . '\\mediaFindUsages';
     same($find(['id' => 999, 'filename' => 'existing.png'])[0]['admin_url'], '/fixture/admin/appmarket_form.php?id=1', 'Existing structural registry entries still work');
+    $pdo->exec("INSERT INTO cms_appmarket_apps VALUES (2, 'First', 1002), (3, 'Second', 1002), (4, 'Third', 1002)");
+    $icon = ['id' => 1002, 'filename' => 'reused.png'];
+    same(($namespace . '\\mediaHasUsage')($icon), true, 'Quick availability check finds one app');
+    same(count($find($icon, 2)), 2, 'A previous usage flag must not truncate the list');
+    same(count($find($icon, 0)), 3, 'Expanded usage list includes all apps');
+    same(count($find($icon, 1)), 1, 'A larger cache still respects smaller requests');
     echo 'RC Food media usage: ' . $GLOBALS['foodMediaChecks'] . " offline SQLite/controller checks passed.\n";
 } catch (Throwable $exception) {
     fwrite(STDERR, $exception->getMessage() . "\n" . $exception->getTraceAsString() . "\n");

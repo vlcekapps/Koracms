@@ -219,6 +219,51 @@ function rcFaqIntegrityHttpChecks(PDO $pdo, string $baseUrl, array $adminSession
             'FAQ switch lost page or inline links have no question');
         $literal = $dom(fetchUrl($baseUrl . BASE_URL . '/faq/index.php?kat=' . $root . '&q=%25', '', 0));
         $check($literal->query('//main//a[contains(.,"Zobrazit odpověď")]')->length === 0, 'FAQ wildcard not literal');
+        $check($public->evaluate('boolean(//title[contains(.,"strana 2")])')
+            && $public->evaluate('boolean(//form[@role="search" and @aria-labelledby="faq-filter-title"]//input[@maxlength="200"])')
+            && !$public->evaluate('boolean(//details//p[contains(@class,"article-shell__lead")])'),
+            'FAQ page title, search landmark or duplicate answer in inline mode');
+        $faqBase = BASE_URL . '/faq/index.php';
+        foreach (['?kat[]=2' => 'faq-filter-category', '?kat=0' => 'faq-filter-category',
+            '?q[]=x' => 'faq-search-q', '?q=' . str_repeat('a', 201) => 'faq-search-q'] as $suffix => $field) {
+            $badFilter = $dom(fetchUrl($baseUrl . $faqBase . $suffix, '', 0));
+            $check($badFilter->evaluate('boolean(//*[@id="' . $field . '" and @aria-invalid="true" and @autofocus and @aria-describedby])')
+                && !$badFilter->evaluate('boolean(//main//*[@id="faq-results"] | //main//a[contains(.,"Zobrazit odpověď")])'),
+                'Malformed FAQ filter silently broadened results: ' . $field);
+        }
+        foreach (['/faq/index.php?category_slug[]=' . $prefix, '/faq/item.php?slug=' . $prefix . '-1%21'] as $badPath) {
+            $check(httpIntegrationStatusCode(fetchUrl($baseUrl . BASE_URL . $badPath, '', 0)) === 404, 'Malformed FAQ slug resolved to other content');
+        }
+        $inlineDetail = $public->evaluate('string(//details//a[contains(.,"Otevřít samostatný detail")]/@href)');
+        $answerPage = $dom(fetchUrl($baseUrl . $inlineDetail, '', 0));
+        $back = $answerPage->evaluate('string(//main//a[contains(.,"Zpět na znalostní bázi")]/@href)');
+        parse_str((string)parse_url($back, PHP_URL_QUERY), $backFilters);
+        $check(parse_url($back, PHP_URL_PATH) === BASE_URL . '/faq/kategorie/' . $prefix
+            && ($backFilters['q'] ?? '') === $term && ($backFilters['zobrazeni'] ?? '') === 'inline'
+            && ($backFilters['strana'] ?? '') === '2' && parse_url($back, PHP_URL_FRAGMENT) === 'faq-results'
+            && $public->evaluate('boolean(//*[@id="faq-results" and @tabindex="-1"])'), 'FAQ return lost parent category, filters or target');
+
+        $session = koraPrimeTestSession([], 'kora-' . $prefix);
+        $tabs = [];
+        foreach ([1, 2] as $i) {
+            $detail = $baseUrl . BASE_URL . '/faq/' . $prefix . '-' . $i;
+            $tab = fetchUrl($detail, $session['cookie'], 0);
+            $detailDom = $dom($tab);
+            $check(!$detailDom->evaluate('boolean(//main//p[contains(@class,"article-shell__lead")])')
+                && $detailDom->evaluate('boolean(//main//a[@href="' . $faqBase . '#faq-results"])'),
+                'FAQ duplicated the answer or narrowed the unfiltered return link');
+            $tabs[$detail] = ['csrf_token' => extractHiddenInputValue($tab['body'], 'csrf_token'),
+                'feedback_version' => extractHiddenInputValue($tab['body'], 'feedback_version'), 'vote' => 'helpful'];
+        }
+        foreach ($tabs as $detail => $fields) {
+            $sent = postUrl($detail, $fields, $session['cookie'], 0);
+            $check(httpIntegrationStatusCode($sent) === 302, 'Failed to send feedback from two FAQ tabs');
+        }
+        foreach (array_reverse(array_keys($tabs)) as $detail) {
+            $thanks = $dom(fetchUrl($detail . '?feedback=thanks', $session['cookie'], 0));
+            $check($thanks->evaluate('boolean(//*[@role="status" and @autofocus and @aria-labelledby="faq-feedback-success"])'),
+                'Missing focused confirmation for an independently rated FAQ');
+        }
         $visible = faqSitemapCategories($pdo);
         $check(isset($visible[$root], $visible[$child]), 'FAQ parent category missing from sitemap');
         for ($i = 14; $i <= 21; $i++) {

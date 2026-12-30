@@ -124,13 +124,18 @@ function rcRedirectRulesHttp(PDO $pdo, string $baseUrl, string $cookie): array
             $issues[] = 'Failed update must keep values and accessible errors in edit mode.';
         }
         $saved = $submit($edit, $invalid, ['new_path' => $general . '#test'] + $update);
-        $stale = $submit($edit, $original, $update);
+        $stale = $submit($edit, $original, ['new_path' => $path . '-draft?a=1&b=2'] + $update);
         $delete = $submit($admin, $before, [
             'form_action' => 'delete_redirect', 'delete_id' => $id, 'confirm_redirect_delete_' . $id => '1',
             'review_' . $id => extractHiddenInputValue($before, 'review_' . $id),
         ]);
         if (!responseHasLocationHeader($saved['headers'], $admin . '&saved=edit', $baseUrl)
             || !str_contains($stale['body'], 'mezitím změnilo') || !str_contains($delete['body'], 'mezitím změnilo')
+            || !str_contains($stale['body'], 'aria-labelledby="redirect-draft-heading"')
+            || !str_contains($stale['body'], $path . '-draft?a=1&amp;b=2')
+            || !str_contains($stale['body'], 'href="' . h($edit) . '" target="_blank" rel="noopener noreferrer"')
+            || !str_contains($stale['body'], 'aktuální pravidlo č. ' . $id . newWindowLinkSrOnlySuffix())
+            || str_contains($stale['body'], 'value="save_redirect"') || str_contains($stale['body'], 'value="update_redirect"')
             || (findPathRedirect($pdo, $exact)['new_path'] ?? '') !== $general . '#test') {
             $issues[] = 'Visits must not block editing; an earlier version cannot override or delete the current one.';
         }
@@ -154,6 +159,18 @@ function rcRedirectRulesHttp(PDO $pdo, string $baseUrl, string $cookie): array
             $insert->execute([$path . '-list-' . sprintf('%02d', $i), $specific, 301]);
         }
         $second = $get($admin . '-list&typ=301&strana=2');
+        $outside = $get($admin . '-list&typ=301&strana=9999');
+        if (!str_contains($outside, 'typ=301&amp;strana=2&amp;edit=') || str_contains($outside, 'strana=9999&amp;edit=')) {
+            $issues[] = 'Redirect actions must return to the page actually shown.';
+        }
+        foreach (['?q[]=' . $prefix => 'redirect-search', '?q=' . str_repeat('x', 501) => 'redirect-search',
+            '?q=' . $prefix . '&typ=303' => 'redirect-type'] as $query => $field) {
+            $filtered = $get(BASE_URL . '/admin/redirects.php' . $query);
+            if (!str_contains($filtered, 'aria-invalid="true" aria-describedby="' . $field . '-error"')
+                || !str_contains($filtered, 'id="' . $field . '-error"') || str_contains($filtered, 'value="delete_redirect"')) {
+                $issues[] = 'Bad redirect filter must show an accessible error instead of unrelated actions.';
+            }
+        }
         if (!str_contains($second, 'role="search" aria-labelledby="redirect-filter-title"')
             || !str_contains($second, 'Stránkování přesměrování') || !str_contains($second, 'strana 2 z 2')
             || !str_contains($second, 'Upravit<span class="sr-only"> přesměrování ' . $path . '-list-26')

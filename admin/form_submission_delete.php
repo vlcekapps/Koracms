@@ -46,7 +46,11 @@ try {
     $history = $pdo->prepare("DELETE FROM cms_form_submission_history WHERE submission_id = ?");
     $history->execute([$id]);
     $historyCount = $history->rowCount();
-    $pdo->prepare("DELETE FROM cms_form_submissions WHERE id = ? AND form_id = ?")->execute([$id, $formId]);
+    $delete = $pdo->prepare("DELETE FROM cms_form_submissions WHERE id = ? AND form_id = ?");
+    $delete->execute([$id, $formId]);
+    if ($delete->rowCount() !== 1) {
+        throw new RuntimeException('Unexpected form submission delete count');
+    }
     logAction(
         'form_submission_delete',
         'id=' . $id
@@ -64,4 +68,5 @@ try {
 
 formDeleteUploadedFilesFromSubmissionData($submissionData);
 
+$_SESSION['admin_content_status'] = 'Odpověď formuláře byla smazána.';
 $redirectWithDeleteState($redirect, ['deleted' => '1']);

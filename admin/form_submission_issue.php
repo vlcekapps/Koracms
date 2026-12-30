@@ -2,11 +2,13 @@
 
 require_once __DIR__ . '/../db.php';
 requireCapability('settings_manage', 'Přístup odepřen. GitHub bridge mohou spravovat jen správci webu.');
+requireModuleEnabled('forms');
+requireHttpMethods(['POST']);
 verifyCsrf();
 
 $submissionId = inputInt('post', 'id');
 $redirect = internalRedirectTarget(is_string($_POST['redirect'] ?? null) ? trim($_POST['redirect']) : '', BASE_URL . '/admin/forms.php');
-$issueAction = is_string($_POST['issue_action'] ?? 'create') ? trim($_POST['issue_action'] ?? 'create') : '';
+$issueAction = is_string($_POST['issue_action'] ?? null) ? trim($_POST['issue_action']) : '';
 
 if (!in_array($issueAction, ['create', 'link'], true)) {
     header('Location: ' . appendUrlQuery($redirect, ['issue' => 'invalid_action']));

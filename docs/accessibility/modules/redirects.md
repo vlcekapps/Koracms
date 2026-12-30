@@ -1,5 +1,11 @@
 # Přesměrování: správa a veřejné odkazy
 
+## Filtry a souběžné změny po RC.3
+
+WCAG 4.1.3: stav po přidání, změně a smazání patří návratu z úspěšné akce ve stejné relaci. `build/http_integration.php` kontroluje skutečné smazání, zápis do logu a jediné potvrzení při opakovaném načtení. S NVDA ověřit oznámení po návratu a nepřítomnost starého úspěchu po obnovení.
+
+WCAG 2.4.3, 2.4.4, 3.3.1, 3.3.3 a 3.3.7: vadný filtr má vlastní chybové sdělení místo řádků s akcemi. Při konfliktu se zadané hodnoty neztratí ani nezaloží nové pravidlo. Odkaz na cíl upozorňuje na nové okno. `build/rc_redirects_http.php` kontroluje odpovědi serveru a návratovou stránku; ručně ověřit fokus, opravu dotazu a čtení upozornění v seznamu odkazů NVDA.
+
 Rozsah RC2-209 až RC2-213: správa v `admin/redirects.php` a chování návštěvnických odkazů. Nehodnotíme obsah cílových stránek jiných provozovatelů. Jde o dílčí důkazy, ne prohlášení o shodě celého CMS.
 
 ## Co ověřuje kód

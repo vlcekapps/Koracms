@@ -4002,9 +4002,11 @@ try {
         $redirectDeleteCountAfterConfirmedStmt->execute([$redirectDeleteId]);
         $redirectDeleteLogCountAfterConfirmed = (int)$pdo->query("SELECT COUNT(*) FROM cms_log WHERE action = 'redirect_delete'")->fetchColumn();
         $redirectDeleteSuccessPage = fetchUrl($baseUrl . $redirectDeleteList . '&deleted=1', $redirectDeleteSession['cookie'], 0);
+        $redirectDeleteReload = fetchUrl($baseUrl . $redirectDeleteList . '&deleted=1', $redirectDeleteSession['cookie'], 0);
         if (httpIntegrationStatusCode($redirectDeleteConfirmedResponse) !== 302
             || !responseHasLocationHeader($redirectDeleteConfirmedResponse['headers'], $redirectDeleteList . '&deleted=1', $baseUrl)
-            || !str_contains($redirectDeleteSuccessPage['body'], '<p class="success" role="status">Přesměrování smazáno.</p>')
+            || !preg_match('/<p\b[^>]*role="status"[^>]*>Přesměrování smazáno\.<\/p>/', $redirectDeleteSuccessPage['body'])
+            || str_contains($redirectDeleteReload['body'], 'Přesměrování smazáno.')
             || (int)$redirectDeleteCountAfterConfirmedStmt->fetchColumn() !== 0
             || $redirectDeleteLogCountAfterConfirmed !== $redirectDeleteLogCountBefore + 1) {
             $redirectDeleteErrorPreventionIssues[] = 'potvrzené smazání přesměrování neproběhlo s PRG stavem, nesmazalo záznam nebo nezapsalo audit log';
@@ -16851,14 +16853,19 @@ try {
         ], $faqFeedbackSession['cookie'], 0);
         if (!httpIntegrationElementHasAttributes($faqLongResponse['body'], 'textarea', 'faq-feedback-note', [
             'aria-invalid' => 'true', 'aria-describedby' => 'faq-feedback-note-help faq-feedback-error',
-        ]) || !str_contains($faqLongResponse['body'], $faqLongNote)) {
-            $faqIssues[] = 'FAQ dlouhá poznámka se ztratila nebo chybí vazba na chybu';
+        ]) || !str_contains($faqLongResponse['body'], $faqLongNote)
+            || !str_contains($faqLongResponse['body'], 'Odpověď se změnila.')
+            || preg_match('/<input[^>]*name="vote"[^>]*\bchecked\b/', $faqLongResponse['body'])) {
+            $faqIssues[] = 'FAQ má zachovat dlouhou poznámku a vazbu na chybu, ne hodnocení neověřené odpovědi';
         }
         $faqStaleResponse = postUrl($baseUrl . $faqDetailPath, [
             'csrf_token' => extractHiddenInputValue($faqLongResponse['body'], 'csrf_token'),
             'feedback_version' => 'stale', 'vote' => 'not_helpful', 'note' => 'Nový text',
         ], $faqFeedbackSession['cookie'], 0);
-        if (!str_contains($faqStaleResponse['body'], 'Odpověď se změnila.') || !str_contains($faqStaleResponse['body'], 'Nový text')) {
+        if (!str_contains($faqStaleResponse['body'], 'Odpověď se změnila.') || !str_contains($faqStaleResponse['body'], 'Nový text')
+            || !str_contains($faqStaleResponse['body'], 'href="#faq-answer"')
+            || !str_contains($faqStaleResponse['body'], 'href="#faq-feedback-vote-helpful"')
+            || preg_match('/<input[^>]*name="vote"[^>]*\bchecked\b/', $faqStaleResponse['body'])) {
             $faqIssues[] = 'FAQ hodnocení změněné odpovědi nevyžádalo novou kontrolu';
         }
         $faqMissingVersion = postUrl($baseUrl . $faqDetailPath, [

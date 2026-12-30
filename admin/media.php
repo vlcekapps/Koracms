@@ -93,7 +93,8 @@ function mediaAdminMetadataOptions(): array
  */
 function mediaAdminStateFromRequest(): array
 {
-    $page = filter_var($_GET['page'] ?? '1', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    // Sdílený pager používá strana, starší odkazy knihovny používaly page.
+    $page = filter_var($_GET['strana'] ?? $_GET['page'] ?? '1', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
     $edit = filter_var($_GET['edit'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
     $uploader = filter_var($_GET['uploader'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
     $collection = filter_var($_GET['collection'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
@@ -175,7 +176,7 @@ function mediaAdminPath(array $state): string
         $query['usage'] = trim((string)$state['usage']);
     }
     if ($state['page'] > 1) {
-        $query['page'] = (int)$state['page'];
+        $query['strana'] = (int)$state['page'];
     }
     if ($state['edit'] > 0) {
         $query['edit'] = (int)$state['edit'];
@@ -268,9 +269,13 @@ function mediaAdminFetchItems(PDO $pdo, array $state): array
     $params = [];
 
     if ($state['q'] !== '') {
-        $where[] = '(m.original_name LIKE ? OR m.alt_text LIKE ? OR m.caption LIKE ? OR m.description LIKE ? OR m.credit LIKE ? OR m.license_label LIKE ? OR c.name LIKE ?)';
-        $like = '%' . $state['q'] . '%';
-        array_push($params, $like, $like, $like, $like, $like, $like, $like);
+        $like = '%' . strtr($state['q'], ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
+        $matches = [];
+        foreach (['m.original_name', 'm.alt_text', 'm.caption', 'm.description', 'm.credit', 'm.license_label', 'c.name'] as $column) {
+            $matches[] = $column . " LIKE ? ESCAPE '!'";
+            $params[] = $like;
+        }
+        $where[] = '(' . implode(' OR ', $matches) . ')';
     }
 
     if ($state['visibility'] !== '') {
@@ -372,7 +377,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             mediaFlashSet('success', 'Kolekce byla smazána. Média v knihovně zůstala zachovaná.');
             logAction('media_collection_delete', 'id=' . $id);
-            mediaAdminRedirectWithFlash(mediaAdminPath(array_merge($state, ['collection' => 0, 'collection_edit' => 0])));
+            if ($state['collection'] === $id) {
+                $state['collection'] = 0;
+                $state['page'] = 1;
+            }
+            if ($state['collection_edit'] === $id) {
+                $state['collection_edit'] = 0;
+            }
+            mediaAdminRedirectWithFlash(mediaAdminPath($state));
         }
 
         $errors = [];
@@ -419,6 +431,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'upload') {
+        // Po chybě nevracej soukromý upload na veřejnou výchozí volbu.
+        $_SESSION['media_upload_retry'] = ['collection' => '', 'visibility' => 'private'];
         $choice = $_POST['upload_collection_id'] ?? '';
         $uploadCollection = mediaReviewedCollection($pdo, $choice);
         if ($choice !== '' && $uploadCollection === null) {
@@ -429,13 +443,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $uploadVisibility = $uploadCollection['default_visibility'] ?? $_POST['upload_visibility'] ?? null;
         if (!is_string($uploadVisibility) || !isset(mediaVisibilityOptions()[$uploadVisibility])) {
-            $problem = 'Vyberte viditelnost nahrávaných souborů.';
+            $problem = 'Vyberte viditelnost nahrávaných souborů a znovu zvolte soubory.';
             mediaFlashSet('error', $problem);
             mediaFlashSetFieldError('upload_visibility', $problem);
             mediaAdminRedirectWithFlash($target);
         }
+        $_SESSION['media_upload_retry'] = [
+            'collection' => $uploadCollection !== null ? mediaCollectionChoice($uploadCollection) : '',
+            'visibility' => ($_POST['upload_visibility'] ?? null) === 'private' ? 'private' : $uploadVisibility,
+        ];
         $files = $_FILES['media_files'] ?? null;
         $uploadedCount = 0;
+        $uploadedImage = false;
         $errors = [];
 
         if (!is_array($files) || !isset($files['name']) || !is_array($files['name'])) {
@@ -487,6 +506,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 continue;
             }
             $uploadedCount++;
+            $uploadedImage = $uploadedImage || mediaCanPreviewImage($stored);
         }
 
         if ($uploadedCount === 0 && $errors === []) {
@@ -496,15 +516,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         if ($uploadedCount > 0) {
-            $altHint = $uploadedCount === 1
-                ? 'Nahráno. Nezapomeňte vyplnit alt text u obrázků.'
-                : 'Nahráno ' . $uploadedCount . ' souborů. Nezapomeňte vyplnit alt text u obrázků.';
-            mediaFlashSet('success', $altHint);
+            $summary = $uploadedCount === 1 ? 'Nahráno.' : 'Počet nahraných souborů: ' . $uploadedCount . '.';
+            $summary .= ' Viditelnost: ' . mediaVisibilityOptions()[$uploadVisibility] . '.';
+            if ($uploadedImage) {
+                $summary .= ' Nezapomeňte vyplnit alt text u obrázků.';
+            }
+            mediaFlashSet('success', $summary);
             logAction('media_upload', 'count=' . $uploadedCount . ';visibility=' . $uploadVisibility);
         }
         if ($errors !== []) {
-            mediaFlashSet('error', $mediaUploadFileErrorMessage . ' Detaily: ' . implode(' ', $errors));
+            mediaFlashSet('error', 'Počet nenahraných souborů: ' . count($errors) . '. Podrobnosti najdete u výběru souborů.');
+            $mediaUploadFileErrorMessage .= ' Znovu vyberte jen neúspěšné soubory. Detaily: ' . implode(' ', $errors);
             mediaFlashSetFieldError('media_files', $mediaUploadFileErrorMessage);
+        } else {
+            unset($_SESSION['media_upload_retry']);
         }
 
         mediaAdminRedirectWithFlash($target);
@@ -642,6 +667,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             mediaAdminRedirectWithFlash($target);
         }
         $bulkAction = $_POST['bulk_action'] ?? '';
+        if (!in_array($bulkAction, ['make_public', 'make_private', 'assign_collection', 'apply_collection_defaults', 'delete_unused'], true)) {
+            $problem = 'Vyberte hromadnou akci a znovu označte média na této stránce.';
+            mediaFlashSet('error', $problem);
+            mediaFlashSetFieldError('bulk_action', $problem);
+            mediaAdminRedirectWithFlash($target);
+        }
         $bulkCollection = null;
         if (in_array($bulkAction, ['assign_collection', 'apply_collection_defaults'], true)) {
             $bulkCollection = mediaReviewedCollection($pdo, $_POST['bulk_collection_id'] ?? null);
@@ -755,9 +786,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             mediaFlashSet('success', 'Výchozí metadata z kolekce doplněna u ' . $updatedCount . ' médií.');
         } elseif ($bulkAction === 'delete_unused') {
             mediaFlashSet('success', 'Smazáno ' . $deletedCount . ' nepoužitých médií.');
-        } else {
-            mediaFlashSet('error', 'Neplatná hromadná akce.');
-            mediaAdminRedirectWithFlash($target);
         }
 
         if ($blockedCount > 0) {
@@ -771,10 +799,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $flash = mediaFlashPull();
 $mediaFieldErrors = mediaFlashPullFieldErrors();
-$mediaFieldErrorNames = array_keys($mediaFieldErrors);
 $successMessages = array_values(array_filter((array)($flash['success'] ?? []), 'is_string'));
 $errorMessages = array_values(array_filter((array)($flash['error'] ?? []), 'is_string'));
 
+$editItem = $state['edit'] > 0 ? mediaGetById($state['edit']) : null;
+// Načteme jeden výskyt navíc, abychom poznali, zda je seznam zkrácený.
+$editUsages = $editItem ? mediaFindUsages($editItem, 51) : [];
+$moreUsages = count($editUsages) > 50;
+if ($moreUsages) {
+    $editUsages = array_slice($editUsages, 0, 50);
+}
 $allItems = mediaAdminFetchItems($pdo, $state);
 $totalItems = count($allItems);
 $totalPages = max(1, (int)ceil($totalItems / $perPage));
@@ -789,10 +823,26 @@ foreach ($items as $item) {
     $usageFlags[(int)$item['id']] = mediaHasUsage($item);
 }
 
-$editItem = $state['edit'] > 0 ? mediaGetById($state['edit']) : null;
-$editUsages = $editItem ? mediaFindUsages($editItem, 50) : [];
 $uploaderOptions = mediaAdminUploaderOptions($pdo);
 $collectionOptions = mediaCollectionOptions($pdo);
+$hasFilters = $state['q'] !== '' || $state['type'] !== '' || $state['visibility'] !== '' || $state['usage'] !== ''
+    || $state['metadata'] !== '' || $state['collection'] > 0 || $state['uploader'] > 0;
+$collectionsById = array_column($collectionOptions, null, 'id');
+$unknownCollection = $state['collection'] > 0 && !isset($collectionsById[$state['collection']]);
+$unknownUploader = $state['uploader'] > 0 && !isset(array_column($uploaderOptions, null, 'id')[$state['uploader']]);
+$uploadRetry = $_SESSION['media_upload_retry'] ?? [];
+unset($_SESSION['media_upload_retry']);
+$uploadChoice = $uploadRetry['collection'] ?? '';
+$uploadVisibility = $uploadRetry['visibility'] ?? 'public';
+if ($uploadChoice !== '') {
+    $currentCollection = $collectionsById[(int)$uploadChoice] ?? null;
+    if (!$currentCollection || mediaCollectionChoice($currentCollection) !== $uploadChoice) {
+        $uploadChoice = '';
+        $uploadVisibility = 'private';
+        $mediaFieldErrors['upload_collection_id'] = 'Kolekce se mezitím změnila nebo už není dostupná. Vyberte ji znovu a ověřte viditelnost.';
+        $errorMessages[] = $mediaFieldErrors['upload_collection_id'];
+    }
+}
 $editCollection = $state['collection_edit'] > 0 ? mediaCollectionById($pdo, $state['collection_edit']) : null;
 $retry = $_SESSION['media_editor_retry'] ?? null;
 unset($_SESSION['media_editor_retry']);
@@ -814,6 +864,13 @@ if (is_array($retry) && $retry['editor'] === 'collection' && $retry['id'] === $s
     }
     $mediaConflict = !mediaRevisionMatches($editItem, $retry['review']);
 }
+$draftCollectionId = (int)($mediaDraft['collection_id'] ?? 0);
+$missingDraftCollection = $draftCollectionId > 0 && !isset($collectionsById[$draftCollectionId]);
+if ($missingDraftCollection && !isset($mediaFieldErrors['collection_id'])) {
+    $mediaFieldErrors['collection_id'] = 'Vybraná kolekce už není dostupná. Vyberte jinou kolekci nebo možnost Bez kolekce.';
+    $errorMessages[] = $mediaFieldErrors['collection_id'];
+}
+$mediaFieldErrorNames = array_keys($mediaFieldErrors);
 $fieldAttributes = static fn (string $field, array $help = []): string =>
     adminFieldAttributes($field, $mediaFieldErrorNames, [], $help);
 $fieldError = static function (string $field) use ($mediaFieldErrorNames, $mediaFieldErrors): void {
@@ -825,6 +882,8 @@ if ($state['edit'] && !$editItem) {
 if ($state['collection_edit'] && !$editCollection && !$collectionConflict) {
     $errorMessages[] = 'Kolekce už není dostupná. Vyberte jinou kolekci z přehledu.';
 }
+// Odeslání bez fragmentu: po přesměrování nesmí kotva výsledků přeskočit hlášky.
+$postPath = mediaAdminPath($state);
 $basePath = mediaAdminPath(array_merge($state, ['page' => 1, 'edit' => 0]));
 $pagerBase = $basePath . (str_contains($basePath, '?') ? '&' : '?');
 
@@ -836,11 +895,14 @@ adminHeader('Knihovna médií');
 <?php foreach ($errorMessages as $message): ?>
   <p class="error" role="alert" aria-atomic="true"><?= h($message) ?></p>
 <?php endforeach; ?>
+<?php if ($editItem && ($successMessages || $errorMessages)): ?>
+  <p><a href="#media-edit-title">Přejít na úpravu média: <?= h(mediaOriginalName($editItem)) ?></a></p>
+<?php endif; ?>
 
-<form method="post" enctype="multipart/form-data" novalidate class="media-upload-form">
+<form method="post" action="<?= h($postPath) ?>" enctype="multipart/form-data" novalidate class="media-upload-form">
   <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
   <input type="hidden" name="action" value="upload">
-  <input type="hidden" name="return_to" value="<?= h(mediaAdminPath($state)) ?>">
+  <input type="hidden" name="return_to" value="<?= h($postPath) ?>">
   <fieldset>
     <legend>Nahrát soubory do knihovny</legend>
     <label for="media_files">Vyberte soubory <span aria-hidden="true">*</span></label>
@@ -854,16 +916,17 @@ adminHeader('Knihovna médií');
     <select id="upload_collection_id" name="upload_collection_id" <?= $fieldAttributes('upload_collection_id', ['upload-collection-help']) ?>>
       <option value="">Bez kolekce</option>
       <?php foreach ($collectionOptions as $collection): ?>
-        <option value="<?= h(mediaCollectionChoice($collection)) ?>"><?= h((string)$collection['name']) ?> (<?= h(mediaVisibilityOptions()[$collection['default_visibility']]) ?>)</option>
+        <?php $choice = mediaCollectionChoice($collection); ?>
+        <option value="<?= h($choice) ?>"<?= $choice === $uploadChoice ? ' selected' : '' ?>><?= h((string)$collection['name']) ?> (<?= h(mediaVisibilityOptions()[$collection['default_visibility']]) ?>)</option>
       <?php endforeach; ?>
     </select>
     <?php $fieldError('upload_collection_id'); ?>
     <small id="upload-collection-help" class="field-help">Při uploadu do kolekce se použije její výchozí viditelnost, kredit a licence.</small>
 
-    <label for="upload_visibility">Viditelnost nových souborů</label>
+    <label for="upload_visibility">Viditelnost nových souborů bez kolekce</label>
     <select id="upload_visibility" name="upload_visibility"<?= $fieldAttributes('upload_visibility', ['upload-visibility-help']) ?>>
       <?php foreach (mediaVisibilityOptions() as $visibilityValue => $visibilityLabel): ?>
-        <option value="<?= h($visibilityValue) ?>"><?= h($visibilityLabel) ?></option>
+        <option value="<?= h($visibilityValue) ?>"<?= $uploadVisibility === $visibilityValue ? ' selected' : '' ?>><?= h($visibilityLabel) ?></option>
       <?php endforeach; ?>
     </select>
     <?php $fieldError('upload_visibility'); ?>
@@ -874,17 +937,17 @@ adminHeader('Knihovna médií');
 </form>
 
 <section class="media-collections-section" aria-labelledby="media-collections-heading">
-  <h2 id="media-collections-heading">Kolekce médií</h2>
+  <h2 id="media-collections-heading" tabindex="-1">Kolekce médií</h2>
   <p class="field-help">Kolekce pomáhají držet větší knihovnu jako archiv: nové uploady mohou převzít výchozí viditelnost, kredit a licenci.</p>
 
-  <form method="post" novalidate class="media-collection-form">
+  <form method="post" action="<?= h($postPath) ?>" novalidate class="media-collection-form">
     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
     <input type="hidden" name="action" value="save_collection">
     <input type="hidden" name="collection_id" value="<?= $collectionConflict ? '' : (int)($editCollection['id'] ?? 0) ?>">
     <?php if ($editCollection && !$collectionConflict): ?>
       <input type="hidden" name="collection_review" value="<?= h($collectionReview) ?>">
     <?php endif; ?>
-    <input type="hidden" name="return_to" value="<?= h(mediaAdminPath($state)) ?>">
+    <input type="hidden" name="return_to" value="<?= h($postPath) ?>">
     <fieldset>
       <legend><?= $editCollection !== null ? 'Upravit kolekci médií' : 'Přidat kolekci médií' ?></legend>
 
@@ -974,11 +1037,11 @@ adminHeader('Knihovna médií');
                 <div class="button-row">
                   <a class="btn" href="<?= h(mediaAdminPath(array_merge($state, ['collection_edit' => (int)$collection['id']]))) ?>#media-collections-heading">Upravit<span class="sr-only"> kolekci <?= h((string)$collection['name']) ?></span></a>
                   <?php $confirmCollection = 'confirm_media_collection_delete_' . (int)$collection['id']; ?>
-                  <form method="post" class="inline-form">
+                  <form method="post" action="<?= h($postPath) ?>" class="inline-form">
                     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
                     <input type="hidden" name="action" value="delete_collection">
                     <input type="hidden" name="collection_id" value="<?= (int)$collection['id'] ?>">
-                    <input type="hidden" name="return_to" value="<?= h(mediaAdminPath($state)) ?>">
+                    <input type="hidden" name="return_to" value="<?= h($postPath) ?>">
                     <input type="hidden" name="collection_review" value="<?= h(mediaCollectionReview($collection)) ?>">
                     <fieldset>
                       <legend class="sr-only">Smazání kolekce <?= h((string)$collection['name']) ?></legend>
@@ -1000,13 +1063,14 @@ adminHeader('Knihovna médií');
   <?php endif; ?>
 </section>
 
-<form method="get" class="media-filter-form">
+<form method="get" action="<?= h(BASE_URL . '/admin/media.php') ?>#media-results" class="media-filter-form">
   <fieldset>
     <legend>Filtry knihovny médií</legend>
     <div class="media-filter-grid">
       <div>
         <label for="q">Hledat</label>
-        <input type="search" id="q" name="q" value="<?= h($state['q']) ?>" placeholder="Název, alt text, titulek, kredit">
+        <input type="search" id="q" name="q" value="<?= h($state['q']) ?>" aria-describedby="media-search-help">
+        <small id="media-search-help" class="field-help">Hledá v názvu souboru i kolekce, alt textu, titulku, popisu, kreditu a názvu licence.</small>
       </div>
       <div>
         <label for="type">Typ média</label>
@@ -1029,6 +1093,9 @@ adminHeader('Knihovna médií');
         <label for="collection">Kolekce</label>
         <select id="collection" name="collection">
           <option value="">Všechny kolekce</option>
+          <?php if ($unknownCollection): ?>
+            <option value="<?= $state['collection'] ?>" selected>Nedostupná kolekce (ID <?= $state['collection'] ?>)</option>
+          <?php endif; ?>
           <?php foreach ($collectionOptions as $collection): ?>
             <option value="<?= (int)$collection['id'] ?>"<?= (int)$state['collection'] === (int)$collection['id'] ? ' selected' : '' ?>><?= h((string)$collection['name']) ?></option>
           <?php endforeach; ?>
@@ -1054,6 +1121,9 @@ adminHeader('Knihovna médií');
         <label for="uploader">Nahrál uživatel</label>
         <select id="uploader" name="uploader">
           <option value="">Všichni uživatelé</option>
+          <?php if ($unknownUploader): ?>
+            <option value="<?= $state['uploader'] ?>" selected>Nedostupný uživatel (ID <?= $state['uploader'] ?>)</option>
+          <?php endif; ?>
           <?php foreach ($uploaderOptions as $uploader): ?>
             <option value="<?= (int)$uploader['id'] ?>"<?= (int)$state['uploader'] === (int)$uploader['id'] ? ' selected' : '' ?>><?= h((string)$uploader['label']) ?></option>
           <?php endforeach; ?>
@@ -1061,31 +1131,40 @@ adminHeader('Knihovna médií');
       </div>
       <div class="button-row media-filter-actions">
         <button type="submit" class="btn">Použít filtry</button>
-        <?php if ($state['q'] !== '' || $state['type'] !== '' || $state['visibility'] !== '' || $state['usage'] !== '' || $state['metadata'] !== '' || (int)$state['collection'] > 0 || (int)$state['uploader'] > 0): ?>
-          <a href="media.php" class="btn">Zrušit</a>
+        <?php if ($hasFilters): ?>
+          <a href="media.php#media-results" class="btn">Zrušit filtry</a>
         <?php endif; ?>
       </div>
     </div>
   </fieldset>
 </form>
 
-<p class="field-help media-result-summary">
+<h2 id="media-results" tabindex="-1" aria-describedby="media-result-summary">Výsledky knihovny médií</h2>
+<p id="media-result-summary" class="field-help media-result-summary" role="status">
   Nalezeno médií: <strong><?= number_format($totalItems, 0, ',', ' ') ?></strong>.
-  Použitá média nelze smazat ani přepnout do soukromého režimu, dokud zůstávají vložená v obsahu.
+  <?php if ($items !== []): ?>
+    Zobrazeno <?= $offset + 1 ?> až <?= $offset + count($items) ?>. Stránka <?= $state['page'] ?> z <?= $totalPages ?>.
+  <?php endif; ?>
 </p>
+<a href="#q">Upravit filtry</a>
+<p class="field-help">Použitá média nelze smazat ani přepnout do soukromého režimu, dokud zůstávají vložená v obsahu.</p>
 
 <?php if ($items === []): ?>
-  <p>Žádná média neodpovídají zadanému filtru.</p>
+  <?php if ($hasFilters): ?>
+    <p>Žádná média neodpovídají zadanému filtru. <a href="media.php#media-results">Zrušit filtry</a></p>
+  <?php else: ?>
+    <p>Knihovna zatím neobsahuje žádná média. <a href="#media_files">Nahrát soubory</a></p>
+  <?php endif; ?>
 <?php else: ?>
-  <form method="post" class="media-bulk-form">
+  <form method="post" action="<?= h($postPath) ?>" class="media-bulk-form">
     <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
     <input type="hidden" name="action" value="bulk">
-    <input type="hidden" name="return_to" value="<?= h(mediaAdminPath($state)) ?>">
+    <input type="hidden" name="return_to" value="<?= h($postPath) ?>">
     <fieldset>
       <legend>Hromadné akce s médii</legend>
       <div class="button-row media-bulk-actions">
         <label for="bulk_action" class="media-bulk-label">Akce</label>
-        <select id="bulk_action" name="bulk_action" class="media-bulk-select">
+        <select id="bulk_action" name="bulk_action" class="media-bulk-select"<?= $fieldAttributes('bulk_action', ['media-bulk-help']) ?>>
           <option value="">Vyberte akci</option>
           <option value="make_public">Změnit na veřejné</option>
           <option value="make_private">Změnit na soukromé</option>
@@ -1093,6 +1172,7 @@ adminHeader('Knihovna médií');
           <option value="apply_collection_defaults">Doplnit výchozí metadata kolekce</option>
           <option value="delete_unused">Smazat nepoužitá</option>
         </select>
+        <?php $fieldError('bulk_action'); ?>
         <label for="bulk_collection_id" class="media-bulk-label">Kolekce pro akci</label>
         <select id="bulk_collection_id" name="bulk_collection_id" class="media-bulk-select"<?= $fieldAttributes('bulk_collection_id') ?>>
           <option value="">Vyberte kolekci</option>
@@ -1102,7 +1182,7 @@ adminHeader('Knihovna médií');
         </select>
         <?php $fieldError('bulk_collection_id'); ?>
       </div>
-      <p class="field-help" id="media-bulk-help">Potvrďte jen zvolenou akci. Pro ostatní akce není potvrzení potřeba.</p>
+      <p class="field-help" id="media-bulk-help">Označte média na této stránce. Potvrzení je potřeba jen pro zveřejnění nebo smazání. Potvrďte pouze zvolenou akci.</p>
       <label>
         <input type="checkbox" name="confirm_media_bulk_make_public" value="1"<?= $fieldAttributes('confirm_media_bulk_make_public', ['media-bulk-help']) ?>>
         Potvrzuji zpřístupnění vybraných souborů veřejnosti.
@@ -1223,7 +1303,7 @@ adminHeader('Knihovna médií');
   </form>
 
   <?php foreach ($items as $item): ?>
-    <form id="delete-media-<?= (int)$item['id'] ?>" method="post" hidden novalidate>
+    <form id="delete-media-<?= (int)$item['id'] ?>" action="<?= h($postPath) ?>" method="post" hidden novalidate>
       <fieldset>
         <legend>Smazání média <?= h(mediaOriginalName($item)) ?></legend>
         <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
@@ -1235,7 +1315,7 @@ adminHeader('Knihovna médií');
     </form>
   <?php endforeach; ?>
 
-  <?= renderPager($state['page'], $totalPages, $pagerBase, 'Stránkování knihovny médií', 'Předchozí', 'Další') ?>
+  <?= renderPager($state['page'], $totalPages, $pagerBase, 'Stránkování knihovny médií', 'Předchozí', 'Další', 'media-results') ?>
 <?php endif; ?>
 
 <?php if ($editItem !== null): ?>
@@ -1245,24 +1325,30 @@ adminHeader('Knihovna médií');
     <?php if ($editAvailability['notice'] !== ''): ?>
       <p class="field-help" id="media-edit-availability"><strong>Dostupnost:</strong> <?= h($editAvailability['notice']) ?></p>
     <?php endif; ?>
+    <?php if (!isset($usageFlags[(int)$editItem['id']])): ?>
+      <p class="field-help">Toto médium není na aktuální stránce výsledků. <a href="#q">Upravit filtry</a></p>
+    <?php endif; ?>
     <p class="field-help">Zde upravíte metadata, viditelnost a případně nahradíte soubor bez změny jeho ID a odkazů.</p>
 
     <div class="media-edit-grid">
       <div>
-        <form method="post" novalidate>
+        <form method="post" action="<?= h($postPath) ?>" novalidate>
           <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
           <input type="hidden" name="action" value="update_meta">
           <input type="hidden" name="media_revision" value="<?= $mediaConflict ? '' : (int)$editItem['media_revision'] ?>">
           <input type="hidden" name="media_id" value="<?= (int)$editItem['id'] ?>">
-          <input type="hidden" name="return_to" value="<?= h(mediaAdminPath(array_merge($state, ['edit' => (int)$editItem['id']]))) ?>">
+          <input type="hidden" name="return_to" value="<?= h($postPath) ?>">
           <fieldset>
             <legend>Metadata a viditelnost</legend>
 
             <label for="collection_id">Kolekce</label>
             <select id="collection_id" name="collection_id"<?= $fieldAttributes('collection_id', ['collection-id-help']) ?>>
               <option value="">Bez kolekce</option>
+              <?php if ($missingDraftCollection): ?>
+                <option value="<?= $draftCollectionId ?>" selected>Nedostupná kolekce (ID <?= $draftCollectionId ?>)</option>
+              <?php endif; ?>
               <?php foreach ($collectionOptions as $collection): ?>
-                <option value="<?= (int)$collection['id'] ?>"<?= (int)($mediaDraft['collection_id'] ?? 0) === (int)$collection['id'] ? ' selected' : '' ?>><?= h((string)$collection['name']) ?></option>
+                <option value="<?= (int)$collection['id'] ?>"<?= $draftCollectionId === (int)$collection['id'] ? ' selected' : '' ?>><?= h((string)$collection['name']) ?></option>
               <?php endforeach; ?>
             </select>
             <?php $fieldError('collection_id'); ?>
@@ -1271,7 +1357,7 @@ adminHeader('Knihovna médií');
             <label for="alt_text">Alt text</label>
             <input type="text" id="alt_text" name="alt_text" maxlength="500"<?= $fieldAttributes('alt_text', ['alt-text-help']) ?> value="<?= h((string)($mediaDraft['alt_text'] ?? '')) ?>">
             <?php $fieldError('alt_text'); ?>
-            <?php if (trim((string)($mediaDraft['alt_text'] ?? '')) === '' && mediaIsImageMime((string)($mediaDraft['mime_type'] ?? ''))): ?>
+            <?php if (trim((string)($mediaDraft['alt_text'] ?? '')) === '' && mediaCanPreviewImage($editItem)): ?>
               <small id="alt-text-help" class="field-help media-alt-warning"><strong>Upozornění:</strong> Obrázek nemá vyplněný alt text. Pro přístupnost (WCAG 2.2) jej prosím doplňte.</small>
             <?php else: ?>
               <small id="alt-text-help" class="field-help">Popis obrázku pro čtečky obrazovky a vyhledávače.</small>
@@ -1321,17 +1407,17 @@ adminHeader('Knihovna médií');
               <?php else: ?>
                 <button type="submit" class="btn btn-success">Uložit metadata</button>
               <?php endif; ?>
-              <a href="<?= h(mediaAdminPath(array_merge($state, ['edit' => 0]))) ?>" class="btn">Zavřít detail</a>
+              <a href="<?= h(mediaAdminPath(array_merge($state, ['edit' => 0]))) ?>#media-results" class="btn">Zavřít detail</a>
             </div>
           </fieldset>
         </form>
 
-        <form method="post" enctype="multipart/form-data" novalidate class="media-replace-form">
+        <form method="post" action="<?= h($postPath) ?>" enctype="multipart/form-data" novalidate class="media-replace-form">
           <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
           <input type="hidden" name="action" value="replace">
           <input type="hidden" name="media_revision" value="<?= (int)$editItem['media_revision'] ?>">
           <input type="hidden" name="media_id" value="<?= (int)$editItem['id'] ?>">
-          <input type="hidden" name="return_to" value="<?= h(mediaAdminPath(array_merge($state, ['edit' => (int)$editItem['id']]))) ?>">
+          <input type="hidden" name="return_to" value="<?= h($postPath) ?>">
           <fieldset>
             <legend>Nahradit soubor</legend>
             <label for="replacement_file">Nový soubor</label>
@@ -1371,7 +1457,7 @@ adminHeader('Knihovna médií');
               <dd class="media-info-list__value--url"><a href="<?= h($editAvailability['url']) ?>" target="_blank" rel="noopener noreferrer"><?= h($editAvailability['url']) ?><?= newWindowLinkSrOnlySuffix() ?></a></dd>
             <?php endif; ?>
             <dt><strong>Použití</strong></dt>
-            <dd><?= $editUsages === [] ? 'Nepoužité' : 'Použité na ' . count($editUsages) . ' místě/místech' ?></dd>
+            <dd><?= $editUsages === [] ? 'Nepoužité' : ($moreUsages ? 'Více než 50 výskytů' : 'Počet výskytů: ' . count($editUsages)) ?></dd>
           </dl>
         </fieldset>
 
@@ -1380,6 +1466,9 @@ adminHeader('Knihovna médií');
           <?php if ($editUsages === []): ?>
             <p class="media-empty-usage">Toto médium zatím není nikde nalezené.</p>
           <?php else: ?>
+            <?php if ($moreUsages): ?>
+              <p>Zobrazeno je pouze prvních 50 výskytů.</p>
+            <?php endif; ?>
             <ul class="media-usage-list">
               <?php foreach ($editUsages as $usage): ?>
                 <li>

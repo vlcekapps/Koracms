@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/layout.php';
+require_once __DIR__ . '/../lib/form_definition.php';
 requireCapability('content_manage_shared', 'Přístup odepřen.');
 requireModuleEnabled('forms');
 
@@ -51,13 +52,26 @@ function adminFormSubmissionFiles(array $field, mixed $value, int $submissionId)
 $pdo = db_connect();
 $submissionId = inputInt('get', 'id');
 $formId = inputInt('get', 'form_id');
-$defaultRedirect = $formId !== null
-    ? BASE_URL . '/admin/form_submissions.php?id=' . $formId
-    : BASE_URL . '/admin/forms.php';
-$redirect = internalRedirectTarget(is_string($_GET['redirect'] ?? null) ? trim($_GET['redirect']) : '', $defaultRedirect);
+$inboxPath = BASE_URL . '/admin/form_submissions.php';
+$returnTarget = internalRedirectTarget(is_string($_GET['redirect'] ?? null) ? $_GET['redirect'] : '', '');
+$inboxParams = [];
+if (parse_url($returnTarget, PHP_URL_PATH) === $inboxPath) {
+    parse_str((string)parse_url($returnTarget, PHP_URL_QUERY), $inboxParams);
+}
+$inboxReturn = static function (?int $id) use ($inboxParams, $inboxPath): string {
+    if ($id === null) {
+        return BASE_URL . '/admin/forms.php';
+    }
+    if (($inboxParams['id'] ?? null) !== (string)$id) {
+        return appendUrlQuery($inboxPath, ['id' => $id, 'status' => 'all']);
+    }
+    // Keep filters, not a stale export, error or success state.
+    $keys = ['id', 'status', 'redirect', 'priority', 'assigned', 'github', 'q', 'strana'];
+    return appendUrlQuery($inboxPath, array_filter(array_intersect_key($inboxParams, array_flip($keys)), 'is_string'));
+};
 
 if ($submissionId === null) {
-    header('Location: ' . $redirect);
+    header('Location: ' . $inboxReturn($formId));
     exit;
 }
 
@@ -86,11 +100,17 @@ $submissionStmt->execute([$submissionId]);
 $submission = $submissionStmt->fetch() ?: null;
 
 if (!$submission || (isset($_GET['form_id']) && (int)$submission['form_id'] !== $formId)) {
-    header('Location: ' . $redirect);
+    $_SESSION['admin_content_error'] = 'Odpověď není v tomto formuláři dostupná. Vyberte odpověď znovu.';
+    header('Location: ' . $inboxReturn($formId));
     exit;
 }
 
 $formId = (int)$submission['form_id'];
+$redirect = $inboxReturn($formId);
+$overview = ($inboxParams['id'] ?? null) === (string)$formId && is_string($inboxParams['redirect'] ?? null)
+    ? formOverviewReturn(internalRedirectTarget($inboxParams['redirect'], ''))
+    : BASE_URL . '/admin/forms.php';
+$editUrl = appendUrlQuery('form_form.php', ['id' => $formId, 'redirect' => $overview !== BASE_URL . '/admin/forms.php' ? $overview : null]);
 $selfRedirect = BASE_URL . '/admin/form_submission.php?id=' . (int)$submission['id']
     . '&form_id=' . $formId
     . '&redirect=' . rawurlencode($redirect);
@@ -134,6 +154,8 @@ foreach ($displayFields as $field) {
     }
 }
 $assignableUsers = formSubmissionAssignableUsers($pdo);
+$assignedId = (int)($submission['assigned_user_id'] ?? 0);
+$unavailableAssignee = $assignedId > 0 && !in_array($assignedId, array_map('intval', array_column($assignableUsers, 'id')), true);
 $assigneeLabel = trim((string)($submission['assigned_email'] ?? '')) !== ''
     ? formSubmissionAssigneeDisplayName([
         'email' => (string)($submission['assigned_email'] ?? ''),
@@ -143,7 +165,7 @@ $assigneeLabel = trim((string)($submission['assigned_email'] ?? '')) !== ''
         'role' => (string)($submission['assigned_role'] ?? ''),
         'is_superadmin' => (int)($submission['assigned_is_superadmin'] ?? 0),
     ])
-    : 'Nepřiřazeno';
+    : ($assignedId > 0 ? 'Řešitel č. ' . $assignedId : 'Nepřiřazeno');
 $statusDefinitions = formSubmissionStatusDefinitions();
 $priorityDefinitions = formSubmissionPriorityDefinitions();
 $normalizedLabels = formSubmissionNormalizeLabels((string)($submission['labels'] ?? ''));
@@ -250,6 +272,9 @@ $issueFieldErrorMessages = [
     $issueConfirmField => 'Před přímým odesláním potvrďte kontrolu repozitáře, názvu, textu, štítků a uvedených externích účinků.',
 ];
 $deleteError = is_string($_GET['delete_error'] ?? null) ? trim($_GET['delete_error']) : '';
+if (isset($_GET['delete_error_id']) && inputInt('get', 'delete_error_id') !== $submissionId) {
+    $deleteError = '';
+}
 $deleteConfirmError = $deleteError === 'confirm_required';
 $deleteErrorMessage = match ($deleteError) {
     'confirm_required' => 'Odpověď formuláře nejde smazat bez potvrzení kontroly dopadu. U pole Potvrzení smazání je konkrétní nápověda.',
@@ -270,9 +295,6 @@ $deleteHistoryCount = count($historyEntries);
 adminHeader('Detail odpovědi formuláře');
 ?>
 
-<?php if (isset($_GET['ok'])): ?>
-  <p class="success" role="status">Workflow odpovědi formuláře byl aktualizován.</p>
-<?php endif; ?>
 <?php if ($replyStatus === 'sent'): ?>
   <p class="success" role="status" aria-atomic="true">Odpověď odesílateli byla úspěšně odeslána.</p>
 <?php elseif ($replyStatus === 'missing'): ?>
@@ -330,12 +352,14 @@ adminHeader('Detail odpovědi formuláře');
   <p class="error" role="alert">Požadované hlášení se nepodařilo najít.</p>
 <?php endif; ?>
 <?php if ($deleteErrorMessage !== ''): ?>
-  <p id="form-submission-delete-error" class="error" role="alert" aria-atomic="true"><?= h($deleteErrorMessage) ?></p>
+  <p id="form-submission-delete-error" class="error" role="alert" aria-atomic="true"><?= h($deleteErrorMessage) ?>
+    <?php if ($deleteError !== 'invalid'): ?><a href="#<?= h($deleteConfirmId) ?>">Přejít ke kontrole smazání odpovědi <?= h($deleteReference) ?></a><?php endif; ?>
+  </p>
 <?php endif; ?>
 
 <div class="button-row">
   <a href="<?= h($redirect) ?>" class="btn">Zpět na odpovědi formuláře</a>
-  <a href="form_form.php?id=<?= (int)$formId ?>" class="btn">Upravit formulář</a>
+  <a href="<?= h($editUrl) ?>" class="btn">Upravit formulář</a>
   <?php if ((int)($submission['form_is_active'] ?? 0) === 1): ?>
     <a href="<?= h(formPublicPath(['id' => $formId, 'slug' => (string)$submission['form_slug']])) ?>" class="btn" target="_blank" rel="noopener noreferrer">Zobrazit formulář na webu<?= newWindowLinkSrOnlySuffix() ?></a>
   <?php endif; ?>
@@ -354,7 +378,7 @@ adminHeader('Detail odpovědi formuláře');
     </tr>
     <tr>
       <th scope="row">Formulář</th>
-      <td><?= h((string)$submission['form_title']) ?></td>
+      <td><?= h((string)$submission['form_title']) ?> (#<?= $formId ?>)</td>
     </tr>
     <tr>
       <th scope="row">Stav</th>
@@ -444,48 +468,31 @@ adminHeader('Detail odpovědi formuláře');
     <p>Interní poznámka: <?= nl2br(h($workflowDraft['note'])) ?></p>
   </section>
 <?php endif; ?>
-<div class="button-row">
-  <?php if ($currentAdminUserId !== null && (int)($submission['assigned_user_id'] ?? 0) !== (int)$currentAdminUserId): ?>
-    <form method="post" action="<?= BASE_URL ?>/admin/form_submission_action.php" class="admin-inline-form">
-      <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
-      <input type="hidden" name="id" value="<?= (int)$submission['id'] ?>">
-      <input type="hidden" name="form_id" value="<?= (int)$formId ?>">
-      <input type="hidden" name="submission_review" value="<?= h($review) ?>">
-      <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
-      <button type="submit" name="quick_action" value="take" class="btn">Převzít řešení</button>
-    </form>
-  <?php endif; ?>
-  <?php if (normalizeFormSubmissionStatus((string)($submission['status'] ?? 'new')) !== 'in_progress'): ?>
-    <form method="post" action="<?= BASE_URL ?>/admin/form_submission_action.php" class="admin-inline-form">
-      <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
-      <input type="hidden" name="id" value="<?= (int)$submission['id'] ?>">
-      <input type="hidden" name="form_id" value="<?= (int)$formId ?>">
-      <input type="hidden" name="submission_review" value="<?= h($review) ?>">
-      <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
-      <button type="submit" name="quick_action" value="start" class="btn">Označit jako rozpracované</button>
-    </form>
-  <?php endif; ?>
-  <?php if (normalizeFormSubmissionStatus((string)($submission['status'] ?? 'new')) !== 'resolved'): ?>
-    <form method="post" action="<?= BASE_URL ?>/admin/form_submission_action.php" class="admin-inline-form">
-      <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
-      <input type="hidden" name="id" value="<?= (int)$submission['id'] ?>">
-      <input type="hidden" name="form_id" value="<?= (int)$formId ?>">
-      <input type="hidden" name="submission_review" value="<?= h($review) ?>">
-      <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
-      <button type="submit" name="quick_action" value="resolve" class="btn">Označit jako vyřešené</button>
-    </form>
-  <?php endif; ?>
-  <?php if (normalizeFormSubmissionStatus((string)($submission['status'] ?? 'new')) !== 'closed'): ?>
-    <form method="post" action="<?= BASE_URL ?>/admin/form_submission_action.php" class="admin-inline-form">
-      <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
-      <input type="hidden" name="id" value="<?= (int)$submission['id'] ?>">
-      <input type="hidden" name="form_id" value="<?= (int)$formId ?>">
-      <input type="hidden" name="submission_review" value="<?= h($review) ?>">
-      <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
-      <button type="submit" name="quick_action" value="close" class="btn">Uzavřít hlášení</button>
-    </form>
-  <?php endif; ?>
-</div>
+<form method="post" action="<?= BASE_URL ?>/admin/form_submission_action.php" class="admin-inline-form">
+  <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
+  <input type="hidden" name="id" value="<?= $submissionId ?>">
+  <input type="hidden" name="form_id" value="<?= $formId ?>">
+  <input type="hidden" name="submission_review" value="<?= h($review) ?>">
+  <input type="hidden" name="redirect" value="<?= h($selfRedirect) ?>">
+  <fieldset class="admin-inline-fieldset">
+    <legend class="sr-only">Rychlé kroky pro odpověď <?= h($deleteReference) ?></legend>
+    <div class="button-row">
+      <?php $currentStatus = normalizeFormSubmissionStatus((string)($submission['status'] ?? 'new')); ?>
+      <?php if ($currentAdminUserId !== null && $assignedId !== $currentAdminUserId): ?>
+        <button type="submit" name="quick_action" value="take" class="btn">Převzít řešení<?= $currentStatus !== 'in_progress' ? ' a označit jako rozpracované' : '' ?></button>
+      <?php endif; ?>
+      <?php if ($currentStatus !== 'in_progress'): ?>
+        <button type="submit" name="quick_action" value="start" class="btn">Označit jako rozpracované</button>
+      <?php endif; ?>
+      <?php if ($currentStatus !== 'resolved'): ?>
+        <button type="submit" name="quick_action" value="resolve" class="btn">Označit jako vyřešené</button>
+      <?php endif; ?>
+      <?php if ($currentStatus !== 'closed'): ?>
+        <button type="submit" name="quick_action" value="close" class="btn">Uzavřít hlášení</button>
+      <?php endif; ?>
+    </div>
+  </fieldset>
+</form>
 
 <h2>Co můžete udělat</h2>
 <form method="post" action="<?= BASE_URL ?>/admin/form_submission_action.php">
@@ -511,6 +518,9 @@ adminHeader('Detail odpovědi formuláře');
         <label for="submission-assigned-user">Přiřadit řešiteli</label>
         <select id="submission-assigned-user" name="assigned_user_id" class="form-submission-control">
           <option value="">Nepřiřazeno</option>
+          <?php if ($unavailableAssignee): ?>
+            <option value="<?= $assignedId ?>" selected><?= h($assigneeLabel) ?> (již není v nabídce, ponechat přiřazení)</option>
+          <?php endif; ?>
           <?php foreach ($assignableUsers as $assigneeUser): ?>
             <option value="<?= (int)$assigneeUser['id'] ?>"<?= (int)($submission['assigned_user_id'] ?? 0) === (int)$assigneeUser['id'] ? ' selected' : '' ?>>
               <?= h(formSubmissionAssigneeDisplayName($assigneeUser)) ?>
@@ -827,13 +837,20 @@ adminHeader('Detail odpovědi formuláře');
     </p>
     <label for="<?= h($deleteConfirmId) ?>" class="admin-checkbox-label">
       <input type="checkbox" id="<?= h($deleteConfirmId) ?>" name="<?= h($deleteConfirmField) ?>" value="1" required aria-required="true"<?= adminFieldAttributes($deleteConfirmField, $deleteErrorFields, [], [$deleteReviewId], $deleteFieldErrorId) ?>>
-      Potvrzuji smazání této odpovědi formuláře.
+      Potvrzuji smazání odpovědi <?= h($deleteReference) ?>.
     </label>
     <?php adminRenderFieldError($deleteConfirmField, $deleteErrorFields, [], 'Před smazáním odpovědi potvrďte, že jste zkontrolovali referenci, stav, interní historii a případné přílohy.', $deleteFieldErrorId); ?>
     <div class="admin-field-row">
-      <button type="submit" class="btn btn-danger" data-confirm="Smazat tuto odpověď formuláře včetně historie a příloh trvale?">Smazat odpověď</button>
+      <button type="submit" class="btn btn-danger" data-confirm="Trvale smazat odpověď <?= h($deleteReference) ?> včetně historie a příloh?">Smazat odpověď <?= h($deleteReference) ?></button>
     </div>
   </fieldset>
 </form>
 
+<script nonce="<?= h(cspNonce()) ?>">
+window.addEventListener('pageshow', () => {
+    document.querySelectorAll('input[type="checkbox"][name^="confirm_form_submission_"]').forEach((input) => {
+        input.checked = false;
+    });
+});
+</script>
 <?php adminFooter(); ?>

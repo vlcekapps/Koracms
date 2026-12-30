@@ -1,5 +1,8 @@
 <?php
 $searchQuery = (string)($searchQuery ?? '');
+$searchError = (string)($searchError ?? '');
+$categoryError = (string)($categoryError ?? '');
+$invalidFilter = $searchError !== '' || $categoryError !== '';
 $displayMode = (string)($displayMode ?? 'cards');
 $displayModeLinks = is_array($displayModeLinks ?? null) ? $displayModeLinks : [];
 $filterSummary = is_array($filterSummary ?? null) ? $filterSummary : [];
@@ -11,7 +14,7 @@ $hasActiveFilters = !empty($hasActiveFilters);
 $clearUrl = (string)($clearUrl ?? (BASE_URL . '/faq/index.php'));
 $detailQuery = is_array($detailQuery ?? null) ? $detailQuery : [];
 $categoryRootUrl = (string)($categoryRootUrl ?? (BASE_URL . '/faq/index.php'));
-$buildFaqIndexUrl = is_callable($buildFaqIndexUrl ?? null) ? $buildFaqIndexUrl : static fn(array $params = []): string => BASE_URL . '/faq/index.php';
+$buildFaqIndexUrl = is_callable($buildFaqIndexUrl ?? null) ? $buildFaqIndexUrl : static fn (array $params = []): string => BASE_URL . '/faq/index.php';
 $renderCatNav = static function (array $tree, int $parentId, int $depth, ?int $activeCatId, callable $self) use ($buildFaqIndexUrl, $categoryLabels): string {
     if (empty($tree[$parentId])) {
         return '';
@@ -81,9 +84,9 @@ $renderCatNav = static function (array $tree, int $parentId, int $depth, ?int $a
       </nav>
     <?php endif; ?>
 
-    <form class="filter-bar filter-bar--stack" action="<?= BASE_URL ?>/faq/index.php" method="get">
+    <form class="filter-bar filter-bar--stack" action="<?= BASE_URL ?>/faq/index.php" method="get" role="search" aria-labelledby="faq-filter-title">
       <fieldset class="filter-bar__fieldset">
-        <legend class="filter-bar__legend">Filtrovat znalostní bázi</legend>
+        <legend class="filter-bar__legend" id="faq-filter-title">Filtrovat znalostní bázi</legend>
 
         <div class="filter-grid">
           <div class="form-group">
@@ -93,14 +96,21 @@ $renderCatNav = static function (array $tree, int $parentId, int $depth, ?int $a
               class="form-control"
               type="search"
               name="q"
+              maxlength="200"
+              aria-describedby="faq-search-help<?= $searchError !== '' ? ' faq-search-error' : '' ?>"
+              <?= $searchError !== '' ? 'aria-invalid="true" autofocus' : '' ?>
               value="<?= h($searchQuery) ?>"
               placeholder="Otázka, shrnutí, odpověď nebo kategorie"
             >
+            <small id="faq-search-help" class="field-help">Nejvýše 200 znaků. Prázdné pole neomezuje výběr.</small>
+            <?php if ($searchError !== ''): ?>
+              <p id="faq-search-error" class="field-error"><?= h($searchError) ?></p>
+            <?php endif; ?>
           </div>
 
           <div class="form-group">
             <label for="faq-filter-category">Kategorie</label>
-            <select id="faq-filter-category" class="form-control" name="kat">
+            <select id="faq-filter-category" class="form-control" name="kat"<?= $categoryError !== '' ? ' aria-invalid="true" aria-describedby="faq-category-error"' : '' ?><?= $categoryError !== '' && $searchError === '' ? ' autofocus' : '' ?>>
               <option value="">Všechny kategorie</option>
               <?php foreach ($categories as $category): ?>
                 <?php $categoryId = (int)($category['id'] ?? 0); ?>
@@ -109,6 +119,9 @@ $renderCatNav = static function (array $tree, int $parentId, int $depth, ?int $a
                 </option>
               <?php endforeach; ?>
             </select>
+            <?php if ($categoryError !== ''): ?>
+              <p id="faq-category-error" class="field-error"><?= h($categoryError) ?></p>
+            <?php endif; ?>
           </div>
         </div>
 
@@ -140,13 +153,15 @@ $renderCatNav = static function (array $tree, int $parentId, int $depth, ?int $a
       </p>
     <?php endif; ?>
 
-    <?php if ($resultCountLabel !== ''): ?>
-      <p class="meta-row meta-row--tight">
+    <?php if ($resultCountLabel !== '' && !$invalidFilter): ?>
+      <p class="meta-row meta-row--tight" id="faq-results" tabindex="-1">
         <span><?= h($resultCountLabel) ?></span>
       </p>
     <?php endif; ?>
 
-    <?php if (empty($faqs)): ?>
+    <?php if ($invalidFilter): ?>
+      <p class="empty-state">Výsledky zobrazíte po opravě filtru.</p>
+    <?php elseif (empty($faqs)): ?>
       <p class="empty-state">
         <?= h($hasActiveFilters ? 'Pro zvolený filtr tu teď nejsou žádné otázky.' : 'Zatím nejsou zveřejněné žádné položky.') ?>
       </p>
@@ -155,7 +170,8 @@ $renderCatNav = static function (array $tree, int $parentId, int $depth, ?int $a
         <h2 id="faq-current-categories-heading" class="sr-only">Kategorie v aktuálním výběru</h2>
         <nav aria-labelledby="faq-current-categories-heading">
           <ul class="chip-list">
-            <?php $categoryIndex = 0; foreach ($grouped as $categoryName => $items): ?>
+            <?php $categoryIndex = 0;
+          foreach ($grouped as $categoryName => $items): ?>
               <li><a class="chip-link" href="#faq-category-<?= $categoryIndex ?>"><?= h($categoryName) ?> (<?= count($items) ?>)</a></li>
             <?php $categoryIndex++; endforeach; ?>
           </ul>
@@ -163,7 +179,8 @@ $renderCatNav = static function (array $tree, int $parentId, int $depth, ?int $a
       <?php endif; ?>
 
       <div class="stack-sections">
-        <?php $categoryIndex = 0; foreach ($grouped as $categoryName => $items): ?>
+        <?php $categoryIndex = 0;
+foreach ($grouped as $categoryName => $items): ?>
           <section aria-labelledby="faq-category-<?= $categoryIndex ?>">
             <?php if ($multipleCategories): ?>
               <h2 id="faq-category-<?= $categoryIndex ?>" class="section-title section-title--compact"><?= h($categoryName) ?></h2>
@@ -177,8 +194,8 @@ $renderCatNav = static function (array $tree, int $parentId, int $depth, ?int $a
                   <details class="toggle-card" open>
                     <summary><?= h((string)$faq['question']) ?></summary>
                     <div class="toggle-card__content">
-                      <?php if ($faq['excerpt'] !== ''): ?>
-                        <p class="article-shell__lead"><?= h((string)$faq['excerpt']) ?></p>
+                      <?php if (($faq['summary'] ?? '') !== ''): ?>
+                        <p class="article-shell__lead"><?= h((string)$faq['summary']) ?></p>
                       <?php endif; ?>
                       <div class="prose">
                         <?= renderContent((string)$faq['answer']) ?>

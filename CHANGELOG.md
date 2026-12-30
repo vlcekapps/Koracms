@@ -8,6 +8,11 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- Poškozená adresa otázky FAQ nebo ankety se už neupraví na adresu jiného platného záznamu. Potvrzení smazání přesměrování se neopakuje při obnovení stránky.
+- **FAQ a ankety:** návrat z detailu zachová hledání i stránku výpisu. Neplatný filtr už nevypadá jako celý seznam. Při opravě hodnocení či hlasu zůstává rozepsaná poznámka nebo použitelný výběr, změněné zadání ale vyžaduje novou volbu. Poděkování za hodnocení FAQ se mezi otázkami nepřepisují.
+- **Knihovna médií:** funguje stránkování filtrovaných souborů i návrat po úpravě. Rychlá kontrola použití už nezkrátí následný seznam vazeb. Po chybě nahrávání lze zkontrolovat cílovou kolekci a viditelnost před opakováním.
+- **Formuláře:** výpis odpovědí a CSV hledají znaky `%` a `_` doslova. Neplatný filtr zastaví výpis i export, aby nezahrnul další údaje. Úprava poznámky zachová původního řešitele a při neúspěšném smazání odpovědi se neodstraňují přílohy.
+- **Přesměrování:** neplatné hledání nabídne opravu místo neomezeného výpisu. Po souběžné změně pravidla lze zkontrolovat vlastní zadání bez nechtěného založení nové položky.
 - Blog při stránkování, změně měsíce i hledání zachová kombinaci filtrů. Odkazy „Číst článek“ obsahují pro odečítače název článku. Pořadí blogů nemění cíl adresy blogu se slugem `blog`. Staré adresy nepřesměrují na neveřejný obsah.
 - Vyhledávání na webu najde i kategorie, štítky a aktivní série s veřejnými články a text přepisů podcastů.
 - Kontroly hlaviček přes HEAD nezvyšují počet přečtení článku. Statistiky stránek počítají jen požadavky GET, nikoli odeslání formulářů.

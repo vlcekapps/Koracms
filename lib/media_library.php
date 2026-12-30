@@ -1280,14 +1280,16 @@ function mediaFindUsages(array $media, int $limit = 25): array
         return [];
     }
 
-    if (isset($cache[$mediaId])) {
-        $all = $cache[$mediaId];
+    // A one-result availability check cannot answer a later request for the full list.
+    $perSource = $limit > 0 ? $limit : 200;
+    if (isset($cache[$mediaId]) && $cache[$mediaId]['perSource'] >= $perSource) {
+        $all = $cache[$mediaId]['rows'];
         return $limit > 0 ? array_slice($all, 0, $limit) : $all;
     }
 
     $needles = mediaUsageNeedles($media);
     if ($needles === []) {
-        $cache[$mediaId] = [];
+        $cache[$mediaId] = ['perSource' => $perSource, 'rows' => []];
         return [];
     }
 
@@ -1364,7 +1366,7 @@ function mediaFindUsages(array $media, int $limit = 25): array
                     'admin_url' => (string)$definition['admin_path']($row),
                 ];
                 $usages[] = $usage;
-                if (++$found >= ($limit > 0 ? $limit : 200)) {
+                if (++$found >= $perSource) {
                     break;
                 }
             }
@@ -1379,7 +1381,7 @@ function mediaFindUsages(array $media, int $limit = 25): array
         }
     }
 
-    $cache[$mediaId] = $usages;
+    $cache[$mediaId] = ['perSource' => $perSource, 'rows' => $usages];
     return $limit > 0 ? array_slice($usages, 0, $limit) : $usages;
 }
 

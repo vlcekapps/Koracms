@@ -15,6 +15,7 @@ if (PHP_SAPI !== 'cli') {
 
 const BASE_URL = '/kora';
 const LIST_PATH = BASE_URL . '/admin/forms.php';
+const FORM_INBOX_PAGE_SIZE = 25;
 
 function check(bool $ok, string $reason): void
 {
@@ -32,11 +33,17 @@ foreach ([
     'db.php' => ['inputInt', 'h'],
     'auth.php' => ['internalRedirectTarget'],
     'lib/pagination.php' => ['paginateArray', 'renderPager'],
-    'lib/presentation.php' => ['siteSearchLikePattern', 'appendUrlQuery', 'slugify', 'formSlug',
-        'formPublicRequestPath', 'formPublicPath', 'formPresetDefinitions', 'newWindowLinkSrOnlySuffix'],
+    'lib/presentation.php' => ['siteSearchInput', 'siteSearchLikePattern', 'appendUrlQuery', 'slugify', 'formSlug',
+        'formPublicRequestPath', 'formPublicPath', 'formPresetDefinitions', 'newWindowLinkSrOnlySuffix',
+        'formSubmissionStatusDefinitions', 'normalizeFormSubmissionStatus', 'formSubmissionStatusLabel',
+        'formSubmissionPriorityDefinitions', 'normalizeFormSubmissionPriority', 'formSubmissionPriorityLabel',
+        'formSubmissionLabelsFromString', 'formSubmissionNormalizeLabels', 'formSubmissionReference',
+        'formSubmissionSummary', 'formSubmissionUploadReferences', 'formCollectUploadedFilesFromSubmissionData'],
     'lib/stats.php' => ['formVisibleInPublicNavigation'],
     'lib/form_definition.php' => ['formOverviewReturn'],
-    'lib/messages.php' => ['formDeleteImpactSql', 'formDeleteReview'],
+    'lib/messages.php' => ['formDeleteImpactSql', 'formDeleteReview', 'formInboxReview', 'formInboxSelection',
+        'reviewedInboxSelection', 'inboxReplyErrors', 'formInboxNotify'],
+    'lib/github.php' => ['githubIssueWebhookReview', 'formSubmissionHasGitHubIssueData'],
     'admin/layout.php' => ['adminFieldHasError', 'adminFieldErrorId', 'adminFieldAttributes', 'adminRenderFieldError'],
 ] as $file => $helpers) {
     $source = (string)file_get_contents(dirname(__DIR__) . '/' . $file);
@@ -52,6 +59,10 @@ final class Fixture
     public array $counts = [];
     public array $queries = [];
     public array $events = [];
+    public array $answers = [];
+    public array $statusCounts = [];
+    public int $affected = 1;
+    private bool $active = false;
     public bool $fail = false;
     private string $sql;
 
@@ -72,17 +83,30 @@ final class Fixture
     }
     public function fetchAll(): array
     {
+        if (str_contains($this->sql, 'GROUP BY s.status')) {
+            return $this->statusCounts;
+        }
+        if (str_contains($this->sql, 'SELECT s.*')) {
+            return $this->answers;
+        }
+        if (str_starts_with($this->sql, 'SELECT * FROM cms_form_fields')) {
+            return [];
+        }
         if (str_contains($this->sql, 'GROUP BY f.is_active')) {
             return $this->counts;
         }
         return str_contains($this->sql, 'SELECT id, data') ? [] : $this->rows;
     }
     public function fetchColumn(): int { return $this->rows[0]['id']; }
-    public function fetch(): array { return $this->rows[0]; }
-    public function beginTransaction(): void { $this->events[] = 'begin'; }
-    public function commit(): void { $this->events[] = 'commit'; }
-    public function rollBack(): void { $this->events[] = 'rollback'; }
-    public function inTransaction(): bool { return end($this->events) === 'begin'; }
+    public function fetch(): array|false
+    {
+        return str_contains($this->sql, 'SELECT s.*') ? ($this->answers[0] ?? false) : ($this->rows[0] ?? false);
+    }
+    public function rowCount(): int { return $this->affected; }
+    public function beginTransaction(): void { $this->active = true; $this->events[] = 'begin'; }
+    public function commit(): void { $this->active = false; $this->events[] = 'commit'; }
+    public function rollBack(): void { $this->active = false; $this->events[] = 'rollback'; }
+    public function inTransaction(): bool { return $this->active; }
 }
 
 function db_connect(): Fixture { return $GLOBALS['fixture']; }
@@ -94,8 +118,38 @@ function csrfToken(): string { return 'token'; }
 function cspNonce(): string { return 'nonce'; }
 function isModuleEnabled(string $module): bool { return $module === 'forms'; }
 function requireModuleEnabled(string $module): void { $GLOBALS['module'] = isModuleEnabled($module); }
-function requireCapability(string $name): void { $GLOBALS['capability'] = $name === 'content_manage_shared'; }
+function requireCapability(string $name): void { $GLOBALS['capability'] = $name === $GLOBALS['expectedCapability']; }
 function verifyCsrf(): void { $GLOBALS['csrf'] = ($_POST['csrf_token'] ?? null) === csrfToken(); }
+function requireHttpMethods(array $methods): string
+{
+    $GLOBALS['methods'] = $methods;
+    check(in_array($_SERVER['REQUEST_METHOD'], $methods, true), 'Unexpected method');
+    return $_SERVER['REQUEST_METHOD'];
+}
+function currentUserId(): int { return 7; }
+function currentUserHasCapability(string $name): bool { return false; }
+function formSubmissionStatusCounts(): array { return ['new' => 28]; }
+function formatCzechDate(string $date): string { return $date; }
+function formSubmissionGitHubIssue(): ?array { return null; }
+function formSubmissionAssignableUsers(): array { return []; }
+function formSubmissionHistoryEntries(): array { return []; }
+function formSubmissionRecipient(): array { return []; }
+function adminReplyFlashPull(): array { return []; }
+function githubIssueBridgeRepository(): string { return ''; }
+function githubIssueLabelsFromSubmission(): array { return []; }
+function githubIssueLabelsCsv(): string { return ''; }
+function githubIssueDefaultTitle(): string { return ''; }
+function githubIssueDefaultBody(): string { return ''; }
+function formSubmissionHistoryCreate(): void { db_connect()->events[] = 'history'; }
+function formDeleteUploadedFilesFromSubmissionData(): void { db_connect()->events[] = 'cleanup'; }
+function lockFormInbox(Fixture $pdo, int $formId, array $selection): ?array
+{
+    $row = $pdo->answers[0];
+    if ($formId !== $row['form_id'] || $selection !== [$row['id'] => formInboxReview($pdo->rows[0], $row)]) {
+        return null;
+    }
+    return ['form' => $pdo->rows[0], 'rows' => [$row['id'] => $row], 'fields' => []];
+}
 
 final class Redirect extends RuntimeException {}
 function header(string $header): void
@@ -103,20 +157,26 @@ function header(string $header): void
     throw new Redirect(substr($header, strlen('Location: ')));
 }
 
-function request(array $get = [], ?array $post = null): string
+function request(array $get = [], ?array $post = null, ?string $file = null): string
 {
     $_GET = $get;
     $_POST = $post ?? [];
     $_SERVER['REQUEST_METHOD'] = $post === null ? 'GET' : 'POST';
     $GLOBALS['module'] = $GLOBALS['capability'] = $GLOBALS['csrf'] = false;
-    $file = $post === null ? 'forms.php' : 'form_delete.php';
+    $file ??= $post === null ? 'forms.php' : 'form_delete.php';
+    $GLOBALS['expectedCapability'] = $file === 'form_submission_issue.php' ? 'settings_manage' : 'content_manage_shared';
+    $GLOBALS['methods'] = [];
     $source = (string)file_get_contents(dirname(__DIR__) . '/admin/' . $file);
     $source = preg_replace('/^require_once .*?;$/m', '', str_replace("\r\n", "\n", $source));
+    if ($file === 'form_submission.php' && function_exists(__NAMESPACE__ . '\\adminFormSubmissionFiles')) {
+        $source = preg_replace('/^function (?:renderAdminFormSubmissionValue|adminFormSubmissionFiles)\b.*?^\}/ms', '', $source);
+    }
+    $source = str_replace('exit;', 'return;', $source);
     // Simulate exit after Location even inside the transaction's catch-all block.
     $source = str_replace('catch (\Throwable', 'catch (Redirect $response) { throw $response; } catch (\Throwable', $source);
     ob_start();
     try {
-        eval('namespace ' . __NAMESPACE__ . '; ?>' . $source);
+        eval('namespace ' . __NAMESPACE__ . '; use ' . Fixture::class . ' as PDOStatement; use Throwable; use RuntimeException; ?>' . $source);
         return (string)ob_get_contents();
     } catch (Redirect $response) {
         return $response->getMessage();
@@ -126,9 +186,9 @@ function request(array $get = [], ?array $post = null): string
     }
 }
 
-function page(array $get = []): DOMXPath
+function page(array $get = [], string $file = 'forms.php', ?array $post = null): DOMXPath
 {
-    $html = request($get);
+    $html = request($get, $post, $file);
     $doc = new DOMDocument();
     $doc->loadHTML('<meta charset="UTF-8">' . $html, LIBXML_NOERROR | LIBXML_NOWARNING | LIBXML_NONET);
     $dom = new DOMXPath($doc);
@@ -138,7 +198,7 @@ function page(array $get = []): DOMXPath
         check(!isset($ids[$id]), 'Duplicate ID ' . $id);
         $ids[$id] = true;
     }
-    foreach ($dom->query('//@for | //@aria-describedby | //@aria-labelledby | //a[starts-with(@href, "#")]/@href') as $attr) {
+    foreach ($dom->query('//@for | //@form | //@aria-describedby | //@aria-labelledby | //a[starts-with(@href, "#")]/@href') as $attr) {
         foreach (explode(' ', ltrim($attr->value, '#')) as $id) {
             check(isset($ids[$id]), 'Dangling reference ' . $id);
         }
@@ -249,4 +309,121 @@ $fixture->fail = true;
 $html = request();
 check(str_contains($html, 'Přehled formulářů se nepodařilo načíst') && !str_contains($html, 'private failure')
     && !str_contains($html, 'Zatím tu nejsou') && !str_contains($html, 'Jen aktivní (0)'), 'Failure is not empty');
-echo "OK: forms overview\n";
+
+function paramsOf(string $url): array
+{
+    parse_str((string)parse_url($url, PHP_URL_QUERY), $params);
+    return $params;
+}
+
+$fixture = new Fixture();
+$fixture->rows = [$row];
+$fixture->counts = [['is_active' => 1, 'cnt' => 26]];
+$overview = page($search);
+$start = paramsOf($overview->evaluate('string(//a[contains(@href,"status=new")]/@href)'));
+check($start === ['id' => '12', 'status' => 'new', 'redirect' => $target], 'Inbox entry');
+$answer = [
+    'id' => 81, 'form_id' => 12, 'form_title' => $row['title'], 'form_slug' => 'zadost',
+    'reference_code' => 'Ž-81', 'created_at' => '2026-01-02', 'updated_at' => '2026-01-02', 'ip_hash' => '',
+    'status' => 'new', 'priority' => 'high', 'data' => '{}', 'assigned_user_id' => 7,
+];
+$fixture->answers = [$answer, ['id' => 82, 'reference_code' => 'Ž-82', 'data' => '42'] + $answer];
+$fixture->statusCounts = [['status' => 'new', 'cnt' => 27], ['status' => 'closed', 'cnt' => 1]];
+$filters = $start + ['priority' => 'high', 'assigned' => 'mine', 'github' => 'unlinked', 'q' => 'Č!_%+&'];
+$inbox = $filters + ['strana' => '2'];
+$inboxPath = BASE_URL . '/admin/form_submissions.php';
+$inboxUrl = appendUrlQuery($inboxPath, $inbox);
+$fixture->queries = [];
+$dom = page($inbox + ['deleted' => '1'], 'form_submissions.php');
+check(!$dom->evaluate('boolean(//p[@class="success"])'), 'No delete success from URL');
+check($dom->evaluate('string(//a[.="Zpět na formuláře"]/@href)') === $target, 'Overview filters lost');
+check($dom->evaluate('boolean(//fieldset/legend[.="Další filtry odpovědí"])')
+    && $dom->evaluate('string(//input[@name="q"]/@aria-describedby)') === 'submissions-search-help', 'Persistent filter help');
+$args = [12, 'high', 7, ...array_fill(0, 3, '%Č!!!_!%+&%')];
+foreach (array_slice($fixture->queries, -2) as $index => [$sql, $params]) {
+    check(substr_count($sql, "LIKE ? ESCAPE '!'") === 3 && str_contains($sql, 's.github_issue_number IS NULL')
+        && $params === ($index === 0 ? $args : [...$args, 'new']), 'Literal inbox search and scoped counts');
+}
+check(str_contains($sql, 'LIMIT 25 OFFSET 25') && $dom->evaluate('boolean(//*[@id="form-inbox-results" and @tabindex="-1"])')
+    && $dom->evaluate('string(//a[@rel="prev"]/@href)') === 'form_submissions.php?' . http_build_query($filters) . '&strana=1#form-inbox-results', 'Keyboard paging');
+$closed = paramsOf($dom->evaluate('string(//a[contains(.,"Uzavřené (1)")]/@href)'));
+check($closed === array_replace($filters, ['status' => 'closed']), 'Change state without keeping page or losing filters');
+check($dom->evaluate('count(//th[@scope="row"])') === 2.0
+    && str_contains($dom->evaluate('string(//tbody/tr[2])'), 'nelze přečíst'), 'Unreadable data is not an empty response');
+foreach ([81, 82] as $id) {
+    foreach (['th', 'td/label', 'td/a', 'td/details/summary', 'td/details//label', 'td/details//button'] as $element) {
+        check(str_contains($dom->evaluate('string(//tr[th="Ž-' . $id . '"]/' . $element . ')'), 'Ž-' . $id), 'Ambiguous row ' . $element);
+    }
+}
+check(!$dom->evaluate('boolean(//details[@open])'), 'Individual deletions collapsed');
+$selectionScript = $dom->evaluate('string(//script[@nonce="nonce"])');
+check(str_contains($selectionScript, "addEventListener('pageshow'") && str_contains($selectionScript, "addEventListener('toggle'")
+    && str_contains($selectionScript, 'consent.checked = false'), 'History and collapse reset hooks');
+$detail = paramsOf($dom->evaluate('string(//tbody/tr[1]//a/@href)'));
+check($detail['redirect'] === $inboxUrl, 'Return from detail');
+$csv = paramsOf($dom->evaluate('string(//a[contains(@href,"export=csv")]/@href)'));
+check($csv === $inbox + ['export' => 'csv'], 'CSV selection');
+$csvReview = page($csv, 'form_submissions.php', ['csrf_token' => 'token']);
+check(str_contains($csvReview->evaluate('string(//*[@id="form-submissions-csv-export-review-help"])'), 'Export zahrne 27 z 28')
+    && $csvReview->evaluate('boolean(//*[@role="alert"]/a[@href="#confirm_form_submissions_csv_export"])')
+    && str_contains($csvReview->evaluate('string(//script[@nonce="nonce"])'), "getElementById('confirm_form_submissions_csv_export').checked = false")
+    && paramsOf($csvReview->evaluate('string(//a[contains(.,"Zpět na odpovědi")]/@href)')) === $inbox, 'CSV review, error and return');
+foreach (['q' => ['bad'], 'status' => 'unknown', 'priority' => 'unknown', 'assigned' => ['mine'], 'github' => 'invalid'] as $key => $badValue) {
+    foreach ([null, ['csrf_token' => 'token', 'confirm_form_submissions_csv_export' => '1']] as $postData) {
+        $fixture->queries = [];
+        $badPage = page([$key => $badValue] + ($postData === null ? $inbox : $csv), 'form_submissions.php', $postData);
+        check($badPage->evaluate('boolean(//*[@id="submissions-' . $key . '" and @aria-invalid="true" and @aria-describedby])')
+            && $badPage->evaluate('boolean(//*[@role="alert"]/a[@href="#submissions-' . $key . '"])')
+            && !$badPage->evaluate('boolean(//tbody/tr | //a[contains(@href,"export=csv")] | //input[@name="confirm_form_submissions_csv_export"])')
+            && str_contains(end($fixture->queries)[0], 'AND 1 = 0'), 'Invalid ' . $key . ' must block the inbox and CSV');
+    }
+}
+$error = ['delete_error' => 'confirm_required', 'delete_error_id' => '82'];
+$invalid = page($inbox + $error, 'form_submissions.php');
+check($invalid->evaluate('count(//details[@open])') === 1.0
+    && $invalid->evaluate('boolean(//details[@open]//input[@id="confirm-form-submission-delete-82" and @aria-invalid="true"])')
+    && $invalid->evaluate('boolean(//*[@role="alert"]/a[@href="#confirm-form-submission-delete-82"])'), 'Correct row for deletion error');
+$fixture->answers = [];
+$fixture->statusCounts = [['status' => 'closed', 'cnt' => 1]];
+$empty = page($inbox + $error, 'form_submissions.php');
+check(!$empty->evaluate('boolean(//*[@role="alert"]/a | //*[@aria-invalid])')
+    && paramsOf($empty->evaluate('string(//*[@role="status"]/a/@href)')) === array_replace($filters, ['status' => 'all']), 'Moved row; retain other filters');
+
+$fixture->answers = [$answer];
+$detailDom = page($detail + ['ok' => '1'], 'form_submission.php');
+check($detailDom->evaluate('string(//a[.="Zpět na odpovědi formuláře"]/@href)') === $inboxUrl
+    && paramsOf($detailDom->evaluate('string(//a[.="Upravit formulář"]/@href)')) === ['id' => '12', 'redirect' => $target]
+    && !$detailDom->evaluate('boolean(//p[@class="success"])'), 'Detail return and stale success');
+check($detailDom->evaluate('string(//select[@name="assigned_user_id"]/option[@selected]/@value)') === '7'
+    && !$detailDom->evaluate('boolean(//button[@value="take"])'), 'Unavailable owner must not be silently unassigned');
+check(str_contains($detailDom->evaluate('string(//script[@nonce="nonce"])'), 'name^="confirm_form_submission_"'), 'Reset detail confirmations only');
+foreach (['', $inboxPath . '?id=13', BASE_URL . '/admin/users.php', 'https://example.invalid/'] as $wrong) {
+    $direct = page(['id' => '81', 'redirect' => $wrong], 'form_submission.php');
+    check($direct->evaluate('string(//a[.="Zpět na odpovědi formuláře"]/@href)') === $inboxPath . '?id=12&status=all', 'Direct detail fallback');
+}
+$post = [];
+foreach ($detailDom->query('//form[contains(@action,"submission_delete.php")]/input[@type="hidden"]') as $input) {
+    $post[$input->getAttribute('name')] = $input->getAttribute('value');
+}
+check($post['redirect'] === $inboxUrl && paramsOf($post['error_redirect']) === $detail, 'Separate delete targets');
+check(request([], $post, 'form_submission_issue.php') === $inboxUrl . '&issue=invalid_action'
+    && $GLOBALS['methods'] === ['POST'], 'Missing issue action cannot default to creation');
+$workflow = ['assigned_user_id' => $detailDom->evaluate('string(//select[@name="assigned_user_id"]/option[@selected]/@value)'),
+    'internal_note' => 'Jen poznámka', 'status' => 'new', 'priority' => 'high', 'labels' => '', 'redirect' => $post['error_redirect']];
+check(request([], $workflow + $post, 'form_submission_action.php') === $post['error_redirect'] . '&ok=1'
+    && $fixture->events === ['begin', 'history', 'form_submission_update', 'commit']
+    && end($fixture->queries)[1][4] === 7 && isset($_SESSION['admin_content_status']), 'Note edit keeps unavailable owner');
+unset($_SESSION['admin_content_status']);
+$fixture->events = [];
+$delete = ['confirm_form_submission_delete_81' => '1'] + $post;
+$fixture->affected = 0;
+check(str_contains(request([], $delete, 'form_submission_delete.php'), 'delete_error=failed')
+    && $fixture->events === ['begin', 'delete', 'delete', 'rollback'] && !isset($_SESSION['admin_content_status']), 'No false success or cleanup on missed row');
+$fixture->events = [];
+$fixture->affected = 1;
+check(request([], $delete, 'form_submission_delete.php') === $inboxUrl . '&deleted=1'
+    && $fixture->events === ['begin', 'delete', 'delete', 'form_submission_delete', 'commit', 'cleanup']
+    && $_SESSION['admin_content_status'] === 'Odpověď formuláře byla smazána.', 'Confirmed delete returns to filtered inbox');
+$fixture->rows = [];
+check(request($start, null, 'form_submissions.php') === $target && isset($_SESSION['admin_content_error']), 'Return when a form disappeared');
+echo "OK: forms overview and inbox\n";

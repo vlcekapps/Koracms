@@ -15,6 +15,45 @@ function pollIpHash(int $pollId): string
     return pollVoterHash((string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'), $pollId);
 }
 
+final class PollVoteLimitExceeded extends RuntimeException
+{
+    public static function reject(): void
+    {
+        // The shared limiter exits if its callback returns.
+        throw new self();
+    }
+}
+
+function pollVoteLimitReached(): bool
+{
+    try {
+        rateLimit('poll_vote', 5, 60, [PollVoteLimitExceeded::class, 'reject']);
+        return false;
+    } catch (PollVoteLimitExceeded $e) {
+        return true;
+    }
+}
+
+/** @return array<string,string|int> */
+function pollListingQuery(bool $archive, string $query, int $page): array
+{
+    return array_filter([
+        'archiv' => $archive ? '1' : null,
+        'q' => $query !== '' ? $query : null,
+        'strana' => $page > 1 ? $page : null,
+    ], static fn ($value): bool => $value !== null);
+}
+
+/**
+ * @param array<string,mixed> $poll
+ * @param array<string,string|int> $context
+ */
+function pollDetailRedirect(array $poll, array $context, bool $success): void
+{
+    $query = $success ? ['voted' => '1'] + $context : $context;
+    header('Location: ' . internalRedirectTarget(pollPublicPath($poll, $query), BASE_URL . '/polls/index.php'));
+}
+
 /**
  * @param array<string,mixed> $poll
  * @return array{voted:bool, showForm:bool, resultsVisible:bool}
@@ -31,10 +70,15 @@ function pollDetailInteractionState(array $poll, bool $hasVoted, bool $successRe
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 $pollId = inputInt('get', 'id');
-$pollSlugValue = pollSlug(is_string($_GET['slug'] ?? null) ? trim($_GET['slug']) : '');
-$archiv = isset($_GET['archiv']);
+$pollSlugValue = publicRouteSlug($_GET['slug'] ?? null);
+if ((isset($_GET['slug']) && $pollSlugValue === '') || ($pollSlugValue === '' && isset($_GET['id']) && $pollId === null)) {
+    renderPublicNotFoundPage(['title' => 'Anketa nenalezena', 'body_class' => 'page-poll-not-found']);
+}
+$archiv = is_string($_GET['archiv'] ?? null);
 $isEmbedded = ($pollId !== null || $pollSlugValue !== '') && ($_GET['embed'] ?? '') === '1';
-$q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+['query' => $searchValue, 'error' => $searchError] = siteSearchInput($_GET['q'] ?? '', true);
+$q = $searchError === '' ? $searchValue : '';
+$pollContext = $isEmbedded ? ['embed' => '1'] : pollListingQuery($archiv, $q, inputInt('get', 'strana') ?? 1);
 
 $fetchPoll = static function (string $scope = 'all') use ($pdo, $pollId, $pollSlugValue): ?array {
     if ($pollId === null && $pollSlugValue === '') {
@@ -63,6 +107,7 @@ $fetchPoll = static function (string $scope = 'all') use ($pdo, $pollId, $pollSl
 };
 
 $voteError = '';
+$review = '';
 $selectedOptionIds = [];
 $voted = $_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['voted'] ?? null) === '1';
 $poll = null;
@@ -88,38 +133,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $detailRequested && isset($_POST['v
 
     if (honeypotTriggered()) {
         if ($votePoll !== null) {
-            $redirectQuery = ['voted' => '1'];
-            if ($isEmbedded) {
-                $redirectQuery['embed'] = '1';
-            }
-            header('Location: ' . pollPublicPath($votePoll, $redirectQuery));
+            pollDetailRedirect($votePoll, $pollContext, true);
         } else {
             header('Location: ' . BASE_URL . '/polls/index.php');
         }
         exit;
     }
 
-    rateLimit('poll_vote', 5, 60);
+    $review = is_string($_POST['ballot_review'] ?? null) ? $_POST['ballot_review'] : '';
+    if (pollVoteLimitReached()) {
+        http_response_code(429);
+        header('Retry-After: 60');
+        $voteError = 'too_many';
+    }
     if ($votePoll === null) {
         $voteError = 'closed';
-    } else {
-        $selectedOptionIds = pollSelectedOptionIds(pollAllowsMultipleChoices($votePoll) ? ($_POST['option_ids'] ?? []) : ($_POST['option_id'] ?? null));
+    } elseif ($voteError === '') {
         try {
             $pdo->beginTransaction();
-            $review = is_string($_POST['ballot_review'] ?? null) ? $_POST['ballot_review'] : '';
             $result = pollStoreVote($pdo, (int)$votePoll['id'], $_POST['option_id'] ?? null, $_POST['option_ids'] ?? [], pollIpHash((int)$votePoll['id']), $review);
             $voteError = $result['error'];
-            $selectedOptionIds = $result['selected'];
             if ($voteError !== '') {
                 $pdo->rollBack();
             } else {
                 $pdo->commit();
                 $_SESSION['poll_vote_success'][(int)$votePoll['id']] = time() + 120;
-                $redirectQuery = ['voted' => '1'];
-                if ($isEmbedded) {
-                    $redirectQuery['embed'] = '1';
-                }
-                header('Location: ' . pollPublicPath($result['poll'], $redirectQuery));
+                pollDetailRedirect($result['poll'], $pollContext, true);
                 exit;
             }
         } catch (\PDOException $e) {
@@ -135,10 +174,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $detailRequested && isset($_POST['v
 $pageTitle = 'Ankety';
 $pageMetaTitle = 'Ankety – ' . $siteName;
 $metaDescription = '';
-$pageUrl = siteUrl(appendUrlQuery('/polls/index.php', [
-    'archiv' => $archiv ? '1' : null,
-    'q' => $q !== '' ? $q : null,
-]));
 
 if ($detailRequested) {
     $poll = $fetchPoll('all');
@@ -158,14 +193,7 @@ if ($detailRequested) {
 
     $poll = hydratePollPresentation($poll);
     if ($pollSlugValue === '' && $poll['slug'] !== '' && $_SERVER['REQUEST_METHOD'] !== 'POST') {
-        $redirectQuery = [];
-        if ($voted) {
-            $redirectQuery['voted'] = '1';
-        }
-        if ($isEmbedded) {
-            $redirectQuery['embed'] = '1';
-        }
-        header('Location: ' . pollPublicPath($poll, $redirectQuery));
+        pollDetailRedirect($poll, $pollContext, $voted);
         exit;
     }
 
@@ -207,6 +235,21 @@ if ($detailRequested) {
     $voted = $interactionState['voted'];
     $showForm = $interactionState['showForm'];
     $resultsVisible = $interactionState['resultsVisible'];
+    if ($showForm && in_array($voteError, ['invalid_option', 'too_many_options', 'save', 'too_many'], true)) {
+        // The ballot may have changed between rollback and the new detail read.
+        if (!hash_equals(pollBallotReview($poll, $options), $review)) {
+            $voteError = 'changed';
+        } else {
+            $choices = pollAllowsMultipleChoices($poll) ? ($_POST['option_ids'] ?? []) : [$_POST['option_id'] ?? null];
+            $selectedOptionIds = array_values(array_intersect(
+                pollSelectedOptionIds(is_array($choices) ? $choices : []),
+                array_column($options, 'id')
+            ));
+            if ($voteError === 'too_many_options' && count($selectedOptionIds) <= pollConfiguredMaxChoices($poll, count($options))) {
+                $voteError = 'invalid_option';
+            }
+        }
+    }
     if (!$resultsVisible) {
         $totalVotes = $voterCount = 0;
         foreach ($options as &$answer) {
@@ -218,6 +261,9 @@ if ($detailRequested) {
     if (!isset($_SESSION['cms_user_id'])) {
         trackPageView('poll', (int)$poll['id']);
     }
+} elseif ($searchError !== '') {
+    $pageMetaTitle = 'Opravte hledání – ' . ($archiv ? 'Archiv anket' : 'Ankety') . ' – ' . $siteName;
+    $pageUrl = siteUrl(appendUrlQuery('/polls/index.php', pollListingQuery($archiv, '', 1)));
 } else {
     $perPage = 10;
     $whereParts = [pollPublicVisibilitySql('p', $archiv ? 'archive' : 'active')];
@@ -245,6 +291,11 @@ if ($detailRequested) {
         $perPage
     );
     ['totalPages' => $totalPages, 'page' => $page, 'offset' => $offset] = $pag;
+    if ($page > 1) {
+        $pageMetaTitle = $pageTitle . ' – strana ' . $page . ' – ' . $siteName;
+    }
+    $pollContext = pollListingQuery($archiv, $q, $page);
+    $pageUrl = siteUrl(appendUrlQuery('/polls/index.php', $pollContext));
 
     $listStmt = $pdo->prepare(
         "SELECT p.*,
@@ -288,16 +339,17 @@ if ($detailRequested) {
     }
 }
 
-$voteErrorMessages = [
-    'too_many' => 'Příliš mnoho pokusů, zkuste to prosím později.',
+$voteErrorMessage = match ($voteError) {
+    'too_many' => 'Příliš mnoho pokusů. Hlas nebyl uložen. Zkuste ho odeslat znovu za minutu.',
     'closed' => 'Tato anketa už není aktivní.',
     'changed' => 'Anketa se mezitím změnila. Hlas nebyl uložen. Přečtěte si aktuální zadání a podmínky hlasování a vyberte odpověď znovu.',
-    'no_option' => 'Vyberte prosím jednu z možností.',
-    'too_many_options' => 'Vybrali jste více možností, než tato anketa dovoluje.',
-    'invalid_option' => 'Neplatná možnost hlasování.',
+    'no_option' => pollAllowsMultipleChoices($poll) ? 'Vyberte prosím alespoň jednu možnost.' : 'Vyberte prosím jednu možnost.',
+    'too_many_options' => 'Vybrali jste více možností, než tato anketa dovoluje. Snižte počet vybraných odpovědí na nejvýše ' . pollConfiguredMaxChoices($poll, count($options)) . '.',
+    'invalid_option' => 'Hlas nebyl uložen. Některá volba není platná. Zkontrolujte výběr a hlasujte znovu.',
     'already_voted' => 'Z této IP adresy už bylo hlasováno.',
     'save' => 'Hlas se nepodařilo uložit. Zkuste to prosím znovu.',
-];
+    default => '',
+};
 
 $listingMetaDescription = $archiv
     ? 'Archiv uzavřených anket na webu ' . $siteName
@@ -322,7 +374,7 @@ $pageData = [
         'options' => $options,
         'hasVoted' => $hasVoted,
         'voted' => $voted,
-        'voteErrorMessage' => $voteErrorMessages[$voteError] ?? '',
+        'voteErrorMessage' => $voteErrorMessage,
         'choiceError' => in_array($voteError, ['no_option', 'too_many_options', 'invalid_option'], true),
         'selectedOptionIds' => $selectedOptionIds,
         'polls' => $polls,
@@ -335,7 +387,11 @@ $pageData = [
         'totalVotes' => $totalVotes,
         'voterCount' => $voterCount,
         'isEmbedded' => $isEmbedded,
+        'pollContext' => $pollContext,
         'q' => $q,
+        'searchValue' => $searchValue,
+        'searchError' => $searchError,
+        'resultCount' => $pag['total'] ?? 0,
     ],
     'current_nav' => 'polls',
     'body_class' => 'page-polls',

@@ -4,22 +4,24 @@ require_once __DIR__ . '/../lib/form_definition.php';
 
 $isCsvExport = isset($_GET['export']) && $_GET['export'] === 'csv';
 $requestMethod = requireHttpMethods($isCsvExport ? ['GET', 'HEAD', 'POST'] : ['GET', 'HEAD']);
-$pdo = db_connect();
 $formId = inputInt('get', 'id');
 requireCapability('content_manage_shared', 'Přístup odepřen.');
 requireModuleEnabled('forms');
 
+$listReturn = formOverviewReturn(internalRedirectTarget(is_string($_GET['redirect'] ?? null) ? $_GET['redirect'] : '', BASE_URL . '/admin/forms.php'));
 if ($formId === null) {
-    header('Location: ' . BASE_URL . '/admin/forms.php');
+    header('Location: ' . $listReturn);
     exit;
 }
 
+$pdo = db_connect();
 $formStmt = $pdo->prepare("SELECT * FROM cms_forms WHERE id = ?");
 $formStmt->execute([$formId]);
 $form = $formStmt->fetch() ?: null;
 
 if (!$form) {
-    header('Location: ' . BASE_URL . '/admin/forms.php');
+    $_SESSION['admin_content_error'] = 'Formulář už není dostupný. Vyberte jiný formulář.';
+    header('Location: ' . $listReturn);
     exit;
 }
 
@@ -37,26 +39,26 @@ foreach ($fields as $field) {
 
 $statusDefinitions = formSubmissionStatusDefinitions();
 $priorityDefinitions = formSubmissionPriorityDefinitions();
-$allowedStatusFilters = array_merge(['all'], array_keys($statusDefinitions));
-$statusFilter = is_string($_GET['status'] ?? null) ? trim($_GET['status']) : 'new';
-if (!in_array($statusFilter, $allowedStatusFilters, true)) {
-    $statusFilter = 'new';
+$filterErrors = [];
+$readFilter = static function (string $key, array $allowed, string $default = 'all') use (&$filterErrors): string {
+    $value = $_GET[$key] ?? $default;
+    if (!is_string($value) || !in_array(trim($value), $allowed, true)) {
+        $filterErrors[] = 'submissions-' . $key;
+        return $default;
+    }
+    return trim($value);
+};
+$statusFilter = $readFilter('status', array_merge(['all'], array_keys($statusDefinitions)), 'new');
+$priorityFilter = $readFilter('priority', array_merge(['all'], array_keys($priorityDefinitions)));
+$assignedFilter = $readFilter('assigned', ['all', 'mine', 'unassigned']);
+$githubFilter = $readFilter('github', ['all', 'linked', 'unlinked']);
+['query' => $query, 'error' => $queryError] = siteSearchInput($_GET['q'] ?? '', true);
+if ($queryError !== '') {
+    $filterErrors[] = 'submissions-q';
 }
-$allowedPriorityFilters = array_merge(['all'], array_keys($priorityDefinitions));
-$priorityFilter = is_string($_GET['priority'] ?? null) ? trim($_GET['priority']) : 'all';
-if (!in_array($priorityFilter, $allowedPriorityFilters, true)) {
-    $priorityFilter = 'all';
+if ($isCsvExport && $requestMethod === 'POST') {
+    verifyCsrf();
 }
-$assignedFilter = is_string($_GET['assigned'] ?? null) ? trim($_GET['assigned']) : 'all';
-if (!in_array($assignedFilter, ['all', 'mine', 'unassigned'], true)) {
-    $assignedFilter = 'all';
-}
-$githubFilter = is_string($_GET['github'] ?? null) ? trim($_GET['github']) : 'all';
-if (!in_array($githubFilter, ['all', 'linked', 'unlinked'], true)) {
-    $githubFilter = 'all';
-}
-
-$query = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
 $statusCounts = formSubmissionStatusCounts($pdo, $formId);
 $allSubmissionCount = array_sum($statusCounts);
 
@@ -77,13 +79,16 @@ if ($githubFilter === 'linked') {
 } elseif ($githubFilter === 'unlinked') {
     $where .= " AND s.github_issue_url = '' AND s.github_issue_repository = '' AND s.github_issue_number IS NULL";
 }
-if ($query !== '') {
+if ($filterErrors) {
+    // Invalid criteria must not silently expand the result set or the CSV.
+    $where .= ' AND 1 = 0';
+} elseif ($query !== '') {
     $where .= " AND (
-        s.reference_code LIKE ?
-        OR s.data LIKE ?
-        OR COALESCE(s.internal_note, '') LIKE ?
+        s.reference_code LIKE ? ESCAPE '!'
+        OR s.data LIKE ? ESCAPE '!'
+        OR COALESCE(s.internal_note, '') LIKE ? ESCAPE '!'
     )";
-    $needle = '%' . $query . '%';
+    $needle = siteSearchLikePattern($query);
     $params[] = $needle;
     $params[] = $needle;
     $params[] = $needle;
@@ -128,7 +133,6 @@ $loadSubmissions = static function () use ($pdo, $where, $params, $isCsvExport, 
     return $stmt;
 };
 
-$listReturn = formOverviewReturn(internalRedirectTarget(is_string($_GET['redirect'] ?? null) ? $_GET['redirect'] : '', BASE_URL . '/admin/forms.php'));
 $returnParams = $listReturn === BASE_URL . '/admin/forms.php' ? [] : ['redirect' => $listReturn];
 $currentParams = ['id' => $formId, 'status' => $statusFilter] + $returnParams;
 if ($priorityFilter !== 'all') {
@@ -143,6 +147,7 @@ if ($githubFilter !== 'all') {
 if ($query !== '') {
     $currentParams['q'] = $query;
 }
+$statusUrl = static fn (string $status): string => appendUrlQuery('form_submissions.php', array_replace($currentParams, ['status' => $status]));
 $pagerPath = appendUrlQuery('form_submissions.php', $currentParams) . '&';
 if ($pagination['page'] > 1) {
     $currentParams['strana'] = $pagination['page'];
@@ -193,7 +198,9 @@ $renderCsvExportForm = static function (bool $confirmExportError = false) use (
     </p>
 
     <?php if ($confirmExportError): ?>
-      <p id="form-submissions-csv-export-form-error" class="error" role="alert" aria-atomic="true"><?= h($exportConfirmErrorMessage) ?></p>
+      <p id="form-submissions-csv-export-form-error" class="error" role="alert" aria-atomic="true"><?= h($exportConfirmErrorMessage) ?>
+        <a href="#confirm_form_submissions_csv_export">Přejít k potvrzení stažení</a>
+      </p>
     <?php endif; ?>
 
     <form method="post" action="<?= h(appendUrlQuery('form_submissions.php', array_merge($currentParams, ['export' => 'csv']))) ?>" novalidate<?= $confirmExportError ? ' aria-describedby="form-submissions-csv-export-form-error"' : '' ?>>
@@ -206,7 +213,7 @@ $renderCsvExportForm = static function (bool $confirmExportError = false) use (
           Export zahrnuje všechny stránky vybraného filtru, nikoli jen zaškrtnuté řádky. Soubor ukládejte jen do oprávněného a bezpečného úložiště.
         </p>
         <label for="confirm_form_submissions_csv_export" class="admin-checkbox-label">
-          <input type="checkbox" id="confirm_form_submissions_csv_export" name="confirm_form_submissions_csv_export" value="1" required aria-required="true"<?= adminFieldAttributes('confirm_form_submissions_csv_export', $exportErrorFields, [], ['form-submissions-csv-export-review-help'], 'confirm-form-submissions-csv-export-error') ?>>
+          <input type="checkbox" id="confirm_form_submissions_csv_export" name="confirm_form_submissions_csv_export" value="1" autocomplete="off" required aria-required="true"<?= adminFieldAttributes('confirm_form_submissions_csv_export', $exportErrorFields, [], ['form-submissions-csv-export-review-help'], 'confirm-form-submissions-csv-export-error') ?>>
           Potvrzuji, že jsem zkontroloval(a) citlivost CSV exportu odpovědí a mám oprávnění jej stáhnout.
         </label>
         <?php adminRenderFieldError('confirm_form_submissions_csv_export', $exportErrorFields, [], 'Před stažením CSV exportu potvrďte, že rozumíte citlivosti odpovědí formuláře a máte oprávnění soubor stáhnout.', 'confirm-form-submissions-csv-export-error'); ?>
@@ -217,11 +224,16 @@ $renderCsvExportForm = static function (bool $confirmExportError = false) use (
     </form>
 
     <p><a href="<?= h(appendUrlQuery('form_submissions.php', $currentParams)) ?>"><span aria-hidden="true">←</span> Zpět na odpovědi formuláře</a></p>
+    <script nonce="<?= h(cspNonce()) ?>">
+    window.addEventListener('pageshow', () => {
+        document.getElementById('confirm_form_submissions_csv_export').checked = false;
+    });
+    </script>
     <?php
     adminFooter();
 };
 
-if ($isCsvExport) {
+if ($isCsvExport && !$filterErrors) {
     if ($requestMethod === 'HEAD') {
         header('Content-Type: text/html; charset=UTF-8');
         sendAdminNoStoreHeaders();
@@ -233,7 +245,6 @@ if ($isCsvExport) {
         exit;
     }
 
-    verifyCsrf();
     $confirmCsvExport = isset($_POST['confirm_form_submissions_csv_export'])
         && $_POST['confirm_form_submissions_csv_export'] === '1';
     if (!$confirmCsvExport) {
@@ -294,16 +305,16 @@ if ($isCsvExport) {
     exit;
 }
 
-$submissions = $loadSubmissions()->fetchAll();
+$submissions = $filterErrors ? [] : $loadSubmissions()->fetchAll();
 $workflowWebhook = githubIssueWebhookReview($form, 'workflow_updated', 0) !== '';
 $bulkOptions = [
     'new' => 'Označit jako nové',
     'in_progress' => 'Označit jako rozpracované',
     'resolved' => 'Označit jako vyřešené',
     'closed' => 'Označit jako uzavřené',
-    'delete' => 'Smazat trvale',
+    'delete' => 'Trvale smazat vybrané odpovědi',
 ];
-$hasAdditionalFilters = $query !== '' || $priorityFilter !== 'all' || $assignedFilter !== 'all' || $githubFilter !== 'all';
+$hasAdditionalFilters = $filterErrors || $query !== '' || $priorityFilter !== 'all' || $assignedFilter !== 'all' || $githubFilter !== 'all';
 $bulkConfirmError = ($_GET['error'] ?? '') === 'bulk_confirm_required';
 $bulkErrorFields = $bulkConfirmError ? ['confirm_form_submissions_bulk_action'] : [];
 $bulkConfirmErrorMessage = 'Hromadnou akci s odpověďmi formuláře nejde provést bez potvrzení kontroly vybraných odpovědí a zvolené akce.';
@@ -316,9 +327,10 @@ $deleteErrorMessage = match ($deleteError) {
     'invalid' => 'Odpověď formuláře nejde smazat, protože už není dostupná. Vyberte odpověď ze seznamu znovu.',
     default => '',
 };
-$deleteSuccessMessage = ($_GET['deleted'] ?? '') === '1'
-    ? 'Odpověď formuláře byla smazána.'
-    : '';
+$deleteErrorVisible = in_array($deleteErrorSubmissionId, array_map('intval', array_column($submissions, 'id')), true);
+if ($deleteError === 'confirm_required' && !$deleteErrorVisible) {
+    $deleteErrorMessage = 'Nic nebylo smazáno. Odpověď není na této stránce. Zkontrolujte výběr a filtry.';
+}
 
 $emptyStateText = match ($statusFilter) {
     'new' => 'Zatím tu nejsou žádné nové odpovědi tohoto formuláře.',
@@ -332,13 +344,16 @@ adminHeader('Odpovědi formuláře – ' . mb_strimwidth((string)$form['title'],
 ?>
 
 <?php if ($bulkConfirmError): ?>
-  <p id="form-submissions-bulk-form-error" class="error" role="alert" aria-atomic="true"><?= h($bulkConfirmErrorMessage) ?></p>
-<?php endif; ?>
-<?php if ($deleteSuccessMessage !== ''): ?>
-  <p class="success" role="status"><?= h($deleteSuccessMessage) ?></p>
+  <p id="form-submissions-bulk-form-error" class="error" role="alert" aria-atomic="true"><?= h($bulkConfirmErrorMessage) ?>
+    <?php if ($submissions): ?><a href="#confirm_form_submissions_bulk_action">Přejít k potvrzení hromadné akce</a><?php endif; ?>
+  </p>
 <?php endif; ?>
 <?php if ($deleteErrorMessage !== ''): ?>
-  <p id="form-submission-delete-error" class="error" role="alert" aria-atomic="true"><?= h($deleteErrorMessage) ?></p>
+  <p id="form-submission-delete-error" class="error" role="alert" aria-atomic="true"><?= h($deleteErrorMessage) ?>
+    <?php if ($deleteErrorVisible && $deleteError !== 'invalid'): ?>
+      <a href="#confirm-form-submission-delete-<?= $deleteErrorSubmissionId ?>">Přejít ke kontrole smazání odpovědi č. <?= $deleteErrorSubmissionId ?></a>
+    <?php endif; ?>
+  </p>
 <?php endif; ?>
 
 <div class="button-row">
@@ -347,13 +362,18 @@ adminHeader('Odpovědi formuláře – ' . mb_strimwidth((string)$form['title'],
   <?php if ((int)($form['is_active'] ?? 0) === 1): ?>
     <a href="<?= h(formPublicPath($form)) ?>" class="btn" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
   <?php endif; ?>
-  <?php if ($submissionCount > 0): ?>
+  <?php if (!$filterErrors && $submissionCount > 0): ?>
     <a href="<?= h(appendUrlQuery('form_submissions.php', array_merge($currentParams, ['export' => 'csv']))) ?>" class="btn btn-primary">Přejít na kontrolu CSV exportu</a>
   <?php endif; ?>
 </div>
 
+<?php if ($filterErrors): ?>
+  <p role="alert" class="error" tabindex="-1" autofocus>Filtry nejsou platné. Odpovědi se nezobrazily a CSV se nevytvořilo.
+    <a href="#<?= h($filterErrors[0]) ?>">Opravit filtr</a>
+  </p>
+<?php else: ?>
 <p>
-  <strong>Formulář:</strong> <?= h((string)$form['title']) ?> ·
+  <strong>Formulář:</strong> <?= h((string)$form['title']) ?> (#<?= $formId ?>) ·
   <strong>Na stránce:</strong> <?= count($submissions) ?> ·
   <strong>Odpovědí podle filtru:</strong> <?= $submissionCount ?>
   <?php if ($hasAdditionalFilters || $statusFilter !== 'all'): ?>
@@ -365,61 +385,79 @@ adminHeader('Odpovědi formuláře – ' . mb_strimwidth((string)$form['title'],
 
 <nav aria-labelledby="form-submissions-filter-heading" class="button-row admin-stack-sm">
   <h2 id="form-submissions-filter-heading" class="sr-only">Filtr odpovědí formuláře</h2>
-  <a href="<?= h(appendUrlQuery('form_submissions.php', ['id' => $formId, 'status' => 'new', 'priority' => $priorityFilter !== 'all' ? $priorityFilter : null, 'assigned' => $assignedFilter !== 'all' ? $assignedFilter : null, 'github' => $githubFilter !== 'all' ? $githubFilter : null, 'q' => $query !== '' ? $query : null] + $returnParams)) ?>"<?= $statusFilter === 'new' ? ' aria-current="page"' : '' ?>>
-    Nové (<?= $statusCounts['new'] ?>)
-  </a>
-  <a href="<?= h(appendUrlQuery('form_submissions.php', ['id' => $formId, 'status' => 'in_progress', 'priority' => $priorityFilter !== 'all' ? $priorityFilter : null, 'assigned' => $assignedFilter !== 'all' ? $assignedFilter : null, 'github' => $githubFilter !== 'all' ? $githubFilter : null, 'q' => $query !== '' ? $query : null] + $returnParams)) ?>"<?= $statusFilter === 'in_progress' ? ' aria-current="page"' : '' ?>>
-    Rozpracované (<?= $statusCounts['in_progress'] ?>)
-  </a>
-  <a href="<?= h(appendUrlQuery('form_submissions.php', ['id' => $formId, 'status' => 'resolved', 'priority' => $priorityFilter !== 'all' ? $priorityFilter : null, 'assigned' => $assignedFilter !== 'all' ? $assignedFilter : null, 'github' => $githubFilter !== 'all' ? $githubFilter : null, 'q' => $query !== '' ? $query : null] + $returnParams)) ?>"<?= $statusFilter === 'resolved' ? ' aria-current="page"' : '' ?>>
-    Vyřešené (<?= $statusCounts['resolved'] ?>)
-  </a>
-  <a href="<?= h(appendUrlQuery('form_submissions.php', ['id' => $formId, 'status' => 'closed', 'priority' => $priorityFilter !== 'all' ? $priorityFilter : null, 'assigned' => $assignedFilter !== 'all' ? $assignedFilter : null, 'github' => $githubFilter !== 'all' ? $githubFilter : null, 'q' => $query !== '' ? $query : null] + $returnParams)) ?>"<?= $statusFilter === 'closed' ? ' aria-current="page"' : '' ?>>
-    Uzavřené (<?= $statusCounts['closed'] ?>)
-  </a>
-  <a href="<?= h(appendUrlQuery('form_submissions.php', ['id' => $formId, 'status' => 'all', 'priority' => $priorityFilter !== 'all' ? $priorityFilter : null, 'assigned' => $assignedFilter !== 'all' ? $assignedFilter : null, 'github' => $githubFilter !== 'all' ? $githubFilter : null, 'q' => $query !== '' ? $query : null] + $returnParams)) ?>"<?= $statusFilter === 'all' ? ' aria-current="page"' : '' ?>>
-    Všechny (<?= $filteredTotal ?>)
-  </a>
+  <?php foreach ($statusDefinitions + ['all' => ['label' => 'Všechny']] as $key => $definition): ?>
+    <a href="<?= h($statusUrl($key)) ?>"<?= $statusFilter === $key ? ' aria-current="page"' : '' ?>>
+      <?= h($definition['label']) ?> (<?= $key === 'all' ? $filteredTotal : $statusCounts[$key] ?>)
+    </a>
+  <?php endforeach; ?>
 </nav>
+<?php endif; ?>
 
-<form method="get" class="button-row button-row--baseline admin-stack-sm">
+<form method="get" action="form_submissions.php">
   <input type="hidden" name="id" value="<?= (int)$formId ?>">
   <?php if ($returnParams): ?>
     <input type="hidden" name="redirect" value="<?= h($listReturn) ?>">
   <?php endif; ?>
-  <input type="hidden" name="status" value="<?= h($statusFilter) ?>">
-  <label for="submissions-q">Hledat v odpovědích</label>
-  <input type="search" id="submissions-q" name="q" value="<?= h($query) ?>" placeholder="Reference, obsah odpovědi nebo interní poznámka" class="admin-search-input">
-  <label for="submissions-priority">Priorita</label>
-  <select id="submissions-priority" name="priority">
-    <option value="all">Všechny priority</option>
-    <?php foreach ($priorityDefinitions as $priorityKey => $priorityDefinition): ?>
-      <option value="<?= h($priorityKey) ?>"<?= $priorityFilter === $priorityKey ? ' selected' : '' ?>><?= h((string)$priorityDefinition['label']) ?></option>
-    <?php endforeach; ?>
-  </select>
-  <label for="submissions-assigned">Přiřazení</label>
-  <select id="submissions-assigned" name="assigned">
-    <option value="all"<?= $assignedFilter === 'all' ? ' selected' : '' ?>>Všechna přiřazení</option>
-    <option value="mine"<?= $assignedFilter === 'mine' ? ' selected' : '' ?>>Jen moje</option>
-    <option value="unassigned"<?= $assignedFilter === 'unassigned' ? ' selected' : '' ?>>Jen nepřiřazené</option>
-  </select>
-  <label for="submissions-github">GitHub issue</label>
-  <select id="submissions-github" name="github">
-    <option value="all"<?= $githubFilter === 'all' ? ' selected' : '' ?>>Všechna hlášení</option>
-    <option value="linked"<?= $githubFilter === 'linked' ? ' selected' : '' ?>>Jen s GitHub issue</option>
-    <option value="unlinked"<?= $githubFilter === 'unlinked' ? ' selected' : '' ?>>Jen bez GitHub issue</option>
-  </select>
-  <button type="submit" class="btn">Použít filtr</button>
-  <?php if ($query !== '' || $priorityFilter !== 'all' || $assignedFilter !== 'all' || $githubFilter !== 'all'): ?>
-    <a href="<?= h(appendUrlQuery('form_submissions.php', ['id' => $formId, 'status' => $statusFilter] + $returnParams)) ?>" class="btn">Zrušit filtr</a>
-  <?php endif; ?>
+  <fieldset class="admin-fieldset-card">
+    <legend>Další filtry odpovědí</legend>
+    <?php if (in_array('submissions-status', $filterErrors, true)): ?>
+      <label for="submissions-status">Stav odpovědi</label>
+      <select id="submissions-status" name="status"<?= adminFieldAttributes('submissions-status', $filterErrors) ?>>
+        <?php foreach ($statusDefinitions + ['all' => ['label' => 'Všechny']] as $key => $definition): ?>
+          <option value="<?= h($key) ?>"<?= $key === $statusFilter ? ' selected' : '' ?>><?= h($definition['label']) ?></option>
+        <?php endforeach; ?>
+      </select>
+      <?php adminRenderFieldError('submissions-status', $filterErrors, [], 'Vyberte platný stav odpovědi.'); ?>
+    <?php else: ?>
+      <input type="hidden" name="status" value="<?= h($statusFilter) ?>">
+    <?php endif; ?>
+    <div class="button-row button-row--baseline admin-stack-sm">
+      <label for="submissions-q">Hledat v odpovědích</label>
+      <input type="search" id="submissions-q" name="q" maxlength="200" value="<?= h($query) ?>"<?= adminFieldAttributes('submissions-q', $filterErrors, [], ['submissions-search-help']) ?> class="admin-search-input">
+      <?php adminRenderFieldError('submissions-q', $filterErrors, [], $queryError); ?>
+      <label for="submissions-priority">Priorita</label>
+      <?php adminRenderFieldError('submissions-priority', $filterErrors, [], 'Vyberte platnou prioritu.'); ?>
+      <select id="submissions-priority" name="priority"<?= adminFieldAttributes('submissions-priority', $filterErrors) ?>>
+        <option value="all">Všechny priority</option>
+        <?php foreach ($priorityDefinitions as $priorityKey => $priorityDefinition): ?>
+          <option value="<?= h($priorityKey) ?>"<?= $priorityFilter === $priorityKey ? ' selected' : '' ?>><?= h((string)$priorityDefinition['label']) ?></option>
+        <?php endforeach; ?>
+      </select>
+      <label for="submissions-assigned">Přiřazení</label>
+      <?php adminRenderFieldError('submissions-assigned', $filterErrors, [], 'Vyberte platné přiřazení.'); ?>
+      <select id="submissions-assigned" name="assigned"<?= adminFieldAttributes('submissions-assigned', $filterErrors) ?>>
+        <option value="all"<?= $assignedFilter === 'all' ? ' selected' : '' ?>>Všechna přiřazení</option>
+        <option value="mine"<?= $assignedFilter === 'mine' ? ' selected' : '' ?>>Jen moje</option>
+        <option value="unassigned"<?= $assignedFilter === 'unassigned' ? ' selected' : '' ?>>Jen nepřiřazené</option>
+      </select>
+      <label for="submissions-github">GitHub issue</label>
+      <?php adminRenderFieldError('submissions-github', $filterErrors, [], 'Vyberte platnou vazbu na GitHub issue.'); ?>
+      <select id="submissions-github" name="github"<?= adminFieldAttributes('submissions-github', $filterErrors) ?>>
+        <option value="all"<?= $githubFilter === 'all' ? ' selected' : '' ?>>Všechna hlášení</option>
+        <option value="linked"<?= $githubFilter === 'linked' ? ' selected' : '' ?>>Jen s GitHub issue</option>
+        <option value="unlinked"<?= $githubFilter === 'unlinked' ? ' selected' : '' ?>>Jen bez GitHub issue</option>
+      </select>
+      <button type="submit" class="btn">Použít filtr</button>
+      <?php if ($hasAdditionalFilters): ?>
+        <a href="<?= h(appendUrlQuery('form_submissions.php', ['id' => $formId, 'status' => $statusFilter] + $returnParams)) ?>" class="btn">Zrušit další filtry</a>
+      <?php endif; ?>
+    </div>
+    <p id="submissions-search-help" class="field-help field-help--flush">Hledejte v referenci, obsahu odpovědi nebo interní poznámce. Znaky % a _ se hledají doslova. Zvolený stav zůstane zachován.</p>
+  </fieldset>
 </form>
 
-<?php if (empty($submissions)): ?>
-  <?php if ($hasAdditionalFilters): ?>
-    <p>Pro zadaný filtr se nenašla žádná odpověď. <a href="<?= h(appendUrlQuery('form_submissions.php', ['id' => $formId, 'status' => $statusFilter] + $returnParams)) ?>">Zobrazit odpovědi bez dalších filtrů</a>.</p>
+<?php if ($filterErrors): ?>
+  <?php adminFooter(); ?>
+  <?php exit; ?>
+<?php elseif (empty($submissions)): ?>
+  <?php if ($submissionCount > 0): ?>
+    <p role="status">Seznam se mezitím změnil. <a href="<?= h($currentRedirect) ?>">Obnovit odpovědi</a>.</p>
+  <?php elseif ($filteredTotal > 0): ?>
+    <p role="status">Ve zvoleném stavu není žádná odpověď. <a href="<?= h($statusUrl('all')) ?>">Zobrazit všechny stavy (<?= $filteredTotal ?>)</a>.</p>
+  <?php elseif ($hasAdditionalFilters): ?>
+    <p role="status">Pro zadaný filtr se nenašla žádná odpověď. <a href="<?= h(appendUrlQuery('form_submissions.php', ['id' => $formId, 'status' => $statusFilter] + $returnParams)) ?>">Zobrazit odpovědi bez dalších filtrů</a>.</p>
   <?php else: ?>
-    <p><?= h($emptyStateText) ?></p>
+    <p role="status"><?= h($emptyStateText) ?></p>
   <?php endif; ?>
 <?php else: ?>
   <form method="post" action="<?= BASE_URL ?>/admin/form_submission_bulk.php" id="form-submission-bulk-form" tabindex="-1"<?= $bulkConfirmError ? ' aria-describedby="form-submissions-bulk-form-error"' : '' ?>>
@@ -461,6 +499,10 @@ adminHeader('Odpovědi formuláře – ' . mb_strimwidth((string)$form['title'],
     </fieldset>
   </form>
 
+  <p id="form-inbox-results" role="status" tabindex="-1">
+    Zobrazeno <?= $pagination['offset'] + 1 ?> až <?= $pagination['offset'] + count($submissions) ?> z <?= $submissionCount ?>.
+    Stránka <?= $pagination['page'] ?> z <?= $pagination['totalPages'] ?>.
+  </p>
   <div class="table-responsive" role="region" tabindex="0" aria-labelledby="form-inbox-caption">
   <table>
     <caption id="form-inbox-caption">Přehled odpovědí formuláře</caption>
@@ -483,9 +525,11 @@ adminHeader('Odpovědi formuláře – ' . mb_strimwidth((string)$form['title'],
         <?php
           $submissionId = (int)$submission['id'];
           $review = formInboxReview($form, $submission);
-          $submissionData = json_decode((string)($submission['data'] ?? ''), true) ?: [];
+          $submissionData = json_decode((string)($submission['data'] ?? ''), true);
           $submissionReference = formSubmissionReference($form, $submission);
-          $submissionSummary = formSubmissionSummary($fieldDefinitions, $submissionData, 2);
+          $submissionSummary = is_array($submissionData)
+              ? formSubmissionSummary($fieldDefinitions, $submissionData, 2)
+              : 'Údaje odpovědi nelze přečíst. Zkontrolujte detail odpovědi.';
           if ($submissionSummary === '') {
               $submissionSummary = 'Bez vyplněných hodnot, které by šly zobrazit v přehledu.';
           }
@@ -498,7 +542,7 @@ adminHeader('Odpovědi formuláře – ' . mb_strimwidth((string)$form['title'],
                   'role' => (string)($submission['assigned_role'] ?? ''),
                   'is_superadmin' => (int)($submission['assigned_is_superadmin'] ?? 0),
               ])
-              : 'Nepřiřazeno';
+              : ((int)($submission['assigned_user_id'] ?? 0) > 0 ? 'Řešitel č. ' . (int)$submission['assigned_user_id'] : 'Nepřiřazeno');
           $detailHref = 'form_submission.php?id=' . $submissionId
               . '&form_id=' . (int)$formId
               . '&redirect=' . rawurlencode($currentRedirect);
@@ -506,8 +550,8 @@ adminHeader('Odpovědi formuláře – ' . mb_strimwidth((string)$form['title'],
           $deleteConfirmId = 'confirm-form-submission-delete-' . $submissionId;
           $deleteReviewId = 'form-submission-delete-review-' . $submissionId;
           $deleteFieldErrorId = 'confirm-form-submission-delete-' . $submissionId . '-error';
-          $deleteHasError = $deleteError === 'confirm_required' && $deleteErrorSubmissionId === $submissionId;
-          $deleteErrorFields = $deleteHasError ? [$deleteConfirmField] : [];
+          $deleteHasError = $deleteErrorSubmissionId === $submissionId && in_array($deleteError, ['confirm_required', 'changed', 'failed'], true);
+          $deleteErrorFields = $deleteHasError && $deleteError === 'confirm_required' ? [$deleteConfirmField] : [];
           $deleteUploadedFileCount = count(formCollectUploadedFilesFromSubmissionData($submissionData));
           $deleteHistoryCount = (int)($submission['history_count'] ?? 0);
           ?>
@@ -521,9 +565,7 @@ adminHeader('Odpovědi formuláře – ' . mb_strimwidth((string)$form['title'],
                    value="<?= $submissionId ?>"
                    form="form-submission-bulk-form">
           </td>
-          <td>
-            <strong><?= h($submissionReference) ?></strong>
-          </td>
+          <th scope="row"><?= h($submissionReference) ?></th>
           <td>
             <?= h($submissionSummary) ?>
             <?php if (trim((string)($submission['internal_note'] ?? '')) !== ''): ?>
@@ -551,29 +593,32 @@ adminHeader('Odpovědi formuláře – ' . mb_strimwidth((string)$form['title'],
           </td>
           <td class="actions">
             <a href="<?= h($detailHref) ?>" class="btn">Zobrazit detail<span class="sr-only"> odpovědi <?= h($submissionReference) ?></span></a>
-            <form action="form_submission_delete.php" method="post" class="admin-inline-form" novalidate<?= $deleteHasError ? ' aria-describedby="form-submission-delete-error"' : '' ?>>
-              <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
-              <input type="hidden" name="submission_review" value="<?= h($review) ?>">
-              <input type="hidden" name="id" value="<?= $submissionId ?>">
-              <input type="hidden" name="form_id" value="<?= (int)$formId ?>">
-              <input type="hidden" name="redirect" value="<?= h($currentRedirect) ?>">
-              <input type="hidden" name="error_redirect" value="<?= h($currentRedirect) ?>">
-              <fieldset class="admin-inline-fieldset">
-                <legend class="sr-only">Smazání odpovědi <?= h($submissionReference) ?></legend>
-                <p id="<?= h($deleteReviewId) ?>" class="field-help field-help--flush">
-                  Smazání odstraní odpověď <?= h($submissionReference) ?>,
-                  stav <?= h(formSubmissionStatusLabel((string)($submission['status'] ?? 'new'))) ?>,
-                  <?= $deleteHistoryCount ?> záznamů interní historie
-                  a <?= $deleteUploadedFileCount ?> nahraných souborů uložených v odpovědi. Tuto akci nejde vrátit zpět.
-                </p>
-                <label for="<?= h($deleteConfirmId) ?>" class="admin-checkbox-label">
-                  <input type="checkbox" id="<?= h($deleteConfirmId) ?>" name="<?= h($deleteConfirmField) ?>" value="1" required aria-required="true"<?= adminFieldAttributes($deleteConfirmField, $deleteErrorFields, [], [$deleteReviewId], $deleteFieldErrorId) ?>>
-                  Potvrzuji smazání této odpovědi formuláře.
-                </label>
-                <?php adminRenderFieldError($deleteConfirmField, $deleteErrorFields, [], 'Před smazáním odpovědi potvrďte, že jste zkontrolovali referenci, stav, interní historii a případné přílohy.', $deleteFieldErrorId); ?>
-                <button type="submit" class="btn btn-danger" data-confirm="Smazat tuto odpověď formuláře včetně historie a příloh trvale?">Smazat<span class="sr-only"> odpověď <?= h($submissionReference) ?></span></button>
-              </fieldset>
-            </form>
+            <details class="form-delete-review"<?= $deleteHasError ? ' open' : '' ?>>
+              <summary>Smazat odpověď<span class="sr-only"> <?= h($submissionReference) ?></span></summary>
+              <form action="form_submission_delete.php" method="post" class="admin-inline-form" autocomplete="off" novalidate<?= $deleteHasError ? ' aria-describedby="form-submission-delete-error"' : '' ?>>
+                <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
+                <input type="hidden" name="submission_review" value="<?= h($review) ?>">
+                <input type="hidden" name="id" value="<?= $submissionId ?>">
+                <input type="hidden" name="form_id" value="<?= (int)$formId ?>">
+                <input type="hidden" name="redirect" value="<?= h($currentRedirect) ?>">
+                <input type="hidden" name="error_redirect" value="<?= h($currentRedirect) ?>">
+                <fieldset class="admin-inline-fieldset">
+                  <legend class="sr-only">Smazání odpovědi <?= h($submissionReference) ?></legend>
+                  <p id="<?= h($deleteReviewId) ?>" class="field-help field-help--flush">
+                    Smazání odstraní odpověď <?= h($submissionReference) ?>,
+                    stav <?= h(formSubmissionStatusLabel((string)($submission['status'] ?? 'new'))) ?>,
+                    <?= $deleteHistoryCount ?> záznamů interní historie
+                    a <?= $deleteUploadedFileCount ?> nahraných souborů uložených v odpovědi. Tuto akci nejde vrátit zpět.
+                  </p>
+                  <label for="<?= h($deleteConfirmId) ?>" class="admin-checkbox-label">
+                    <input type="checkbox" id="<?= h($deleteConfirmId) ?>" name="<?= h($deleteConfirmField) ?>" value="1" required aria-required="true"<?= adminFieldAttributes($deleteConfirmField, $deleteErrorFields, [], [$deleteReviewId], $deleteFieldErrorId) ?>>
+                    Potvrzuji smazání odpovědi <?= h($submissionReference) ?>.
+                  </label>
+                  <?php adminRenderFieldError($deleteConfirmField, $deleteErrorFields, [], 'Před smazáním odpovědi potvrďte, že jste zkontrolovali referenci, stav, interní historii a případné přílohy.', $deleteFieldErrorId); ?>
+                  <button type="submit" class="btn btn-danger" data-confirm="Trvale smazat odpověď <?= h($submissionReference) ?> včetně historie a příloh?">Trvale smazat<span class="sr-only"> odpověď <?= h($submissionReference) ?></span></button>
+                </fieldset>
+              </form>
+            </details>
           </td>
         </tr>
       <?php endforeach; ?>
@@ -582,7 +627,7 @@ adminHeader('Odpovědi formuláře – ' . mb_strimwidth((string)$form['title'],
 
   </div>
   <p class="table-note"><a href="#form-submission-bulk-form">Zpět k hromadným akcím</a></p>
-  <?= renderPager($pagination['page'], $pagination['totalPages'], $pagerPath, 'Stránkování odpovědí formuláře') ?>
+  <?= renderPager($pagination['page'], $pagination['totalPages'], $pagerPath, 'Stránkování odpovědí formuláře', 'Předchozí', 'Další', 'form-inbox-results') ?>
 
   <script nonce="<?= cspNonce() ?>">
   (() => {
@@ -617,9 +662,20 @@ adminHeader('Odpovědi formuláře – ' . mb_strimwidth((string)$form['title'],
 
       checkboxes.forEach((checkbox) => {
           checkbox.addEventListener('change', updateBulkUi);
+          const consent = document.getElementById('confirm-form-submission-delete-' + checkbox.value);
+          const review = consent?.closest('details');
+          review?.addEventListener('toggle', () => {
+              if (!review.open) consent.checked = false;
+          });
       });
 
-      window.addEventListener('pageshow', updateBulkUi);
+      window.addEventListener('pageshow', () => {
+          checkboxes.forEach((checkbox) => {
+              const consent = document.getElementById('confirm-form-submission-delete-' + checkbox.value);
+              if (consent) consent.checked = false;
+          });
+          updateBulkUi();
+      });
       updateBulkUi();
   })();
   </script>

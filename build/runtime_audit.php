@@ -13154,7 +13154,9 @@ if (!str_contains($faqIndexControllerSource, 'paginateArray(')) {
 if (!str_contains($faqIndexControllerSource, 'faqStructuredData(')) {
     $faqSourceIssues[] = 'public faq index is missing FAQPage structured data';
 }
-if (!str_contains($faqIndexControllerSource, "is_string(\$_GET['category_slug'] ?? null)")
+if (!str_contains($faqIndexControllerSource, "publicRouteSlug(\$_GET['category_slug'] ?? null)")
+    || !str_contains($faqItemSource, "publicRouteSlug(\$_GET['slug'] ?? null)")
+    || !str_contains($faqIndexControllerSource, 'siteSearchInput(')
     || !str_contains($faqIndexControllerSource, 'faqCategoryPath(')
     || !str_contains($faqIndexControllerSource, 'meta_description')) {
     $faqSourceIssues[] = 'public faq index is missing clean category URL or category SEO support';
@@ -13958,7 +13960,8 @@ foreach ([
         $pollSourceIssues[] = 'poll index is missing multi-vote controller fragment: ' . $pollVotingControllerFragment;
     }
 }
-if (!str_contains($pollIndexControllerSource, "is_string(\$_GET['q'] ?? null) ? trim(\$_GET['q'])")) {
+if (!str_contains($pollIndexControllerSource, "siteSearchInput(\$_GET['q'] ?? '', true)")
+    || !str_contains($pollIndexControllerSource, 'siteSearchLikePattern($q)')) {
     $pollSourceIssues[] = 'poll index is missing public search support';
 }
 if (!str_contains($pollIndexControllerSource, 'paginate(')) {
@@ -18674,17 +18677,20 @@ foreach ([
             '$formAction = $read(\'form_action\');',
             '$formAction === \'delete_redirect\'',
             'Přesměrování nejde smazat bez potvrzení kontroly dopadu. U pole Potvrzení smazání je konkrétní nápověda.',
-            '<p id="redirect-delete-error" class="error" role="alert" aria-atomic="true"><?= h($redirectDeleteError) ?></p>',
+            '<p tabindex="-1" autofocus id="redirect-delete-error" class="error" role="alert" aria-atomic="true"><?= h($redirectDeleteError) ?></p>',
             '\'old_path\' => \'Zadejte interní cestu bez domény, která začíná jedním lomítkem, například /stara-stranka.\',',
             '\'new_path\' => \'Zadejte interní cestu začínající lomítkem, nebo úplnou http/https adresu bez přihlašovacích údajů.\',',
-            '<p id="redirect-form-error" class="error" role="alert" aria-atomic="true"><?= h($error) ?></p>',
+            '<p tabindex="-1" autofocus id="redirect-form-error" class="error" role="alert" aria-atomic="true"><?= h($error) ?></p>',
+            'aria-labelledby="redirect-draft-heading"',
             "adminFieldAttributes('old_path', \$redirectFieldErrors, [], ['old-path-help'])",
             "adminFieldAttributes('new_path', \$redirectFieldErrors, [], ['new-path-help'])",
             '$redirectDeleteConfirmField = \'confirm_redirect_delete_\' . $redirectId;',
             'adminFieldAttributes($redirectDeleteConfirmField, $redirectDeleteErrorFields, [], [$redirectDeleteReviewId], $redirectDeleteFieldErrorId)',
             'adminRenderFieldError($redirectDeleteConfirmField, $redirectDeleteErrorFields',
             "'redirect_delete',",
-            'internalRedirectTarget(appendUrlQuery($listUrl, [\'deleted\' => 1]), $base)',
+            'internalRedirectTarget(appendUrlQuery($listUrl, $result), $base)',
+            '$finish([\'deleted\' => 1]);',
+            'unset($_SESSION[\'redirects_saved\']);',
             'class="admin-inline-fieldset"',
         ],
         'forbidden' => [

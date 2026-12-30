@@ -1,5 +1,12 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Po RC.3: návraty k výsledkům a opravy bez ztráty zadání
+
+- [FAQ](accessibility/modules/faq.md) a [ankety](accessibility/modules/polls.md): ověřit návrat na druhou stránku i po odeslání, rozlišení neplatného a prázdného výsledku, hlasování po změně zadání a hodnocení různých otázek ve dvou kartách.
+- [Média](accessibility/modules/media.md): ověřit výběr kolekce při částečném nahrání a nezkrácené použití souboru po předchozí rychlé kontrole.
+- [Formuláře](accessibility/modules/forms.md) a [přesměrování](accessibility/modules/redirects.md): zkontrolovat návraty z detailu, shodu filtrů s exportem, potvrzení po návratu historií a změnu záznamu ve druhé kartě.
+- Změny nevyžadují nové databázové schéma. Dílčí důkazy a zbývající ruční zkoušky jsou v přílohách ACR; automatické testy nenahrazují kontrolu s NVDA na nasazeném webu.
+
 ## Po RC.3: veřejné vyhledávání, nabídky a formuláře
 
 - [Blog](accessibility/modules/blog.md) a [hledání](accessibility/modules/search.md): ověřit kombinaci kategorie, štítku, hledání a měsíce i druhou stránku. Stejnojmenné rozcestníky mají odlišné cíle. Přesměrování po změně adresy blogu respektuje termín zveřejnění a stažení z webu.

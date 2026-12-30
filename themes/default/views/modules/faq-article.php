@@ -35,11 +35,11 @@ $feedbackNote = (string)($feedbackNote ?? '');
       </div>
     </header>
 
-    <?php if ($faq['excerpt'] !== ''): ?>
-      <p class="article-shell__lead"><?= h((string)$faq['excerpt']) ?></p>
+    <?php if (($faq['summary'] ?? '') !== ''): ?>
+      <p class="article-shell__lead"><?= h((string)$faq['summary']) ?></p>
     <?php endif; ?>
 
-    <div class="prose article-shell__content">
+    <div class="prose article-shell__content" id="faq-answer" tabindex="-1">
       <?= renderContent((string)$faq['answer']) ?>
     </div>
 
@@ -47,14 +47,20 @@ $feedbackNote = (string)($feedbackNote ?? '');
       <h2 id="faq-feedback-title" class="section-title section-title--compact">Pomohla vám tato odpověď?</h2>
 
       <?php if ($feedbackSuccess): ?>
-        <div class="status-message status-message--success" role="status" aria-atomic="true" aria-labelledby="faq-feedback-success">
+        <div class="status-message status-message--success" role="status" aria-atomic="true" aria-labelledby="faq-feedback-success" tabindex="-1" autofocus>
           <p id="faq-feedback-success">Děkujeme za zpětnou vazbu. Pomůže nám odpovědi průběžně zlepšovat.</p>
         </div>
       <?php endif; ?>
 
       <?php if ($feedbackError !== ''): ?>
-        <div class="status-message status-message--error" role="alert" aria-atomic="true" aria-labelledby="faq-feedback-error">
+        <div class="status-message status-message--error" role="alert" aria-atomic="true" aria-labelledby="faq-feedback-error" tabindex="-1" autofocus>
           <p id="faq-feedback-error"><?= h($feedbackError) ?></p>
+          <?php if ($feedbackErrorField === 'vote'): ?>
+            <a href="#faq-answer">Přečíst odpověď</a>
+            <a href="#faq-feedback-vote-helpful">Přejít na výběr hodnocení</a>
+          <?php elseif ($feedbackErrorField === 'note'): ?>
+            <a href="#faq-feedback-note">Opravit poznámku</a>
+          <?php endif; ?>
         </div>
       <?php endif; ?>
 
@@ -85,7 +91,7 @@ $feedbackNote = (string)($feedbackNote ?? '');
     </section>
 
     <div class="article-actions">
-      <a class="button-secondary" href="<?= h($backUrl) ?>"><span aria-hidden="true">&larr;</span> Zpět na znalostní bázi</a>
+      <a class="button-secondary" href="<?= h($backUrl) ?>#faq-results"><span aria-hidden="true">&larr;</span> Zpět na znalostní bázi</a>
       <button type="button" class="button-secondary js-copy-link"
               data-url="<?= h(faqPublicUrl($faq)) ?>">Kopírovat odkaz<span class="sr-only"> na položku</span></button>
     </div>

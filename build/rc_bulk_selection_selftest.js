@@ -212,4 +212,70 @@ function state(header, checked, mixed, disabled = false) {
   state(all, false, false);
 }
 
+function inboxScript(page, marker, document) {
+  const view = fs.readFileSync(path.join(root, 'admin', page + '.php'), 'utf8');
+  const scripts = [...view.matchAll(/<script nonce="[^"]+">([\s\S]*?)<\/script>/g)]
+    .map(match => match[1]).filter(body => body.includes(marker));
+  assert.equal(scripts.length, 1, 'Expected one script for ' + marker);
+  const window = target();
+  vm.runInNewContext(scripts[0], { window, document }, { filename: page + '.php' });
+  return window;
+}
+
+{
+  const csv = { checked: true };
+  const preview = inboxScript('form_submissions', 'confirm_form_submissions_csv_export', {
+    getElementById(id) { assert.equal(id, 'confirm_form_submissions_csv_export'); return csv; }
+  });
+  preview.emit('pageshow', { persisted: true });
+  assert.equal(csv.checked, false);
+
+  const consents = ['delete', 'issue_create', 'issue_link'].map(() => ({ checked: true }));
+  const detail = inboxScript('form_submission', 'name^="confirm_form_submission_', {
+    querySelectorAll(selector) {
+      assert.equal(selector, 'input[type="checkbox"][name^="confirm_form_submission_"]');
+      return consents;
+    }
+  });
+  detail.emit('pageshow', { persisted: true });
+  assert.ok(consents.every(input => !input.checked));
+}
+
+{
+  const all = target({ checked: false });
+  const confirmation = { checked: true };
+  const row = target({ value: '81', checked: true });
+  const other = target({ value: '82', checked: false });
+  const review = target({ open: false });
+  const deletion = { checked: true, closest: () => review };
+  const action = { disabled: true };
+  const status = {};
+  const ids = {
+    'form-submissions-check-all': all,
+    confirm_form_submissions_bulk_action: confirmation,
+    'form-check-control': { hidden: true },
+    'confirm-form-submission-delete-81': deletion
+  };
+  const inbox = inboxScript('form_submissions', 'form-submissions-check-all', {
+    getElementById(id) { return ids[id] ?? null; },
+    querySelector(selector) { assert.equal(selector, '[data-selection-status="form-submissions"]'); return status; },
+    querySelectorAll(selector) {
+      if (selector === '#form-submission-bulk-form .bulk-action-btn') return [action];
+      assert.equal(selector, 'input[form="form-submission-bulk-form"][name="ids[]"]');
+      return [row, other];
+    }
+  });
+  confirmation.checked = true;
+  inbox.emit('pageshow', { persisted: true });
+  assert.ok(row.checked && !other.checked && all.indeterminate && !action.disabled);
+  assert.equal(status.textContent, 'Počet vybraných odpovědí: 1.');
+  assert.ok(!confirmation.checked && !deletion.checked);
+  deletion.checked = true;
+  review.emit('toggle');
+  assert.equal(deletion.checked, false);
+  confirmation.checked = true;
+  change(row, false);
+  assert.ok(action.disabled && !confirmation.checked && !all.indeterminate);
+}
+
 console.log('Bulk selection: table scope, owners, mixed state, legacy controls and confirmation reset OK.');

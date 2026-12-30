@@ -1,5 +1,11 @@
 # Znalostní báze (FAQ)
 
+## Návrat k otázkám a oprava hodnocení po RC.3
+
+- WCAG 1.3.1, 2.4.2, 2.4.3, 3.3.1 a 3.3.3: vyhledávací oblast má název, chyba se váže na hledání nebo kategorii. Titulek rozliší další stránky. Návrat z detailu směřuje k nadpisu výsledků bez dodatečného zúžení na kategorii otázky.
+- WCAG 3.3.7 a 4.1.3: po změně odpovědi zůstane poznámka, nikoli stará volba. Potvrzení různých otázek jsou samostatná a jednorázová. Důkaz: `build/rc_faq_integrity_http.php` a scénáře FAQ v `build/http_integration.php`.
+- Ručně ověřit s NVDA návrat na první i další stránku, přečtení chyby dlouhé poznámky, přechod k odpovědi a oznámení potvrzení ve dvou kartách.
+
 Dílčí příloha ACR, 26. 12. 2026, RC2-294 až RC2-303. Zahrnuje výchozí šablonu, redakci FAQ, kontrolu před smazáním a přenos dat. Nevztahuje se na správnost nadpisů, médií a odkazů ve vložených odpovědích ani na cizí šablony.
 
 ## Změny odpovědí a práce ve více oknech (RC2-485 až RC2-487)

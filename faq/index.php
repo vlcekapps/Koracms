@@ -12,9 +12,10 @@ requireReadOnlyHttpMethod();
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 $filters = faqListingContext($_GET);
-$q = $filters['q'] ?? '';
+['query' => $searchValue, 'error' => $searchError] = siteSearchInput($_GET['q'] ?? '', true);
+$q = $searchError === '' ? $searchValue : '';
 $filterCatId = $filters['kat'] ?? null;
-$categorySlug = faqCategorySlug(is_string($_GET['category_slug'] ?? null) ? trim($_GET['category_slug']) : '');
+$categorySlug = publicRouteSlug($_GET['category_slug'] ?? null);
 $viewMode = $filters['zobrazeni'] ?? 'cards';
 
 $allCategories = $pdo->query(
@@ -31,10 +32,10 @@ foreach ($allCategories as $cat) {
     $catTree[$parentId][] = $cat;
 }
 
-if ($categorySlug !== '') {
+if (isset($_GET['category_slug'])) {
     $filterCatId = null;
     foreach ($allCategories as $categoryRow) {
-        if (faqCategorySlug((string)($categoryRow['slug'] ?? '')) === $categorySlug) {
+        if ($categorySlug !== '' && faqCategorySlug((string)($categoryRow['slug'] ?? '')) === $categorySlug) {
             $filterCatId = (int)$categoryRow['id'];
             break;
         }
@@ -51,9 +52,12 @@ if ($categorySlug !== '') {
     }
 }
 
-if ($filterCatId !== null && !isset($catById[$filterCatId])) {
+$categoryError = '';
+if ($categorySlug === '' && ($_GET['kat'] ?? '') !== '' && !isset($catById[$filterCatId])) {
+    $categoryError = 'Vyberte existující kategorii nebo možnost Všechny kategorie.';
     $filterCatId = null;
 }
+$filterError = $searchError !== '' || $categoryError !== '';
 
 $filterCategory = $filterCatId !== null ? $catById[$filterCatId] : null;
 $breadcrumbs = $filterCatId !== null ? faqCategoryBreadcrumbs($catById, $filterCatId) : [];
@@ -69,7 +73,7 @@ if ($filterCatId !== null) {
     $params = faqCategoryDescendantIds($catTree, $filterCatId);
     $from .= ' AND f.category_id IN (' . implode(',', array_fill(0, count($params), '?')) . ')';
 }
-if ($q !== '') {
+if (!$filterError && $q !== '') {
     rateLimit('faq_search', 30, 60);
 }
 
@@ -99,13 +103,18 @@ $loadFaqPage = static function (bool $fulltext) use ($pdo, $faqSelect, $from, $p
     $stmt->execute([...$params, $pagination['perPage'], $pagination['offset']]);
     return [$pagination, $stmt->fetchAll()];
 };
-try {
-    [$pagination, $faqRows] = $loadFaqPage(mb_strlen($q) >= 3);
-} catch (PDOException $e) {
-    if ((int)($e->errorInfo[1] ?? 0) !== 1191) {
-        throw $e;
+if ($filterError) {
+    $pagination = paginateArray(0, 12, 1);
+    $faqRows = [];
+} else {
+    try {
+        [$pagination, $faqRows] = $loadFaqPage(mb_strlen($q) >= 3);
+    } catch (PDOException $e) {
+        if ((int)($e->errorInfo[1] ?? 0) !== 1191) {
+            throw $e;
+        }
+        [$pagination, $faqRows] = $loadFaqPage(false);
     }
-    [$pagination, $faqRows] = $loadFaqPage(false);
 }
 ['total' => $totalItems, 'totalPages' => $pages, 'page' => $page] = $pagination;
 $pageFaqs = array_map('hydrateFaqPresentation', $faqRows);
@@ -144,7 +153,7 @@ foreach ($pageFaqs as $faq) {
     $grouped[$categoryLabels[(int)($faq['category_id'] ?? 0)] ?? 'Ostatní'][] = $faq;
 }
 
-$hasActiveFilters = $q !== '' || $filterCategory !== null || $viewMode !== 'cards';
+$hasActiveFilters = $filterError || $q !== '' || $filterCategory !== null || $viewMode !== 'cards';
 $filterSummary = [];
 if ($q !== '') {
     $filterSummary[] = 'Hledání: ' . $q;
@@ -172,6 +181,11 @@ if ($filterCategory !== null) {
 }
 if ($q !== '') {
     $pageTitle = 'Hledání „' . $q . '“ – ' . $pageTitle;
+}
+if ($filterError) {
+    $pageTitle = 'Opravte filtr – ' . $pageTitle;
+} elseif ($page > 1) {
+    $pageTitle .= ' – strana ' . $page;
 }
 
 $metaDescription = 'Přehled častých dotazů a odpovědí.';
@@ -227,7 +241,9 @@ renderPublicPage([
         'filterCatId' => $filterCatId,
         'filterCategory' => $filterCategory,
         'breadcrumbs' => $breadcrumbs,
-        'searchQuery' => $q,
+        'searchQuery' => $searchValue,
+        'searchError' => $searchError,
+        'categoryError' => $categoryError,
         'displayMode' => $viewMode,
         'displayModeLinks' => $displayModeLinks,
         'resultCountLabel' => $resultCountLabel,
@@ -236,7 +252,7 @@ renderPublicPage([
         'pageHeading' => $pageHeading,
         'pageIntro' => $pageIntro,
         'clearUrl' => BASE_URL . '/faq/index.php',
-        'pagerHtml' => renderPager($page, $pages, $pagerBase, 'Stránkování znalostní báze', 'Předchozí stránka', 'Další stránka'),
+        'pagerHtml' => renderPager($page, $pages, $pagerBase, 'Stránkování znalostní báze', 'Předchozí stránka', 'Další stránka', 'faq-results'),
         'categories' => $allCategories,
         'categoryLabels' => $categoryLabels,
         'categoryRootUrl' => $buildFaqIndexUrl(['kat' => null, 'strana' => null]),

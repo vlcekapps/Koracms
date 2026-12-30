@@ -5,14 +5,29 @@ requireHttpMethods(['GET', 'HEAD', 'POST']);
 
 $pdo = db_connect();
 $base = BASE_URL . '/admin/redirects.php';
-$search = is_string($_GET['q'] ?? null) ? mb_substr(trim($_GET['q']), 0, 500) : '';
+$rawSearch = $_GET['q'] ?? '';
+$search = is_string($rawSearch) && mb_check_encoding($rawSearch, 'UTF-8') ? trim($rawSearch) : '';
+$filterErrors = [];
+if (!is_string($rawSearch) || !mb_check_encoding($rawSearch, 'UTF-8') || mb_strlen($search) > 500) {
+    $filterErrors[] = 'redirect-search';
+}
+if (!in_array($_GET['typ'] ?? '', ['', '301', '302'], true)) {
+    $filterErrors[] = 'redirect-type';
+}
 $type = in_array($_GET['typ'] ?? null, ['301', '302'], true) ? (int)$_GET['typ'] : 0;
 $page = inputInt('get', 'strana') ?? 1;
 $filters = ['q' => $search, 'typ' => $type ?: null];
-$context = $filters + ['strana' => $page > 1 ? $page : null];
-$listUrl = internalRedirectTarget(appendUrlQuery($base, $context), $base);
+$listUrlForPage = static fn (int $number): string => !$filterErrors
+    ? internalRedirectTarget(appendUrlQuery($base, $filters + ['strana' => $number > 1 ? $number : null]), $base)
+    : $base;
+$listUrl = $listUrlForPage($page);
 $editId = inputInt('get', 'edit');
 $success = '';
+$finish = static function (array $result) use ($listUrl, $base): void {
+    $target = internalRedirectTarget(appendUrlQuery($listUrl, $result), $base);
+    $_SESSION['redirects_saved'] = ['target' => $target, 'expires' => time() + 120];
+    header('Location: ' . $target);
+};
 $error = '';
 $redirectDeleteError = '';
 $redirectDeleteErrorId = null;
@@ -26,6 +41,7 @@ $redirectFieldErrorMessages = [
 $emptyForm = ['old_path' => '', 'new_path' => '', 'status_code' => 301];
 $redirectForm = $emptyForm;
 $review = '';
+$conflict = false;
 $readRule = static function (int $id, bool $lock = false) use ($pdo): ?array {
     $stmt = $pdo->prepare('SELECT id, old_path, new_path, status_code FROM cms_redirects WHERE id = ?' . ($lock ? ' FOR UPDATE' : ''));
     $stmt->execute([$id]);
@@ -58,7 +74,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pdo->prepare('DELETE FROM cms_redirects WHERE id = ?')->execute([$deleteId]);
                     $pdo->commit();
                     logAction('redirect_delete', 'id=' . $deleteId . ' status=' . (int)$current['status_code']);
-                    header('Location: ' . internalRedirectTarget(appendUrlQuery($listUrl, ['deleted' => 1]), $base));
+                    $finish(['deleted' => 1]);
                     exit;
                 }
             } catch (Throwable $e) {
@@ -107,8 +123,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($updating && (!$current || !hash_equals(redirectRuleReview($current), $review))) {
                     $pdo->rollBack();
                     $error = $staleMessage;
-                    $redirectForm = $emptyForm;
-                    $editId = null;
+                    $conflict = true;
+                    if (!$current) {
+                        $editId = null;
+                    }
                 } elseif (redirectChainBlocked($pdo, $oldPath, $newPath, $editId ?? 0)) {
                     $pdo->rollBack();
                     $error = 'Přesměrování by vytvořilo smyčku nebo neplatnou řadu odkazů.';
@@ -126,7 +144,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     }
                     $pdo->commit();
                     logAction($updating ? 'redirect_edit' : 'redirect_add', 'id=' . $savedId . ' status=' . $statusCode);
-                    header('Location: ' . internalRedirectTarget(appendUrlQuery($listUrl, ['saved' => $updating ? 'edit' : 'add']), $base));
+                    $finish(['saved' => $updating ? 'edit' : 'add']);
                     exit;
                 }
             } catch (Throwable $e) {
@@ -154,12 +172,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = $staleMessage;
         $editId = null;
     }
-} else {
-    $success = ($_GET['deleted'] ?? '') === '1' ? 'Přesměrování smazáno.' : match ($_GET['saved'] ?? '') {
-        'edit' => 'Přesměrování uloženo.',
-        'add' => 'Přesměrování přidáno.',
-        default => '',
-    };
+} elseif ($_SERVER['REQUEST_METHOD'] === 'GET' && !$filterErrors) {
+    $receipt = $_SESSION['redirects_saved'] ?? [];
+    if (($receipt['expires'] ?? 0) > time() && ($receipt['target'] ?? '') === ($_SERVER['REQUEST_URI'] ?? '')) {
+        unset($_SESSION['redirects_saved']);
+        $success = ($_GET['deleted'] ?? '') === '1' ? 'Přesměrování smazáno.' : match ($_GET['saved'] ?? '') {
+            'edit' => 'Přesměrování uloženo.',
+            'add' => 'Přesměrování přidáno.',
+            default => '',
+        };
+    }
 }
 
 $conditions = [];
@@ -174,23 +196,42 @@ if ($type) {
     $params[] = $type;
 }
 $where = $conditions ? ' WHERE ' . implode(' AND ', $conditions) : '';
-$pager = paginate($pdo, 'SELECT COUNT(*) FROM cms_redirects' . $where, $params, 25);
-$list = $pdo->prepare("SELECT id, old_path, new_path, status_code, hit_count FROM cms_redirects{$where}
-    ORDER BY old_path, id LIMIT 25 OFFSET {$pager['offset']}");
-$list->execute($params);
-$redirects = $list->fetchAll(PDO::FETCH_ASSOC);
+$redirects = [];
+if (!$filterErrors) {
+    $pager = paginate($pdo, 'SELECT COUNT(*) FROM cms_redirects' . $where, $params, 25);
+    $listUrl = $listUrlForPage($pager['page']);
+    $list = $pdo->prepare("SELECT id, old_path, new_path, status_code, hit_count FROM cms_redirects{$where}
+        ORDER BY old_path, id LIMIT 25 OFFSET {$pager['offset']}");
+    $list->execute($params);
+    $redirects = $list->fetchAll(PDO::FETCH_ASSOC);
+}
 $pagerUrl = appendUrlQuery($base, $filters);
 $pagerUrl .= str_contains($pagerUrl, '?') ? '&' : '?';
 $editUrl = appendUrlQuery($listUrl, ['edit' => $editId]);
 
 adminHeader('Přesměrování (301/302)');
 ?>
-<?php if ($success !== ''): ?><p class="success" role="status"><?= h($success) ?></p><?php endif; ?>
-<?php if ($error !== ''): ?><p id="redirect-form-error" class="error" role="alert" aria-atomic="true"><?= h($error) ?></p><?php endif; ?>
-<?php if ($redirectDeleteError !== ''): ?><p id="redirect-delete-error" class="error" role="alert" aria-atomic="true"><?= h($redirectDeleteError) ?></p><?php endif; ?>
+<?php if ($success !== ''): ?><p class="success" role="status" tabindex="-1" autofocus><?= h($success) ?></p><?php endif; ?>
+<?php if ($error !== ''): ?><p tabindex="-1" autofocus id="redirect-form-error" class="error" role="alert" aria-atomic="true"><?= h($error) ?></p><?php endif; ?>
+<?php if ($redirectDeleteError !== ''): ?><p tabindex="-1" autofocus id="redirect-delete-error" class="error" role="alert" aria-atomic="true"><?= h($redirectDeleteError) ?></p><?php endif; ?>
 
 <p class="admin-description">Spravujte přesměrování starých URL na nové. Užitečné po importu obsahu z jiného webu nebo po změně slug adresy.</p>
 
+<?php if ($conflict): ?>
+<section aria-labelledby="redirect-draft-heading">
+  <h2 id="redirect-draft-heading">Neuložené změny</h2>
+  <p>Než se vrátíte k přehledu, zkopírujte si potřebné údaje.</p>
+  <dl>
+    <dt>Stará cesta</dt><dd><code><?= h($redirectForm['old_path']) ?></code></dd>
+    <dt>Nová cesta</dt><dd><code><?= h($redirectForm['new_path']) ?></code></dd>
+    <dt>Typ přesměrování</dt><dd><?= (int)$redirectForm['status_code'] ?></dd>
+  </dl>
+  <?php if ($editId !== null): ?>
+    <a href="<?= h($editUrl) ?>" target="_blank" rel="noopener noreferrer">Otevřít aktuální pravidlo č. <?= $editId ?><?= newWindowLinkSrOnlySuffix() ?></a>
+  <?php endif; ?>
+  <a href="<?= h($listUrl) ?>#redirect-list">Zpět na přehled přesměrování</a>
+</section>
+<?php else: ?>
 <form method="post" action="<?= h($editUrl) ?>" novalidate<?= $error !== '' ? ' aria-describedby="redirect-form-error"' : '' ?>>
   <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
   <?php if ($editId !== null): ?>
@@ -230,24 +271,29 @@ adminHeader('Přesměrování (301/302)');
     <?php if ($editId !== null): ?><a href="<?= h($listUrl) ?>#redirect-list">Zrušit úpravu</a><?php endif; ?>
   </fieldset>
 </form>
+<?php endif; ?>
 
 <h2 id="redirect-list" tabindex="-1">Přehled přesměrování</h2>
 <form method="get" action="<?= h($base) ?>#redirect-list" role="search" aria-labelledby="redirect-filter-title">
   <fieldset class="admin-filter-fieldset button-row button-row--baseline admin-stack-sm">
     <legend id="redirect-filter-title">Filtrování přesměrování</legend>
     <label for="redirect-search">Hledat ve staré nebo nové cestě</label>
-    <input type="search" name="q" id="redirect-search" maxlength="500" value="<?= h($search) ?>">
+    <input type="search" name="q" id="redirect-search" maxlength="500" value="<?= h($search) ?>"<?= adminFieldAttributes('redirect-search', $filterErrors, []) ?>>
+    <?php adminRenderFieldError('redirect-search', $filterErrors, [], 'Zadejte jeden hledaný výraz o délce nejvýše 500 znaků.'); ?>
     <label for="redirect-type">Typ</label>
-    <select name="typ" id="redirect-type" class="admin-input-auto">
+    <select name="typ" id="redirect-type" class="admin-input-auto"<?= adminFieldAttributes('redirect-type', $filterErrors, []) ?>>
       <option value="">Všechny typy</option>
       <option value="301"<?= $type === 301 ? ' selected' : '' ?>>301 – Trvalé</option>
       <option value="302"<?= $type === 302 ? ' selected' : '' ?>>302 – Dočasné</option>
     </select>
+    <?php adminRenderFieldError('redirect-type', $filterErrors, [], 'Vyberte typ 301, 302 nebo Všechny typy.'); ?>
     <button class="btn" type="submit">Použít filtr</button>
-    <?php if ($search !== '' || $type): ?><a href="<?= h($base) ?>#redirect-list">Zrušit filtr</a><?php endif; ?>
+    <?php if ($search !== '' || $type || $filterErrors): ?><a href="<?= h($base) ?>#redirect-list">Zrušit filtr</a><?php endif; ?>
   </fieldset>
 </form>
-<?php if (empty($redirects)): ?>
+<?php if ($filterErrors): ?>
+  <p class="error" role="alert">Pro zobrazení přesměrování opravte nebo zrušte filtr.</p>
+<?php elseif (empty($redirects)): ?>
   <p><?= $search !== '' || $type ? 'Zvolenému filtru neodpovídá žádné přesměrování.' : 'Zatím tu nejsou žádná přesměrování.' ?></p>
 <?php else: ?>
   <div class="table-responsive" role="region" tabindex="0" aria-labelledby="redirects-table-caption">

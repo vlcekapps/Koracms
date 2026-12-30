@@ -9997,6 +9997,11 @@ function hydrateFaqPresentation(array $faq): array
 {
     $faq['question'] = trim((string)($faq['question'] ?? ''));
     $faq['slug'] = faqSlug((string)($faq['slug'] ?? ''));
+    // Only cards need a generated excerpt; never repeat the answer above the full text.
+    $faq['summary'] = normalizePlainText((string)($faq['excerpt'] ?? ''));
+    if ($faq['summary'] !== '' && $faq['summary'] === normalizePlainText((string)($faq['answer'] ?? ''))) {
+        $faq['summary'] = '';
+    }
     $faq['excerpt'] = faqExcerpt($faq);
     $faq['meta_title'] = trim((string)($faq['meta_title'] ?? ''));
     $faq['meta_description'] = trim((string)($faq['meta_description'] ?? ''));
