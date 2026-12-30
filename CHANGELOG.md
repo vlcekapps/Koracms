@@ -6,6 +6,8 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ## [Unreleased]
 
+## [5.0.0-rc.2] – 2026-12-30
+
 ### Přidáno
 
 - **Provoz webu:** superadministrátor vidí verzi souborů, poslední dokončenou verzi databáze a stručnou kontrolu po nasazení na hosting.
