@@ -9,6 +9,12 @@ Dílčí příloha ACR, 29. 12. 2026. Rozsah: filtry, návštěvnost, zdroje, ob
 - **2.1.1, 2.4.1, 2.4.4, 2.4.6, 3.2.2:** výběr se uplatní tlačítkem. Odkazy obnoví výchozí filtr nebo přeskočí graf na nadpis výkonu obsahu. Otevření nového okna je součástí názvu odkazu, u veřejné stránky je doplněn i název stránky. Nedostupný obsah nemá aktivní odkaz.
 - **3.3.4, 4.1.3:** kontrola CSV uvádí rozsah, srovnávané období a význam sloupce „Unikátní návštěvníci“. Stažení vyžaduje samostatné potvrzení a platný CSRF token. Při výpadku čtení trendů se zobrazí chyba místo prázdného reportu či neúplného souboru. Do výstupu se nevrací historický titulek ani původní cesta jako náhrada chybějících veřejných údajů.
 
+## Průběh přepočtu a kontrola CSV
+
+WCAG 1.3.1, 1.4.1 a 4.1.3: v části **Výkon obsahu** i při otevření odkazu pro export je běžná dávka popsána textem s počty dní (`role="status"`). Při nulovém postupu nebo výpadku čtení se místo průběhu zobrazí upozornění (`role="alert"`) s dalším krokem. Nedokončený přehled nenabízí neúplnou tabulku ani stažení. Z kontroly exportu se lze vrátit na filtrované statistiky.
+
+Důkaz: `build/rc_statistics_selftest.php` ověřuje HTML obou obrazovek pro všechny tři stavy a běžný výpis po dokončení. `build/rc_statistics_mysql_selftest.php` ověřuje počty a ochranu nedopočtených dní. Ručně s NVDA po načtení vyhledat hlášení podle nadpisu a vyzkoušet návrat z kontroly CSV klávesnicí. Automatický test nepotvrzuje způsob ohlášení čtečkou.
+
 ## Historie po částečném úklidu (RC2-488)
 
 - 1.3.1 a 3.3.4: tabulky a potvrzený CSV export používají shodný přehled. Přepočet nesmí odstranit počty jiných položek stejného dne ani zmenšit dříve uložený celkový počet návštěv. Beze změny ovládání a rozsahu sdílených údajů.

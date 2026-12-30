@@ -66,6 +66,24 @@ operationsAssert(adminCronIssues($report([]), '2026-09-11T06:30:00+00:00', $now)
     && adminCronIssues($report([]), $at, $now - 1) === null
     && adminCronIssues($report([]), '2026-09-11 06:30 UTC', $now) === null, 'Časová pásma, neplatný čas nebo tvar seznamu');
 $normal = adminOperationalSummary($checks, $files, $report([]), $now);
+$progress = static fn (mixed $processed, mixed $remaining, array $issues = []): string => json_encode(
+    ['at' => $at, 'issues' => $issues, 'statistics' => compact('processed', 'remaining')], JSON_THROW_ON_ERROR
+);
+$pending = adminOperationalSummary($checks, $files, $progress(7, 37), $now)[0];
+operationsAssert(!$pending['attention'] && str_contains($pending['text'], 'zpracovaných dní: 7')
+    && str_contains($pending['text'], 'zbývajících dní: 37') && !str_contains($pending['text'], 'Prověřte'),
+    'Běžná dávka není chybou cronu.');
+$partial = adminOperationalSummary($checks, $files, $progress(7, 3, ['backup']), $now)[0];
+operationsAssert($partial['attention'] && str_contains($partial['text'], 'záloha databáze')
+    && str_contains($partial['text'], 'zbývajících dní: 3'), 'Postup nesmí zakrýt chybu jiné úlohy.');
+$stuck = adminOperationalSummary($checks, $files, $progress(0, 3, ['statistics']), $now)[0];
+operationsAssert($stuck['attention'] && str_contains($stuck['text'], 'Prověřte: přepočet návštěvnosti')
+    && str_contains($stuck['text'], 'nepostoupil'), 'Dávka bez pokroku.');
+foreach ([$progress(0, 4), $progress(8, 3), $progress(7, 'private'), $progress(7, -1), $progress(7, 2, ['statistics'])] as $invalidBatch) {
+    $unknownBatch = adminOperationalSummary($checks, $files, $invalidBatch, $now)[0];
+    operationsAssert($unknownBatch['attention'] && !str_contains($unknownBatch['text'], 'private')
+        && str_contains($unknownBatch['text'], 'není k dispozici'), 'Neověřené údaje o přepočtu.');
+}
 operationsAssert(array_column($normal, 'attention') === [false, false, false] && $normal[0]['at'] === $at
     && array_column($normal, 'timeLabel') === ['Čas posledního běhu', 'Čas zápisu zálohy', 'Čas porovnání']
     && str_contains($normal[0]['text'], 'Bez hlášených potíží'), 'Běžný provoz');

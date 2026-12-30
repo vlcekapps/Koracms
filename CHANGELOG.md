@@ -6,6 +6,11 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ## [Unreleased]
 
+### Opraveno
+
+- **Statistiky a cron:** běžný přepočet starších návštěv už nehlásí chybu. Záznamy cronu a Provoz webu uvádějí počet zpracovaných a zbývajících dní. Po doběhnutí přepočtu cron zapíše dokončení jednou. Statistiky a kontrola před stažením CSV odlišují průběh od dávky bez pokroku a od chyby databáze.
+- **Záznamy cronu:** správci s oprávněním číst podrobnosti mohou dlouhý záznam rozbalit přímo v tabulce, bez stahování CSV.
+
 ## [5.0.0-rc.3] – 2026-12-30
 
 ### Opraveno

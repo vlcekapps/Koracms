@@ -31,11 +31,12 @@ foreach (range(10, 2) as $age) {
     $seed->execute([$age, hash('sha256', (string)$age)]);
 }
 $seed->execute([0, hash('sha256', 'today')]);
-$check(!statsProcessRetention($pdo, 1), 'First batch must signal incomplete totals');
+$check(statsRetentionBatch($pdo, 1) === ['processed' => 7, 'remaining' => 2], 'First batch must count days, excluding today');
 $check((int)$pdo->query("SELECT COUNT(*) FROM cms_stats_content_daily")->fetchColumn() === 7, 'Wrong batch size');
 $check((int)$pdo->query("SELECT COUNT(*) FROM cms_page_views")->fetchColumn() === 3, 'Lost outstanding days or retained expired rows');
 $check((int)$pdo->query("SELECT COUNT(*) FROM cms_page_views WHERE created_at < CURDATE() - INTERVAL 3 DAY")->fetchColumn() === 0, 'Did not process oldest days first');
-$check(statsProcessRetention($pdo, 1) && statsProcessRetention($pdo, 1), 'Second and repeated batches must be complete');
+$check(statsRetentionBatch($pdo, 1) === ['processed' => 2, 'remaining' => 0], 'Second batch must complete the remaining days');
+$check(statsRetentionBatch($pdo, 1) === ['processed' => 0, 'remaining' => 0], 'Repeated cleanup must not recount days');
 foreach (['cms_stats_content_daily', 'cms_stats_daily'] as $table) {
     $totals = $pdo->query("SELECT SUM(total_views), SUM(unique_visitors), COUNT(*) FROM {$table}")->fetch(PDO::FETCH_NUM);
     $check(array_map('intval', $totals) === [9, 9, 9], 'Missing or duplicate historical totals: ' . $table);
@@ -68,4 +69,13 @@ $pdo->exec("INSERT INTO cms_page_views (created_at, page_type, page_ref_id, page
 $check(statsProcessRetention($pdo, 30), 'Additional historic alias failed');
 $totals = $pdo->query("SELECT SUM(total_views), SUM(unique_visitors), COUNT(*) FROM cms_stats_content_daily WHERE page_ref_id = 2147483647")->fetch(PDO::FETCH_NUM);
 $check(array_map('intval', $totals) === [2, 1, 1], 'Duplicate historical page or visitor after alias change');
+// Více chybějících položek stejného dne a delší fronta než původní limit dotazu.
+foreach (range(52, 13) as $age) {
+    $seed->execute([$age, hash('sha256', 'later-' . $age)]);
+}
+$pdo->exec("INSERT INTO cms_page_views (created_at, page_type, page_ref_id, page_url, ip_hash)
+    VALUES (CURDATE() - INTERVAL 13 DAY, 'page', 2147483647, '/dalsi', 'same-day')");
+$check(statsRetentionBatch($pdo, 1) === ['processed' => 7, 'remaining' => 33], 'Outstanding count must be distinct and uncapped');
+$check((int)$pdo->query("SELECT COUNT(*) FROM cms_page_views WHERE created_at = CURDATE() - INTERVAL 13 DAY")->fetchColumn() === 2,
+    'Outstanding pages must survive cleanup');
 echo "OK: Statistics retention across batches, partial days and repeated cleanup.\n";

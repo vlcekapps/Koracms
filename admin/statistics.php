@@ -3,6 +3,32 @@ require_once __DIR__ . '/layout.php';
 requireLogin(BASE_URL . '/admin/login.php');
 requireModuleEnabled('statistics');
 
+function statisticsLogSectionError(string $section, \Throwable $e): void
+{
+    koraLog('warning', 'admin statistics section query failed', [
+        'section' => $section,
+        'exception' => $e,
+    ]);
+}
+
+/** @param array{title:string,path:string} $row */
+function statisticsContentLink(array $row): void
+{
+    if ($row['path'] === '') {
+        echo h($row['title']);
+        return;
+    }
+
+    echo '<a href="' . h($row['path']) . '" target="_blank" rel="noopener noreferrer">'
+        . h($row['title']) . newWindowLinkSrOnlySuffix() . '</a>';
+}
+
+function statisticsContentNotice(bool $inProgress, string $message): void
+{
+    echo $inProgress ? '<p role="status">' : '<p class="error" role="alert">';
+    echo h($message) . '</p>';
+}
+
 $isContentCsvExport = ($_GET['export'] ?? null) === 'content_csv';
 $requestMethod = requireHttpMethods($isContentCsvExport ? ['GET', 'HEAD', 'POST'] : ['GET', 'HEAD']);
 if ($requestMethod === 'POST') {
@@ -67,35 +93,17 @@ if (!$isContentCsvExport || $filterErrors !== []) {
 }
 
 $pdo = db_connect();
-$statisticsReady = statsCleanup();
+$statisticsBatch = statsCleanupReport();
+$statisticsReady = ($statisticsBatch['remaining'] ?? null) === 0;
+$statisticsInProgress = !$statisticsReady && ($statisticsBatch['processed'] ?? 0) > 0;
 
 $fmt = fn (int $n) => number_format($n, 0, ',', "\u{00a0}");
-
-function statisticsLogSectionError(string $section, \Throwable $e): void
-{
-    koraLog('warning', 'admin statistics section query failed', [
-        'section' => $section,
-        'exception' => $e,
-    ]);
-}
-
-/** @param array{title:string,path:string} $row */
-function statisticsContentLink(array $row): void
-{
-    if ($row['path'] === '') {
-        echo h($row['title']);
-        return;
-    }
-
-    echo '<a href="' . h($row['path']) . '" target="_blank" rel="noopener noreferrer">'
-        . h($row['title']) . newWindowLinkSrOnlySuffix() . '</a>';
-}
 
 // ── Dlouhodobé obsahové trendy ─────────────────────────────────────────────
 $contentFailed = !$statisticsReady;
 $contentFailureMessage = $statisticsReady
     ? 'Výkon obsahu se nepodařilo načíst. CSV nelze stáhnout. Zkuste to později.'
-    : 'Přepočet starších návštěv není dokončen. Výkon obsahu a CSV budou dostupné po přepočtu. Zkuste stránku znovu načíst nebo zkontrolujte cron.';
+    : statsCleanupMessage($statisticsBatch) . ' Výkon obsahu a CSV budou dostupné po dokončení přepočtu.';
 $contentTrendRows = [];
 $contentPreviousRows = [];
 $contentRowsWithTrend = [];
@@ -106,8 +114,10 @@ $previousFrom = $dateFrom;
 $previousTo = $dateTo;
 try {
     [$previousFrom, $previousTo] = statsPreviousDateRange($dateFrom, $dateTo);
-    $contentTrendRows = statsLoadContentTrendRows($pdo, $dateFrom, $dateTo, $contentModuleFilter);
-    $contentPreviousRows = statsLoadContentTrendRows($pdo, $previousFrom, $previousTo, $contentModuleFilter);
+    if ($statisticsReady) {
+        $contentTrendRows = statsLoadContentTrendRows($pdo, $dateFrom, $dateTo, $contentModuleFilter);
+        $contentPreviousRows = statsLoadContentTrendRows($pdo, $previousFrom, $previousTo, $contentModuleFilter);
+    }
 
     $previousByKey = [];
     foreach ($contentPreviousRows as $previousRow) {
@@ -221,7 +231,7 @@ if ($isContentCsvExport) {
     if ($contentFailed) {
         adminHeader('Export statistik obsahu');
         ?>
-        <p class="error" role="alert"><?= h($contentFailureMessage) ?></p>
+        <?php statisticsContentNotice($statisticsInProgress, $contentFailureMessage); ?>
         <p><a href="<?= h($contentReturnUrl) ?>">Zpět na statistiky</a></p>
         <?php
         adminFooter();
@@ -709,7 +719,7 @@ $retentionDays = max(1, (int)getSetting('stats_retention_days', '90'));
 <section aria-labelledby="sec-content-performance">
   <h2 id="sec-content-performance" tabindex="-1">Výkon obsahu</h2>
   <?php if ($contentFailed): ?>
-    <p class="error" role="status"><?= h($contentFailureMessage) ?></p>
+    <?php statisticsContentNotice($statisticsInProgress, $contentFailureMessage); ?>
   <?php else: ?>
   <p>Období: <strong><?= h($dateFrom) ?> – <?= h($dateTo) ?></strong>.
     Modul: <strong><?= h($contentModuleOptions[$contentModuleFilter] ?? 'Všechny moduly') ?></strong>.

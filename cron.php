@@ -574,6 +574,51 @@ function cronDailyBackup(PDO $pdo, string $directory, array &$log): bool
 }
 
 /**
+ * @param list<string> $log
+ * @param list<string> $issues
+ * @param array{processed:int, remaining:int}|null $statistics
+ */
+function cronRecordResult(PDO $pdo, array &$log, array $issues, ?array $statistics): void
+{
+    $pdo->beginTransaction();
+    try {
+        // Dva souběžné běhy nesmějí oznámit dokončení téže dávky dvakrát.
+        $previous = $pdo->query("SELECT `key`, value FROM cms_settings
+            WHERE `key` IN ('cron_last_result', 'cron_last_run_at') ORDER BY `key` FOR UPDATE")
+            ->fetchAll(PDO::FETCH_KEY_PAIR);
+        $last = json_decode((string)($previous['cron_last_result'] ?? ''), true, 4);
+        $completed = date(DATE_ATOM);
+        $result = ['at' => $completed, 'issues' => array_values(array_unique($issues))];
+        $finished = false;
+        if ($statistics !== null && $statistics['remaining'] > 0) {
+            $result['statistics'] = $statistics;
+        } elseif ($statistics !== null && is_string($last['at'] ?? null)
+            && $last['at'] === ($previous['cron_last_run_at'] ?? null) && is_array($last['issues'] ?? null)) {
+            // Starší vydání ukládala rozpracovanou dávku jako problém „statistics“.
+            $finished = in_array('statistics', $last['issues'], true)
+                || (is_int($last['statistics']['remaining'] ?? null) && $last['statistics']['remaining'] > 0);
+        }
+        $entries = $log;
+        if ($finished) {
+            cronAppendLog($entries, statsCleanupMessage($statistics));
+        }
+        if ($entries !== []) {
+            $pdo->prepare("INSERT INTO cms_log (action, detail) VALUES ('cron', ?)")->execute([implode('; ', $entries)]);
+        }
+        $pdo->prepare("INSERT INTO cms_settings (`key`, value) VALUES ('cron_last_run_at', ?), ('cron_last_result', ?)
+                       ON DUPLICATE KEY UPDATE value = VALUES(value)")->execute([$completed, json_encode($result, JSON_THROW_ON_ERROR)]);
+        $pdo->commit();
+        $log = $entries;
+        clearSettingsCache();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+}
+
+/**
  * @return list<string>
  */
 function runKoraCron(PDO $pdo, ?string $backupDirectory = null): array
@@ -733,9 +778,12 @@ function runKoraCron(PDO $pdo, ?string $backupDirectory = null): array
         }
     }
 
-    if (!statsCleanup()) {
-        $issues[] = 'statistics';
-        cronAppendLog($log, 'Přepočet návštěvnosti není dokončen. Pokračování při dalším spuštění.');
+    $statistics = statsCleanupReport();
+    if ($statistics === null || $statistics['remaining'] > 0) {
+        if ($statistics === null || $statistics['processed'] === 0) {
+            $issues[] = 'statistics';
+        }
+        cronAppendLog($log, statsCleanupMessage($statistics));
     }
 
     if (!cronDailyBackup($pdo, $backupDirectory ?? cronBackupDirectory(), $log)) {
@@ -753,15 +801,10 @@ function runKoraCron(PDO $pdo, ?string $backupDirectory = null): array
     }
 
     try {
-        // Jediný zápis drží čas a výsledek pohromadě i při souběhu dvou běhů.
-        $completed = date(DATE_ATOM);
-        $result = json_encode(['at' => $completed, 'issues' => array_values(array_unique($issues))], JSON_THROW_ON_ERROR);
-        $pdo->prepare("INSERT INTO cms_settings (`key`, value) VALUES ('cron_last_run_at', ?), ('cron_last_result', ?)
-                       ON DUPLICATE KEY UPDATE value = VALUES(value)")->execute([$completed, $result]);
-        clearSettingsCache();
+        cronRecordResult($pdo, $log, $issues, $statistics);
     } catch (\Throwable $e) {
-        cronAppendLog($log, 'Chyba uložení času cronu. Zkontrolujte provozní log.');
-        koraLog('error', 'Chyba uložení času cronu', ['code' => $e->getCode()]);
+        cronAppendLog($log, 'Chyba uložení výsledku cronu. Zkontrolujte provozní log.');
+        koraLog('error', 'Chyba uložení výsledku cronu', ['code' => $e->getCode()]);
     }
 
     return $log;
@@ -790,12 +833,6 @@ if ($isDirectRun) {
     $log = runKoraCron($pdo);
 
     if ($log !== []) {
-        $summary = implode('; ', $log);
-        try {
-            $pdo->prepare("INSERT INTO cms_log (action, detail) VALUES ('cron', ?)")->execute([$summary]);
-        } catch (\PDOException $e) {
-        }
-
         if ($isCli) {
             foreach ($log as $line) {
                 echo $line . PHP_EOL;

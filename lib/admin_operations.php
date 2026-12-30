@@ -3,10 +3,12 @@
 declare(strict_types=1);
 
 /**
+ * @param array{processed:int, remaining:int}|null $statistics
  * @return list<string>|null null znamená neznámý výsledek, prázdný seznam běh bez hlášených potíží.
  */
-function adminCronIssues(string $json, ?string $lastRun, ?int $now = null): ?array
+function adminCronIssues(string $json, ?string $lastRun, ?int $now = null, ?array &$statistics = null): ?array
 {
+    $statistics = null;
     $now ??= time();
     $timestamp = $lastRun === null ? null : koraOperationalCronTimestamp($lastRun, $now);
     $result = json_decode($json, false, 4);
@@ -33,6 +35,15 @@ function adminCronIssues(string $json, ?string $lastRun, ?int $now = null): ?arr
             return null;
         }
         $issues[] = $labels[$code];
+    }
+    if (property_exists($result, 'statistics')) {
+        $batch = $result->statistics;
+        if (!is_object($batch) || !is_int($batch->processed ?? null) || $batch->processed < 0 || $batch->processed > 7
+            || !is_int($batch->remaining ?? null) || $batch->remaining < 1
+            || ($batch->processed === 0) !== in_array('statistics', $result->issues, true)) {
+            return null;
+        }
+        $statistics = ['processed' => $batch->processed, 'remaining' => $batch->remaining];
     }
     return array_values(array_unique($issues));
 }
@@ -107,7 +118,7 @@ function adminOperationalSummary(array $checks, array $integrity, string $cronRe
         KORA_OPERATIONAL_CRON_AGE,
         $now
     );
-    $issues = adminCronIssues($cronResult, $lastRun, $now);
+    $issues = adminCronIssues($cronResult, $lastRun, $now, $statistics);
     $cron = match ($cronStatus) {
         'ok' => 'Poslední běh v uplynulých 24 hodinách.',
         'stale' => 'Poslední doložený běh je starší než 24 hodin. Ověřte plánování cronu.',
@@ -115,10 +126,15 @@ function adminOperationalSummary(array $checks, array $integrity, string $cronRe
     };
     if ($issues === null && $lastRun !== null) {
         $cron .= ' Výsledek běhu není k dispozici.';
-    } elseif ($issues === []) {
+    } elseif ($issues === [] && $statistics === null) {
         $cron .= $cronStatus === 'stale' ? ' Při tomto běhu nebyly hlášeny potíže.' : ' Bez hlášených potíží.';
-    } elseif ($issues !== null) {
+    } elseif ($issues !== null && $issues !== []) {
         $cron .= ' Prověřte: ' . implode(', ', $issues) . '.';
+    }
+    if ($statistics !== null) {
+        $cron .= $statistics['processed'] > 0 ? ' Přepočet návštěvnosti probíhal.' : ' Přepočet návštěvnosti nepostoupil.';
+        $cron .= ' Počet zpracovaných dní: ' . $statistics['processed']
+            . '. Počet zbývajících dní: ' . $statistics['remaining'] . '.';
     }
     $storageReady = ($checks['storage']['status'] ?? null) === 'ok';
     [$backupStatus, $lastBackup] = adminOperationalReading(

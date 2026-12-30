@@ -59,7 +59,9 @@ final class StatisticsStatement extends PDOStatement
     {
         $today = date('Y-m-d');
         $page = ['page_type' => 'page', 'page_ref_id' => 17, 'module_key' => 'pages'];
-        if (str_contains($this->sql, 'GROUP BY m ORDER BY m')) {
+        if (str_contains($this->sql, 'MIN(stat_date) AS first_pending')) {
+            $this->rows = [['first_pending' => null, 'remaining' => 0]];
+        } elseif (str_contains($this->sql, 'GROUP BY m ORDER BY m')) {
             statisticsCheck(str_contains($this->sql, "DATE_SUB(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 5 MONTH)"),
                 'Souhrn musí začít prvním dnem šestého měsíce včetně dnešního.');
             statisticsCheck(str_contains($this->sql, 'booking_date <= CURDATE()')
@@ -119,6 +121,10 @@ function adminHeader(string $title): void {}
 function adminFooter(): void {}
 
 $fixture = new StatisticsFixture();
+statisticsCheck(str_contains(statsCleanupMessage(null), 'selhal')
+    && !str_contains(statsCleanupMessage(null), 'Pokračování'), 'Výpadek není pokračující dávka.');
+statisticsCheck(str_contains(statsCleanupMessage(['processed' => 0, 'remaining' => 9]), 'nepostoupil'),
+    'Nulový postup není úspěch.');
 $modules = statsContentModuleOptions();
 $fixed = new DateTimeImmutable('2024-03-01');
 $default = statsReportFilters([], $modules, $fixed);
@@ -159,11 +165,13 @@ $fieldsEnd = strpos($layout, 'function adminRenderTrashForm(');
 statisticsCheck($fieldsStart !== false && $fieldsEnd > $fieldsStart, 'Pomocné funkce polí.');
 eval(substr($layout, $fieldsStart, $fieldsEnd - $fieldsStart));
 $source = (string)file_get_contents(dirname(__DIR__) . '/admin/statistics.php');
+$helpers = strpos($source, 'function statisticsLogSectionError(');
 $start = strpos($source, '$isContentCsvExport =');
 $beforeDb = strpos($source, '$pdo = db_connect();');
-statisticsCheck($start !== false && $beforeDb > $start, 'Začátek zpracování filtrů.');
+statisticsCheck($helpers !== false && $start > $helpers && $beforeDb > $start, 'Začátek zpracování filtrů.');
+eval(substr($source, $helpers, $start - $helpers));
 
-function statisticsRender(string $code, array $query): DOMXPath
+function statisticsRender(string $code, array $query, ?array $batch = null): DOMXPath
 {
     $_GET = $query;
     ob_start();
@@ -185,7 +193,29 @@ $invalid = statisticsRender(substr($source, $start, $beforeDb - $start), ['expor
 statisticsCheck($invalid->query('//*[@aria-invalid="true"]')->length === 2
     && $invalid->query('//*[@role="alert"]//a')->length === 2
     && $invalid->query('//form[@method="post"]')->length === 0, 'Oprava filtru před exportem.');
-$report = statisticsRender(substr($source, $start), $range);
+// Nahrazujeme jen výsledek dávky. Výpis i export musí samy zadržet neúplná čísla.
+$screen = substr($source, $start);
+$withBatch = str_replace('statsCleanupReport()', '$batch', $screen, $replacements);
+statisticsCheck($replacements === 1, 'Statistiky musí zpracovat jedinou dávku na požadavek.');
+$fixture->failHistory = true;
+foreach ([$range, $range + ['export' => 'content_csv']] as $query) {
+    foreach ([
+        [['processed' => 7, 'remaining' => 2], 'status', 'Počet zbývajících dní: 2.'],
+        [['processed' => 0, 'remaining' => 2], 'alert', 'nepostoupil'],
+        [null, 'alert', 'selhal'],
+    ] as [$batch, $role, $message]) {
+        $notice = statisticsRender($withBatch, $query, $batch);
+        statisticsCheck($notice->query('//p[@role="' . $role . '" and contains(., "' . $message . '") and contains(., "CSV")]')->length === 1
+            && $notice->query('//table[@aria-labelledby="sec-content-top"] | //a[contains(@href, "export=content_csv")] | //form[@method="post"]')->length === 0,
+            'Rozpracovaná nebo chybná dávka nesmí nabídnout částečný přehled ani export: ' . $message);
+        if (isset($query['export'])) {
+            $back = $notice->evaluate('string(//a[normalize-space(.)="Zpět na statistiky"]/@href)');
+            statisticsCheck($back === 'statistics.php?' . http_build_query($range), 'Návrat z nedostupného CSV ztratil filtr.');
+        }
+    }
+}
+$fixture->failHistory = false;
+$report = statisticsRender($screen, $range);
 statisticsCheck($report->query('//figure[.//ol[@aria-hidden="true"]]//table[caption]//th[@scope="row" and contains(., "únor 2024")]')->length === 4,
     'Každý měsíční graf potřebuje jedinou čitelnou tabulku se záhlavím řádku.');
 statisticsCheck($report->query('//table[@aria-labelledby="sec-content-top"]//th[@scope="row"]')->length === 2

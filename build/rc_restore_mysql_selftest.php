@@ -428,6 +428,53 @@ PHP;
         && !glob($web . '/uploads/backups/*.sql'), 'Daily backup not complete and private');
     $result = static fn () => json_decode((string)$target->query("SELECT value FROM cms_settings WHERE `key` = 'cron_last_result'")->fetchColumn(), true);
     rehearsalCheck($result() === ['at' => $timestamp, 'issues' => []], 'Wrong result of completed cron');
+    $visit = $target->prepare("INSERT INTO cms_page_views (created_at, page_type, page_url, ip_hash)
+        VALUES (CURDATE() - INTERVAL ? DAY, 'page', '/statistika', 'test')");
+    foreach (range(16, 1) as $age) {
+        $visit->execute([$age]);
+    }
+    $cronCode = "require 'cron.php'; echo implode(PHP_EOL, runKoraCron(db_connect()));";
+    foreach ([9, 2] as $remaining) {
+        [$code, $output, $errors] = rehearsalRun($root, $owned[1], $cronCode);
+        $batch = $result();
+        rehearsalCheck($code === 0 && $errors === '' && $batch['issues'] === []
+            && ($batch['statistics'] ?? null) === ['processed' => 7, 'remaining' => $remaining]
+            && str_contains($output, 'Počet zbývajících dní: ' . $remaining . '.'),
+            'Progress must not raise a cron failure: ' . $errors . $output);
+    }
+    // Otevření administrace dokončí dávku mezi běhy cronu.
+    [$code, $output, $errors] = rehearsalRun($root, $owned[1], "require 'db.php'; echo (int)statsCleanup();");
+    rehearsalCheck($code === 0 && $errors === '' && $output === '1', 'Admin batch did not finish.');
+    $completedMessage = 'Přepočet návštěvnosti byl dokončen.';
+    // Chyba zápisu historie nesmí spotřebovat jednorázové oznámení.
+    $target->exec('ALTER TABLE cms_log RENAME COLUMN detail TO unavailable_detail');
+    [$code, $output, $errors] = rehearsalRun($root, $owned[1], $cronCode);
+    rehearsalCheck($code === 0 && $result() === $batch && !str_contains($output, $completedMessage)
+        && str_contains($output, 'Chyba uložení výsledku cronu') && str_contains($errors, 'Chyba uložení výsledku cronu'),
+        'Failed history write lost progress or reported completion: ' . $errors . $output);
+    $target->exec('ALTER TABLE cms_log RENAME COLUMN unavailable_detail TO detail');
+    foreach ([true, false] as $first) {
+        [$code, $output, $errors] = rehearsalRun($root, $owned[1], $cronCode);
+        rehearsalCheck($code === 0 && $errors === '' && !isset($result()['statistics'])
+            && $result()['issues'] === [] && str_contains($output, $completedMessage) === $first,
+            'Cron must report completion once after an admin batch: ' . $errors . $output);
+    }
+    $history = $target->query("SELECT detail FROM cms_log WHERE action = 'cron' AND detail LIKE '%Přepočet návštěvnosti%' ORDER BY id")
+        ->fetchAll(PDO::FETCH_COLUMN);
+    rehearsalCheck(count($history) === 3 && str_contains($history[0], 'zbývajících dní: 9.')
+        && str_contains($history[1], 'zbývajících dní: 2.') && str_contains($history[2], $completedMessage),
+        'Expected exactly two progress entries and a single completion in cron history.');
+    $target->exec('ALTER TABLE cms_stats_content_daily RENAME COLUMN total_views TO unavailable_views');
+    [$code, $output, $errors] = rehearsalRun($root, $owned[1], $cronCode);
+    rehearsalCheck($code === 0 && str_contains($errors, 'statistics aggregation failed')
+        && str_contains($output, 'Přepočet návštěvnosti selhal.') && !str_contains($output, 'SQLSTATE')
+        && ($result()['issues'] ?? null) === ['statistics'] && !isset($result()['statistics']),
+        'An unavailable aggregate must not look like a pending batch.');
+    $target->exec('ALTER TABLE cms_stats_content_daily RENAME COLUMN unavailable_views TO total_views');
+    [$code, $output, $errors] = rehearsalRun($root, $owned[1], $cronCode);
+    rehearsalCheck($code === 0 && $errors === '' && str_contains($output, $completedMessage)
+        && $result()['issues'] === [], 'Missing recovery after statistics failure.');
+    echo "Statistics cron progress, admin completion, history and recovery OK.\n";
     [$code, $output, $errors] = rehearsalRun(
         $root,
         $owned[1],

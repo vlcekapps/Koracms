@@ -649,17 +649,12 @@ function statsUpsertContentDailyRows(PDO $pdo, array $dailyRows): void
     }
 }
 
-/**
- * @return list<string>
- */
-function statsContentDailyMismatchDates(PDO $pdo, int $limit = 7): array
+// Stejná podmínka pro výběr dávky i pro souhrn po jejím zápisu.
+function statsContentMismatchQuery(PDO $pdo, ?int $limit): PDOStatement
 {
-    $limit = max(1, min(30, $limit));
-
     $pageTypes = array_values(array_unique(array_merge(['page'], array_keys(moduleStatsPageTypeMap()))));
     $pageTypePlaceholders = implode(',', array_fill(0, count($pageTypes), '?'));
-    $stmt = $pdo->prepare(
-        "SELECT DISTINCT raw_stats.stat_date
+    $sql = "SELECT DISTINCT raw_stats.stat_date
          FROM (
             SELECT DATE(created_at) AS stat_date,
                    page_type, GREATEST(COALESCE(page_ref_id, 0), 0) AS ref_id,
@@ -674,20 +669,30 @@ function statsContentDailyMismatchDates(PDO $pdo, int $limit = 7): array
             AND content_stats.page_type = raw_stats.page_type
             AND content_stats.page_ref_id = raw_stats.ref_id
          GROUP BY raw_stats.stat_date, raw_stats.page_type, raw_stats.ref_id, raw_stats.raw_views
-         HAVING COALESCE(SUM(content_stats.total_views), 0) < raw_stats.raw_views
-         ORDER BY raw_stats.stat_date ASC
-         LIMIT {$limit}"
-    );
+         HAVING COALESCE(SUM(content_stats.total_views), 0) < raw_stats.raw_views";
+    if ($limit === null) {
+        $sql = "SELECT MIN(stat_date) AS first_pending, COUNT(*) AS remaining FROM ({$sql}) pending_days";
+    } else {
+        $sql .= ' ORDER BY raw_stats.stat_date ASC LIMIT ' . max(1, min(30, $limit));
+    }
+    $stmt = $pdo->prepare($sql);
     $stmt->execute($pageTypes);
+    return $stmt;
+}
 
+/** @return list<string> */
+function statsContentDailyMismatchDates(PDO $pdo, int $limit = 7): array
+{
+    $stmt = statsContentMismatchQuery($pdo, $limit);
     return array_values(array_filter(
         array_map('strval', $stmt->fetchAll(PDO::FETCH_COLUMN)),
         static fn (string $statDate): bool => preg_match('/^\d{4}-\d{2}-\d{2}$/', $statDate) === 1
     ));
 }
 
-function statsAggregateContentDaily(PDO $pdo): void
+function statsAggregateContentDaily(PDO $pdo): int
 {
+    $processed = 0;
     // Raw retention can leave only part of a day. Never replace a complete
     // bucket with a smaller sample, or forget other pages from the same day.
     $read = $pdo->prepare('SELECT page_type, page_ref_id, path_hash, total_views FROM cms_stats_content_daily WHERE stat_date = ? FOR UPDATE');
@@ -719,6 +724,9 @@ function statsAggregateContentDaily(PDO $pdo): void
             }
             statsUpsertContentDailyRows($pdo, $updates);
             $pdo->commit();
+            if ($updates !== []) {
+                $processed++;
+            }
         } catch (\Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
@@ -726,6 +734,7 @@ function statsAggregateContentDaily(PDO $pdo): void
             throw $e;
         }
     }
+    return $processed;
 }
 
 /**
@@ -936,10 +945,13 @@ function getVisitorStats(bool $throwOnError = false): array
     }
     return $stats;
 }
-/** Complete the oldest outstanding days first. Never purge an unprocessed day. */
-function statsProcessRetention(PDO $pdo, int $days): bool
+/**
+ * Nejstarší nezpracovaný den chráníme před smazáním včetně všech novějších.
+ * @return array{processed:int, remaining:int}
+ */
+function statsRetentionBatch(PDO $pdo, int $days): array
 {
-    statsAggregateContentDaily($pdo);
+    $processed = statsAggregateContentDaily($pdo);
 
     $pdo->exec(
         "INSERT INTO cms_stats_daily (stat_date, total_views, unique_visitors)
@@ -951,29 +963,60 @@ function statsProcessRetention(PDO $pdo, int $days): bool
                                  unique_visitors = GREATEST(unique_visitors, VALUES(unique_visitors))"
     );
 
-    $pending = statsContentDailyMismatchDates($pdo, 1);
+    $pending = statsContentMismatchQuery($pdo, null)->fetch(PDO::FETCH_ASSOC);
+    if ($pending === false || !isset($pending['remaining'])
+        || ((int)$pending['remaining'] > 0 && !isset($pending['first_pending']))) {
+        throw new PDOException('Missing statistics retention boundary');
+    }
     $pdo->prepare(
         "DELETE FROM cms_page_views
          WHERE created_at < DATE_SUB(CURDATE(), INTERVAL ? DAY)
            AND created_at < ?"
-    )->execute([max(1, $days), $pending[0] ?? '9999-12-31']);
+    )->execute([max(1, $days), $pending['first_pending'] ?? '9999-12-31']);
 
-    return $pending === [];
+    return ['processed' => $processed, 'remaining' => (int)$pending['remaining']];
+}
+
+function statsProcessRetention(PDO $pdo, int $days): bool
+{
+    return statsRetentionBatch($pdo, $days)['remaining'] === 0;
+}
+
+/** @return array{processed:int, remaining:int}|null Při chybě není počet zbývajících dnů znám. */
+function statsCleanupReport(): ?array
+{
+    static $checked = false;
+    static $report = null;
+    if (!$checked) {
+        $checked = true;
+        try {
+            $report = statsRetentionBatch(db_connect(), (int)getSetting('stats_retention_days', '90'));
+        } catch (PDOException $e) {
+            koraLog('warning', 'statistics aggregation failed', ['code' => $e->getCode()]);
+        }
+    }
+    return $report;
 }
 
 function statsCleanup(): bool
 {
-    static $ready = null;
-    if ($ready === null) {
-        try {
-            $ready = statsProcessRetention(db_connect(), (int)getSetting('stats_retention_days', '90'));
-        } catch (PDOException $e) {
-            koraLog('warning', 'statistics aggregation failed', ['code' => $e->getCode()]);
-            $ready = false;
-        }
-    }
+    return (statsCleanupReport()['remaining'] ?? null) === 0;
+}
 
-    return $ready;
+/** @param array{processed:int, remaining:int}|null $report */
+function statsCleanupMessage(?array $report): string
+{
+    if ($report === null) {
+        return 'Přepočet návštěvnosti selhal. Zkontrolujte provozní log PHP.';
+    }
+    if ($report['remaining'] === 0) {
+        return 'Přepočet návštěvnosti byl dokončen.';
+    }
+    if ($report['processed'] === 0) {
+        return 'Přepočet návštěvnosti nepostoupil. Zbývá dní: ' . $report['remaining'] . '. Zkontrolujte statistiky a další běh cronu.';
+    }
+    return 'Přepočet návštěvnosti probíhá. Počet dní zpracovaných v této dávce: ' . $report['processed']
+        . '. Počet zbývajících dní: ' . $report['remaining'] . '. Pokračování při dalším spuštění.';
 }
 
 /**

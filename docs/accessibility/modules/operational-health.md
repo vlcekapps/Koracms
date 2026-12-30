@@ -13,6 +13,12 @@ Dílčí podklad pro WCAG 2.2 A a AA. Týká se sdílených údajů pro přehled
 | Poslední běh cronu | 1.3.1, 1.4.1 | Čas běhu do 24 hodin značí aktuální běh, nikoli úspěch jednotlivých úloh. Neznámý čas nezaměňovat za chybu ani za úspěch. Budoucí, relativní či neplatný čas se nezobrazuje jako poslední běh. |
 | Integrita souborů v administraci | 1.3.1, 1.4.1 | Shodu potvrdit jen pro doložené porovnání staré nejvýše 24 hodin s nulovým počtem změn. Chybějící snímek, čekání na porovnání a neověřitelný výsledek odlišit textem. U staré kontroly vztáhnout počet změn jen k tehdejšímu stavu. |
 
+## Průběh přepočtu návštěvnosti
+
+WCAG 1.3.1 a 1.4.1: údaj u plánovaných úloh slovně přiřazuje oba počty dní k poslednímu běhu. Běžný postup sám nevyvolá výstrahu ani nepotlačí problém jiné úlohy. Nulový postup s nedopočtenými dny vyžaduje kontrolu. Neověřené údaje se nezobrazují jako úspěch. Dokončení je jednorázový záznam v historii, nikoli opakované živé oznámení.
+
+Důkaz: `build/rc_admin_operations_selftest.php` ověřuje text a požadavek na kontrolu včetně souběžné chyby zálohy. `build/rc_restore_mysql_selftest.php --isolated` ověřuje historii ve skutečné databázi, dokončení mezi běhy a zotavení po výpadku. Ručně ověřit čtení obou počtů a času posledního běhu v rozbaleném přehledu s NVDA.
+
 ## Neúplné údaje po výpadku
 
 V rámci jednoho požadavku mají kontroly společný referenční čas. V JSON jej uvádí `time`. Čas zápisu denní zálohy nesmí předcházet dni v názvu. Při čerstvém zápisu nestačí k potvrzení aktuálnosti soubor pojmenovaný pro den před 48hodinovým oknem. Kontrola pokračuje dalšími kandidáty; bez ověřitelného souboru je stav zálohy neznámý. Čas zápisu není důkazem stáří dat uvnitř SQL.

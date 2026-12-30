@@ -265,8 +265,22 @@ if ($filterErrors !== []) {
           <?php if ($canViewDetails): ?>
             <?php $detail = (string)$entry['detail']; ?>
             <td class="table-cell--detail">
-              <?= trim($detail) === '' ? 'Bez podrobností' : h(mb_substr($detail, 0, 200, 'UTF-8')) ?>
-              <?php if (mb_strlen($detail, 'UTF-8') > 200): ?>… (zkráceno)<?php endif; ?>
+              <?php if (trim($detail) === ''): ?>
+                Bez podrobností
+              <?php elseif (mb_strlen($detail, 'UTF-8') <= 200): ?>
+                <?= h($detail) ?>
+              <?php elseif ($entry['action'] === 'cron'): ?>
+                <?php $boundary = mb_strrpos(mb_substr($detail, 0, 200, 'UTF-8'), '; ', 0, 'UTF-8'); ?>
+                <?php if ($boundary !== false): ?>
+                  <?= h(mb_substr($detail, 0, $boundary, 'UTF-8')) ?>
+                <?php endif; ?>
+                <details>
+                  <summary><?= $boundary === false ? 'Celý záznam cronu' : 'Další údaje cronu' ?>, záznam č. <?= (int)$entry['id'] ?></summary>
+                  <p><?= h($boundary === false ? $detail : mb_substr($detail, $boundary + 2, null, 'UTF-8')) ?></p>
+                </details>
+              <?php else: ?>
+                <?= h(mb_substr($detail, 0, 200, 'UTF-8')) ?>… (zkráceno)
+              <?php endif; ?>
             </td>
           <?php endif; ?>
         </tr>

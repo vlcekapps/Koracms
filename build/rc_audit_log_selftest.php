@@ -184,9 +184,23 @@ foreach ([
     [57, 'změna', 9, '2024-02-29 12:00:00', '<test>'],
     [58, 'změna', 10, '2024-02-29 12:00:00', null],
     [59, 'změna', null, '2024-02-29 12:00:00', '0'],
+    [60, 'cron', null, '2024-02-29 12:00:00', str_repeat('ž', 170) . '; Přepočet návštěvnosti probíhá. Počet zbývajících dní: 37. <test>'],
+    [61, 'cron', null, '2024-02-29 12:00:00', str_repeat('ř', 205) . ' konec běhu'],
+    [62, 'cron', null, '2024-02-29 12:00:00', 'Krátký záznam.'],
 ] as $row) {
     $insert->execute($row);
 }
+
+$cronLog = inspect(request(['action' => 'cron']));
+check($cronLog->evaluate('count(//tbody//details/summary)') === 2.0
+    && $cronLog->evaluate('boolean(//details[summary[contains(., "záznam č. 60")]]/p[starts-with(., "Přepočet") and contains(., "37. <test>")])')
+    && $cronLog->evaluate('boolean(//details[summary[contains(., "záznam č. 61")]]/p[contains(., "konec běhu")])')
+    && !$cronLog->evaluate('boolean(//test)')
+    && substr_count($cronLog->evaluate('string(//tbody)'), 'Přepočet') === 1,
+    'Rozbalení dlouhého záznamu cronu beze ztráty nebo opakování textu.');
+$privateLog = inspect(request(['action' => 'cron'], null, 'collaborator'));
+check(!$privateLog->evaluate('boolean(//tbody//details | //tbody//td[contains(., "Přepočet")])'),
+    'Omezená role nesmí získat ani skryté podrobnosti cronu.');
 
 $filters = ['action' => '_!%&', 'user' => '7', 'date' => '2024-02-29'];
 $html = request(['user' => '007'] + $filters);

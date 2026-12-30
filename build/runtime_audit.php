@@ -16924,6 +16924,13 @@ if (!str_contains($statsSource, 'foreach (statsContentDailyMismatchDates($pdo) a
     || !str_contains($statsSource, 'statsBuildRawContentDailyRows($pdo, $statDate, $statDate)')) {
     $adminFieldErrorIssues[] = 'content statistics lazy aggregation must rebuild only concrete mismatched days in bounded batches';
 }
+if (!str_contains($statsSource, 'SELECT MIN(stat_date) AS first_pending, COUNT(*) AS remaining')
+    || !str_contains($cronSource, '$statistics = statsCleanupReport();')
+    || !str_contains($cronSource, 'cronRecordResult($pdo, $log, $issues, $statistics)')
+    || !str_contains($adminStatisticsSource, '$statisticsBatch = statsCleanupReport();')
+    || substr_count($adminStatisticsSource, 'statisticsContentNotice($statisticsInProgress, $contentFailureMessage)') !== 2) {
+    $adminFieldErrorIssues[] = 'cron, statistics and CSV review must distinguish unfinished batches from failures';
+}
 if (!str_contains($adminStatisticsSource, 'Výkon obsahu')
     || !str_contains($adminStatisticsSource, 'sec-content-performance')
     || !str_contains($adminStatisticsSource, 'statsPreviousDateRange($dateFrom, $dateTo)')

@@ -282,7 +282,10 @@ Endpoint `cron.php` zajišťuje pravidelné úlohy na pozadí:
 
 - zrušení publikace obsahu podle naplánovaného data
 - úklid dočasných souborů, starých audit logů a starých CSP report logů
+- přepočet historické návštěvnosti po nejvýše sedmi dnech na jeden běh
 - automatickou denní zálohu databáze
+
+Při delším přepočtu sledujte v administraci **Záznamy cronu**. Klesá-li počet zbývajících dní, není třeba zasahovat. Dokončení dříve ohlášeného přepočtu zapíše cron jednou. Při chybě nebo dávce bez pokroku najdete upozornění také v **Přehledu → Provoz webu**.
 
 ### CLI cron (doporučeno)
 
