@@ -71,7 +71,7 @@ $clearUrl = (string)($clearUrl ?? (BASE_URL . '/gallery/index.php'));
                     <span><?= h((string)$album['sub_count_label']) ?></span>
                   <?php endif; ?>
                 </p>
-                <?php if (!empty($album['description'])): ?>
+                <?php if (trim((string)($album['description'] ?? '')) !== ''): ?>
                   <p><?= h((string)$album['description']) ?></p>
                 <?php endif; ?>
               </div>

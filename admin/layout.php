@@ -186,45 +186,84 @@ function adminRenderContentLockRefreshScript(string $entityType, ?int $entityId)
         return;
     }
 
-    $nonce = cspNonce();
-    $csrfTokenJson = json_encode(csrfToken(), JSON_UNESCAPED_SLASHES);
-    $entityTypeJson = json_encode($entityType, JSON_UNESCAPED_SLASHES);
-    $entityIdJson = json_encode((string)$entityId, JSON_UNESCAPED_SLASHES);
-    $endpointJson = json_encode(BASE_URL . '/admin/content_lock_refresh.php', JSON_UNESCAPED_SLASHES);
-    if (!is_string($csrfTokenJson) || !is_string($entityTypeJson) || !is_string($entityIdJson) || !is_string($endpointJson)) {
-        return;
-    }
+    ?>
+    <div id="content-lock-status" role="status" aria-live="polite" aria-atomic="true"></div>
+    <script nonce="<?= h(cspNonce()) ?>"
+            data-lock-url="<?= h(BASE_URL . '/admin/content_lock_refresh.php') ?>"
+            data-lock-type="<?= h($entityType) ?>" data-lock-id="<?= $entityId ?>"
+            data-csrf-token="<?= h(csrfToken()) ?>">
+    (function (config) {
+        const status = document.getElementById('content-lock-status');
+        const palette = document.getElementById('admin-command-dialog');
+        let busy = false;
+        let failures = 0;
 
-    echo '<script nonce="' . h($nonce) . '">'
-       . '(function(){'
-       . 'var csrfToken=' . $csrfTokenJson . ';'
-       . 'var sessionWarningShown=false;'
-       . 'var palette=document.getElementById("admin-command-dialog");'
-       . 'function notifySessionExpired(){'
-       . 'if(sessionWarningShown)return;'
-       . 'sessionWarningShown=true;'
-       . 'var live=document.getElementById("a11y-live");'
-       . 'if(live)live.textContent="Přihlášení pravděpodobně vypršelo. Rozepsaný obsah se dál ukládá lokálně; před odesláním se znovu přihlaste.";'
-       . '}'
-       . 'var lockInterval=setInterval(function(){'
-       . 'var fd=new FormData();'
-       . 'var sentToken=palette&&palette.dataset.csrfToken||csrfToken;'
-       . 'fd.append("csrf_token",sentToken);'
-       . 'fd.append("entity_type",' . $entityTypeJson . ');'
-       . 'fd.append("entity_id",' . $entityIdJson . ');'
-       . 'fetch(' . $endpointJson . ',{method:"POST",body:fd,credentials:"same-origin"})'
-       . '.then(function(response){if(response.status===401){notifySessionExpired();return null;}return response.ok?response.json():null;})'
-       . '.then(function(payload){'
-       . 'if(!payload||!payload.csrf_token)return;'
-       . 'if(window.koraSyncAdminCsrfToken){window.koraSyncAdminCsrfToken(payload.csrf_token,sentToken);return;}'
-       . 'csrfToken=payload.csrf_token;'
-       . 'document.querySelectorAll(\'input[type="hidden"][name="csrf_token"]\').forEach(function(field){if(field.value===sentToken)field.value=csrfToken;});'
-       . '})'
-       . '.catch(function(){});'
-       . '},60000);'
-       . 'window.addEventListener("beforeunload",function(){clearInterval(lockInterval);});'
-       . '})();'
-       . '</script>';
+        function warn(message) {
+            if (status.textContent === message) return;
+            status.className = message ? 'admin-warning-box' : '';
+            status.textContent = message;
+        }
+
+        function stop(message) {
+            clearInterval(timer);
+            warn(message);
+        }
+
+        async function refresh() {
+            if (busy) return;
+            busy = true;
+            const controller = new AbortController();
+            const timeout = window.setTimeout(() => controller.abort(), 30000);
+            const sentToken = palette && palette.dataset.csrfToken || config.csrfToken;
+            const fd = new FormData();
+            fd.append('csrf_token', sentToken);
+            fd.append('entity_type', config.lockType);
+            fd.append('entity_id', config.lockId);
+            try {
+                const response = await fetch(config.lockUrl, {
+                    method: 'POST', body: fd, credentials: 'same-origin', signal: controller.signal
+                });
+                if (response.status === 401) {
+                    stop('Přihlášení vypršelo. Zkopírujte si rozepsané změny a znovu se přihlaste v jiné kartě. Před uložením otevřete aktuální verzi.');
+                    return;
+                }
+                if (response.status === 403) {
+                    if (palette && palette.dataset.csrfToken !== sentToken) return;
+                    stop('Ověření formuláře selhalo. Zkopírujte si rozepsané změny a před uložením znovu otevřete editor.');
+                    return;
+                }
+                if (!response.ok) throw new Error();
+                const payload = await response.json();
+                if (typeof payload.ok !== 'boolean' || !payload.csrf_token) throw new Error();
+                if (window.koraSyncAdminCsrfToken) {
+                    window.koraSyncAdminCsrfToken(payload.csrf_token, sentToken);
+                } else {
+                    document.querySelectorAll('input[type="hidden"][name="csrf_token"]').forEach(function (field) {
+                        if (field.value === sentToken) field.value = payload.csrf_token;
+                    });
+                }
+                config.csrfToken = payload.csrf_token;
+                if (!payload.ok) {
+                    stop('Zámek úprav se nepodařilo obnovit. Před uložením porovnejte změny s aktuální verzí v jiné kartě, abyste nepřepsali práci jiného redaktora.');
+                    return;
+                }
+                failures = 0;
+                warn('');
+            } catch (error) {
+                if (++failures >= 2) {
+                    warn('Spojení se serverem se nedaří ověřit. Zkopírujte si rozepsané změny. Obnovu zámku zkusíme znovu.');
+                }
+            } finally {
+                window.clearTimeout(timeout);
+                busy = false;
+            }
+        }
+
+        // Zrušený odchod ze stránky nesmí zastavit obnovování zámku.
+        const timer = setInterval(refresh, 60000);
+    })(document.currentScript.dataset);
+    </script>
+    <?php
 }
 
 function adminNavBadge(int $count, string $label): string

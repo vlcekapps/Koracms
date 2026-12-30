@@ -1,5 +1,13 @@
 # Galerie: hledání, řazení a úprava fotografií
 
+## Veřejná cesta přes podalba
+
+- **1.3.1, 2.4.4, 2.4.6, 3.3.2:** hledání v albu zahrnuje jeho vlastní fotografie a přímá podalba. Při vstupu do podalba se filtr rodiče nepoužije na obsah dítěte. Odkazy v drobečkové navigaci obnoví pro každé nadřazené album jeho vlastní dotaz a stránku, a to i po dalším hledání, stránkování a přechodu mezi snímky. Popis „0“ se zobrazuje na kartě i v albu.
+- **2.4.4, 4.1.2:** pokud snímek přestal odpovídat filtru, sousední odkazy vedou do celého alba. Vedle vysvětlení zůstane samostatný návrat k původnímu hledání. Rozbalovací volba „Ruční kopírování odkazu“ nabízí označené pole pouze pro čtení se stejnou adresou bez filtrů jako tlačítko kopírování. Nezávisí na JavaScriptu ani na přístupu ke schránce.
+- **Chybové stavy:** neplatný slug neotevře jinou položku ani přes přiložené ID. Neplatný identifikátor, skrytá větev, sirotek nebo cyklus vedou na stránku nenalezeného obsahu, bez započtení návštěvy. Platné starší adresy s ID zachovají návratové údaje při přesměrování.
+- **Důkaz:** [izolovaný test veřejné galerie](../../../build/rc_gallery_public_selftest.php) používá SQLite v paměti a DOM výchozích šablon. Prochází odkazy a formuláře ve třech úrovních včetně alba i snímku bez slugu, ověřuje cíle po změně viditelnosti a vazby popisků. Kontroluje předání chyby vykreslovači, nikoli síťovou odpověď. Doplňuje test dostupnosti souborů a integrační scénář níže.
+- **Ručně zbývá:** v podalbu bez slugu změnit filtr a klávesnicí se přes detail vrátit na druhou stránku rodiče. S odečítačem ověřit pojmenování odkazů, ohlášení rozbalení a čitelnost adresy. Bez JavaScriptu označit adresu v poli, zkopírovat ji a zkontrolovat viditelný fokus i při zvětšení.
+
 ## Nedostupné fotografie
 
 Výpadek souboru nemění zveřejnění, počet ani pořadí snímků. Při chybějící či nepoužitelné miniatuře může požadavek na náhled zobrazit originál. Pokud zůstal jen náhled, detail jej výslovně označí. Adresa originálu pak vrací 404 a detail ani strukturovaná data alba neuvádějí náhled jako originál.

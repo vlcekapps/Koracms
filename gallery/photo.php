@@ -10,10 +10,13 @@ if (!isModuleEnabled('gallery')) {
 }
 
 $photoId = inputInt('get', 'id');
-$photoSlug = is_string($_GET['slug'] ?? null) ? galleryPhotoSlug(trim($_GET['slug'])) : '';
-if ($photoId === null && $photoSlug === '') {
+$photoSlug = publicRouteSlug($_GET['slug'] ?? null);
+if (!isset($_GET['id']) && !isset($_GET['slug'])) {
     header('Location: ' . BASE_URL . '/gallery/index.php');
     exit;
+}
+if ($photoSlug === '' && (isset($_GET['slug']) || $photoId === null)) {
+    renderPublicNotFoundPage(['title' => 'Fotografie nenalezena', 'body_class' => 'page-gallery-not-found']);
 }
 
 $searchQuery = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
@@ -55,8 +58,9 @@ if ($photoSlug !== '') {
     $stmt->execute([$photoId]);
 }
 $photo = $stmt->fetch() ?: null;
+$trail = $photo !== null ? gallery_breadcrumb((int)$photo['album_id']) : [];
 
-if ($photo === null) {
+if ($photo === null || $trail === [] || ($photoSlug !== '' && publicRouteSlug($photo['slug']) !== $photoSlug)) {
     $missingPath = $photoSlug !== ''
         ? BASE_URL . '/gallery/photo/' . rawurlencode($photoSlug)
         : BASE_URL . '/gallery/photo.php?id=' . urlencode((string)$photoId);
@@ -77,21 +81,36 @@ $album = hydrateGalleryAlbumPresentation([
     'slug' => $photo['album_slug'],
     'description' => $photo['album_description'],
 ]);
+$albumId = (int)$album['id'];
+foreach ($trail as &$crumb) {
+    if (trim((string)$crumb['name']) === '') {
+        $crumb['name'] = 'Album č. ' . (int)$crumb['id'];
+    }
+    if ((int)$crumb['id'] === $albumId) {
+        continue;
+    }
+    $key = 'album_' . (int)$crumb['id'] . '_';
+    $query = is_string($_GET[$key . 'q'] ?? null) ? trim($_GET[$key . 'q']) : '';
+    $number = inputInt('get', $key . 'strana') ?? 1;
+    $crumb['public_path'] = galleryAlbumPublicPath($crumb, ['q' => $query] + $galleryContext + ['strana' => $number > 1 ? $number : null]);
+    if ($query !== '') {
+        $galleryContext[$key . 'q'] = $query;
+    }
+    if ($number > 1) {
+        $galleryContext[$key . 'strana'] = $number;
+    }
+}
+unset($crumb);
 
-if ($photoSlug === '' && galleryPhotoSlug((string)$photo['slug']) !== '') {
-    $target = galleryPhotoPublicPath($photo, [
-        'q' => $searchQuery,
-        'strana' => $listingPage > 1 ? $listingPage : null,
-    ] + $galleryContext);
+$requestedListing = [
+    'q' => $searchQuery,
+    'strana' => $listingPage > 1 ? $listingPage : null,
+] + $galleryContext;
+if ($photoSlug === '' && publicRouteSlug($photo['slug']) !== '') {
+    $target = galleryPhotoPublicPath($photo, $requestedListing);
     header('Location: ' . internalRedirectTarget($target, BASE_URL . '/gallery/index.php'));
     exit;
 }
-
-if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
-    trackPageView('gallery_photo', (int)$photo['id']);
-}
-
-$albumId = (int)$album['id'];
 
 $publicPhoto = static function (array $item) use ($galleryContext): array {
     $item['public_path'] = appendUrlQuery($item['public_path'], $galleryContext);
@@ -100,17 +119,17 @@ $publicPhoto = static function (array $item) use ($galleryContext): array {
 $photo = $publicPhoto(hydratePublicGalleryPhotoPresentation($photo));
 $navigation = galleryPhotoNavigation($pdo, $photo, $searchQuery);
 $photoPosition = $navigation['position'];
-$listingQuery = galleryPhotoListingQuery($navigation['search'], $photoPosition ?? 1) + $galleryContext;
-$backPath = galleryAlbumPublicPath($album, $listingQuery);
-
-$trail = gallery_breadcrumb($albumId);
-foreach ($trail as &$crumb) {
-    if (trim((string)$crumb['name']) === '') {
-        $crumb['name'] = 'Album č. ' . (int)$crumb['id'];
-    }
-    $crumb['public_path'] = (int)$crumb['id'] === $albumId ? $backPath : galleryAlbumPublicPath($crumb, $galleryContext);
+if ($photoPosition === null) {
+    // Snímek už nepatří ani do celého veřejného alba.
+    renderPublicNotFoundPage(['title' => 'Fotografie nenalezena', 'body_class' => 'page-gallery-not-found']);
 }
-unset($crumb);
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
+    trackPageView('gallery_photo', (int)$photo['id']);
+}
+$listingQuery = galleryPhotoListingQuery($navigation['search'], $photoPosition) + $galleryContext;
+$backPath = galleryAlbumPublicPath($album, $listingQuery);
+$searchExpired = $navigation['search'] !== $searchQuery;
+$trail[array_key_last($trail)]['public_path'] = $backPath;
 $photoTitle = (string)$photo['label'];
 $copyUrl = galleryPhotoPublicUrl($photo);
 $metaTitle = $photoTitle . ' – ' . $album['name'] . ' – ' . $siteName;
@@ -124,7 +143,7 @@ renderPublicPage([
         'title' => $metaTitle,
         'description' => $metaDescription,
         'image' => $photo['image_url'],
-        'url' => galleryPhotoPublicUrl($photo),
+        'url' => $copyUrl,
     ],
     'view' => 'modules/gallery-photo',
     'view_data' => [
@@ -142,7 +161,8 @@ renderPublicPage([
         'photoPosition' => $photoPosition,
         'photoCount' => $navigation['count'],
         'photoSearch' => $navigation['search'],
-        'searchExpired' => $navigation['search'] !== $searchQuery,
+        'searchExpired' => $searchExpired,
+        'expiredSearchPath' => $searchExpired ? galleryAlbumPublicPath($album, $requestedListing) : '',
     ],
     'current_nav' => 'gallery',
     'body_class' => 'page-gallery-photo',

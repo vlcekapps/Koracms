@@ -296,7 +296,9 @@ adminHeader($id !== null ? 'Upravit novinku' : 'Přidat novinku');
 </script>
 
 <?php if ($id !== null && !$formUnavailable): ?>
-<?php adminRenderContentLockRefreshScript('news', $id); ?>
+<?php if ($contentLockWarning === null) {
+    adminRenderContentLockRefreshScript('news', $id);
+} ?>
 <?php endif; ?>
 
 <?php adminFooter(); ?>

@@ -83,9 +83,10 @@ $countStmt = $pdo->prepare(
 );
 $countStmt->execute($params);
 $total = (int)$countStmt->fetchColumn();
-$pages = max(1, (int)ceil($total / $perPage));
-$page = max(1, min($pages, (int)($_GET['strana'] ?? 1)));
-$offset = ($page - 1) * $perPage;
+$pagination = paginateArray($total, $perPage);
+$page = $pagination['page'];
+$pages = $pagination['totalPages'];
+$offset = $pagination['offset'];
 
 $rowsStmt = $pdo->prepare(
     "SELECT b.*, r.name AS resource_name, r.slug AS resource_slug, r.is_active AS resource_active,
@@ -118,10 +119,9 @@ $filterParams = array_filter([
     'date_from' => $dateFrom,
     'date_to' => $dateTo,
 ], static fn ($value): bool => $value !== '' && $value !== null);
-$paginationParams = $filterParams;
 $listRedirect = BASE_URL . '/admin/res_bookings.php';
-$currentRedirect = $listRedirect . ($paginationParams !== [] ? '?' . http_build_query($paginationParams + ['strana' => $page]) : ($page > 1 ? '?strana=' . $page : ''));
-$filterBaseQuery = $filterParams !== [] ? http_build_query($filterParams) : '';
+$currentRedirect = appendUrlQuery($listRedirect, $filterParams + ['strana' => $page > 1 || $filterParams !== [] ? $page : null]);
+$pagerBase = '?' . ($filterParams !== [] ? http_build_query($filterParams) . '&' : '');
 
 adminHeader('Rezervace');
 ?>
@@ -279,28 +279,7 @@ adminHeader('Rezervace');
   </table>
   </div>
 
-  <?php if ($pages > 1): ?>
-  <nav aria-labelledby="reservation-bookings-pager-heading">
-    <h2 id="reservation-bookings-pager-heading" class="sr-only">Stránkování rezervací</h2>
-    <ul class="res-bookings-pager-list">
-      <?php if ($page > 1): ?>
-        <li><a href="?<?= h($filterBaseQuery !== '' ? $filterBaseQuery . '&' : '') ?>strana=<?= $page - 1 ?>" rel="prev"><span aria-hidden="true">‹</span> Předchozí stránka</a></li>
-      <?php endif; ?>
-      <?php for ($p = 1; $p <= $pages; $p++): ?>
-        <li>
-          <?php if ($p === $page): ?>
-            <span aria-current="page"><strong><?= $p ?></strong></span>
-          <?php else: ?>
-            <a href="?<?= h($filterBaseQuery !== '' ? $filterBaseQuery . '&' : '') ?>strana=<?= $p ?>"><?= $p ?></a>
-          <?php endif; ?>
-        </li>
-      <?php endfor; ?>
-      <?php if ($page < $pages): ?>
-        <li><a href="?<?= h($filterBaseQuery !== '' ? $filterBaseQuery . '&' : '') ?>strana=<?= $page + 1 ?>" rel="next">Další stránka <span aria-hidden="true">›</span></a></li>
-      <?php endif; ?>
-    </ul>
-  </nav>
-  <?php endif; ?>
+  <?= renderPager($page, $pages, $pagerBase, 'Stránkování rezervací', 'Předchozí stránka', 'Další stránka') ?>
 <?php endif; ?>
 
 <?php adminFooter(); ?>

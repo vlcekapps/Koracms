@@ -378,7 +378,9 @@ adminHeader($id ? 'Upravit položku sekce ' . $publicLabel : 'Nová položka sek
 </script>
 
 <?php if ($id !== null): ?>
-<?php adminRenderContentLockRefreshScript('board', $id); ?>
+<?php if ($contentLockWarning === null) {
+    adminRenderContentLockRefreshScript('board', $id);
+} ?>
 <?php endif; ?>
 
 <?php if ($useWysiwyg): ?>

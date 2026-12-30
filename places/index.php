@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../db.php';
 checkMaintenanceMode();
+requireHttpMethods(['GET', 'HEAD']);
 
 if (!isModuleEnabled('places')) {
     header('Location: ' . BASE_URL . '/index.php');
@@ -24,13 +25,22 @@ $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 $perPage = 12;
 
-$q = trim((string)($_GET['q'] ?? ''));
-$kindFilter = trim((string)($_GET['kind'] ?? 'all'));
-$categoryFilter = trim((string)($_GET['category'] ?? ''));
-$localityFilter = trim((string)($_GET['locality'] ?? ''));
+$filterErrors = [];
+$validQuery = is_string($_GET['q'] ?? '') && mb_check_encoding($_GET['q'] ?? '', 'UTF-8');
+$q = $validQuery ? trim((string)($_GET['q'] ?? '')) : '';
+if (!$validQuery) {
+    $filterErrors['q'] = 'Zadejte jeden hledaný výraz.';
+} elseif (mb_strlen($q, 'UTF-8') > 200) {
+    $filterErrors['q'] = 'Zkraťte hledaný výraz na nejvýše 200 znaků.';
+}
 
 $kindOptions = placeKindOptions();
-if ($kindFilter !== 'all' && !isset($kindOptions[$kindFilter])) {
+$kindFilter = is_string($_GET['kind'] ?? null) ? trim($_GET['kind']) : 'all';
+if ($kindFilter === '') {
+    $kindFilter = 'all';
+}
+if (!is_string($_GET['kind'] ?? '') || ($kindFilter !== 'all' && !isset($kindOptions[$kindFilter]))) {
+    $filterErrors['kind'] = 'Vyberte typ místa z nabídky.';
     $kindFilter = 'all';
 }
 
@@ -41,8 +51,10 @@ $categoryOptions = $pdo->query(
        AND TRIM(COALESCE(category, '')) <> ''
      ORDER BY category_label"
 )->fetchAll(PDO::FETCH_COLUMN);
-$categoryOptions = array_values(array_filter(array_map(static fn ($value): string => trim((string)$value), $categoryOptions)));
-if ($categoryFilter !== '' && !in_array($categoryFilter, $categoryOptions, true)) {
+$categoryOptions = array_values(array_filter(array_map('trim', $categoryOptions), static fn (string $value): bool => $value !== ''));
+$categoryFilter = is_string($_GET['category'] ?? null) ? trim($_GET['category']) : '';
+if (!is_string($_GET['category'] ?? '') || ($categoryFilter !== '' && !in_array($categoryFilter, $categoryOptions, true))) {
+    $filterErrors['category'] = 'Tato kategorie není dostupná. Vyberte kategorii z nabídky.';
     $categoryFilter = '';
 }
 
@@ -53,19 +65,25 @@ $localityOptions = $pdo->query(
        AND TRIM(COALESCE(locality, '')) <> ''
      ORDER BY locality_label"
 )->fetchAll(PDO::FETCH_COLUMN);
-$localityOptions = array_values(array_filter(array_map(static fn ($value): string => trim((string)$value), $localityOptions)));
-if ($localityFilter !== '' && !in_array($localityFilter, $localityOptions, true)) {
+$localityOptions = array_values(array_filter(array_map('trim', $localityOptions), static fn (string $value): bool => $value !== ''));
+$localityFilter = is_string($_GET['locality'] ?? null) ? trim($_GET['locality']) : '';
+if (!is_string($_GET['locality'] ?? '') || ($localityFilter !== '' && !in_array($localityFilter, $localityOptions, true))) {
+    $filterErrors['locality'] = 'Tato lokalita není dostupná. Vyberte lokalitu z nabídky.';
     $localityFilter = '';
 }
 
 $whereParts = [placePublicVisibilitySql('p')];
 $params = [];
 
-if ($q !== '') {
-    $whereParts[] = '(p.name LIKE ? OR p.excerpt LIKE ? OR p.description LIKE ? OR p.address LIKE ? OR p.locality LIKE ? OR p.category LIKE ?)';
-    for ($i = 0; $i < 6; $i++) {
-        $params[] = '%' . $q . '%';
+if ($filterErrors !== []) {
+    $whereParts[] = '1 = 0';
+} elseif ($q !== '') {
+    $searchParts = [];
+    foreach (['name', 'excerpt', 'description', 'address', 'locality', 'category'] as $column) {
+        $searchParts[] = "p.{$column} LIKE ? ESCAPE '!'";
     }
+    $whereParts[] = '(' . implode(' OR ', $searchParts) . ')';
+    $params = array_fill(0, count($searchParts), siteSearchLikePattern($q));
 }
 
 if ($kindFilter !== 'all') {
@@ -100,56 +118,45 @@ $stmt = $pdo->prepare(
      LIMIT ? OFFSET ?"
 );
 $stmt->execute(array_merge($params, [$perPage, $offset]));
-$places = array_map(
-    static fn (array $place): array => hydratePlacePresentation($place),
-    $stmt->fetchAll()
-);
-
-$buildPlacesIndexUrl = static function (array $overrides = []) use ($q, $kindFilter, $categoryFilter, $localityFilter): string {
-    $query = [];
-    $merged = array_merge([
-        'q' => $q,
-        'kind' => $kindFilter,
-        'category' => $categoryFilter,
-        'locality' => $localityFilter,
-    ], $overrides);
-
-    foreach ($merged as $key => $value) {
-        if ($value === null || $value === '' || ($key === 'kind' && $value === 'all')) {
-            continue;
-        }
-        $query[$key] = $value;
+$places = array_map(static function (array $place): array {
+    if (placeStoredImagePath(trim((string)($place['image_file'] ?? ''))) === '') {
+        $place['image_file'] = '';
     }
+    return hydratePlacePresentation($place);
+}, $stmt->fetchAll());
 
-    return BASE_URL . '/places/index.php' . ($query !== [] ? '?' . http_build_query($query) : '');
-};
-
+$listingQuery = [];
 $filterSummary = [];
-if ($q !== '') {
+if ($q !== '' && !isset($filterErrors['q'])) {
+    $listingQuery['q'] = $q;
     $filterSummary[] = 'hledání: „' . $q . '“';
 }
 if ($kindFilter !== 'all') {
+    $listingQuery['kind'] = $kindFilter;
     $filterSummary[] = 'typ: ' . (string)($kindOptions[$kindFilter]['label'] ?? $kindFilter);
 }
 if ($categoryFilter !== '') {
+    $listingQuery['category'] = $categoryFilter;
     $filterSummary[] = 'kategorie: ' . $categoryFilter;
 }
 if ($localityFilter !== '') {
+    $listingQuery['locality'] = $localityFilter;
     $filterSummary[] = 'lokalita: ' . $localityFilter;
 }
 
-$pagerBase = $buildPlacesIndexUrl(['strana' => null]);
+$pagerBase = appendUrlQuery(BASE_URL . '/places/index.php', $listingQuery);
 $pagerBase .= str_contains($pagerBase, '?') ? '&' : '?';
-$metaTitle = 'Zajímavá místa - ' . $siteName;
-if ($filterSummary !== []) {
-    $metaTitle = 'Zajímavá místa - ' . implode(', ', $filterSummary) . ' - ' . $siteName;
+if ($page > 1) {
+    $listingQuery['strana'] = (string)$page;
 }
+$metaTitle = 'Zajímavá místa' . ($filterSummary !== [] ? ' - ' . implode(', ', $filterSummary) : '')
+    . ($page > 1 ? ' - strana ' . $page : '') . ' - ' . $siteName;
 
 renderPublicPage([
     'title' => $metaTitle,
     'meta' => [
         'title' => $metaTitle,
-        'url' => siteUrl(str_replace(BASE_URL, '', $buildPlacesIndexUrl(['strana' => null]))),
+        'url' => siteUrl(appendUrlQuery('/places/index.php', $listingQuery)),
     ],
     'view' => 'modules/places-index',
     'view_data' => [
@@ -161,18 +168,13 @@ renderPublicPage([
         'selectedCategory' => $categoryFilter,
         'localityOptions' => $localityOptions,
         'selectedLocality' => $localityFilter,
-        'filterSummary' => $filterSummary,
+        'filterErrors' => $filterErrors,
+        'filterSummary' => $filterErrors === [] ? $filterSummary : [],
         'resultCountLabel' => placesCountLabel($totalItems),
         'pagerHtml' => renderPager($page, $pages, $pagerBase, 'Stránkování míst', 'Předchozí stránka', 'Další stránka'),
-        'hasActiveFilters' => $q !== '' || $kindFilter !== 'all' || $categoryFilter !== '' || $localityFilter !== '',
+        'hasActiveFilters' => $filterErrors !== [] || $filterSummary !== [],
         'clearUrl' => BASE_URL . '/places/index.php',
-        'listingQuery' => array_filter([
-            'q' => $q !== '' ? $q : null,
-            'kind' => $kindFilter !== 'all' ? $kindFilter : null,
-            'category' => $categoryFilter !== '' ? $categoryFilter : null,
-            'locality' => $localityFilter !== '' ? $localityFilter : null,
-            'strana' => $page > 1 ? (string)$page : null,
-        ], static fn ($value): bool => $value !== null && $value !== ''),
+        'listingQuery' => $listingQuery,
     ],
     'current_nav' => 'places',
     'body_class' => 'page-places-index',

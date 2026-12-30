@@ -61,7 +61,8 @@ for (const node of [document.body, status]) {
 }
 const context = vm.createContext({
   document, window, AbortController, URL, FormData,
-  setInterval(fn) { refresh = fn; },
+  setInterval(fn) { refresh = fn; return 1; },
+  clearInterval(timer) { assert.equal(timer, 1); refresh = null; },
   fetch(url, options) {
     return new Promise(resolve => requests.push({url, options, resolve}));
   }
@@ -74,7 +75,14 @@ const bootstrap = spawnSync(process.env.PHP_BINARY || 'php', ['-r', [
   'adminRenderContentLockRefreshScript("article", 1);'
 ].join('\n')], {cwd: path.join(__dirname, '..'), encoding: 'utf8'});
 assert.equal(bootstrap.status, 0, bootstrap.stderr);
-vm.runInContext(bootstrap.stdout.match(/<script[^>]*>([\s\S]+)<\/script>/)[1], context);
+const lockStatus = id('content-lock-status');
+assert.match(bootstrap.stdout, /id="content-lock-status" role="status" aria-live="polite" aria-atomic="true"/);
+document.currentScript = {dataset:{}};
+for (const [,name,value] of bootstrap.stdout.matchAll(/data-([\w-]+)="([^"]+)"/g)) {
+  document.currentScript.dataset[name.replace(/-(.)/g, (_, c) => c.toUpperCase())] = value;
+}
+const lockScript = bootstrap.stdout.match(/<script[^>]*>([\s\S]+)<\/script>/)[1];
+vm.runInContext(lockScript, context);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../admin/assets/command.js'), 'utf8'), context);
 
 function key(key, target = input, ctrlKey = false) {
@@ -126,11 +134,11 @@ async function respond(request, payload, ok = true, status = ok ? 200 : 500) {
     assert.equal(document.activeElement, button);
     assert.equal(button.attributes['aria-disabled'], undefined);
   }
-  await respond(slowRefresh, {csrf_token: 'original'});
+  await respond(slowRefresh, {ok:true, csrf_token: 'original'});
   refresh();
   const nextRefresh = requests.shift();
   assert.equal(nextRefresh.options.body.get('csrf_token'), 'third');
-  await respond(nextRefresh, {csrf_token: 'fourth'});
+  await respond(nextRefresh, {ok:true, csrf_token: 'fourth'});
   assert.equal(dialog.dataset.csrfToken, 'fourth');
   results.events.click({target: button});
   await respond(requests.shift(), {success: false, message: 'Chyba', csrf_token: 'fifth'}, false);
@@ -196,5 +204,65 @@ async function respond(request, payload, ok = true, status = ok ? 200 : 500) {
   assert.match(status.textContent, /Přihlášení vypršelo.*Escape/);
   key('Escape');
   assert.equal(requests.length, 0);
+  editor.focus();
+  refresh();
+  refresh();
+  assert.equal(requests.length, 1, 'overlapping ticks share one request');
+  const failing = requests.shift();
+  assert.equal(failing.url, '/admin/content_lock_refresh.php');
+  assert.equal(failing.options.body.get('entity_type'), 'article');
+  assert.equal(failing.options.body.get('entity_id'), '1');
+  await respond(failing, null, false);
+  assert.equal(lockStatus.textContent, '');
+  refresh();
+  await respond(requests.shift(), null, false);
+  assert.match(lockStatus.textContent, /Spojení/);
+  refresh();
+  await respond(requests.shift(), {ok:true, csrf_token:'sixth'});
+  assert.equal(lockStatus.textContent, '');
+  refresh();
+  await respond(requests.shift(), {ok:false, csrf_token:'sixth'});
+  assert.match(lockStatus.textContent, /Zámek úprav/);
+  assert.equal(refresh, null);
+  for (const [code, message] of [[401, /Přihlášení vypršelo/], [403, /Ověření formuláře/]]) {
+    vm.runInContext(lockScript, context);
+    refresh();
+    await respond(requests.shift(), {}, false, code);
+    assert.match(lockStatus.textContent, message);
+    assert.equal(refresh, null);
+    assert.equal(document.activeElement, editor);
+    assert.equal(editor.value, 'Rozpracovaný článek');
+    assert.equal(timers.size, 0);
+  }
+  if (process.argv.includes('--browser')) {
+    const { chromium } = require('playwright');
+    const browser = await chromium.launch({channel:'chrome'});
+    try {
+      const page = await browser.newPage({offline:true, viewport:{width:320, height:640}});
+      const styles = fs.readFileSync(path.join(__dirname, '../admin/assets/layout.css'), 'utf8');
+      await page.setContent('<!doctype html><html lang="cs"><meta charset="utf-8"><style>' + styles
+        + '</style><body><main id="obsah"><label for="draft">Název</label><input id="draft">'
+        + '<input type="hidden" name="csrf_token" value="original">'
+        + '<script>window.setInterval = fn => {window.tick = fn; return 1;};'
+        + 'window.fetch = async () => ({ok:true, status:200, json:async () => ({ok:false, csrf_token:"fresh"})});</script>'
+        + bootstrap.stdout + '</main></body></html>');
+      const draftInput = page.getByLabel('Název');
+      await draftInput.fill('Rozepsaný článek');
+      await page.evaluate(async () => {
+        window.dispatchEvent(new Event('beforeunload', {cancelable:true}));
+        await window.tick();
+      });
+      const notice = page.getByRole('status');
+      assert.ok(await notice.isVisible());
+      assert.match(await notice.textContent(), /Zámek úprav/);
+      assert.equal(await draftInput.evaluate(el => document.activeElement === el), true);
+      assert.equal(await draftInput.inputValue(), 'Rozepsaný článek');
+      assert.equal(await page.locator('[name=csrf_token]').inputValue(), 'fresh');
+      assert.equal(await notice.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+      console.log('Offline Chrome OK: visible status at 320px, draft, focus and token sync');
+    } finally {
+      await browser.close();
+    }
+  }
   console.log('Command palette OK: focus, keyboard, stale search, pin/unpin, CSRF, heartbeat, incomplete results');
 })().catch(error => { console.error(error); process.exitCode = 1; });

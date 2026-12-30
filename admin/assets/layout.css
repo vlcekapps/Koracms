@@ -245,7 +245,6 @@ button:disabled, input[type=button]:disabled, input[type=submit]:disabled, input
   border: 2px solid currentColor;
   border-radius: .25rem;
 }
-.res-bookings-pager-list { list-style:none; display:flex; gap:.5rem; padding:0; margin-top:1rem; flex-wrap:wrap; }
 .res-booking-status--pending { color:#8a4b00; }
 .res-booking-status--confirmed { color:#1b5e20; }
 .res-booking-status--cancelled { color:#666; }

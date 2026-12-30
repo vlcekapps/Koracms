@@ -10,10 +10,13 @@ if (!isModuleEnabled('gallery')) {
 }
 
 $albumId = inputInt('get', 'id');
-$albumSlug = is_string($_GET['slug'] ?? null) ? galleryAlbumSlug(trim($_GET['slug'])) : '';
-if ($albumId === null && $albumSlug === '') {
+$albumSlug = publicRouteSlug($_GET['slug'] ?? null);
+if (!isset($_GET['id']) && !isset($_GET['slug'])) {
     header('Location: ' . BASE_URL . '/gallery/index.php');
     exit;
+}
+if ($albumSlug === '' && (isset($_GET['slug']) || $albumId === null)) {
+    renderPublicNotFoundPage(['title' => 'Album nenalezeno', 'body_class' => 'page-gallery-not-found']);
 }
 
 $pdo = db_connect();
@@ -44,8 +47,9 @@ if ($albumSlug !== '') {
     $stmt->execute([$albumId]);
 }
 $album = $stmt->fetch() ?: null;
+$trail = $album !== null ? gallery_breadcrumb((int)$album['id']) : [];
 
-if ($album === null) {
+if ($album === null || $trail === [] || ($albumSlug !== '' && publicRouteSlug($album['slug']) !== $albumSlug)) {
     $missingPath = $albumSlug !== ''
         ? BASE_URL . '/gallery/album/' . rawurlencode($albumSlug)
         : BASE_URL . '/gallery/album.php?id=' . urlencode((string)$albumId);
@@ -63,6 +67,28 @@ if (trim((string)$album['name']) === '') {
     $album['name'] = 'Album č. ' . (int)$album['id'];
 }
 $album = hydrateGalleryAlbumPresentation($album);
+// Obnovujeme jen filtry skutečných předků, ne aktuálního alba ani cizí větve.
+foreach ($trail as &$crumb) {
+    if (trim((string)$crumb['name']) === '') {
+        $crumb['name'] = 'Album č. ' . (int)$crumb['id'];
+    }
+    if ((int)$crumb['id'] === (int)$album['id']) {
+        $crumb['public_path'] = galleryAlbumPublicPath($crumb, $galleryContext);
+        continue;
+    }
+    $key = 'album_' . (int)$crumb['id'] . '_';
+    $query = is_string($_GET[$key . 'q'] ?? null) ? trim($_GET[$key . 'q']) : '';
+    $number = inputInt('get', $key . 'strana') ?? 1;
+    $crumb['public_path'] = galleryAlbumPublicPath($crumb, ['q' => $query] + $galleryContext + ['strana' => $number > 1 ? $number : null]);
+    if ($query !== '') {
+        $galleryContext[$key . 'q'] = $query;
+    }
+    if ($number > 1) {
+        $galleryContext[$key . 'strana'] = $number;
+    }
+}
+unset($crumb);
+
 $requestedPage = inputInt('get', 'strana') ?? 1;
 if ($albumSlug === '' && $album['slug'] !== '') {
     $target = galleryAlbumPublicPath($album, [
@@ -76,15 +102,6 @@ if ($albumSlug === '' && $album['slug'] !== '') {
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
     trackPageView('gallery_album', (int)$album['id']);
 }
-
-$trail = gallery_breadcrumb((int)$album['id']);
-foreach ($trail as &$crumb) {
-    if (trim((string)$crumb['name']) === '') {
-        $crumb['name'] = 'Album č. ' . (int)$crumb['id'];
-    }
-    $crumb['public_path'] = galleryAlbumPublicPath($crumb, $galleryContext);
-}
-unset($crumb);
 
 $subAlbumWhereParts = [
     'a.parent_id = ?',
@@ -112,17 +129,6 @@ $subAlbumsStmt = $pdo->prepare(
 );
 $subAlbumsStmt->execute($subAlbumParams);
 $subAlbums = $subAlbumsStmt->fetchAll();
-
-foreach ($subAlbums as &$subAlbum) {
-    if (trim((string)$subAlbum['name']) === '') {
-        $subAlbum['name'] = 'Album č. ' . (int)$subAlbum['id'];
-    }
-    $subAlbum = hydrateGalleryAlbumPresentation($subAlbum);
-    $subAlbum['public_path'] = galleryAlbumPublicPath($subAlbum, $galleryContext);
-    $subAlbum['photo_count_label'] = galleryCountLabel((int)$subAlbum['photo_count'], 'fotka', 'fotky', 'fotek');
-    $subAlbum['sub_count_label'] = galleryCountLabel((int)$subAlbum['sub_count'], 'podsložka', 'podsložky', 'podsložek');
-}
-unset($subAlbum);
 
 $selection = galleryPhotoSelection((int)$album['id'], $searchQuery);
 $photoWhereSql = 'WHERE ' . $selection['sql'];
@@ -152,6 +158,21 @@ $albumListingQuery = array_filter([
     'q' => $searchQuery !== '' ? $searchQuery : null,
     'strana' => $page > 1 ? (string)$page : null,
 ], static fn ($value): bool => $value !== null);
+
+$subAlbumContext = $galleryContext;
+foreach ($albumListingQuery as $field => $value) {
+    $subAlbumContext['album_' . (int)$album['id'] . '_' . $field] = $value;
+}
+foreach ($subAlbums as &$subAlbum) {
+    if (trim((string)$subAlbum['name']) === '') {
+        $subAlbum['name'] = 'Album č. ' . (int)$subAlbum['id'];
+    }
+    $subAlbum = hydrateGalleryAlbumPresentation($subAlbum);
+    $subAlbum['public_path'] = galleryAlbumPublicPath($subAlbum, $subAlbumContext);
+    $subAlbum['photo_count_label'] = galleryCountLabel((int)$subAlbum['photo_count'], 'fotka', 'fotky', 'fotek');
+    $subAlbum['sub_count_label'] = galleryCountLabel((int)$subAlbum['sub_count'], 'podalbum', 'podalba', 'podalb');
+}
+unset($subAlbum);
 
 foreach ($photos as &$photo) {
     $photo = hydratePublicGalleryPhotoPresentation($photo);

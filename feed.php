@@ -244,10 +244,10 @@ if (isModuleEnabled('blog')) {
 
 if (!$isBlogFeed && isModuleEnabled('news')) {
     $newsStmt = $pdo->prepare(
-        "SELECT id, title, slug, content, UNIX_TIMESTAMP(COALESCE(publish_at, created_at)) AS published_ts
+        "SELECT id, title, slug, content, UNIX_TIMESTAMP(" . newsPublicationDateSql() . ") AS published_ts
          FROM cms_news
          WHERE " . newsPublicVisibilitySql() . "
-         ORDER BY COALESCE(publish_at, created_at) DESC, id DESC
+         ORDER BY published_ts DESC, id DESC
          LIMIT ? OFFSET ?"
     );
     foreach ($feedRows($newsStmt, [], $feedItemLimit) as $newsItem) {

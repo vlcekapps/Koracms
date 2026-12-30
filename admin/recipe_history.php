@@ -170,4 +170,7 @@ adminHeader('Historie struktury: ' . (string)$recipe['title']);
   <?php endif; ?>
 </section>
 
+<?php if ($contentLockWarning === null) {
+    adminRenderContentLockRefreshScript('recipe', $recipeId);
+} ?>
 <?php adminFooter(); ?>

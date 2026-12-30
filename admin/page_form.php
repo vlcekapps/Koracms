@@ -464,7 +464,9 @@ adminHeader($pageTitle);
 </script>
 
 <?php if ($id !== null): ?>
-<?php adminRenderContentLockRefreshScript('page', $id); ?>
+<?php if ($contentLockWarning === null) {
+    adminRenderContentLockRefreshScript('page', $id);
+} ?>
 <?php endif; ?>
 
 <?php adminFooter(); ?>

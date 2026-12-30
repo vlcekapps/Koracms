@@ -8,6 +8,12 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- Editory respektují platný zámek jiného redaktora i při současném otevření. Zrušení odchodu ze stránky nezastaví obnovu. Výpadek spojení, ztrátu zámku a vypršení přihlášení editor oznámí bez přesunu kurzoru.
+- Galerie pamatuje hledání a stránku při průchodu podalby i fotografiemi. Adresu snímku bez filtrů lze zkopírovat i ručně.
+- Novinky a Místa zachovávají filtry při návratu z detailu, vysvětlují chyby ve výběru a stejně jako Galerie rozlišují neplatnou adresu od chybějícího slugu. Náhled novinky nenabízí sdílení.
+- Plánované novinky se před spuštěním cronu řadí podle skutečného vydání i na úvodní stránce, v profilu autora, widgetu, hledání a RSS. Texty ve strukturovaných datech JSON-LD se zapisují jako data, nikoli HTML značky.
+- Stránkování v administraci rezervací zachovává filtry a u dlouhých seznamů nabízí jen důležité odkazy s údajem o celkovém počtu stran.
+
 - Široké tabulky v administraci a rezervacích lze posouvat klávesnicí i bez JavaScriptu. Kalendář už na mobilu neroztahuje stránku, odkazy mezi měsíci uvádějí rok a končí na podporovaných měsících. Kontrola stránky bez načtení obsahu nespotřebuje potvrzení rezervace.
 - Ke stažení: přímý přenos i externí odkaz respektují zveřejnění položky. Počítadla nemění datum redakční úpravy. Katalog rozlišuje chybný filtr od prázdného výsledku, kontroluje dostupnost verzí a při návratu zachová použitelné filtry. Správa kategorií neodkazuje na prázdné veřejné stránky.
 - Recepty: přepočtené porce souhlasí s množstvím surovin i nákupním seznamem. Neplatný filtr nevypíše celý katalog, recept bez ingrediencí se nepřidá a seznam lze vyprázdnit i po skrytí všech jeho receptů.

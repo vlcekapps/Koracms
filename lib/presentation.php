@@ -2044,6 +2044,13 @@ function articleExcerpt(string $content, int $limit = 220): string
     return mb_strimwidth($plain, 0, $limit, '…', 'UTF-8');
 }
 
+/** Stejný okamžik vydání před i po zpracování naplánované novinky cronem. */
+function newsPublicationDateSql(string $alias = ''): string
+{
+    $prefix = $alias !== '' ? rtrim($alias, '.') . '.' : '';
+    return "CASE WHEN {$prefix}publish_at > {$prefix}created_at THEN {$prefix}publish_at ELSE {$prefix}created_at END";
+}
+
 function newsPublicVisibilitySql(string $alias = ''): string
 {
     $prefix = $alias !== '' ? rtrim($alias, '.') . '.' : '';
@@ -2525,7 +2532,8 @@ function placeRevisionSnapshot(array $place): array
  */
 function structuredDataScript(array $data, string $indent = ''): string
 {
-    $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+    // JSON-LD je součástí HTML: textové hodnoty nesmí tvořit značky.
+    $json = json_encode($data, JSON_HEX_TAG | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
     if ($json === false) {
         return '';
     }
@@ -6044,7 +6052,7 @@ function normalizePlaceUrl(string $value): string
  */
 function hydratePlacePresentation(array $place): array
 {
-    $place['slug'] = placeSlug((string)($place['slug'] ?? ''));
+    $place['slug'] = publicRouteSlug($place['slug'] ?? null);
     $place['place_kind'] = normalizePlaceKind((string)($place['place_kind'] ?? 'sight'));
     $place['place_kind_label'] = placeKindLabel((string)$place['place_kind']);
     $place['category'] = trim((string)($place['category'] ?? ''));
@@ -6572,7 +6580,7 @@ function isValidArticlePreviewToken(string $token): bool
  */
 function newsPublicRequestPath(array $news): string
 {
-    $slug = newsSlug((string)($news['slug'] ?? ''));
+    $slug = publicRouteSlug($news['slug'] ?? null);
     if ($slug !== '') {
         return '/news/' . rawurlencode($slug);
     }
@@ -7228,7 +7236,7 @@ function reservationStatusMailBody(array $booking, string $statusLabel, string $
  */
 function galleryAlbumPublicRequestPath(array $album): string
 {
-    $slug = galleryAlbumSlug((string)($album['slug'] ?? ''));
+    $slug = publicRouteSlug($album['slug'] ?? null);
     if ($slug !== '') {
         return '/gallery/album/' . rawurlencode($slug);
     }
@@ -7280,7 +7288,7 @@ function galleryAlbumPublicVisibilitySql(string $alias = ''): string
  */
 function galleryPhotoPublicRequestPath(array $photo): string
 {
-    $slug = galleryPhotoSlug((string)($photo['slug'] ?? ''));
+    $slug = publicRouteSlug($photo['slug'] ?? null);
     if ($slug !== '') {
         return '/gallery/photo/' . rawurlencode($slug);
     }
@@ -8444,7 +8452,7 @@ function loadEventTypes(PDO $pdo, bool $activeOnly = false): array
  */
 function placePublicRequestPath(array $place): string
 {
-    $slug = placeSlug((string)($place['slug'] ?? ''));
+    $slug = publicRouteSlug($place['slug'] ?? null);
     if ($slug !== '') {
         return '/places/' . rawurlencode($slug);
     }
@@ -9882,7 +9890,7 @@ function hydrateAuthorPresentation(array $author): array
 function hydrateNewsPresentation(array $news): array
 {
     $news['title'] = newsTitleCandidate((string)($news['title'] ?? ''), (string)($news['content'] ?? ''));
-    $news['slug'] = newsSlug((string)($news['slug'] ?? ''));
+    $news['slug'] = publicRouteSlug($news['slug'] ?? null);
     $news['excerpt'] = newsExcerpt((string)($news['content'] ?? ''));
     $news['excerpt'] = str_replace('â€¦', '…', $news['excerpt']);
     $news['meta_title'] = trim((string)($news['meta_title'] ?? ''));
@@ -10123,7 +10131,7 @@ function hydrateGalleryAlbumPresentation(array $album): array
     if ($album['name'] === '') {
         $album['name'] = 'Album';
     }
-    $album['slug'] = galleryAlbumSlug((string)($album['slug'] ?? ''));
+    $album['slug'] = publicRouteSlug($album['slug'] ?? null);
     $album['excerpt'] = galleryAlbumExcerpt($album);
     $album['public_path'] = galleryAlbumPublicPath($album);
     $album['public_url'] = galleryAlbumPublicUrl($album);
@@ -10139,7 +10147,7 @@ function hydrateGalleryAlbumPresentation(array $album): array
  */
 function hydrateGalleryPhotoPresentation(array $photo): array
 {
-    $photo['slug'] = galleryPhotoSlug((string)($photo['slug'] ?? ''));
+    $photo['slug'] = publicRouteSlug($photo['slug'] ?? null);
     $photo['alt_text'] = trim((string)($photo['alt_text'] ?? ''));
     $photo['caption'] = trim((string)($photo['caption'] ?? ''));
     $photo['description'] = trim((string)($photo['description'] ?? ''));
@@ -10480,7 +10488,7 @@ function fetchPublicAuthorContent(PDO $pdo, int $authorId, string $contentType, 
 
     if (($contentType === 'vse' || $contentType === 'novinky') && isModuleEnabled('news')) {
         $queries[] = "SELECT 'news' AS content_type, n.id AS id, n.title, n.slug, '' AS perex, n.content,
-                             '' AS image_file, n.created_at, n.created_at AS sort_date,
+                             '' AS image_file, n.created_at, " . newsPublicationDateSql('n') . " AS sort_date,
                              0 AS view_count, NULL AS category_id, '' AS category, NULL AS blog_id, '' AS blog_slug,
                              n.meta_description
                       FROM cms_news n

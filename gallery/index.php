@@ -9,18 +9,6 @@ if (!isModuleEnabled('gallery')) {
     exit;
 }
 
-function galleryAlbumsCountLabel(int $count): string
-{
-    if ($count === 1) {
-        return '1 album';
-    }
-    if ($count >= 2 && $count <= 4) {
-        return $count . ' alba';
-    }
-
-    return $count . ' alb';
-}
-
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 $searchQuery = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
@@ -78,7 +66,7 @@ foreach ($albums as &$album) {
     $album = hydrateGalleryAlbumPresentation($album);
     $album['public_path'] = galleryAlbumPublicPath($album, $galleryContext);
     $album['photo_count_label'] = galleryCountLabel((int)$album['photo_count'], 'fotka', 'fotky', 'fotek');
-    $album['sub_count_label'] = galleryCountLabel((int)$album['sub_count'], 'podsložka', 'podsložky', 'podsložek');
+    $album['sub_count_label'] = galleryCountLabel((int)$album['sub_count'], 'podalbum', 'podalba', 'podalb');
 }
 unset($album);
 
@@ -99,7 +87,7 @@ renderPublicPage([
     'view_data' => [
         'albums' => $albums,
         'searchQuery' => $searchQuery,
-        'resultCountLabel' => galleryAlbumsCountLabel($totalAlbums),
+        'resultCountLabel' => galleryCountLabel($totalAlbums, 'album', 'alba', 'alb'),
         'pagerHtml' => renderPager($page, $pages, $pagerBase, 'Stránkování galerie', 'Předchozí stránka', 'Další stránka'),
         'hasActiveFilters' => $searchQuery !== '',
         'clearUrl' => BASE_URL . '/gallery/index.php',

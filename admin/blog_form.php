@@ -1392,7 +1392,9 @@ adminHeader($pageTitle);
 <?php endif; ?>
 
 <?php if ($article && $id !== null): ?>
-<?php adminRenderContentLockRefreshScript('article', $id); ?>
+<?php if ($contentLockWarning === null) {
+    adminRenderContentLockRefreshScript('article', $id);
+} ?>
 <?php endif; ?>
 
 <?php adminFooter(); ?>

@@ -400,7 +400,7 @@ function gallery_breadcrumb(int $albumId): array
         array_unshift($trail, [
             'id' => (int)$row['id'],
             'name' => (string)$row['name'],
-            'slug' => galleryAlbumSlug((string)($row['slug'] ?? '')),
+            'slug' => publicRouteSlug($row['slug'] ?? null),
             'public_path' => galleryAlbumPublicPath($row),
         ]);
         $id = $row['parent_id'] !== null ? (int)$row['parent_id'] : null;

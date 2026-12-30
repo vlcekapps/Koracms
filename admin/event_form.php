@@ -502,7 +502,9 @@ adminHeader($id ? 'Upravit událost' : 'Nová událost');
 </script>
 
 <?php if ($event && $id !== null): ?>
-<?php adminRenderContentLockRefreshScript('event', $id); ?>
+<?php if ($contentLockWarning === null) {
+    adminRenderContentLockRefreshScript('event', $id);
+} ?>
 <?php endif; ?>
 
 <?php if ($useWysiwyg): ?>

@@ -743,5 +743,7 @@ adminHeader('Ingredience a postup: ' . (string)$recipe['title']);
 
 <p><a class="btn" href="recipe_form.php?id=<?= $recipeId ?>">Dokončit v základních údajích a zveřejnit</a></p>
 
-<?php adminRenderContentLockRefreshScript('recipe', $recipeId); ?>
+<?php if ($contentLockWarning === null) {
+    adminRenderContentLockRefreshScript('recipe', $recipeId);
+} ?>
 <?php adminFooter(); ?>

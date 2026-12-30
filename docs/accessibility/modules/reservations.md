@@ -1,5 +1,9 @@
 # Rezervace: modulová příloha ACR
 
+## Dlouhý seznam v administraci po RC.3
+
+**1.3.1, 2.1.1, 2.4.4:** společná navigace „Stránkování rezervací“ má nadpis, aktuální stranu s celkovým počtem a popsané odkazy bez dlouhé řady tabulátorových zastávek. `build/rc_reservations_audit_selftest.php` ověřuje cíle ARIA, stránku 7 ze 14, oba směry pohybu, poslední stránku a přenos filtru s ampersandem. Ručně s NVDA zkontrolovat seznam odkazů a přechod zpět z detailu na vybranou stranu.
+
 ## Kalendář, přehled účtu a storno po RC.3
 
 - **1.3.1, 1.4.10, 2.1.1, 2.4.7:** otevírací doba, kalendář, přehledy účtu a detail při stornu mají [pojmenované posuvné skupiny](tables.md). Název prostoru je záhlavím řádku i u odstraněného zdroje, kde není odkaz. Kalendář zachovává sedm sloupců; skrytá data dnů neposouvají šířku dokumentu.

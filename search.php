@@ -50,7 +50,7 @@ function publicSearchSources(): array
     }
     if (isModuleEnabled('news')) {
         $sources['news'] = [
-            'select' => "SELECT id, title, slug, content AS perex, created_at, 'news' AS type",
+            'select' => "SELECT id, title, slug, content AS perex, " . newsPublicationDateSql() . " AS created_at, 'news' AS type",
             'from' => "FROM cms_news WHERE " . newsPublicVisibilitySql(),
             'columns' => 'title, content',
             'order' => 'created_at DESC, id DESC',

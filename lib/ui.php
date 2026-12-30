@@ -924,48 +924,31 @@ function acquireContentLock(string $entityType, int $entityId): ?array
     }
 
     $pdo = db_connect();
-    $expiresAt = date('Y-m-d H:i:s', time() + 900); // 15 minut
-
-    // Zkontrolujeme existující zámek
     try {
-        $stmt = $pdo->prepare(
-            "SELECT cl.user_id, cl.locked_at, cl.expires_at,
-                    COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),''), u.email) AS user_name
-             FROM cms_content_locks cl
-             LEFT JOIN cms_users u ON u.id = cl.user_id
-             WHERE cl.entity_type = ? AND cl.entity_id = ?"
-        );
-        $stmt->execute([$entityType, $entityId]);
-        $existing = $stmt->fetch();
-
-        if ($existing) {
-            $lockUserId = (int)$existing['user_id'];
-            $lockExpired = strtotime((string)$existing['expires_at']) <= time();
-
-            if ($lockUserId !== $userId && !$lockExpired) {
-                // Zamčeno jiným uživatelem a ještě nevypršelo
-                return [
-                    'locked_by' => (string)($existing['user_name'] ?? '–'),
-                    'locked_at' => (string)$existing['locked_at'],
-                ];
-            }
-
-            // Zámek pro stejného uživatele nebo expirovaný – aktualizujeme
-            $pdo->prepare(
-                "UPDATE cms_content_locks SET user_id = ?, locked_at = NOW(), expires_at = ? WHERE entity_type = ? AND entity_id = ?"
-            )->execute([$userId, $expiresAt, $entityType, $entityId]);
-
-            return null;
-        }
-
-        // Žádný zámek – vytvoříme nový (atomicky přes ON DUPLICATE KEY UPDATE pro případ race condition)
+        // O vlastníkovi rozhodne jediný zápis nad uq_lock, ne čtení před zápisem.
         $pdo->prepare(
             "INSERT INTO cms_content_locks (entity_type, entity_id, user_id, locked_at, expires_at)
-             VALUES (?, ?, ?, NOW(), ?)
-             ON DUPLICATE KEY UPDATE user_id = VALUES(user_id), locked_at = NOW(), expires_at = VALUES(expires_at)"
-        )->execute([$entityType, $entityId, $userId, $expiresAt]);
+             VALUES (?, ?, ?, NOW(), DATE_ADD(NOW(), INTERVAL 15 MINUTE))
+             ON DUPLICATE KEY UPDATE
+                locked_at = IF(expires_at <= NOW(), NOW(), locked_at),
+                user_id = IF(expires_at <= NOW(), ?, user_id),
+                expires_at = IF(user_id = ? OR expires_at <= NOW(), DATE_ADD(NOW(), INTERVAL 15 MINUTE), expires_at)"
+        )->execute([$entityType, $entityId, $userId, $userId, $userId]);
 
-        return null;
+        $stmt = $pdo->prepare(
+            "SELECT cl.locked_at,
+                    COALESCE(NULLIF(TRIM(u.nickname), ''), NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), ''), 'jiný redaktor') AS user_name
+             FROM cms_content_locks cl
+             LEFT JOIN cms_users u ON u.id = cl.user_id
+             WHERE cl.entity_type = ? AND cl.entity_id = ? AND cl.user_id <> ? AND cl.expires_at > NOW()"
+        );
+        $stmt->execute([$entityType, $entityId, $userId]);
+        $existing = $stmt->fetch();
+
+        return $existing ? [
+            'locked_by' => (string)$existing['user_name'],
+            'locked_at' => (string)$existing['locked_at'],
+        ] : null;
     } catch (\PDOException $e) {
         contentLockLogError('acquire', $entityType, $entityId, $e);
         return null;
@@ -1001,13 +984,22 @@ function refreshContentLock(string $entityType, int $entityId): bool
         return false;
     }
 
-    $expiresAt = date('Y-m-d H:i:s', time() + 900);
     try {
-        $stmt = db_connect()->prepare(
-            "UPDATE cms_content_locks SET expires_at = ? WHERE entity_type = ? AND entity_id = ? AND user_id = ?"
+        $pdo = db_connect();
+        $params = [$entityType, $entityId, $userId];
+        $condition = 'entity_type = ? AND entity_id = ? AND user_id = ? AND expires_at > NOW()';
+        $stmt = $pdo->prepare(
+            "UPDATE cms_content_locks SET expires_at = DATE_ADD(NOW(), INTERVAL 15 MINUTE) WHERE $condition"
         );
-        $stmt->execute([$expiresAt, $entityType, $entityId, $userId]);
-        return $stmt->rowCount() > 0;
+        $stmt->execute($params);
+        if ($stmt->rowCount() > 0) {
+            return true;
+        }
+
+        // Dvě karty mohou obnovit tentýž zámek ve stejné sekundě bez změny hodnoty.
+        $check = $pdo->prepare("SELECT 1 FROM cms_content_locks WHERE $condition");
+        $check->execute($params);
+        return (bool)$check->fetchColumn();
     } catch (\PDOException $e) {
         contentLockLogError('refresh', $entityType, $entityId, $e);
         return false;

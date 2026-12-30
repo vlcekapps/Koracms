@@ -1151,6 +1151,8 @@ Modulová příloha [accessibility/modules/recipes.md](accessibility/modules/rec
 
 ## Galerie
 
+Při procházení podalb a fotografií se můžete přes nadřazené album vrátit na původní stránku i k původnímu hledání. Filtr rodičovského alba se na obsah podalba nepřenáší. Pokud fotografie už hledání neodpovídá, lze se vrátit k původním výsledkům nebo pokračovat celým albem. V detailu snímku je pod volbou **Ruční kopírování odkazu** adresa bez vyhledávacích údajů.
+
 **Návrat k výsledkům.** Hledání alb a hledání snímků uvnitř alba mají vlastní dotaz a stránkování. Znakům `%` a `_` se nepřisuzuje zvláštní význam. Z detailu se vrátíte na odpovídající stránku alba. Odkaz „Celé album“ zruší jen hledání fotografií.
 
 **Úpravy alba.** Při chybě zkontrolujte označené pole. Obálkou může být jen dostupná fotografie upravovaného alba. Pokud mezitím někdo album změnil, rozepsané hodnoty zůstanou čitelné. Poznamenejte si vlastní úpravy, zvolte „Načíst aktuální údaje“ a porovnejte je s novější verzí. Stará karta změny nepřepíše.
@@ -1682,6 +1684,8 @@ Veřejný katalog i administrace používají skutečné nadpisy, pojmenované o
 
 ## Zajímavá místa – bezpečná editace a obrázky
 
+Ve veřejném adresáři se při návratu z detailu zachovají platné filtry a stránka. Neplatnou volbu opravte v označeném poli nebo zrušte filtry. Hledání chápe i znaky `%` a `_` doslova. U neplatných kontaktů detail ponechá čitelný text bez nefunkčního odkazu.
+
 Při validační nebo databázové chybě editor zachová rozepsaný název, slug, popis, kontakty, souřadnice, SEO i stav zveřejnění. Návratové hodnoty patří jen konkrétnímu místu a spotřebují se jednou. Souborový vstup nelze automaticky obnovit: nový obrázek případně vyberte znovu. Pokud někdo místo mezitím přesunul do Koše nebo odstranil, editor nabídne zadané texty k záchraně a vysvětlí, proč je uložení nedostupné; položku potichu nezaloží znovu.
 
 Volba **Potvrzuji odebrání aktuálního obrázku** vyžaduje novou kontrolu náhledu. Toto potvrzení se nikdy neobnovuje po chybě ani ze starého autosave konceptu. Nahraný nový obrázek má přednost před odebráním. Uložení místa, jeho revize a redirectu probíhá v jedné databázové transakci; při chybě zůstane původní obrázek i uložená data zachovaná a nový nepřiřazený upload se uklidí.
@@ -1760,6 +1764,8 @@ Kalendářová pozvánka se přikládá k e-mailu při vytvoření potvrzené re
 Cron znovu ověří aktuální rezervaci pod zámkem a po dobu odesílání blokuje druhý pokus i souběžné storno stejného termínu. Již dokončené storno připomínku nedostane. Pád mezi přijetím e-mailu SMTP serverem a potvrzením databáze však není atomický: před ručním opakováním ověřte doručení a log. Během pomalého SMTP může administrativa téhož zdroje/rezervace krátce čekat.
 
 ### Administrace rezervací
+
+U dlouhého přehledu nabízí stránkování první, poslední a okolní stránky místo odkazu na každou stránku. Čtečka oznámí i celkový počet stran. Odkazy zachovají hledání, zdroj, stav, připomínku i období.
 
 V přehledu rezervací můžete filtrovat zdroj, stav, připomínku i období. Hledání chápe znaky `%` a `_` doslova. Chybný rozsah dat opravte u označeného pole. Filtry se zachovají i na další stránce.
 
@@ -1873,6 +1879,8 @@ Zpětná vazba na odpověď je neveřejná redakční pomůcka. CMS ukládá hla
 ---
 
 ## Novinky – rychlé zprávy, plánované skrytí a SEO
+
+U plánované novinky se po dosažení termínu zobrazuje datum vydání i před nejbližším průchodem cronu. Platí také pro pořadí na úvodní stránce, ve widgetu, na profilu autora, v hledání a RSS. Nedostupný autor nerozšíří výběr na všechny zprávy. Z detailu se vrátíte ke stejnému hledání, autorovi a stránce, pokud jsou filtry stále platné. Neveřejný náhled je označený a nenabízí kopírování veřejného odkazu.
 
 Autor smí hromadně přesunout do Koše vlastní novinky. Hromadné publikování a skrývání vyžaduje oprávnění ke schvalování. Společná schvalovací fronta nepočítá obsah v Koši. Pokud se stav od načtení seznamu změnil, schválení už nečekající položky se neprovede a zobrazí se vysvětlení.
 
@@ -2119,7 +2127,8 @@ Vývojové kontroly:
 - U registrace a odběrů Newsletteru i Vývěsky `GET` pouze představí požadovanou akci. Změnu provede až tlačítko (`POST` s CSRF). Příjemce nepotřebuje účet ani JavaScript, musí ale povolit cookies relace. Pokud potvrzovací stránka vyprší (po 30 minutách, při změně údajů nebo po otevření více než 12 takových formulářů), znovu otevře původní platný odkaz. Po úspěchu se zobrazí výsledek na adrese bez tokenu. Odhlášení návštěvníka i redakce vyžaduje `POST` s ověřením CSRF. Starý odkaz (`GET`) pouze nabídne potvrzení.
 - Vypnutí Newsletteru zastaví i nové aktivace. Z dříve doručeného newsletteru se ale příjemce může dál odhlásit: otevře odkaz a zvolí „Odhlásit odběr novinek“.
 - Když poštovní služba nepřijme registrační zprávu, formulář oznámí chybu. Po opravě nastavení pošty lze registraci zopakovat se stejnou adresou. Nový pokus nemění údaje ani heslo čekajícího účtu a neprodlužuje dosud platný odkaz. Prošlý odkaz nahradí novým na 24 hodin. Přijetí e-mailu k odeslání není dokladem doručení.
-- Dlouho otevřené editory existujícího obsahu obnovují zámek obsahu na pozadí bez rotace hlavního CSRF tokenu. Po úspěšném heartbeat požadavku administrace synchronizuje aktuální token do všech formulářů na stránce, takže delší editace článku, blogové stránky, novinky, události nebo Vývěsky nemá skončit chybou `Neplatný bezpečnostní token`.
+- Při úpravě článku, stránky, novinky, události, vývěsky nebo receptu se redakční zámek obnovuje každou minutu bez rotace hlavního CSRF tokenu. Platí 15 minut od poslední úspěšné obnovy. Je to upozornění pro spolupracovníky, nikoli zákaz uložení. Otevření stejného záznamu jiným redaktorem platný zámek nepřevezme.
+- Po dvou výpadcích spojení editor zobrazí upozornění a zkouší obnovu dál. Při ztrátě zámku, vypršení přihlášení nebo neplatném ověření nenechá zmizet rozepsaný text. **Nezavírejte kartu.** Zkopírujte si změny, podle potřeby se znovu přihlaste v jiné kartě a před uložením porovnejte aktuální verzi. Na lokální koncept se nespoléhejte, například při zakázaném ukládání v prohlížeči nemusí být dostupný.
 - GitHub Actions drží dva oddělené workflow: `.github/workflows/ci.yml` pro běžné `push`/`pull_request` s `composer ci:basic` a `.github/workflows/full-ci.yml` pro ruční a noční běh plného `composer ci:full`; plný workflow si připraví MySQL, `config.php`, vestavěný PHP server a čerstvou instalaci CMS, takže runtime audit a HTTP integrace mají vzdálený guardrail bez zpomalení každého commitu
 - Oba GitHub Actions workflow používají minimální `contents: read` oprávnění, řízení souběhu a job timeouty, aby se kvalita hlídala s menším oprávněním a bez visících běhů
 - `composer format:fix` umí stejnou úzkou sadu helperů lokálně dorovnat do PSR-12 bez zásahu do širšího historického kódu; momentálně pokrývá lint/bootstrap helpery a první stabilní várku sdílených knihoven (`backup`, `comments`, `content`, `definitions`, `filedownloads`, `gallery`, `github`, `mail`, `media_library`, `messages`, `pagination`, `presentation`, `revisions`, `stats`, `theme`, `totp`, `ui`, `uploads`, `webhooks`, `widgets`)

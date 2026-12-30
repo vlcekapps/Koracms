@@ -2589,6 +2589,11 @@ $structuredDataHtml = structuredDataScript([
 assert_contains('<script type="application/ld+json" nonce="', $structuredDataHtml, 'structuredDataScript renders CSP nonce');
 assert_contains('"@type":"Thing"', $structuredDataHtml, 'structuredDataScript renders JSON-LD payload');
 assert_false(str_contains($structuredDataHtml, '<script type="application/ld+json">'), 'structuredDataScript does not render raw non-nonced script');
+$structuredText = ['name' => 'Návod <ukázka> & popis', 'description' => 'Konec značky </script> v textu', 'url' => 'https://example.test/a/b'];
+$structuredHtml = structuredDataScript($structuredText);
+assert_equals(2, substr_count($structuredHtml, '<'), 'Only the JSON-LD wrapper produces HTML tags');
+assert_contains('https://example.test/a/b', $structuredHtml, 'JSON-LD keeps readable URLs');
+assert_equals($structuredText, json_decode(strip_tags($structuredHtml), true), 'JSON-LD round-trips markup as data');
 
 test_section('recipe catalog and EPUB helpers');
 

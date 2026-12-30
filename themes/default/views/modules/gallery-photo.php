@@ -37,7 +37,12 @@ $photoCount = (int)($photoCount ?? 0);
     </p>
 
     <?php if (!empty($searchExpired)): ?>
-      <p>Fotografie už neodpovídá hledání. Navigace teď prochází celé album.</p>
+      <p>
+        Fotografie už neodpovídá hledání. Navigace teď prochází celé album.
+        <?php if (!empty($expiredSearchPath)): ?>
+          <a href="<?= h($expiredSearchPath) ?>">Zpět k původnímu hledání v albu</a>
+        <?php endif; ?>
+      </p>
     <?php endif; ?>
 
     <figure class="photo-figure" aria-labelledby="gallery-photo-caption">
@@ -120,6 +125,13 @@ $photoCount = (int)($photoCount ?? 0);
         <button type="button" class="button-secondary js-copy-link" data-url="<?= h($copyUrl) ?>">Kopírovat odkaz<span class="sr-only"> na fotografii</span></button>
       <?php endif; ?>
     </nav>
+    <?php if ($copyUrl !== ''): ?>
+      <details>
+        <summary>Ruční kopírování odkazu</summary>
+        <label for="gallery-photo-permalink">Adresa fotografie bez filtrů</label>
+        <input id="gallery-photo-permalink" class="form-control" type="text" readonly value="<?= h($copyUrl) ?>">
+      </details>
+    <?php endif; ?>
   </section>
 
   <?php if (!empty($relatedPhotos)): ?>
@@ -134,9 +146,9 @@ $photoCount = (int)($photoCount ?? 0);
         <?php foreach ($relatedPhotos as $relatedIndex => $relatedPhoto): ?>
           <?php
           $cardPhoto = $relatedPhoto;
-          $cardCaptionId = 'gallery-related-photo-caption-' . (int)($cardPhoto['id'] ?? $relatedIndex);
-          require __DIR__ . '/gallery-photo-card.php';
-          ?>
+            $cardCaptionId = 'gallery-related-photo-caption-' . (int)($cardPhoto['id'] ?? $relatedIndex);
+            require __DIR__ . '/gallery-photo-card.php';
+            ?>
         <?php endforeach; ?>
       </div>
     </section>

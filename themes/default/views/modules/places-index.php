@@ -7,6 +7,10 @@ $categoryOptions = $categoryOptions ?? [];
 $selectedCategory = (string)($selectedCategory ?? '');
 $localityOptions = $localityOptions ?? [];
 $selectedLocality = (string)($selectedLocality ?? '');
+$filterErrors = $filterErrors ?? [];
+$errorAttributes = static fn (string $name): string => isset($filterErrors[$name])
+    ? ' aria-invalid="true" aria-describedby="places-error-' . h($name) . '"'
+    : '';
 $filterSummary = $filterSummary ?? [];
 $filterSummaryLabel = implode(', ', $filterSummary);
 $resultCountLabel = (string)($resultCountLabel ?? '');
@@ -24,9 +28,20 @@ $listingQuery = is_array($listingQuery ?? null) ? $listingQuery : [];
       </div>
     </div>
 
-    <form class="filter-bar filter-bar--stack" action="<?= BASE_URL ?>/places/index.php" method="get">
+    <form class="filter-bar filter-bar--stack" action="<?= h(BASE_URL . '/places/index.php') ?>" method="get">
       <fieldset class="filter-bar__fieldset">
         <legend class="filter-bar__legend">Filtrovat adresář míst</legend>
+
+        <?php if ($filterErrors !== []): ?>
+          <div class="status-message status-message--error" role="alert" aria-atomic="true" aria-labelledby="places-filter-error-title">
+            <p id="places-filter-error-title">Filtr nelze použít. Opravte výběr nebo zrušte filtr.</p>
+            <ul>
+              <?php foreach ($filterErrors as $name => $message): ?>
+                <li id="places-error-<?= h($name) ?>"><?= h($message) ?></li>
+              <?php endforeach; ?>
+            </ul>
+          </div>
+        <?php endif; ?>
 
         <div class="filter-grid">
           <div class="form-group">
@@ -35,7 +50,8 @@ $listingQuery = is_array($listingQuery ?? null) ? $listingQuery : [];
               id="places-search-q"
               class="form-control"
               type="search"
-              name="q"
+              name="q"<?= $errorAttributes('q') ?>
+              maxlength="200"
               value="<?= h($searchQuery) ?>"
               placeholder="Název, popis, adresa nebo lokalita"
             >
@@ -43,7 +59,7 @@ $listingQuery = is_array($listingQuery ?? null) ? $listingQuery : [];
 
           <div class="form-group">
             <label for="places-filter-kind">Typ místa</label>
-            <select id="places-filter-kind" class="form-control" name="kind">
+            <select id="places-filter-kind" class="form-control" name="kind"<?= $errorAttributes('kind') ?>>
               <option value="all">Všechny typy</option>
               <?php foreach ($kindOptions as $kindKey => $kindMeta): ?>
                 <option value="<?= h((string)$kindKey) ?>" <?= $selectedKind === (string)$kindKey ? 'selected' : '' ?>>
@@ -55,7 +71,7 @@ $listingQuery = is_array($listingQuery ?? null) ? $listingQuery : [];
 
           <div class="form-group">
             <label for="places-filter-category">Kategorie</label>
-            <select id="places-filter-category" class="form-control" name="category">
+            <select id="places-filter-category" class="form-control" name="category"<?= $errorAttributes('category') ?>>
               <option value="">Všechny kategorie</option>
               <?php foreach ($categoryOptions as $categoryOption): ?>
                 <option value="<?= h((string)$categoryOption) ?>" <?= $selectedCategory === (string)$categoryOption ? 'selected' : '' ?>>
@@ -67,7 +83,7 @@ $listingQuery = is_array($listingQuery ?? null) ? $listingQuery : [];
 
           <div class="form-group">
             <label for="places-filter-locality">Lokalita</label>
-            <select id="places-filter-locality" class="form-control" name="locality">
+            <select id="places-filter-locality" class="form-control" name="locality"<?= $errorAttributes('locality') ?>>
               <option value="">Všechny lokality</option>
               <?php foreach ($localityOptions as $localityOption): ?>
                 <option value="<?= h((string)$localityOption) ?>" <?= $selectedLocality === (string)$localityOption ? 'selected' : '' ?>>
@@ -94,54 +110,59 @@ $listingQuery = is_array($listingQuery ?? null) ? $listingQuery : [];
       </p>
     <?php endif; ?>
 
-    <?php if ($resultCountLabel !== ''): ?>
+    <?php if ($filterErrors === [] && $resultCountLabel !== ''): ?>
       <p class="meta-row meta-row--tight">
         <span><?= h($resultCountLabel) ?></span>
       </p>
     <?php endif; ?>
 
-    <?php if ($places === []): ?>
+    <?php if ($filterErrors === [] && $places === []): ?>
       <p class="empty-state">
         <?= h($hasActiveFilters ? 'Pro zvolený filtr se nenašla žádná místa.' : 'Zatím tu nejsou žádná zveřejněná místa.') ?>
       </p>
-    <?php else: ?>
+    <?php elseif ($places !== []): ?>
       <div class="card-grid">
         <?php foreach ($places as $place): ?>
-          <?php $placeTitleId = 'place-card-title-' . (int)$place['id']; ?>
+          <?php
+          $placeTitleId = 'place-card-title-' . (int)$place['id'];
+            $placePath = placePublicPath($place, $listingQuery);
+            $placeAddress = (string)($place['full_address'] ?? '');
+            $placeLabel = (string)$place['name'] . ($placeAddress !== '' ? ', ' . $placeAddress : '');
+            ?>
           <article class="card card--rich place-card" aria-labelledby="<?= h($placeTitleId) ?>">
             <?php if ((string)($place['image_url'] ?? '') !== ''): ?>
-              <a class="card__media" href="<?= h(placePublicPath($place, $listingQuery)) ?>">
-                <img src="<?= h((string)$place['image_url']) ?>" alt="<?= h((string)($place['name'] ?? '')) ?>" loading="lazy">
+              <a class="card__media" href="<?= h($placePath) ?>">
+                <img src="<?= h((string)$place['image_url']) ?>" alt="<?= h($placeLabel) ?>" loading="lazy">
               </a>
             <?php endif; ?>
 
             <div class="card__body">
               <p class="meta-row meta-row--tight">
                 <span class="pill"><?= h((string)($place['place_kind_label'] ?? 'Místo')) ?></span>
-                <?php if (!empty($place['category'])): ?>
+                <?php if ((string)($place['category'] ?? '') !== ''): ?>
                   <span><?= h((string)$place['category']) ?></span>
                 <?php endif; ?>
-                <?php if (!empty($place['locality'])): ?>
+                <?php if ((string)($place['locality'] ?? '') !== ''): ?>
                   <span><?= h((string)$place['locality']) ?></span>
                 <?php endif; ?>
               </p>
 
               <h2 id="<?= h($placeTitleId) ?>" class="card__title">
-                <a href="<?= h(placePublicPath($place, $listingQuery)) ?>"><?= h((string)$place['name']) ?></a>
+                <a href="<?= h($placePath) ?>"><?= h((string)$place['name']) ?><?php if ($placeAddress !== ''): ?><span class="sr-only">, <?= h($placeAddress) ?></span><?php endif; ?></a>
               </h2>
 
               <?php if ((string)($place['excerpt_plain'] ?? '') !== ''): ?>
                 <p class="card__description"><?= h((string)$place['excerpt_plain']) ?></p>
               <?php endif; ?>
 
-              <?php if (!empty($place['full_address'])): ?>
-                <p class="meta-row meta-row--tight"><span><?= h((string)$place['full_address']) ?></span></p>
+              <?php if ($placeAddress !== ''): ?>
+                <p class="meta-row meta-row--tight"><span><?= h($placeAddress) ?></span></p>
               <?php endif; ?>
 
               <div class="card__actions">
-                <a class="section-link" href="<?= h(placePublicPath($place, $listingQuery)) ?>">Zobrazit místo <span aria-hidden="true">→</span></a>
+                <a class="section-link" href="<?= h($placePath) ?>">Zobrazit místo<span class="sr-only">: <?= h($placeLabel) ?></span> <span aria-hidden="true">→</span></a>
                 <?php if ((string)($place['url'] ?? '') !== ''): ?>
-                  <a class="section-link" href="<?= h((string)$place['url']) ?>" target="_blank" rel="noopener noreferrer">Navštívit web<?= newWindowLinkSrOnlySuffix() ?> <span aria-hidden="true">→</span></a>
+                  <a class="section-link" href="<?= h((string)$place['url']) ?>" target="_blank" rel="noopener noreferrer">Navštívit web<span class="sr-only">: <?= h($placeLabel) ?></span><?= newWindowLinkSrOnlySuffix() ?> <span aria-hidden="true">→</span></a>
                 <?php endif; ?>
               </div>
             </div>

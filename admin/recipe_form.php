@@ -352,7 +352,7 @@ adminHeader($id !== null ? 'Upravit recept' : 'Nový recept');
 })();
 </script>
 
-<?php if (!$unavailable) {
+<?php if (!$unavailable && $contentLockWarning === null) {
     adminRenderContentLockRefreshScript('recipe', $id);
 } ?>
 <?php adminFooter(); ?>

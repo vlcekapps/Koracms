@@ -12,77 +12,92 @@ if (!isModuleEnabled('news')) {
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 $perPage = max(1, min(100, (int)getSetting('news_per_page', '10')));
-$q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
-$like = siteSearchLikePattern($q);
-$authorSlug = authorSlug(is_string($_GET['autor'] ?? null) ? trim($_GET['autor']) : '');
+// Modulový filtr na rozdíl od hledání napříč webem přijímá i jeden znak (např. „0“).
+$search = siteSearchInput($_GET['q'] ?? '', true);
+$q = $search['query'];
+$searchError = $search['error'];
+$authorSlug = authorSlug(publicRouteSlug($_GET['autor'] ?? null));
 $activeAuthor = $authorSlug !== '' ? fetchPublicAuthorBySlug($pdo, $authorSlug) : null;
+if ($activeAuthor && ($activeAuthor['author_public_path'] === '' || publicRouteSlug($activeAuthor['author_slug']) !== $authorSlug)) {
+    $activeAuthor = null;
+}
+$authorUnavailable = array_key_exists('autor', $_GET) && !$activeAuthor;
 
 $whereParts = [newsPublicVisibilitySql('n')];
 $countParams = [];
 
-if ($authorSlug !== '') {
-    if ($activeAuthor) {
-        $whereParts[] = 'n.author_id = ?';
-        $countParams[] = (int)$activeAuthor['id'];
-    } else {
-        $whereParts[] = '1 = 0';
-    }
+if ($authorUnavailable || $searchError !== '') {
+    sendNoStoreNoIndexHeaders();
+    $whereParts[] = '1 = 0';
+} elseif ($activeAuthor) {
+    $whereParts[] = 'n.author_id = ?';
+    $countParams[] = (int)$activeAuthor['id'];
 }
 
-if ($q !== '') {
+if ($q !== '' && $searchError === '') {
+    $like = siteSearchLikePattern($q);
     $whereParts[] = "(n.title LIKE ? ESCAPE '!' OR n.content LIKE ? ESCAPE '!')";
     $countParams[] = $like;
     $countParams[] = $like;
 }
 
 $whereSql = 'WHERE ' . implode(' AND ', $whereParts);
-$pagination = paginate(
-    $pdo,
-    "SELECT COUNT(*) FROM cms_news n {$whereSql}",
-    $countParams,
-    $perPage
-);
+$count = $pdo->prepare("SELECT COUNT(*) FROM cms_news n {$whereSql}");
+$count->execute($countParams);
+$pagination = paginateArray((int)$count->fetchColumn(), $perPage, inputInt('get', 'strana') ?? 1);
 ['totalPages' => $pages, 'page' => $page, 'offset' => $offset] = $pagination;
 
+// Do průchodu cronu odpovídá datum vydání pozdějšímu z časů založení a publikace.
 $stmt = $pdo->prepare(
-    "SELECT n.id, n.title, n.slug, n.content, n.meta_title, n.meta_description, n.created_at, n.updated_at,
+    "SELECT n.id, n.title, n.slug, n.content, n.meta_title, n.meta_description, n.updated_at,
+            " . newsPublicationDateSql('n') . " AS created_at,
             COALESCE(NULLIF(TRIM(u.nickname),''), NULLIF(TRIM(CONCAT_WS(' ',u.first_name,u.last_name)),'')) AS author_name,
             u.author_public_enabled, u.author_slug, u.role AS author_role
      FROM cms_news n
      LEFT JOIN cms_users u ON u.id = n.author_id AND u.is_confirmed = 1 AND u.role != 'public'
      {$whereSql}
-     ORDER BY n.created_at DESC, n.id DESC
+     ORDER BY created_at DESC, n.id DESC
      LIMIT ? OFFSET ?"
 );
 $stmt->execute(array_merge($countParams, [$perPage, $offset]));
-$items = array_map(
-    static fn (array $item): array => hydrateNewsPresentation($item),
-    $stmt->fetchAll()
-);
-
-$pageTitleBase = $q !== '' ? 'Hledání v novinkách' : 'Novinky';
-if ($activeAuthor) {
-    $pageTitleBase = $q !== '' ? 'Hledání v novinkách autora' : 'Novinky autora';
+$items = [];
+foreach ($stmt->fetchAll() as $item) {
+    $item['author_slug'] = publicRouteSlug($item['author_slug']);
+    if (normalizeUserRole($item['author_role']) === 'public') {
+        $item['author_name'] = null;
+    }
+    $items[] = hydrateNewsPresentation($item);
 }
-$fullTitle = $pageTitleBase . ' – ' . $siteName;
+
+$pageHeading = $activeAuthor ? 'Novinky autora ' . $activeAuthor['author_display_name'] : 'Novinky';
+$pageTitleBase = $pageHeading;
 $metaDescription = $activeAuthor
     ? 'Veřejné novinky autora ' . $activeAuthor['author_display_name'] . '.'
     : 'Přehled nejnovějších aktualit a krátkých zpráv.';
-if ($q !== '') {
-    $metaDescription = 'Výsledky hledání v novinkách pro dotaz „' . $q . '“.';
+if ($authorUnavailable) {
+    $pageTitleBase = 'Nedostupný autor – Novinky';
+    $metaDescription = 'Zvolený autor není veřejně dostupný.';
+} elseif ($searchError !== '') {
+    $pageTitleBase = 'Chyba hledání – ' . $pageHeading;
+    $metaDescription = $searchError;
+} elseif ($q !== '') {
+    $pageTitleBase = 'Hledání „' . $q . '“ – ' . $pageHeading;
+    $metaDescription = $pageHeading . ': výsledky hledání pro dotaz „' . $q . '“.';
 }
 $queryBase = [];
-if ($authorSlug !== '') {
+if ($activeAuthor) {
     $queryBase['autor'] = $authorSlug;
 }
-if ($q !== '') {
+if ($q !== '' && $searchError === '') {
     $queryBase['q'] = $q;
 }
 $detailQuery = $queryBase;
 if ($page > 1) {
     $detailQuery['strana'] = $page;
+    $pageTitleBase .= ' – strana ' . $page . ' z ' . $pages;
 }
-$metaUrl = siteUrl(appendUrlQuery('/news/', $detailQuery));
+$fullTitle = $pageTitleBase . ' – ' . $siteName;
+$metaUrl = $authorUnavailable || $searchError !== '' ? '' : siteUrl(appendUrlQuery('/news/', $detailQuery));
 $pagerBaseUrl = '?' . ($queryBase !== [] ? http_build_query($queryBase) . '&' : '');
 
 renderPublicPage([
@@ -99,9 +114,11 @@ renderPublicPage([
         'pages' => $pages,
         'page' => $page,
         'q' => $q,
+        'searchError' => $searchError,
         'activeAuthor' => $activeAuthor,
         'authorSlug' => $authorSlug,
-        'pageHeading' => $activeAuthor ? 'Novinky autora ' . $activeAuthor['author_display_name'] : 'Novinky',
+        'authorUnavailable' => $authorUnavailable,
+        'pageHeading' => $pageHeading,
         'pager_base_url' => $pagerBaseUrl,
     ],
     'current_nav' => 'news',

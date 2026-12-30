@@ -33,7 +33,7 @@ $clearUrl = (string)($clearUrl ?? galleryAlbumPublicPath($album));
 
     <p class="section-kicker">Album</p>
     <h1 id="gallery-album-title" class="section-title section-title--hero"><?= h((string)($album['name'] ?? 'Album')) ?></h1>
-    <?php if (!empty($album['description'])): ?>
+    <?php if (trim((string)($album['description'] ?? '')) !== ''): ?>
       <p class="section-subtitle"><?= h((string)$album['description']) ?></p>
     <?php endif; ?>
 
@@ -41,18 +41,17 @@ $clearUrl = (string)($clearUrl ?? galleryAlbumPublicPath($album));
       <?php if (($album['slug'] ?? '') === ''): ?>
         <input type="hidden" name="id" value="<?= (int)$album['id'] ?>">
       <?php endif; ?>
-      <?php if (($galleryContext['galerie_q'] ?? '') !== ''): ?>
-        <input type="hidden" name="galerie_q" value="<?= h($galleryContext['galerie_q']) ?>">
-      <?php endif; ?>
-      <?php if (isset($galleryContext['galerie_strana'])): ?>
-        <input type="hidden" name="galerie_strana" value="<?= (int)$galleryContext['galerie_strana'] ?>">
-      <?php endif; ?>
+      <?php foreach ($galleryContext as $field => $value): ?>
+        <?php if ($value !== null && $value !== ''): ?>
+          <input type="hidden" name="<?= h($field) ?>" value="<?= h((string)$value) ?>">
+        <?php endif; ?>
+      <?php endforeach; ?>
       <fieldset class="filter-bar__fieldset">
         <legend id="gallery-album-search-title" class="filter-bar__legend">Hledat v albu</legend>
 
         <div class="filter-grid">
           <div class="form-group">
-            <label for="gallery-album-search-q">Hledat v podalbech a fotografiích</label>
+            <label for="gallery-album-search-q">Hledat fotografie tohoto alba a jeho přímá podalba</label>
             <input
               id="gallery-album-search-q"
               class="form-control"
@@ -91,7 +90,7 @@ $clearUrl = (string)($clearUrl ?? galleryAlbumPublicPath($album));
     <section class="surface" aria-labelledby="gallery-subalbums-title">
       <div class="section-heading">
         <div>
-          <h2 id="gallery-subalbums-title" class="section-title">Další alba</h2>
+          <h2 id="gallery-subalbums-title" class="section-title">Podalba</h2>
         </div>
       </div>
 
@@ -113,7 +112,7 @@ $clearUrl = (string)($clearUrl ?? galleryAlbumPublicPath($album));
                     <span><?= h((string)$subAlbum['sub_count_label']) ?></span>
                   <?php endif; ?>
                 </p>
-                <?php if (!empty($subAlbum['description'])): ?>
+                <?php if (trim((string)($subAlbum['description'] ?? '')) !== ''): ?>
                   <p><?= h((string)$subAlbum['description']) ?></p>
                 <?php endif; ?>
               </div>
@@ -136,8 +135,8 @@ $clearUrl = (string)($clearUrl ?? galleryAlbumPublicPath($album));
         <?php foreach ($photos as $photoIndex => $cardPhoto): ?>
           <?php
           $cardCaptionId = 'gallery-photo-caption-' . (int)($cardPhoto['id'] ?? $photoIndex);
-          require __DIR__ . '/gallery-photo-card.php';
-          ?>
+            require __DIR__ . '/gallery-photo-card.php';
+            ?>
         <?php endforeach; ?>
       </div>
 

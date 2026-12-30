@@ -156,7 +156,11 @@ foreach (['cms_articles', 'cms_news'] as $table) {
         (3,'Cizí obsah','published',NOW(),NULL,NULL,NULL)");
 }
 
-$fixture->exec("UPDATE cms_news SET created_at='2026-02-25' WHERE id=1");
+$fixture->exec("UPDATE cms_news SET publish_at='2026-02-26' WHERE id=1");
+$scheduled = fetchPublicAuthorContent($fixture, 1, 'vse', 1, 0);
+check(($scheduled[0]['content_type'] ?? '') === 'news' && $scheduled[0]['display_date'] === '2026-02-26',
+    'Plánovaná novinka se musí na profilu řadit podle vydání ještě před cronem.');
+$fixture->exec("UPDATE cms_news SET created_at='2026-02-25', publish_at=NULL WHERE id=1");
 $first = fetchPublicAuthorContent($fixture, 1, 'vse', 1, 0);
 $second = fetchPublicAuthorContent($fixture, 1, 'vse', 1, 1);
 check(($first[0]['content_type'] ?? '') === 'article' && ($second[0]['content_type'] ?? '') === 'news',

@@ -167,6 +167,9 @@
       "php build/rc_download_public_selftest.php",
       "php build/rc_recipe_public_selftest.php",
       "php build/rc_author_public_selftest.php",
+      "php build/rc_news_public_selftest.php",
+      "php build/rc_gallery_public_selftest.php",
+      "php build/rc_place_public_selftest.php",
       "node build/rc_reservation_schedule_selftest.js",
       "php build/rc_pdo_fetch_selftest.php"
     ],
@@ -180,6 +183,7 @@
       "php build/rc_reservation_mysql_selftest.php",
       "php build/rc_reservation_reminder_mysql_selftest.php",
       "php build/rc_poll_mysql_selftest.php",
+      "php build/rc_content_lock_mysql_selftest.php",
       "php build/rc_recipe_mysql_selftest.php",
       "php build/rc_chat_mysql_selftest.php",
       "php build/rc_upload_http_selftest.php"

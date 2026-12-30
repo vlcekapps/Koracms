@@ -905,9 +905,9 @@ function renderWidget_latest_news(array $widget, array $settings, string $zone):
     $count = widgetItemCount($settings);
     $pdo = db_connect();
     $stmt = $pdo->prepare(
-        "SELECT id, title, slug, content, created_at FROM cms_news
+        "SELECT id, title, slug, content, " . newsPublicationDateSql() . " AS created_at FROM cms_news
          WHERE " . newsPublicVisibilitySql() . "
-         ORDER BY created_at DESC LIMIT ?"
+         ORDER BY created_at DESC, id DESC LIMIT ?"
     );
     $stmt->execute([$count]);
     $items = $stmt->fetchAll();

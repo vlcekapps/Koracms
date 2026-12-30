@@ -4,6 +4,13 @@ Stav: modulová příloha k hlavnímu WCAG/ACR draftu pro Kora CMS.
 
 Tento dokument hodnotí Blog jako součást produktu Kora CMS podle WCAG 2.2 Level AA. Nejde o právní certifikaci. Cílem je prakticky popsat pokryté obrazovky, automatické důkazy, ruční scénáře a místa, kde odpovědnost přechází z CMS na autora obsahu.
 
+## Dlouhá editace po RC.3
+
+- **3.3.1, 3.3.3, 4.1.3:** sdílený editor článku a stránky, Novinky, Vývěska, Události a Recepty zobrazují přetrvávající stav v `role="status"`. Po dvou výpadcích spojení čtečka dostane jednu zprávu, ne opakování každou minutu. Přihlášení, ověření a ztráta zámku mají vlastní pokyn. Upozornění nepřebírá fokus, nepřesměruje ani automaticky neodešle rozepsaný text.
+- Důkaz: `build/rc_command_selftest.js` řídí skutečný skript editoru včetně opožděných odpovědí a změny tokenu, `build/rc_content_lock_mysql_selftest.php` měří vlastnictví a expiraci v dočasných tabulkách. Skutečné čtení během psaní a při zamknutém úložišti zůstává ruční kontrolou podle [protokolu](../manual-test-protocol.md).
+
+Volitelná kontrola `node build/rc_command_selftest.js --browser` s Playwrightem ověřuje ve skutečném Chromu na izolovaném formuláři při šířce 320 px viditelnost a šířku upozornění, zachování hodnoty a fokusu pole i synchronizaci tokenu.
+
 ## Odkazy na blogy po RC.3
 
 WCAG 2.4.4, 3.3.1: adresa `/aplikace` patří katalogu softwaru. Formulář blogu používá stávající chybu u pole pro vyhrazený slug. Import nevytváří konfliktní blog ani alias. Viz `build/rc_blog_transfer_selftest.php`, [RSS](feeds.md) a [mapa webu](sitemap.md). Ručně ověřit, že po zadání vyhrazeného slugu lze chybu přečíst u pole a opravit bez ztráty rozepsaného popisu.

@@ -1,5 +1,13 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Po RC.3: spolupráce redaktorů a cesty zpět z detailu
+
+- [Editory](accessibility/modules/blog.md): získání zámku je podmíněný zápis nad stávajícím unikátem. Časy spravuje databáze stejně jako při úklidu. Obnova neprodlužuje cizí ani propadlý zámek, souběh karet ve stejné sekundě se nehlásí jako chyba. Zámky jsou nadále poradní. Chybějící jméno redaktora se v upozornění nenahrazuje e-mailem.
+- [Rezervace](accessibility/modules/reservations.md): dlouhé přehledy mají společné stránkování. [Galerie](accessibility/modules/gallery.md), [Místa](accessibility/modules/places.md) a [Novinky](accessibility/modules/news.md): kontroly veřejné viditelnosti, návratových filtrů, dostupných odkazů a významu chybových hlášení. Neplatný požadovaný slug nespadne na ID. Pro neplatný uložený slug se odkazy sestavují podle ID, ne odhadem jiné adresy.
+- Sdílený výstup JSON-LD kóduje znaky značek, jednotkový test ověřuje i zpětné načtení textu. Runtime audit zkouší skutečné adresy neveřejného alba a skrytého snímku ve veřejném albu včetně náhledu a plné velikosti.
+- Nové izolované testy patří do `test:rc-core` a běhu s číselnými hodnotami PDO jako textem, databázový test zámků do `test:rc-runtime`. Bez změny schématu či konfigurace.
+- Před stabilní verzí zopakovat na cílovém hostingu obnovu po výpadku, ovládání filtrů a krok zpět při hledání ve vnořených albech s NVDA. Provozní ověření digitálního obchodu zůstává samostatné, místní testovací data je nenahrazují.
+
 ## Po RC.3: přístupné tabulky, katalogy a profily
 
 - Veřejné adresy autorů, receptů, kategorií kuchařek a katalogu Ke stažení: vstupní slug se ověřuje odděleně od generování slugu při editaci. Velikost písmen se sjednotí, ale interpunkce, prázdné části nebo pole parametrů se neopravují na jméno jiného zdroje. Přímé čtení katalogu, položky a série podporuje pouze GET a HEAD.

@@ -1236,7 +1236,7 @@ if (isModuleEnabled('gallery')) {
     ]);
     $runtimeAuditHiddenGalleryAlbumId = (int)$pdo->lastInsertId();
     $cleanup['gallery_album_ids'][] = $runtimeAuditHiddenGalleryAlbumId;
-    $galleryHiddenAlbumPath = BASE_URL . '/gallery/' . rawurlencode($runtimeAuditHiddenGalleryAlbumSlug);
+    $galleryHiddenAlbumPath = galleryAlbumPublicPath(['id' => $runtimeAuditHiddenGalleryAlbumId, 'slug' => $runtimeAuditHiddenGalleryAlbumSlug]);
     $galleryHiddenAlbumUrl = $baseUrl . $galleryHiddenAlbumPath;
 
     $galleryHiddenPhotoTitle = 'Runtime audit skrytá fotka';
@@ -1245,14 +1245,14 @@ if (isModuleEnabled('gallery')) {
         "INSERT INTO cms_gallery_photos (album_id, filename, title, slug, sort_order, is_published, created_at)
          VALUES (?, ?, ?, ?, 0, 0, NOW())"
     )->execute([
-        $runtimeAuditHiddenGalleryAlbumId,
+        $runtimeAuditGalleryAlbumId,
         $runtimeAuditGalleryFilename,
         $galleryHiddenPhotoTitle,
         $runtimeAuditHiddenGalleryPhotoSlug,
     ]);
     $runtimeAuditHiddenGalleryPhotoId = (int)$pdo->lastInsertId();
     $cleanup['gallery_photo_ids'][] = $runtimeAuditHiddenGalleryPhotoId;
-    $galleryHiddenPhotoPath = BASE_URL . '/gallery/foto/' . rawurlencode($runtimeAuditHiddenGalleryPhotoSlug);
+    $galleryHiddenPhotoPath = galleryPhotoPublicPath(['id' => $runtimeAuditHiddenGalleryPhotoId, 'slug' => $runtimeAuditHiddenGalleryPhotoSlug]);
     $galleryHiddenPhotoUrl = $baseUrl . $galleryHiddenPhotoPath;
 
     $galleryAlbumStmt = $pdo->prepare(
@@ -5910,6 +5910,12 @@ if ($galleryHiddenPhotoUrl !== '') {
     $hiddenPhotoProbe = fetchUrl($galleryHiddenPhotoUrl, '', 0);
     if (!preg_match('/\s404\s/', $hiddenPhotoProbe['status'])) {
         $galleryVisibilityIssues[] = 'hidden gallery photo does not return 404';
+    }
+    foreach (['thumb', 'full'] as $size) {
+        $hiddenMediaUrl = $baseUrl . galleryPhotoMediaPath(['id' => $runtimeAuditHiddenGalleryPhotoId], $size);
+        if (!preg_match('/\s404\s/', fetchUrl($hiddenMediaUrl, '', 0)['status'])) {
+            $galleryVisibilityIssues[] = 'hidden gallery photo media does not return 404: ' . $size;
+        }
     }
 }
 if ($galleryPhotoMediaCanonicalUrl !== '') {
@@ -10580,13 +10586,14 @@ foreach ([
 foreach ([
     'auth.php' => [$adminAuthSource, 'function verifyCsrf(bool $rotate = true): void', 'if ($rotate)'],
     'content_lock_refresh.php' => [$adminContentLockRefreshSource, 'verifyCsrf(false);', "'csrf_token' => csrfToken()"],
-    'admin/layout.php' => [$adminLayoutSource, 'function adminRenderContentLockRefreshScript', 'palette.dataset.csrfToken', 'window.koraSyncAdminCsrfToken(payload.csrf_token,sentToken)', 'input[type="hidden"][name="csrf_token"]'],
+    'admin/layout.php' => [$adminLayoutSource, 'function adminRenderContentLockRefreshScript', 'id="content-lock-status" role="status"', 'if (!payload.ok)', 'palette.dataset.csrfToken', 'window.koraSyncAdminCsrfToken(payload.csrf_token, sentToken)', 'input[type="hidden"][name="csrf_token"]'],
     'admin/assets/command.js' => [$adminCommandAssetSource, 'window.koraSyncAdminCsrfToken = syncCsrfToken', 'input[type="hidden"][name="csrf_token"]', 'field.value === expected'],
     'admin/layout.php autosave recovery' => [
         $adminLayoutSource,
-        'notifySessionExpired',
-        'response.status===401',
-        'Přihlášení pravděpodobně vypršelo. Rozepsaný obsah se dál ukládá lokálně; před odesláním se znovu přihlaste.',
+        'response.status === 401',
+        'response.status === 403',
+        'Přihlášení vypršelo. Zkopírujte si rozepsané změny',
+        'Zámek úprav se nepodařilo obnovit.',
         'var recoveryKey=key+"_submitted";',
         'input[type="email"][name],input[type="url"][name],input[type="number"][name],input[type="date"][name],input[type="time"][name]',
         'function saveDraft(targetKey)',
@@ -10602,11 +10609,14 @@ foreach ([
         'if(el&&isConfirmationField(el))return;',
         'Koncept byl obnoven. Před odesláním znovu potvrďte kontrolu akce.',
     ],
-    'admin/blog_form.php' => [$blogFormSource, "adminRenderContentLockRefreshScript('article', \$id)"],
-    'admin/page_form.php' => [$pageFormSource, "adminRenderContentLockRefreshScript('page', \$id)"],
-    'admin/news_form.php' => [$newsFormSource, "adminRenderContentLockRefreshScript('news', \$id)"],
-    'admin/event_form.php' => [$eventFormSource, "adminRenderContentLockRefreshScript('event', \$id)"],
-    'admin/board_form.php' => [$boardFormSource, "adminRenderContentLockRefreshScript('board', \$id)"],
+    'admin/blog_form.php' => [$blogFormSource, '$contentLockWarning === null', "adminRenderContentLockRefreshScript('article', \$id)"],
+    'admin/page_form.php' => [$pageFormSource, '$contentLockWarning === null', "adminRenderContentLockRefreshScript('page', \$id)"],
+    'admin/news_form.php' => [$newsFormSource, '$contentLockWarning === null', "adminRenderContentLockRefreshScript('news', \$id)"],
+    'admin/event_form.php' => [$eventFormSource, '$contentLockWarning === null', "adminRenderContentLockRefreshScript('event', \$id)"],
+    'admin/board_form.php' => [$boardFormSource, '$contentLockWarning === null', "adminRenderContentLockRefreshScript('board', \$id)"],
+    'admin/recipe_form.php' => [$adminRecipeFormSource, '$contentLockWarning === null', "adminRenderContentLockRefreshScript('recipe', \$id)"],
+    'admin/recipe_content.php' => [$adminRecipeContentSource, '$contentLockWarning === null', "adminRenderContentLockRefreshScript('recipe', \$recipeId)"],
+    'admin/recipe_history.php' => [$adminRecipeHistorySource, '$contentLockWarning === null', "adminRenderContentLockRefreshScript('recipe', \$recipeId)"],
 ] as $contentLockCsrfLabel => $contentLockCsrfFragments) {
     $contentLockCsrfSource = array_shift($contentLockCsrfFragments);
     foreach ($contentLockCsrfFragments as $contentLockCsrfFragment) {
@@ -11602,8 +11612,8 @@ foreach ([
 }
 if (!str_contains($presentationSource, 'function structuredDataScript(array $data, string $indent = \'\'): string')
     || !str_contains($presentationSource, '<script type="application/ld+json"\' . $nonce')
-    || !str_contains($presentationSource, 'JSON_INVALID_UTF8_SUBSTITUTE')) {
-    $contentSecurityPolicyIssues[] = 'presentation structured data is missing nonce-backed JSON-LD helper';
+    || !str_contains($presentationSource, 'json_encode($data, JSON_HEX_TAG | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE)')) {
+    $contentSecurityPolicyIssues[] = 'presentation structured data is missing nonce-backed, HTML-safe JSON-LD helper';
 }
 if (preg_match('/return\s+[\'"]\s*<script type="application\/ld\+json">/', $presentationSource) === 1
     || str_contains($presentationSource, "return '  <script type=\"application/ld+json\">")) {
@@ -16529,7 +16539,7 @@ foreach ([
     '.res-bookings-filter-row',
     '.res-bookings-filter-select',
     '.res-bookings-hidden-note',
-    '.res-bookings-pager-list',
+    '.pager [aria-current="page"]',
     '.res-booking-status--pending',
     '.res-booking-status--confirmed',
     '.res-booking-status--cancelled',
@@ -17931,7 +17941,7 @@ $adminHeadingBackedNavs = [
     ],
     'reservation bookings pager' => [
         'source' => $reservationBookingsOverviewSource,
-        'required' => ['<nav aria-labelledby="reservation-bookings-pager-heading">', '<h2 id="reservation-bookings-pager-heading" class="sr-only">Stránkování rezervací</h2>'],
+        'required' => ["renderPager(\$page, \$pages, \$pagerBase, 'Stránkování rezervací'"],
         'forbidden' => ['<nav aria-label="Stránkování rezervací"'],
     ],
 ];
@@ -18126,7 +18136,7 @@ foreach ([
         'class="button-row res-bookings-toolbar"',
         'class="res-bookings-filter"',
         'class="res-booking-status--<?= h($statusKey) ?>"',
-        'class="res-bookings-pager-list"',
+        'paginateArray($total, $perPage)',
     ],
     'reservation booking add form' => [
         $reservationBookingAddFormSource,

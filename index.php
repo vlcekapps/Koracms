@@ -11,13 +11,13 @@ $homeNewsCount = (int)getSetting('home_news_count', '5');
 if (isModuleEnabled('news') && $homeNewsCount > 0) {
     $homeNewsFetchLimit = $homeNewsCount + 1;
     $stmt = db_connect()->prepare(
-        "SELECT n.id, n.title, n.slug, n.content, n.created_at,
+        "SELECT n.id, n.title, n.slug, n.content, " . newsPublicationDateSql('n') . " AS created_at,
                 COALESCE(NULLIF(TRIM(u.nickname),''), NULLIF(TRIM(CONCAT_WS(' ',u.first_name,u.last_name)),'')) AS author_name,
                 u.author_public_enabled, u.author_slug, u.role AS author_role
          FROM cms_news n
          LEFT JOIN cms_users u ON u.id = n.author_id AND u.is_confirmed = 1 AND u.role != 'public'
          WHERE " . newsPublicVisibilitySql('n') . "
-         ORDER BY n.created_at DESC
+         ORDER BY created_at DESC, n.id DESC
          LIMIT ?"
     );
     $stmt->execute([$homeNewsFetchLimit]);

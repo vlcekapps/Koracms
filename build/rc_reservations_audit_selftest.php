@@ -356,6 +356,7 @@ if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
     throw new RuntimeException('pdo_sqlite is required; no configured database fallback is allowed.');
 }
 evaluate(substr(source('lib/reservation_booking_validation.php'), strlen('<?php')));
+evaluate(substr(source('lib/pagination.php'), strlen('<?php')));
 foreach (['inputInt', 'currentUserContactDefaults', 'captchaGenerate'] as $name) {
     loadFunction($name === 'inputInt' ? 'db.php' : 'auth.php', $name);
 }
@@ -660,6 +661,21 @@ $GLOBALS['moduleEnabled'] = false;
 same(runFile('admin/res_booking_save.php'), 'module-disabled', 'status handler retains module guard');
 same(snapshot($pdo), $before, 'disabled-module status POST writes nothing');
 
+$pdo = fixture();
+for ($i = 0; $i < 261; $i++) {
+    booking($pdo, ['notes' => 'A & B']);
+}
+$_GET = ['resource_id' => '1', 'status' => 'confirmed', 'q' => 'A & B', 'strana' => '7'];
+$xpath = dom(runFile('admin/res_bookings.php'));
+same($xpath->query('//nav[@aria-labelledby]//span[@aria-current="page" and normalize-space(.)="Stránka 7 z 14"]')->length, 1, 'Current page and total announced');
+same($xpath->query('//nav//a')->length <= 10, true, 'Pager does not grow with the number of bookings');
+foreach (['prev' => 6, 'next' => 8] as $rel => $target) {
+    $href = $xpath->evaluate('string(//nav//a[@rel="' . $rel . '"]/@href)');
+    parse_str((string)parse_url($href, PHP_URL_QUERY), $params);
+    same($params, ['q' => 'A & B', 'resource_id' => '1', 'status' => 'confirmed', 'strana' => (string)$target], 'Retain booking filters');
+}
+same($xpath->query('//nav//a[@aria-label="Stránka 14 z 14"]')->length, 1, 'Last page remains directly reachable');
+$_GET = [];
 $pdo = fixture();
 $today = date('Y-m-d');
 $pastDate = date('Y-m-d', strtotime('yesterday'));
