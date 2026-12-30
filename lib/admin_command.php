@@ -104,7 +104,7 @@ function adminCommandBaseRegistry(): array
         ['screen', 'audit_log', 'Audit log', 'Poslední akce uživatelů a systému.', $base . 'audit_log.php', '', '', 'settings_manage'],
         ['action', 'new.article', 'Nový článek', 'Začít psát nový blogový článek.', $base . 'blog_form.php', 'blog', 'Akce', 'blog_manage_own'],
         ['action', 'new.page', 'Nová stránka', 'Vytvořit globální nebo blogovou statickou stránku.', $base . 'page_form.php', '', 'Akce', 'content_manage_shared'],
-        ['action', 'upload.media', 'Nahrát média', 'Otevřít knihovnu médií a nahrát soubory.', $base . 'media.php', '', 'Akce', 'content_manage_shared'],
+        ['action', 'upload.media', 'Nahrát média', 'Otevřít knihovnu médií a nahrát soubory.', $base . 'media.php#media_files', '', 'Akce', 'content_manage_shared'],
         ['action', 'new.form', 'Nový formulář', 'Vytvořit formulář ručně nebo ze šablony.', $base . 'form_form.php', 'forms', 'Akce', 'content_manage_shared'],
         ['action', 'new.event', 'Nová událost', 'Založit novou akci nebo termín.', $base . 'event_form.php', 'events', 'Akce', 'content_manage_shared'],
         ['action', 'new.recipe', 'Nový recept', 'Založit nový recept a doplnit jeho ingredience a postup.', $base . 'recipe_form.php', 'recipes', 'Akce', 'content_manage_shared'],
@@ -281,7 +281,7 @@ function adminCommandContentItem(string $entityType, array $row): array
         'news' => adminCommandItem('content', 'news:' . $id, $title, 'Novinka' . adminCommandSuffix($row), $base . 'news_form.php?id=' . $id, 'news', 'Novinka'),
         'event' => adminCommandItem('content', 'event:' . $id, $title, 'Událost' . adminCommandSuffix($row), $base . 'event_form.php?id=' . $id, 'events', 'Událost'),
         'form' => adminCommandItem('content', 'form:' . $id, $title, 'Formulář' . adminCommandSuffix($row), $base . 'form_form.php?id=' . $id, 'forms', 'Formulář'),
-        'media' => adminCommandItem('content', 'media:' . $id, $title, 'Médium v knihovně' . adminCommandSuffix($row), $base . 'media.php?edit=' . $id, '', 'Médium'),
+        'media' => adminCommandItem('content', 'media:' . $id, $title, 'Médium v knihovně' . adminCommandSuffix($row), $base . 'media.php?edit=' . $id . '#media-edit-title', '', 'Médium'),
         'recipe' => adminCommandItem('content', 'recipe:' . $id, $title, 'Recept' . adminCommandSuffix($row), $base . 'recipe_form.php?id=' . $id, 'recipes', 'Recept'),
         default => adminCommandItem('content', $entityType . ':' . $id, $title, 'Obsah webu' . adminCommandSuffix($row), $base . 'index.php', '', 'Obsah'),
     };
@@ -298,13 +298,87 @@ function adminCommandSuffix(array $row): string
     $createdAt = trim((string)($row['created_at'] ?? ''));
     $parts = [];
     if ($status !== '') {
-        $parts[] = pagePublicationLabel($status);
+        $parts[] = match ($status) {
+            'active' => 'Aktivní',
+            'inactive' => 'Neaktivní',
+            'private' => 'Soukromé',
+            'public' => 'Veřejné',
+            'hidden_category' => 'Skryto kvůli kategorii',
+            default => pagePublicationLabel($status),
+        };
     }
     if ($createdAt !== '') {
         $parts[] = formatCzechDate($createdAt);
     }
 
     return $parts === [] ? '' : ' · ' . implode(', ', $parts);
+}
+
+/**
+ * Search and saved shortcuts must check the same live edit scope. Only these
+ * fixed column names enter SQL; search text and identifiers are bound below.
+ * @return array<string,array{enabled:bool,sql:string,params?:list<int>,fields:list<string>,order?:string}>
+ */
+function adminCommandContentSources(): array
+{
+    $articleScope = adminEditableArticleScope();
+    $pageState = pagePublicationStateSql(isModuleEnabled('blog'));
+    $allNews = currentUserHasCapability('news_manage_all');
+    $userId = adminCommandCurrentUserId();
+    $timedState = "CASE
+        WHEN status IN ('draft', 'pending') THEN status
+        WHEN unpublish_at IS NOT NULL AND unpublish_at <= NOW() THEN 'expired'
+        WHEN publish_at IS NOT NULL AND publish_at > NOW() THEN 'scheduled'
+        ELSE status END";
+
+    return [
+        'blog' => [
+            'enabled' => adminCommandCanUseItem('blog_manage_own', 'blog'),
+            'sql' => "SELECT id, title, {$timedState} AS status, created_at FROM cms_articles a WHERE " . $articleScope['sql'],
+            'params' => $articleScope['params'],
+            'fields' => ['title', 'slug', 'perex', 'content'],
+        ],
+        'page' => [
+            'enabled' => adminCommandCanUseItem('content_manage_shared'),
+            'sql' => "SELECT id, title, {$pageState} AS status, blog_id, created_at FROM cms_pages p WHERE deleted_at IS NULL",
+            'fields' => ['title', 'slug', 'content'],
+        ],
+        'news' => [
+            'enabled' => adminCommandCanUseItem('news_manage_own', 'news') && ($allNews || $userId > 0),
+            'sql' => "SELECT id, title, {$timedState} AS status, created_at FROM cms_news WHERE deleted_at IS NULL"
+                . ($allNews ? '' : ' AND author_id = ?'),
+            'params' => $allNews ? [] : [$userId],
+            'fields' => ['title', 'slug', 'content'],
+        ],
+        'event' => [
+            'enabled' => adminCommandCanUseItem('content_manage_shared', 'events'),
+            'sql' => "SELECT id, title, CASE WHEN status = 'published' AND is_published <> 1 THEN 'hidden'
+                      ELSE {$timedState} END AS status, created_at FROM cms_events WHERE deleted_at IS NULL",
+            'fields' => ['title', 'slug', 'description', 'location'],
+        ],
+        'form' => [
+            'enabled' => adminCommandCanUseItem('content_manage_shared', 'forms'),
+            'sql' => "SELECT id, title, CASE WHEN is_active = 1 THEN 'active' ELSE 'inactive' END AS status,
+                      created_at FROM cms_forms WHERE id > 0",
+            'fields' => ['title', 'slug', 'description'],
+        ],
+        'media' => [
+            'enabled' => adminCommandCanUseItem('content_manage_shared'),
+            'sql' => "SELECT id, COALESCE(NULLIF(original_name, ''), filename) AS title, visibility AS status,
+                      created_at FROM cms_media WHERE id > 0",
+            'fields' => ['filename', 'original_name', 'alt_text', 'caption', 'credit'],
+            'order' => 'created_at',
+        ],
+        'recipe' => [
+            'enabled' => adminCommandCanUseItem('content_manage_shared', 'recipes'),
+            'sql' => "SELECT id, title, CASE
+                        WHEN status <> 'published' THEN status
+                        WHEN NOT EXISTS (SELECT 1 FROM cms_recipe_categories c WHERE c.id = r.category_id AND c.is_active = 1) THEN 'hidden_category'
+                        WHEN publish_at > NOW() THEN 'scheduled'
+                        ELSE status END AS status, created_at FROM cms_recipes r WHERE deleted_at IS NULL",
+            'fields' => ['title', 'slug', 'summary', 'notes'],
+        ],
+    ];
 }
 
 /**
@@ -319,58 +393,17 @@ function adminCommandSearchContent(PDO $pdo, string $query, int $limit, bool &$p
 
     $items = [];
     $like = siteSearchLikePattern($query);
-    $articleScope = adminEditableArticleScope();
-    $pageState = pagePublicationStateSql(isModuleEnabled('blog'));
-
-    $sources = [
-        'blog' => [
-            'enabled' => adminCommandCanUseItem('blog_manage_own', 'blog'),
-            'sql' => "SELECT id, title, status, created_at FROM cms_articles a WHERE " . $articleScope['sql']
-                . " AND (title LIKE ? ESCAPE '!' OR slug LIKE ? ESCAPE '!' OR perex LIKE ? ESCAPE '!' OR content LIKE ? ESCAPE '!')
-                    ORDER BY updated_at DESC, id DESC LIMIT ?",
-            'params' => [...$articleScope['params'], $like, $like, $like, $like],
-        ],
-        'page' => [
-            'enabled' => adminCommandCanUseItem('content_manage_shared'),
-            'sql' => "SELECT id, title, {$pageState} AS status, blog_id, created_at FROM cms_pages p WHERE deleted_at IS NULL AND (title LIKE ? ESCAPE '!' OR slug LIKE ? ESCAPE '!' OR content LIKE ? ESCAPE '!') ORDER BY updated_at DESC, id DESC LIMIT ?",
-            'params' => [$like, $like, $like],
-        ],
-        'news' => [
-            'enabled' => adminCommandCanUseItem('news_manage_own', 'news'),
-            'sql' => currentUserHasCapability('news_manage_all')
-                ? "SELECT id, title, status, created_at FROM cms_news WHERE deleted_at IS NULL AND (title LIKE ? ESCAPE '!' OR slug LIKE ? ESCAPE '!' OR content LIKE ? ESCAPE '!') ORDER BY updated_at DESC, id DESC LIMIT ?"
-                : "SELECT id, title, status, created_at FROM cms_news WHERE deleted_at IS NULL AND author_id = ? AND (title LIKE ? ESCAPE '!' OR slug LIKE ? ESCAPE '!' OR content LIKE ? ESCAPE '!') ORDER BY updated_at DESC, id DESC LIMIT ?",
-            'params' => currentUserHasCapability('news_manage_all') ? [$like, $like, $like] : [adminCommandCurrentUserId(), $like, $like, $like],
-        ],
-        'event' => [
-            'enabled' => adminCommandCanUseItem('content_manage_shared', 'events'),
-            'sql' => "SELECT id, title, status, created_at FROM cms_events WHERE deleted_at IS NULL AND (title LIKE ? ESCAPE '!' OR slug LIKE ? ESCAPE '!' OR description LIKE ? ESCAPE '!' OR location LIKE ? ESCAPE '!') ORDER BY updated_at DESC, id DESC LIMIT ?",
-            'params' => [$like, $like, $like, $like],
-        ],
-        'form' => [
-            'enabled' => adminCommandCanUseItem('content_manage_shared', 'forms'),
-            'sql' => "SELECT id, title, created_at FROM cms_forms WHERE title LIKE ? ESCAPE '!' OR slug LIKE ? ESCAPE '!' OR description LIKE ? ESCAPE '!' ORDER BY updated_at DESC, id DESC LIMIT ?",
-            'params' => [$like, $like, $like],
-        ],
-        'media' => [
-            'enabled' => adminCommandCanUseItem('content_manage_shared'),
-            'sql' => "SELECT id, COALESCE(NULLIF(original_name, ''), filename) AS title, created_at FROM cms_media WHERE filename LIKE ? ESCAPE '!' OR original_name LIKE ? ESCAPE '!' OR alt_text LIKE ? ESCAPE '!' OR caption LIKE ? ESCAPE '!' OR credit LIKE ? ESCAPE '!' ORDER BY created_at DESC, id DESC LIMIT ?",
-            'params' => [$like, $like, $like, $like, $like],
-        ],
-        'recipe' => [
-            'enabled' => adminCommandCanUseItem('content_manage_shared', 'recipes'),
-            'sql' => "SELECT id, title, status, created_at FROM cms_recipes WHERE deleted_at IS NULL AND (title LIKE ? ESCAPE '!' OR slug LIKE ? ESCAPE '!' OR summary LIKE ? ESCAPE '!' OR notes LIKE ? ESCAPE '!') ORDER BY updated_at DESC, id DESC LIMIT ?",
-            'params' => [$like, $like, $like, $like],
-        ],
-    ];
+    $sources = adminCommandContentSources();
 
     foreach ($sources as $entityType => $source) {
         if (!$source['enabled']) {
             continue;
         }
         try {
-            $stmt = $pdo->prepare((string)$source['sql']);
-            $stmt->execute([...$source['params'], max(1, min(10, $limit))]);
+            $conditions = array_map(static fn (string $field): string => $field . " LIKE ? ESCAPE '!'", $source['fields']);
+            $stmt = $pdo->prepare($source['sql'] . ' AND (' . implode(' OR ', $conditions) . ') ORDER BY '
+                . ($source['order'] ?? 'updated_at') . ' DESC, id DESC LIMIT ?');
+            $stmt->execute([...($source['params'] ?? []), ...array_fill(0, count($conditions), $like), max(1, min(10, $limit))]);
             foreach ($stmt->fetchAll() as $row) {
                 $items[] = adminCommandContentItem($entityType, $row);
                 if (count($items) >= $limit) {
@@ -388,19 +421,20 @@ function adminCommandSearchContent(PDO $pdo, string $query, int $limit, bool &$p
 
 function adminCommandShortcutTableAvailable(PDO $pdo): bool
 {
-    static $available = null;
-    if ($available !== null) {
-        return $available;
+    static $available;
+    $available ??= new WeakMap();
+    if (isset($available[$pdo])) {
+        return $available[$pdo];
     }
 
     try {
         $pdo->query('SELECT 1 FROM cms_admin_shortcuts LIMIT 1');
-        $available = true;
-    } catch (\PDOException $e) {
-        $available = false;
+        $available[$pdo] = true;
+    } catch (\PDOException) {
+        $available[$pdo] = false;
     }
 
-    return $available;
+    return $available[$pdo];
 }
 
 function adminCommandCanPin(PDO $pdo, int $userId): bool
@@ -408,19 +442,32 @@ function adminCommandCanPin(PDO $pdo, int $userId): bool
     return $userId > 0 && $userId === adminCommandCurrentUserId() && adminCommandShortcutTableAvailable($pdo);
 }
 
-/**
- * @return array<string,bool>
- */
-function adminCommandPinnedLookup(PDO $pdo, int $userId): array
+/** @return list<array{item_type:string,item_key:string}> */
+function adminCommandShortcutRows(PDO $pdo, int $userId, bool &$available): array
 {
-    if (!adminCommandCanPin($pdo, $userId)) {
+    $available = adminCommandCanPin($pdo, $userId);
+    if (!$available) {
         return [];
     }
 
-    $stmt = $pdo->prepare('SELECT item_type, item_key FROM cms_admin_shortcuts WHERE user_id = ?');
-    $stmt->execute([$userId]);
+    try {
+        $stmt = $pdo->prepare(
+            'SELECT item_type, item_key FROM cms_admin_shortcuts WHERE user_id = ? ORDER BY sort_order, id'
+        );
+        $stmt->execute([$userId]);
+        return $stmt->fetchAll();
+    } catch (PDOException) {
+        $available = false;
+        koraLog('warning', 'admin command shortcuts unavailable');
+        return [];
+    }
+}
+
+/** @return array<string,bool> */
+function adminCommandPinnedLookup(PDO $pdo, int $userId, bool &$available = false): array
+{
     $lookup = [];
-    foreach ($stmt->fetchAll() as $row) {
+    foreach (adminCommandShortcutRows($pdo, $userId, $available) as $row) {
         $lookup[(string)$row['item_type'] . ':' . (string)$row['item_key']] = true;
     }
 
@@ -446,7 +493,7 @@ function adminCommandDecoratePinned(array $items, array $pinnedLookup, bool $can
 /**
  * @return list<array<string,mixed>>
  */
-function adminCommandSearch(PDO $pdo, string $query, int $limit = 20, bool &$partial = false): array
+function adminCommandSearch(PDO $pdo, string $query, int $limit = 20, bool &$partial = false, bool &$shortcutsAvailable = false): array
 {
     $partial = false;
     $limit = max(1, min(50, $limit));
@@ -454,11 +501,11 @@ function adminCommandSearch(PDO $pdo, string $query, int $limit = 20, bool &$par
     $remaining = max(0, $limit - count($baseItems));
     $contentItems = $remaining > 0 ? adminCommandSearchContent($pdo, $query, $remaining, $partial) : [];
 
-    $userId = adminCommandCurrentUserId();
+    $lookup = adminCommandPinnedLookup($pdo, adminCommandCurrentUserId(), $shortcutsAvailable);
     return adminCommandDecoratePinned(
         adminCommandDedupeItems([...$baseItems, ...$contentItems]),
-        adminCommandPinnedLookup($pdo, $userId),
-        adminCommandCanPin($pdo, $userId)
+        $lookup,
+        $shortcutsAvailable
     );
 }
 
@@ -473,34 +520,13 @@ function adminCommandResolveContentItem(PDO $pdo, string $itemKey): ?array
 
     $entityType = $matches[1];
     $id = (int)$matches[2];
-    $articleScope = adminEditableArticleScope();
-    $pageState = pagePublicationStateSql(isModuleEnabled('blog'));
-    $sources = [
-        'blog' => [
-            'enabled' => adminCommandCanUseItem('blog_manage_own', 'blog'),
-            'sql' => 'SELECT id, title, status, created_at FROM cms_articles a WHERE a.id = ? AND ' . $articleScope['sql'],
-            'params' => [$id, ...$articleScope['params']],
-        ],
-        'page' => ['enabled' => adminCommandCanUseItem('content_manage_shared'), 'sql' => "SELECT id, title, {$pageState} AS status, blog_id, created_at FROM cms_pages p WHERE id = ? AND deleted_at IS NULL"],
-        'news' => [
-            'enabled' => adminCommandCanUseItem('news_manage_own', 'news'),
-            'sql' => currentUserHasCapability('news_manage_all')
-                ? 'SELECT id, title, status, created_at FROM cms_news WHERE id = ? AND deleted_at IS NULL'
-                : 'SELECT id, title, status, created_at FROM cms_news WHERE id = ? AND author_id = ? AND deleted_at IS NULL',
-            'params' => currentUserHasCapability('news_manage_all') ? [$id] : [$id, adminCommandCurrentUserId()],
-        ],
-        'event' => ['enabled' => adminCommandCanUseItem('content_manage_shared', 'events'), 'sql' => 'SELECT id, title, status, created_at FROM cms_events WHERE id = ? AND deleted_at IS NULL'],
-        'form' => ['enabled' => adminCommandCanUseItem('content_manage_shared', 'forms'), 'sql' => 'SELECT id, title, created_at FROM cms_forms WHERE id = ?'],
-        'media' => ['enabled' => adminCommandCanUseItem('content_manage_shared'), 'sql' => "SELECT id, COALESCE(NULLIF(original_name, ''), filename) AS title, created_at FROM cms_media WHERE id = ?"],
-        'recipe' => ['enabled' => adminCommandCanUseItem('content_manage_shared', 'recipes'), 'sql' => 'SELECT id, title, status, created_at FROM cms_recipes WHERE id = ? AND deleted_at IS NULL'],
-    ];
-
-    if (!isset($sources[$entityType]) || !$sources[$entityType]['enabled']) {
+    $source = adminCommandContentSources()[$entityType] ?? null;
+    if (!$source || !$source['enabled']) {
         return null;
     }
 
-    $stmt = $pdo->prepare((string)$sources[$entityType]['sql']);
-    $stmt->execute($sources[$entityType]['params'] ?? [$id]);
+    $stmt = $pdo->prepare($source['sql'] . ' AND id = ?');
+    $stmt->execute([...($source['params'] ?? []), $id]);
     $row = $stmt->fetch();
     return $row ? adminCommandContentItem($entityType, $row) : null;
 }
@@ -530,26 +556,24 @@ function adminCommandResolveItem(PDO $pdo, string $itemType, string $itemKey): ?
 /**
  * @return list<array<string,mixed>>
  */
-function adminCommandPinnedItems(PDO $pdo, int $userId): array
+function adminCommandPinnedItems(PDO $pdo, int $userId, bool &$incomplete = false, bool &$available = false): array
 {
-    if (!adminCommandCanPin($pdo, $userId)) {
-        return [];
-    }
-
-    $stmt = $pdo->prepare(
-        'SELECT item_type, item_key
-         FROM cms_admin_shortcuts
-         WHERE user_id = ?
-         ORDER BY sort_order, id'
-    );
-    $stmt->execute([$userId]);
+    $incomplete = false;
     $items = [];
     $registry = null;
-    foreach ($stmt->fetchAll() as $row) {
+    foreach (adminCommandShortcutRows($pdo, $userId, $available) as $row) {
         $type = (string)$row['item_type'];
         $key = (string)$row['item_key'];
         if ($type === 'content') {
-            $item = adminCommandResolveContentItem($pdo, $key);
+            try {
+                $item = adminCommandResolveContentItem($pdo, $key);
+            } catch (PDOException) {
+                if (!$incomplete) {
+                    koraLog('warning', 'admin command shortcut target unavailable');
+                }
+                $incomplete = true;
+                continue;
+            }
         } else {
             if ($registry === null) {
                 $registry = [];
@@ -594,7 +618,8 @@ function adminCommandPinItem(PDO $pdo, int $userId, string $itemType, string $it
         $userId,
         (string)$item['type'],
         (string)$item['key'],
-        (string)$item['label'],
+        // Content titles (including draft and private file names) are resolved live.
+        $itemType === 'content' ? '' : (string)$item['label'],
         (string)$item['url'],
         $sortOrder,
     ]);

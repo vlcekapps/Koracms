@@ -19,7 +19,7 @@ function db_connect(): PDO
 
 function getSetting(string $key, string $default = ''): string
 {
-    return ['site_name' => 'Čtení & zprávy', 'site_url' => 'https://example.test'][$key] ?? $default;
+    return $GLOBALS['settings'][$key] ?? $default;
 }
 
 function isModuleEnabled(string $module): bool
@@ -67,6 +67,10 @@ function readFeed(array $query = []): SimpleXMLElement
         require $GLOBALS['dir'] . '/feed.php';
         $xml = simplexml_load_string((string)ob_get_contents(), SimpleXMLElement::class, LIBXML_NONET);
         checkFeed($xml !== false && $xml->getName() === 'rss' && (string)$xml['version'] === '2.0', 'Neplatné RSS');
+        $self = $xml->channel->children('http://www.w3.org/2005/Atom')->link;
+        checkFeed(count($self) === 1 && (string)$self->attributes()->rel === 'self'
+            && (string)$self->attributes()->type === 'application/rss+xml'
+            && str_starts_with((string)$self->attributes()->href, 'https://example.test/kora/feed.php'), 'Odkaz Atom na RSS');
         return $xml->channel;
     } finally {
         ob_end_clean();
@@ -74,6 +78,7 @@ function readFeed(array $query = []): SimpleXMLElement
 }
 
 $checks = 0;
+$settings = ['site_name' => 'Čtení & zprávy', 'site_url' => 'https://example.test'];
 $modules = ['blog', 'news'];
 $fixture = new KoraTestSqlite('sqlite::memory:', null, null, [
     PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
@@ -82,8 +87,8 @@ $fixture = new KoraTestSqlite('sqlite::memory:', null, null, [
 ]);
 date_default_timezone_set('Pacific/Kiritimati');
 $fixture->createFunction('NOW', static fn (): string => '2026-03-01 10:00:00');
-$fixture->createFunction('UNIX_TIMESTAMP', static function (string $value): ?int {
-    return $value === '0000-00-00 00:00:00' ? null : (new DateTimeImmutable($value, new DateTimeZone('Europe/Prague')))->getTimestamp();
+$fixture->createFunction('UNIX_TIMESTAMP', static function (?string $value): ?int {
+    return $value === null || $value === '0000-00-00 00:00:00' ? null : (new DateTimeImmutable($value, new DateTimeZone('Europe/Prague')))->getTimestamp();
 });
 $fixture->exec(<<<'SQL'
 CREATE TABLE cms_blogs (id INTEGER, name TEXT, slug TEXT, sort_order INTEGER, feed_item_limit INTEGER, rss_subtitle TEXT);
@@ -125,11 +130,14 @@ if (!mkdir($dir, 0700)) {
     throw new RuntimeException('Nelze vytvořit izolovanou složku RSS.');
 }
 try {
-    if (!touch($dir . '/db.php') || !copy(dirname(__DIR__) . '/feed.php', $dir . '/feed.php')) {
+    if (!touch($dir . '/db.php') || !copy(dirname(__DIR__) . '/feed.php', $dir . '/feed.php')
+        || !mkdir($dir . '/lib', 0700) || !copy(dirname(__DIR__) . '/lib/Parsedown.php', $dir . '/lib/Parsedown.php')) {
         throw new RuntimeException('Nelze připravit kopii RSS.');
     }
     $base = 'https://example.test/kora';
-    $main = readFeed();
+    $main = readFeed(['preview' => 'tajny-token']);
+    checkFeed((string)$main->children('http://www.w3.org/2005/Atom')->link->attributes()->href === $base . '/feed.php'
+        && !str_contains((string)$main->asXML(), 'tajny-token'), 'Odkaz na odběr nepřebírá náhled ani další parametry');
     checkFeed(count($main->item) === 4, 'Hlavní odběr má obsahovat jen veřejné položky existujících blogů a novinek.');
     checkFeed((string)$main->title === 'Čtení & zprávy' && (string)$main->language === 'cs', 'Název a jazyk webu');
     checkFeed((string)$main->item[0]->title === 'Právě vyšlo' && (string)$main->item[0]->link === $base . '/news/novinka', 'Naplánovaná novinka a její titulek');
@@ -146,6 +154,8 @@ try {
         $channel = readFeed($blog + ($filter === '' ? [] : [$filter => 'cteni']));
         $self = $channel->children('http://www.w3.org/2005/Atom')->link;
         checkFeed((string)$self->attributes()->href === $base . '/feed.php?blog=druhy' . ($filter === '' ? '' : '&' . $filter . '=cteni'), 'Adresa odběru ' . $label);
+        $path = ['' => '/', 'category' => '/kategorie/cteni', 'tag' => '/stitky/cteni'][$filter];
+        checkFeed((string)$channel->link === $base . '/druhy' . $path, 'Odkaz na odpovídající výpis ' . $label);
         checkFeed(str_starts_with((string)$channel->title, $label) && (string)$channel->description === 'Tipy & triky', 'Popis odběru ' . $label);
         checkFeed(count($channel->item) === 1 && (string)$channel->item->title === 'Kniha & čaj', 'Rozsah a limit odběru ' . $label);
         checkFeed((string)$channel->item->link === $base . '/druhy/stejny' && (string)$channel->item->guid === (string)$channel->item->link, 'Odkaz a GUID druhého blogu');
@@ -179,14 +189,81 @@ try {
     $legacy = readFeed(['blog' => 'blog']);
     checkFeed(!isset($legacy->item->pubDate), 'Neplatné datum nesmí vytvořit falešný čas vydání.');
     checkFeed((string)$legacy->item->title === 'Článek č. 1', 'Neprázdný název odkazu u historického článku');
+
+    $fixture->exec(<<<'SQL'
+UPDATE cms_blogs SET sort_order = 3, name = '', feed_item_limit = 1 WHERE id = 1;
+UPDATE cms_categories SET name = '', description = '<p>O knihách</p><p>a čaji.</p>' WHERE id = 1;
+UPDATE cms_tags SET name = '' WHERE id = 1;
+UPDATE cms_articles SET slug = NULL, perex = '<p>&nbsp;</p>', content = '<p>Čte<strong>ní</strong></p><p>pro všechny</p>' WHERE id = 1;
+INSERT INTO cms_blogs VALUES (3,'Kolize','news',4,1,''), (4,'Poškozený','spatny/blog',5,1,'');
+INSERT INTO cms_blog_slug_redirects VALUES (2,4,'byvaly');
+INSERT INTO cms_articles VALUES
+    (10,1,1,'Vadný odkaz','!!!','','',NOW(),NULL,NULL,NULL,'published'),
+    (11,1,1,'Jiný cíl','stejny/','','',NOW(),NULL,NULL,NULL,'published'),
+    (12,3,1,'Kolize','novinka','','',NOW(),NULL,NULL,NULL,'published'),
+    (13,4,1,'Bez cesty','clanek','','',NOW(),NULL,NULL,NULL,'published');
+SQL);
+    clearBlogCache();
+    $first = ['blog' => 'blog'];
+    $reordered = readFeed($first);
+    checkFeed((string)$reordered->link === $base . '/blog/index.php?blog_id=1', 'Odkaz při změně výchozího blogu');
+    checkFeed((string)$reordered->title === 'blog – Čtení & zprávy', 'Chybějící jméno blogu nahrazuje jeho slug');
+    checkFeed(count($reordered->item) === 1 && (string)$reordered->item->link === $base . '/blog/article.php?id=1'
+        && (string)$reordered->item->guid === (string)$reordered->item->link
+        && (string)$reordered->item->guid['isPermaLink'] === 'true', 'Vadné slugy nevytlačí dostupný článek bez slugu');
+    checkFeed((string)$reordered->item->description === 'Čtení pro všechny', 'Prázdný perex a zvýraznění uvnitř slova');
+    checkFeed(count(readFeed()->item) === 3, 'Hlavní kanál bez neplatných tras a kolizí blogů');
+    $category = readFeed($first + ['category' => 'cteni']);
+    checkFeed((string)$category->title === 'Kategorie cteni – blog' && (string)$category->description === 'O knihách a čaji.', 'Neúplná kategorie');
+    $tag = readFeed($first + ['tag' => 'cteni']);
+    checkFeed((string)$tag->title === 'Štítek #cteni – blog' && (string)$tag->description === (string)$tag->title, 'Popis odpovídá štítku bez jména');
+    foreach ([['blog' => 'news'], ['blog' => 'spatny/blog'], ['blog' => 'byvaly'], ['blog' => 'stary', 'tag' => 'chybi']] as $invalid) {
+        try {
+            readFeed($invalid);
+            throw new RuntimeException('Nedostupná trasa blogu.');
+        } catch (RuntimeException $error) {
+            checkFeed($error->getCode() === 404, 'Neplatný cíl nesmí vést na jiný kanál ani na trvalé přesměrování.');
+        }
+    }
+
+    $modules = ['news'];
+    $fixture->exec(<<<'SQL'
+UPDATE cms_news SET content = '<style>tajne</style><script>tajne</script>
+
+**Čteme** [zprávy](https://example.test/?preview=tajne) [audio src="tajne"]tajne[/audio] dnes.' WHERE id = 1;
+INSERT INTO cms_news VALUES (50,'Vadná','novinka/','',NOW(),NULL,NULL,NULL,'published'),
+    (51,'',NULL,'',NULL,NULL,NULL,NULL,'published');
+SQL);
+    $news = readFeed();
+    checkFeed(count($news->item) === 20 && (string)$news->item[0]->title === 'Čteme zprávy dnes.'
+        && (string)$news->item[0]->description === 'Čteme zprávy dnes.'
+        && !str_contains((string)$news->asXML(), 'tajne'), 'Titulek ani výpis nečtou skripty, cíle Markdown odkazů či parametry přehrávače');
+    $fixture->exec('DELETE FROM cms_news WHERE id BETWEEN 11 AND 30');
+    $settings['site_name'] = "\u{00A0}";
+    $news = readFeed();
+    checkFeed((string)$news->title === 'Kora CMS' && (string)$news->description === 'Kora CMS', 'Název webu nesmí tvořit pouze mezery');
+    checkFeed((string)$news->item[1]->title === 'Novinka č. 51' && (string)$news->item[1]->link === $base . '/news/article.php?id=51'
+        && !isset($news->item[1]->pubDate) && !isset($news->item[1]->description), 'Rozlišitelná novinka bez obsahu, slugu a data');
+    $fixture->prepare('UPDATE cms_news SET title = ?, content = ? WHERE id = 1')->execute([
+        "Příliš\x01žluťoučký & kůň ]]>",
+        '<p>A &amp; B: &lt;img src="https://example.test/mereni"&gt;</p><p>Dále</p>',
+    ]);
+    $escaped = readFeed()->item[0];
+    checkFeed((string)$escaped->title === 'Příliš žluťoučký & kůň ]]>', 'Řídicí znak ani konec CDATA nerozbije český titul');
+    $readerHtml = (string)$escaped->description;
+    checkFeed(!str_contains($readerHtml, '<img') && html_entity_decode($readerHtml, ENT_QUOTES | ENT_HTML5, 'UTF-8')
+        === 'A & B: <img src="https://example.test/mereni"> Dále', 'Doslovná ukázka HTML nesmí v popisu načítat obrázek');
     $modules = [];
     checkFeed(count(readFeed()->item) === 0, 'Prázdný odběr bez modulů');
     echo "RSS OK ($checks kontrol)" . PHP_EOL;
 } finally {
-    foreach (['feed.php', 'db.php'] as $file) {
+    foreach (['feed.php', 'db.php', 'lib/Parsedown.php'] as $file) {
         if (is_file($dir . '/' . $file)) {
             unlink($dir . '/' . $file);
         }
+    }
+    if (is_dir($dir . '/lib')) {
+        rmdir($dir . '/lib');
     }
     rmdir($dir);
 }

@@ -8,6 +8,11 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- Archiv jídelních lístků kontroluje den, dietu, alergeny a dostupnost u stejné položky. Návrat z detailu zachová filtry i stránku. Bez JavaScriptu jsou přístupné jídelní i nápojové lístky.
+- Vyhledávání na webu najde i pokrmy a suroviny receptů. V administraci se zpřesnily výsledky palety a odkazy na dostupný obsah včetně médií.
+- Hromadný výběr respektuje jednotlivé tabulky a po změně výběru neplatí staré potvrzení. V přehledu lístků se místo chybějícího jména nezobrazuje e-mail.
+- RSS a mapa webu přesněji rozlišují blogy a platné veřejné cíle. Adresu `/aplikace` si již nemůže přivlastnit nový blog.
+
 - **Statistiky a cron:** běžný přepočet starších návštěv už nehlásí chybu. Záznamy cronu a Provoz webu uvádějí počet zpracovaných a zbývajících dní. Po doběhnutí přepočtu cron zapíše dokončení jednou. Statistiky a kontrola před stažením CSV odlišují průběh od dávky bez pokroku a od chyby databáze.
 - **Záznamy cronu:** správci s oprávněním číst podrobnosti mohou dlouhý záznam rozbalit přímo v tabulce, bez stahování CSV.
 

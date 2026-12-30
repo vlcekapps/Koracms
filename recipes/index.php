@@ -87,20 +87,9 @@ if ($maxTotalMinutes !== null) {
     $params[] = $maxTotalMinutes;
 }
 if ($query !== '') {
-    $where[] = "(r.title LIKE ? ESCAPE '!' OR r.summary LIKE ? ESCAPE '!' OR r.notes LIKE ? ESCAPE '!' OR c.name LIKE ? ESCAPE '!'
-        OR EXISTS (
-            SELECT 1 FROM cms_recipe_ingredients ri
-            WHERE ri.recipe_id = r.id
-              AND (ri.name LIKE ? ESCAPE '!' OR ri.note LIKE ? ESCAPE '!' OR ri.unit LIKE ? ESCAPE '!')
-        )
-        OR EXISTS (
-            SELECT 1 FROM cms_recipe_ingredient_groups rig
-            WHERE rig.recipe_id = r.id AND rig.title LIKE ? ESCAPE '!'
-        ))";
-    $like = siteSearchLikePattern($query);
-    for ($i = 0; $i < 8; $i++) {
-        $params[] = $like;
-    }
+    $search = recipeSearchSql($query);
+    $where[] = $search['sql'];
+    $params = array_merge($params, $search['params']);
 }
 $whereSql = implode(' AND ', $where);
 $pagination = paginate(

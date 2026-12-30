@@ -1,5 +1,12 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Po RC.3: dohledatelnost obsahu a správa výběru
+
+- [Vyhledávání](accessibility/modules/search.md), [Food](accessibility/modules/food.md) a [Recepty](accessibility/modules/recipes.md): sjednocení shody v podřízených datech, oprava kombinace filtrů, navigace v obou směrech a zobrazení bez skriptů.
+- [RSS](accessibility/modules/feeds.md) a [mapa webu](accessibility/modules/sitemap.md): dostupné veřejné cíle bez cizích blogů a duplicit, rezerva pro cestu katalogu aplikací.
+- [Paleta](accessibility/modules/command.md) a [hromadný výběr](accessibility/modules/trash.md): ověřování aktuálních práv, neúplné hledání, klávesnice, výběr v samostatných tabulkách a obnovení potvrzení akce.
+- Bez změny schématu. Před stabilním vydáním ověřit na hostingu aktuální RSS a sitemapu, detail z filtrovaného archivu, ovládání záložek a výběr s NVDA. Automatické testy nenahrazují ruční posouzení.
+
 ## Hlasování, moderace, znalostní báze a statistiky, 2026-12-30
 
 - RC2-483: [Ankety](accessibility/modules/polls.md) zobrazují celé zadání a při odeslání kontrolují také popis a pravidla výsledků. Zkopírovaná URL neprokáže přijetí hlasu. Čitelný stav po uzavření, vysvětlení procent, rozlišení nuly od prázdné hodnoty a oprava filtru naplánovaných anket. Důkaz: `rc_poll_interaction_selftest.php`.

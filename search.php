@@ -32,7 +32,7 @@ function searchLogSourceError(string $source, \Throwable $e, bool &$partial): vo
 /**
  * Pořadí zdrojů určuje pořadí výsledků. Každé řazení končí jedinečným klíčem.
  *
- * @return array<string, array{select:string, from:string|Closure, columns:string, order:string, fulltext?:bool}>
+ * @return array<string, array{select:string, from:string|Closure, columns:string, order:string, fulltext?:bool, search?:Closure}>
  */
 function publicSearchSources(): array
 {
@@ -136,6 +136,7 @@ function publicSearchSources(): array
                         COALESCE(valid_from, updated_at, created_at) AS created_at, 'food_card' AS type",
             'from' => "FROM cms_food_cards WHERE " . foodCardPublicVisibilitySql(),
             'columns' => 'title, description, content',
+            'search' => static fn (string $q): array => foodStructuredFilterExistsSql([], 'cms_food_cards', '', $q),
             'order' => 'COALESCE(valid_from, created_at) DESC, id DESC',
         ];
     }
@@ -147,6 +148,7 @@ function publicSearchSources(): array
                  INNER JOIN cms_recipe_categories c ON c.id = r.category_id AND c.is_active = 1
                  WHERE " . recipePublicVisibilitySql('r'),
             'columns' => 'r.title, r.summary, r.notes',
+            'search' => static fn (string $q): array => recipeSearchSql($q),
             'order' => 'COALESCE(r.publish_at, r.created_at) DESC, r.id DESC',
         ];
     }
@@ -261,7 +263,7 @@ function typeLabel(string $type): string
 }
 
 /**
- * @param array{select:string, from:string|Closure, columns:string, order:string, fulltext?:bool} $source
+ * @param array{select:string, from:string|Closure, columns:string, order:string, fulltext?:bool, search?:Closure} $source
  * @return array{count:int, sql:string, params:list<string>}
  */
 function publicSearchPlan(PDO $pdo, array $source, string $query): array
@@ -270,20 +272,23 @@ function publicSearchPlan(PDO $pdo, array $source, string $query): array
     $from = $source['from'] instanceof Closure ? $source['from']() : $source['from'];
     $select = $source['select'];
     $order = $source['order'];
+    // Samotný FULLTEXT na rodiči by vynechal shody v položkách nebo surovinách.
+    $search = isset($source['search']) ? $source['search']($query) : null;
 
     // Rozhodnutí mezi FULLTEXT a LIKE platí pro celý zdroj, ne jen pro jednu stranu.
     if (($source['fulltext'] ?? true) && mb_strlen($query) >= 3 && strpbrk($query, '%_!\\') === false) {
         $match = "MATCH({$columns}) AGAINST(? IN NATURAL LANGUAGE MODE)";
-        $where = "{$from} AND {$match}";
+        $where = $search === null ? "{$from} AND {$match}" : "{$from} AND ({$match} OR {$search['sql']})";
+        $params = array_merge([$query], $search['params'] ?? []);
         try {
             $stmt = $pdo->prepare("SELECT COUNT(*) {$where}");
-            $stmt->execute([$query]);
+            $stmt->execute($params);
             $count = (int)$stmt->fetchColumn();
             if ($count > 0) {
                 return [
                     'count' => $count,
                     'sql' => "{$select} {$where} ORDER BY {$match} DESC, {$order}",
-                    'params' => [$query, $query],
+                    'params' => array_merge($params, [$query]),
                 ];
             }
         } catch (PDOException $e) {
@@ -291,9 +296,14 @@ function publicSearchPlan(PDO $pdo, array $source, string $query): array
         }
     }
 
-    $conditions = array_map(static fn (string $column): string => trim($column) . " LIKE ? ESCAPE '!'", explode(',', $columns));
-    $params = array_fill(0, count($conditions), siteSearchLikePattern($query));
-    $where = $from . ' AND (' . implode(' OR ', $conditions) . ')';
+    if ($search !== null) {
+        $params = $search['params'];
+        $where = $from . ' AND ' . $search['sql'];
+    } else {
+        $conditions = array_map(static fn (string $column): string => trim($column) . " LIKE ? ESCAPE '!'", explode(',', $columns));
+        $params = array_fill(0, count($conditions), siteSearchLikePattern($query));
+        $where = $from . ' AND (' . implode(' OR ', $conditions) . ')';
+    }
     $stmt = $pdo->prepare("SELECT COUNT(*) {$where}");
     $stmt->execute($params);
     return [

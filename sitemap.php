@@ -3,24 +3,60 @@ require_once __DIR__ . '/db.php';
 
 $isHeadRequest = requireReadOnlyHttpMethod();
 checkMaintenanceMode('text');
-sendReadOnlyContentHeaders('application/xml; charset=UTF-8', $isHeadRequest);
 
-$pdo = db_connect();
+function sitemapUnavailable(bool $isHeadRequest): void
+{
+    http_response_code(503);
+    sendNoStoreNoIndexHeaders();
+    sendReadOnlyContentHeaders('text/plain; charset=UTF-8', $isHeadRequest);
+    echo 'Mapa webu není dočasně dostupná. Zkuste to prosím později.';
+}
+
+try {
+    $pdo = db_connect();
+} catch (\PDOException $e) {
+    koraLog('error', 'sitemap connection failed', ['exception' => $e]);
+    sitemapUnavailable($isHeadRequest);
+    return;
+}
+
+// Základ se opakuje v každé adrese. Ani při chybné konfiguraci nezveřejnit údaje z něj.
+$sitemapRoot = siteUrl('/');
+$rootParts = parse_url($sitemapRoot);
+if ($rootParts === false || !in_array(strtolower($rootParts['scheme'] ?? ''), ['http', 'https'], true)
+    || ($rootParts['host'] ?? '') === '' || isset($rootParts['user']) || isset($rootParts['pass'])
+    || isset($rootParts['query']) || isset($rootParts['fragment'])
+    || preg_match('/[\x00-\x20\x7f\\\\]/', $sitemapRoot)) {
+    koraLog('error', 'sitemap invalid site URL', []);
+    sitemapUnavailable($isHeadRequest);
+    return;
+}
+sendReadOnlyContentHeaders('application/xml; charset=UTF-8', $isHeadRequest);
 
 function sitemapLastmod(?string $value): string
 {
     // Databázové DATE a DATETIME: nenormalizovat nulová či neplatná data na jiný den.
-    $day = substr(trim((string)$value), 0, 10);
-    if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/D', $day, $parts) !== 1
+    $value = trim((string)$value);
+    if (preg_match('/^(\d{4})-(\d{2})-(\d{2})(?: (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?)?$/D', $value, $parts) !== 1
         || !checkdate((int)$parts[2], (int)$parts[3], (int)$parts[1])) {
         return '';
     }
-    return $day;
+    return substr($value, 0, 10);
 }
 
 function sitemapHasRouteSlug(string $slug): bool
 {
     return $slug !== '' && slugify($slug) === $slug;
+}
+
+/** @param array<string, mixed> $row Pouze detaily, které skutečně obslouží i ?id=. */
+function sitemapHasDetailRoute(array $row): bool
+{
+    $slug = (string)($row['slug'] ?? '');
+    if ($slug !== '') {
+        return sitemapHasRouteSlug($slug);
+    }
+    return filter_var($row['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) !== false;
 }
 
 /** @param array<string, mixed> $blog */
@@ -35,6 +71,11 @@ function sitemapBlogScriptUrl(string $url, array $blog): string
 
 function sitemapWriteUrl(string $location, string $changefreq, string $priority, string $lastmod = ''): void
 {
+    static $seen = [];
+    if ($location === '' || isset($seen[$location])) {
+        return;
+    }
+    $seen[$location] = true;
     echo "  <url>\n";
     echo '    <loc>' . h($location) . "</loc>\n";
     if ($lastmod !== '') {
@@ -54,12 +95,15 @@ echo '<?xml version="1.0" encoding="UTF-8"?>';
 ?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 <?php
-sitemapWriteUrl(siteUrl('/'), 'daily', '1.0');
+sitemapWriteUrl($sitemapRoot, 'daily', '1.0');
 
 $sitemapBlogs = [];
 if (isModuleEnabled('blog')) {
+    // Přepis /aplikace má stejně jako adresáře modulů přednost před blog_router.php.
+    $reservedSlugs = reservedBlogSlugs();
     foreach (getAllBlogs() as $sitemapBlog) {
-        if (sitemapHasRouteSlug((string)$sitemapBlog['slug'])) {
+        if ((int)$sitemapBlog['id'] > 0 && sitemapHasRouteSlug((string)$sitemapBlog['slug'])
+            && !in_array($sitemapBlog['slug'], $reservedSlugs, true)) {
             $sitemapBlogs[(int)$sitemapBlog['id']] = $sitemapBlog;
         }
     }
@@ -88,44 +132,46 @@ try {
 }
 
 try {
+    // updated_at účtu se mění i při změnách hesla a dalších neveřejných údajů.
     $authors = $pdo->query(
-        "SELECT author_slug, author_public_enabled, role,
-                COALESCE(updated_at, created_at) AS sitemap_lastmod
+        "SELECT author_slug, author_public_enabled, is_confirmed, role
          FROM cms_users
          WHERE " . authorPublicVisibilitySql() . "
-         ORDER BY is_superadmin DESC, id ASC"
+         ORDER BY author_slug"
     )->fetchAll();
-    if ($authors !== []) {
-        sitemapWriteUrl(authorIndexUrl(), 'weekly', '0.6');
-        foreach ($authors as $author) {
-            $authorUrl = authorPublicUrl($author);
-            if ($authorUrl !== '') {
-                sitemapWriteUrl($authorUrl, 'monthly', '0.5', sitemapLastmod((string)($author['sitemap_lastmod'] ?? '')));
-            }
+    $hasAuthorIndex = false;
+    foreach ($authors as $author) {
+        $authorUrl = authorPublicUrl($author);
+        if ($authorUrl === '' || !sitemapHasRouteSlug((string)$author['author_slug'])) {
+            continue;
         }
+        if (!$hasAuthorIndex) {
+            sitemapWriteUrl(authorIndexUrl(), 'weekly', '0.6');
+            $hasAuthorIndex = true;
+        }
+        sitemapWriteUrl($authorUrl, 'monthly', '0.5');
     }
 } catch (\PDOException $e) {
     sitemapLogSectionError('authors', $e);
 }
 
 if ($sitemapBlogs !== []) {
-    foreach ($sitemapBlogs as $sitemapBlog) {
-        sitemapWriteUrl(sitemapBlogScriptUrl(blogIndexUrl($sitemapBlog), $sitemapBlog), 'daily', '0.8');
-    }
-
     try {
         $articles = $pdo->query(
-            "SELECT a.id, a.slug, a.blog_id, a.updated_at, b.slug AS blog_slug
+            "SELECT a.id, a.slug, a.blog_id, COALESCE(a.updated_at, a.publish_at, a.created_at) AS sitemap_lastmod, b.slug AS blog_slug
              FROM cms_articles a
              INNER JOIN cms_blogs b ON b.id = a.blog_id
              WHERE a.deleted_at IS NULL AND a.status = 'published' AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())
              ORDER BY COALESCE(a.publish_at, a.created_at) DESC, a.id DESC"
         )->fetchAll();
+        foreach ($sitemapBlogs as $sitemapBlog) {
+            sitemapWriteUrl(sitemapBlogScriptUrl(blogIndexUrl($sitemapBlog), $sitemapBlog), 'daily', '0.8');
+        }
         foreach ($articles as $article) {
             if (!isset($sitemapBlogs[(int)$article['blog_id']]) || !sitemapHasRouteSlug((string)$article['slug'])) {
                 continue;
             }
-            sitemapWriteUrl(articlePublicUrl($article), 'weekly', '0.7', sitemapLastmod((string)($article['updated_at'] ?? '')));
+            sitemapWriteUrl(articlePublicUrl($article), 'weekly', '0.7', sitemapLastmod((string)($article['sitemap_lastmod'] ?? '')));
         }
     } catch (\PDOException $e) {
         sitemapLogSectionError('blog', $e);
@@ -136,7 +182,7 @@ if ($sitemapBlogs !== []) {
             "SELECT c.id, c.name, c.slug, c.blog_id,
                     GREATEST(
                         COALESCE(c.updated_at, c.created_at),
-                        COALESCE(MAX(a.updated_at), MAX(a.created_at), COALESCE(c.updated_at, c.created_at))
+                        COALESCE(MAX(COALESCE(a.updated_at, a.created_at)), c.updated_at, c.created_at)
                     ) AS sitemap_lastmod
              FROM cms_categories c
              INNER JOIN cms_blogs b ON b.id = c.blog_id
@@ -171,7 +217,7 @@ if ($sitemapBlogs !== []) {
             "SELECT t.id, t.name, t.slug, t.blog_id,
                     GREATEST(
                         COALESCE(t.updated_at, t.created_at),
-                        COALESCE(MAX(a.updated_at), MAX(a.created_at), COALESCE(t.updated_at, t.created_at))
+                        COALESCE(MAX(COALESCE(a.updated_at, a.created_at)), t.updated_at, t.created_at)
                     ) AS sitemap_lastmod
              FROM cms_tags t
              INNER JOIN cms_blogs b ON b.id = t.blog_id
@@ -267,8 +313,6 @@ if ($sitemapBlogs !== []) {
 }
 
 if (isModuleEnabled('news')) {
-    sitemapWriteUrl(siteUrl('/news/'), 'weekly', '0.6');
-
     try {
         $newsItems = $pdo->query(
             "SELECT id, slug, COALESCE(updated_at, created_at) AS sitemap_lastmod
@@ -276,7 +320,11 @@ if (isModuleEnabled('news')) {
              WHERE " . newsPublicVisibilitySql() . "
              ORDER BY created_at DESC"
         )->fetchAll();
+        sitemapWriteUrl(siteUrl('/news/'), 'weekly', '0.6');
         foreach ($newsItems as $newsItem) {
+            if (!sitemapHasDetailRoute($newsItem)) {
+                continue;
+            }
             sitemapWriteUrl(newsPublicUrl($newsItem), 'monthly', '0.5', sitemapLastmod((string)($newsItem['sitemap_lastmod'] ?? '')));
         }
     } catch (\PDOException $e) {
@@ -285,14 +333,12 @@ if (isModuleEnabled('news')) {
 }
 
 if (isModuleEnabled('chat')) {
-    sitemapWriteUrl(siteUrl('/chat/'), 'weekly', '0.5');
-
     try {
         $chatTopics = $pdo->query(
             "SELECT t.id, t.slug,
                     GREATEST(
                         COALESCE(t.updated_at, t.created_at),
-                        COALESCE(MAX(c.updated_at), MAX(c.created_at), COALESCE(t.updated_at, t.created_at))
+                        COALESCE(MAX(COALESCE(c.updated_at, c.created_at)), t.updated_at, t.created_at)
                     ) AS sitemap_lastmod
              FROM cms_chat_topics t
              INNER JOIN cms_chat c ON c.topic_id = t.id
@@ -302,7 +348,11 @@ if (isModuleEnabled('chat')) {
              GROUP BY t.id, t.name, t.slug, t.sort_order, t.created_at, t.updated_at
              ORDER BY t.sort_order ASC, t.name ASC"
         )->fetchAll();
+        sitemapWriteUrl(siteUrl('/chat/'), 'weekly', '0.5');
         foreach ($chatTopics as $topic) {
+            if (!sitemapHasRouteSlug((string)$topic['slug'])) {
+                continue;
+            }
             sitemapWriteUrl(
                 siteUrl('/chat/tema/' . rawurlencode((string)$topic['slug'])),
                 'weekly',
@@ -316,8 +366,6 @@ if (isModuleEnabled('chat')) {
 }
 
 if (isModuleEnabled('board')) {
-    sitemapWriteUrl(siteUrl('/board/'), 'weekly', '0.6');
-
     try {
         $documents = $pdo->query(
             "SELECT id, slug, COALESCE(created_at, CONCAT(posted_date, ' 00:00:00')) AS sitemap_lastmod
@@ -325,7 +373,11 @@ if (isModuleEnabled('board')) {
              WHERE " . boardPublicVisibilitySql() . "
              ORDER BY posted_date DESC, id DESC"
         )->fetchAll();
+        sitemapWriteUrl(siteUrl('/board/'), 'weekly', '0.6');
         foreach ($documents as $document) {
+            if (!sitemapHasDetailRoute($document)) {
+                continue;
+            }
             sitemapWriteUrl(boardPublicUrl($document), 'monthly', '0.5', sitemapLastmod((string)($document['sitemap_lastmod'] ?? '')));
         }
     } catch (\PDOException $e) {
@@ -347,6 +399,9 @@ if (isModuleEnabled('board')) {
              ORDER BY c.sort_order ASC, c.name ASC"
         )->fetchAll();
         foreach ($boardCategories as $category) {
+            if (!sitemapHasRouteSlug((string)$category['slug'])) {
+                continue;
+            }
             sitemapWriteUrl(
                 boardCategoryUrl($category),
                 'weekly',
@@ -360,16 +415,18 @@ if (isModuleEnabled('board')) {
 }
 
 if (isModuleEnabled('downloads')) {
-    sitemapWriteUrl(siteUrl('/downloads/'), 'weekly', '0.6');
-
     try {
         $downloads = $pdo->query(
             "SELECT id, slug, COALESCE(updated_at, created_at) AS sitemap_lastmod
              FROM cms_downloads
-             WHERE status = 'published' AND is_published = 1 AND deleted_at IS NULL
+             WHERE " . downloadPublicVisibilitySql() . "
              ORDER BY created_at DESC, id DESC"
         )->fetchAll();
+        sitemapWriteUrl(siteUrl('/downloads/'), 'weekly', '0.6');
         foreach ($downloads as $download) {
+            if (!sitemapHasDetailRoute($download)) {
+                continue;
+            }
             sitemapWriteUrl(downloadPublicUrl($download), 'monthly', '0.5', sitemapLastmod((string)($download['sitemap_lastmod'] ?? '')));
         }
     } catch (\PDOException $e) {
@@ -385,13 +442,14 @@ if (isModuleEnabled('downloads')) {
                    SELECT 1
                    FROM cms_downloads d
                    WHERE d.dl_category_id = c.id
-                     AND d.deleted_at IS NULL
-                     AND d.status = 'published'
-                     AND d.is_published = 1
+                     AND " . downloadPublicVisibilitySql('d') . "
                )
              ORDER BY c.name"
         )->fetchAll();
         foreach ($downloadCategories as $category) {
+            if (!sitemapHasRouteSlug((string)$category['slug'])) {
+                continue;
+            }
             sitemapWriteUrl(downloadCategoryUrl($category), 'weekly', '0.5', sitemapLastmod((string)($category['sitemap_lastmod'] ?? '')));
         }
     } catch (\PDOException $e) {
@@ -408,13 +466,14 @@ if (isModuleEnabled('downloads')) {
                    SELECT 1
                    FROM cms_downloads d
                    WHERE d.download_series_id = s.id
-                     AND d.deleted_at IS NULL
-                     AND d.status = 'published'
-                     AND d.is_published = 1
+                     AND " . downloadPublicVisibilitySql('d') . "
                )
              ORDER BY s.sort_order, s.title"
         )->fetchAll();
         foreach ($downloadSeries as $series) {
+            if (!sitemapHasRouteSlug((string)$series['slug'])) {
+                continue;
+            }
             sitemapWriteUrl(downloadSeriesUrl($series), 'weekly', '0.5', sitemapLastmod((string)($series['sitemap_lastmod'] ?? '')));
         }
     } catch (\PDOException $e) {
@@ -423,8 +482,6 @@ if (isModuleEnabled('downloads')) {
 }
 
 if (isModuleEnabled('appmarket')) {
-    sitemapWriteUrl(siteUrl('/aplikace'), 'weekly', '0.6');
-
     try {
         $appmarketApps = $pdo->query(
             "SELECT a.id, a.slug, COALESCE(a.updated_at, a.published_at, a.created_at) AS sitemap_lastmod
@@ -438,7 +495,11 @@ if (isModuleEnabled('appmarket')) {
                )
              ORDER BY a.is_featured DESC, a.sort_order, a.name"
         )->fetchAll();
+        sitemapWriteUrl(siteUrl('/aplikace'), 'weekly', '0.6');
         foreach ($appmarketApps as $appmarketApp) {
+            if (!sitemapHasRouteSlug((string)$appmarketApp['slug'])) {
+                continue;
+            }
             sitemapWriteUrl(
                 seoCanonicalUrl(appmarketAppPath($appmarketApp)),
                 'weekly',
@@ -462,10 +523,14 @@ if (isModuleEnabled('appmarket')) {
              ORDER BY r.published_at DESC, r.id DESC"
         )->fetchAll();
         foreach ($appmarketReleases as $appmarketRelease) {
+            $versionCode = filter_var($appmarketRelease['version_code'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if (!sitemapHasRouteSlug((string)$appmarketRelease['slug']) || $versionCode === false) {
+                continue;
+            }
             sitemapWriteUrl(
                 seoCanonicalUrl(appmarketReleasePath(
                     (string)$appmarketRelease['slug'],
-                    (int)$appmarketRelease['version_code']
+                    $versionCode
                 )),
                 'monthly',
                 '0.5',
@@ -478,11 +543,13 @@ if (isModuleEnabled('appmarket')) {
 }
 
 if (isModuleEnabled('faq')) {
-    sitemapWriteUrl(siteUrl('/faq/'), 'weekly', '0.6');
-
     try {
         $faqCategories = faqSitemapCategories($pdo);
+        sitemapWriteUrl(siteUrl('/faq/'), 'weekly', '0.6');
         foreach ($faqCategories as $category) {
+            if (!sitemapHasRouteSlug((string)$category['slug'])) {
+                continue;
+            }
             sitemapWriteUrl(
                 faqCategoryUrl($category),
                 'weekly',
@@ -502,6 +569,9 @@ if (isModuleEnabled('faq')) {
              ORDER BY created_at DESC, id DESC"
         )->fetchAll();
         foreach ($faqs as $faq) {
+            if (!sitemapHasDetailRoute($faq)) {
+                continue;
+            }
             sitemapWriteUrl(faqPublicUrl($faq), 'monthly', '0.5', sitemapLastmod((string)($faq['sitemap_lastmod'] ?? '')));
         }
     } catch (\PDOException $e) {
@@ -510,9 +580,6 @@ if (isModuleEnabled('faq')) {
 }
 
 if (isModuleEnabled('food')) {
-    sitemapWriteUrl(siteUrl('/food/'), 'weekly', '0.6');
-    sitemapWriteUrl(siteUrl('/food/archive.php'), 'weekly', '0.5');
-
     try {
         $foodCards = $pdo->query(
             "SELECT id, slug, COALESCE(updated_at, created_at, valid_from) AS sitemap_lastmod
@@ -520,7 +587,12 @@ if (isModuleEnabled('food')) {
              WHERE " . foodCardPublicVisibilitySql() . "
              ORDER BY COALESCE(valid_from, created_at) DESC, id DESC"
         )->fetchAll();
+        sitemapWriteUrl(siteUrl('/food/'), 'weekly', '0.6');
+        sitemapWriteUrl(siteUrl('/food/archive.php'), 'weekly', '0.5');
         foreach ($foodCards as $foodCard) {
+            if (!sitemapHasDetailRoute($foodCard)) {
+                continue;
+            }
             sitemapWriteUrl(foodCardPublicUrl($foodCard), 'monthly', '0.5', sitemapLastmod((string)($foodCard['sitemap_lastmod'] ?? '')));
         }
     } catch (\PDOException $e) {
@@ -529,12 +601,10 @@ if (isModuleEnabled('food')) {
 }
 
 if (isModuleEnabled('recipes')) {
-    sitemapWriteUrl(siteUrl('/recipes/'), 'weekly', '0.6');
-
     try {
         $recipeCategories = $pdo->query(
             "SELECT c.id, c.slug,
-                    GREATEST(COALESCE(c.updated_at, c.created_at), COALESCE(MAX(r.updated_at), MAX(r.created_at))) AS sitemap_lastmod
+                    GREATEST(COALESCE(c.updated_at, c.created_at), MAX(COALESCE(r.updated_at, r.created_at))) AS sitemap_lastmod
              FROM cms_recipe_categories c
              INNER JOIN cms_recipes r ON r.category_id = c.id
                 AND " . recipePublicVisibilitySql('r') . "
@@ -542,7 +612,11 @@ if (isModuleEnabled('recipes')) {
              GROUP BY c.id, c.slug, c.created_at, c.updated_at
              ORDER BY c.sort_order, c.name"
         )->fetchAll();
+        sitemapWriteUrl(siteUrl('/recipes/'), 'weekly', '0.6');
         foreach ($recipeCategories as $category) {
+            if (!sitemapHasRouteSlug((string)$category['slug'])) {
+                continue;
+            }
             sitemapWriteUrl(
                 seoCanonicalUrl(recipeCategoryPublicPath($category)),
                 'weekly',
@@ -563,6 +637,9 @@ if (isModuleEnabled('recipes')) {
              ORDER BY COALESCE(r.publish_at, r.created_at) DESC, r.id DESC"
         )->fetchAll();
         foreach ($recipeRows as $recipe) {
+            if (!sitemapHasRouteSlug((string)$recipe['slug']) || $recipe['slug'] === 'nakupni-seznam') {
+                continue;
+            }
             sitemapWriteUrl(
                 recipePublicUrl($recipe),
                 'monthly',
@@ -576,8 +653,6 @@ if (isModuleEnabled('recipes')) {
 }
 
 if (isModuleEnabled('reservations')) {
-    sitemapWriteUrl(siteUrl('/reservations/'), 'weekly', '0.6');
-
     try {
         $reservationResources = $pdo->query(
             "SELECT id, slug
@@ -585,7 +660,11 @@ if (isModuleEnabled('reservations')) {
              WHERE is_active = 1
              ORDER BY name"
         )->fetchAll();
+        sitemapWriteUrl(siteUrl('/reservations/'), 'weekly', '0.6');
         foreach ($reservationResources as $reservationResource) {
+            if (!sitemapHasRouteSlug((string)$reservationResource['slug'])) {
+                continue;
+            }
             sitemapWriteUrl(reservationResourcePublicUrl($reservationResource), 'weekly', '0.5');
         }
     } catch (\PDOException $e) {
@@ -594,19 +673,25 @@ if (isModuleEnabled('reservations')) {
 }
 
 if (isModuleEnabled('events')) {
-    sitemapWriteUrl(siteUrl('/events/'), 'weekly', '0.6');
-
     try {
         $eventTypes = $pdo->query(
-            "SELECT t.id, t.slug, COALESCE(t.updated_at, MAX(e.updated_at), MAX(e.created_at)) AS sitemap_lastmod
+            "SELECT t.id, t.slug,
+                    GREATEST(
+                        COALESCE(t.updated_at, t.created_at),
+                        COALESCE(MAX(COALESCE(e.updated_at, e.created_at)), t.updated_at, t.created_at)
+                    ) AS sitemap_lastmod
              FROM cms_event_types t
              INNER JOIN cms_events e ON e.event_type_id = t.id
              WHERE t.is_active = 1
                AND " . eventPublicVisibilitySql('e') . "
-             GROUP BY t.id, t.title, t.slug, t.sort_order, t.updated_at
+             GROUP BY t.id, t.title, t.slug, t.sort_order, t.updated_at, t.created_at
              ORDER BY t.sort_order, t.title"
         )->fetchAll();
+        sitemapWriteUrl(siteUrl('/events/'), 'weekly', '0.6');
         foreach ($eventTypes as $eventType) {
+            if (!sitemapHasRouteSlug((string)$eventType['slug'])) {
+                continue;
+            }
             sitemapWriteUrl(eventTypeUrl($eventType), 'weekly', '0.5', sitemapLastmod((string)($eventType['sitemap_lastmod'] ?? '')));
         }
     } catch (\PDOException $e) {
@@ -621,6 +706,9 @@ if (isModuleEnabled('events')) {
              ORDER BY event_date DESC"
         )->fetchAll();
         foreach ($events as $event) {
+            if (!sitemapHasDetailRoute($event)) {
+                continue;
+            }
             sitemapWriteUrl(eventPublicUrl($event), 'monthly', '0.5', sitemapLastmod((string)($event['sitemap_lastmod'] ?? '')));
         }
     } catch (\PDOException $e) {
@@ -629,8 +717,6 @@ if (isModuleEnabled('events')) {
 }
 
 if (isModuleEnabled('podcast')) {
-    sitemapWriteUrl(siteUrl('/podcast/'), 'weekly', '0.6');
-
     try {
         $podcastShows = $pdo->query(
             "SELECT id, slug, COALESCE(updated_at, created_at) AS sitemap_lastmod
@@ -638,7 +724,11 @@ if (isModuleEnabled('podcast')) {
              WHERE " . podcastShowPublicVisibilitySql() . "
              ORDER BY updated_at DESC, title ASC"
         )->fetchAll();
+        sitemapWriteUrl(siteUrl('/podcast/'), 'weekly', '0.6');
         foreach ($podcastShows as $podcastShow) {
+            if (!sitemapHasRouteSlug((string)$podcastShow['slug'])) {
+                continue;
+            }
             sitemapWriteUrl(podcastShowPublicUrl($podcastShow), 'weekly', '0.5', sitemapLastmod((string)($podcastShow['sitemap_lastmod'] ?? '')));
         }
     } catch (\PDOException $e) {
@@ -648,13 +738,16 @@ if (isModuleEnabled('podcast')) {
     try {
         $podcastEpisodes = $pdo->query(
             "SELECT p.id, p.slug, s.slug AS show_slug,
-                    COALESCE(p.publish_at, p.updated_at, p.created_at) AS sitemap_lastmod
+                    COALESCE(p.updated_at, p.publish_at, p.created_at) AS sitemap_lastmod
              FROM cms_podcasts p
              INNER JOIN cms_podcast_shows s ON s.id = p.show_id
              WHERE " . podcastEpisodePublicVisibilitySql('p', 's') . "
              ORDER BY COALESCE(p.publish_at, p.created_at) DESC, p.id DESC"
         )->fetchAll();
         foreach ($podcastEpisodes as $podcastEpisode) {
+            if (!sitemapHasRouteSlug((string)$podcastEpisode['slug']) || !sitemapHasRouteSlug((string)$podcastEpisode['show_slug'])) {
+                continue;
+            }
             sitemapWriteUrl(podcastEpisodePublicUrl($podcastEpisode), 'monthly', '0.5', sitemapLastmod((string)($podcastEpisode['sitemap_lastmod'] ?? '')));
         }
     } catch (\PDOException $e) {
@@ -663,8 +756,6 @@ if (isModuleEnabled('podcast')) {
 }
 
 if (isModuleEnabled('gallery')) {
-    sitemapWriteUrl(siteUrl('/gallery/'), 'weekly', '0.6');
-
     try {
         $galleryAlbums = $pdo->query(
             "SELECT id, slug, COALESCE(updated_at, created_at) AS sitemap_lastmod
@@ -672,7 +763,11 @@ if (isModuleEnabled('gallery')) {
              WHERE " . galleryAlbumPublicVisibilitySql() . "
              ORDER BY updated_at DESC, id DESC"
         )->fetchAll();
+        sitemapWriteUrl(siteUrl('/gallery/'), 'weekly', '0.6');
         foreach ($galleryAlbums as $galleryAlbum) {
+            if (!sitemapHasDetailRoute($galleryAlbum)) {
+                continue;
+            }
             sitemapWriteUrl(galleryAlbumPublicUrl($galleryAlbum), 'monthly', '0.5', sitemapLastmod((string)($galleryAlbum['sitemap_lastmod'] ?? '')));
         }
     } catch (\PDOException $e) {
@@ -688,6 +783,9 @@ if (isModuleEnabled('gallery')) {
              ORDER BY p.created_at DESC, p.id DESC"
         )->fetchAll();
         foreach ($galleryPhotos as $galleryPhoto) {
+            if (!sitemapHasDetailRoute($galleryPhoto)) {
+                continue;
+            }
             sitemapWriteUrl(galleryPhotoPublicUrl($galleryPhoto), 'monthly', '0.4', sitemapLastmod((string)($galleryPhoto['sitemap_lastmod'] ?? '')));
         }
     } catch (\PDOException $e) {
@@ -696,8 +794,6 @@ if (isModuleEnabled('gallery')) {
 }
 
 if (isModuleEnabled('places')) {
-    sitemapWriteUrl(siteUrl('/places/'), 'weekly', '0.6');
-
     try {
         $places = $pdo->query(
             "SELECT id, slug, COALESCE(updated_at, created_at) AS sitemap_lastmod
@@ -705,7 +801,11 @@ if (isModuleEnabled('places')) {
              WHERE " . placePublicVisibilitySql() . "
              ORDER BY name ASC"
         )->fetchAll();
+        sitemapWriteUrl(siteUrl('/places/'), 'weekly', '0.6');
         foreach ($places as $place) {
+            if (!sitemapHasDetailRoute($place)) {
+                continue;
+            }
             sitemapWriteUrl(placePublicUrl($place), 'monthly', '0.5', sitemapLastmod((string)($place['sitemap_lastmod'] ?? '')));
         }
     } catch (\PDOException $e) {
@@ -714,8 +814,6 @@ if (isModuleEnabled('places')) {
 }
 
 if (isModuleEnabled('polls')) {
-    sitemapWriteUrl(siteUrl('/polls/'), 'weekly', '0.6');
-
     try {
         $polls = $pdo->query(
             "SELECT id, slug, COALESCE(updated_at, created_at) AS sitemap_lastmod
@@ -723,7 +821,11 @@ if (isModuleEnabled('polls')) {
              WHERE " . pollPublicVisibilitySql() . "
              ORDER BY COALESCE(start_date, created_at) DESC, id DESC"
         )->fetchAll();
+        sitemapWriteUrl(siteUrl('/polls/'), 'weekly', '0.6');
         foreach ($polls as $poll) {
+            if (!sitemapHasDetailRoute($poll)) {
+                continue;
+            }
             sitemapWriteUrl(pollPublicUrl($poll), 'monthly', '0.5', sitemapLastmod((string)($poll['sitemap_lastmod'] ?? '')));
         }
     } catch (\PDOException $e) {
@@ -740,6 +842,9 @@ if (isModuleEnabled('forms')) {
              ORDER BY updated_at DESC, id DESC"
         )->fetchAll();
         foreach ($forms as $form) {
+            if (!sitemapHasDetailRoute($form)) {
+                continue;
+            }
             sitemapWriteUrl(formPublicUrl($form), 'monthly', '0.5', sitemapLastmod((string)($form['sitemap_lastmod'] ?? '')));
         }
     } catch (\PDOException $e) {

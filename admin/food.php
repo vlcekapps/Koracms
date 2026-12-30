@@ -4,7 +4,7 @@ requireCapability('content_manage_shared', 'Přístup odepřen. Pro správu jíd
 requireModuleEnabled('food');
 
 $pdo = db_connect();
-$deleteError = trim((string)($_GET['delete_error'] ?? ''));
+$deleteError = is_string($_GET['delete_error'] ?? null) ? trim($_GET['delete_error']) : '';
 $deleteErrorId = inputInt('get', 'delete_error_id');
 $deleteErrorMessage = match ($deleteError) {
     'confirm_required' => 'Lístek nebyl smazán. Potvrďte přesun vybraného lístku do Koše.',
@@ -12,7 +12,8 @@ $deleteErrorMessage = match ($deleteError) {
     'save' => 'Lístek se nepodařilo přesunout do Koše. Zkontrolujte jeho stav a případně akci zopakujte.',
     default => '',
 };
-$q = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+$search = siteSearchInput($_GET['q'] ?? '', true);
+$q = $search['query'];
 $statusFilter = is_string($_GET['status'] ?? null) ? trim($_GET['status']) : 'all';
 $typeFilter = is_string($_GET['type'] ?? null) ? trim($_GET['type']) : 'all';
 $scopeFilter = is_string($_GET['scope'] ?? null) ? trim($_GET['scope']) : 'all';
@@ -32,11 +33,12 @@ if (!in_array($scopeFilter, $allowedScopeFilters, true)) {
 $whereParts = ['c.deleted_at IS NULL'];
 $params = [];
 
-if ($q !== '') {
-    $whereParts[] = '(c.title LIKE ? OR c.slug LIKE ? OR c.description LIKE ? OR c.content LIKE ?)';
-    for ($i = 0; $i < 4; $i++) {
-        $params[] = '%' . $q . '%';
-    }
+if ($search['error'] !== '') {
+    $whereParts[] = '1 = 0';
+} elseif ($q !== '') {
+    $match = foodStructuredFilterExistsSql([], 'c', '', $q);
+    $whereParts[] = "(c.slug LIKE ? ESCAPE '!' OR " . $match['sql'] . ')';
+    $params = array_merge([siteSearchLikePattern($q)], $match['params']);
 }
 
 if ($statusFilter === 'pending') {
@@ -64,7 +66,7 @@ $stateOrderSql = "CASE
 $stmt = $pdo->prepare(
     "SELECT c.id, c.type, c.title, c.slug, c.description, c.valid_from, c.valid_to, c.is_current,
             c.is_published, COALESCE(c.status,'published') AS status, c.created_at, c.updated_at,
-            COALESCE(NULLIF(u.nickname,''), NULLIF(TRIM(CONCAT(u.first_name,' ',u.last_name)),''), u.email) AS author_name
+            COALESCE(NULLIF(TRIM(u.nickname),''), NULLIF(TRIM(CONCAT_WS(' ',u.first_name,u.last_name)),'')) AS author_name
      FROM cms_food_cards c
      LEFT JOIN cms_users u ON u.id = c.author_id
      {$whereSql}
@@ -105,9 +107,11 @@ adminHeader('Jídelní a nápojový lístek');
   <fieldset class="admin-filter-fieldset button-row button-row--baseline admin-stack-sm">
     <legend class="sr-only">Filtrování jídelních a nápojových lístků</legend>
   <div>
-    <label for="q" class="visually-hidden">Hledat v lístcích</label>
-    <input type="search" id="q" name="q" placeholder="Hledat v lístcích…"
-           value="<?= h($q) ?>" class="admin-search-input">
+    <label for="q">Hledat v lístcích a položkách</label>
+    <input type="search" id="q" name="q" maxlength="200" value="<?= h($q) ?>" class="admin-search-input"<?= $search['error'] !== '' ? ' aria-invalid="true" aria-describedby="food-search-error"' : '' ?>>
+    <?php if ($search['error'] !== ''): ?>
+      <p class="error" role="alert" id="food-search-error"><?= h($search['error']) ?></p>
+    <?php endif; ?>
   </div>
   <div>
     <label for="status">Stav</label>
@@ -142,8 +146,12 @@ adminHeader('Jídelní a nápojový lístek');
   </fieldset>
 </form>
 
+<?php if ($search['error'] !== ''): ?>
+  <?php adminFooter();
+    return; ?>
+<?php endif; ?>
 <?php if (empty($items)): ?>
-  <p>
+  <p role="status">
     <?php if ($q !== '' || $statusFilter !== 'all' || $typeFilter !== 'all' || $scopeFilter !== 'all'): ?>
       Pro zvolený filtr tu teď nejsou žádné jídelní ani nápojové lístky.
     <?php else: ?>
@@ -154,7 +162,7 @@ adminHeader('Jídelní a nápojový lístek');
 <?php else: ?>
   <?= bulkActions('food', $currentListUrl, 'Hromadné akce s jídelníčky', 'položka') ?>
   <?php
-  $groups = [];
+    $groups = [];
     foreach ($items as $item) {
         $groups[$item['type']][] = $item;
     }
@@ -167,12 +175,12 @@ adminHeader('Jídelní a nápojový lístek');
         $rows = $groups[$type];
         ?>
   <h2 class="admin-section-heading"><?= h($labels[$type]) ?></h2>
-  <div class="table-responsive">
+  <div class="table-responsive" role="region" aria-labelledby="food-list-<?= h($type) ?>" tabindex="0">
   <table>
-    <caption><?= h($captions[$type]) ?></caption>
+    <caption id="food-list-<?= h($type) ?>"><?= h($captions[$type]) ?></caption>
     <thead>
       <tr>
-        <th scope="col"><label for="check-all-<?= h($type) ?>" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all-<?= h($type) ?>" data-check-all="bulk-form"></th>
+        <th scope="col"><label for="check-all-<?= h($type) ?>" class="sr-only">Vybrat všechny <?= $type === 'food' ? 'jídelní' : 'nápojové' ?> lístky v této tabulce</label><input type="checkbox" id="check-all-<?= h($type) ?>" data-check-all="bulk-form"></th>
         <th scope="col">Název</th>
         <th scope="col">Platnost</th>
         <th scope="col">Autor</th>
@@ -190,9 +198,9 @@ adminHeader('Jídelní a nápojový lístek');
         ?>
       <tr<?= $card['status'] === 'pending' ? ' class="table-row--pending"' : '' ?>>
         <td><label for="food-card-select-<?= h($type) ?>-<?= (int)$card['id'] ?>" class="sr-only">Vybrat <?= h((string)$card['title']) ?></label><input type="checkbox" id="food-card-select-<?= h($type) ?>-<?= (int)$card['id'] ?>" name="ids[]" value="<?= (int)$card['id'] ?>" form="bulk-form"></td>
-        <td>
+        <th scope="row">
           <?php if ($card['is_current']): ?>
-            <strong>★ <?= h((string)$card['title']) ?></strong>
+            <strong><span aria-hidden="true">★</span> <?= h((string)$card['title']) ?></strong>
           <?php else: ?>
             <?= h((string)$card['title']) ?>
           <?php endif; ?>
@@ -200,12 +208,12 @@ adminHeader('Jídelní a nápojový lístek');
           <?php if (!empty($card['description'])): ?>
             <br><small class="table-meta"><?= h((string)$card['description']) ?></small>
           <?php endif; ?>
-        </td>
+        </th>
         <td>
           <strong><?= h((string)($card['state_label'] ?? 'Platí nyní')) ?></strong>
           <br><small class="table-meta"><?= h((string)($card['validity_label'] !== '' ? $card['validity_label'] : 'Bez omezení')) ?></small>
         </td>
-        <td><?= h((string)($card['author_name'] ?: '–')) ?></td>
+        <td><?= h((string)($card['author_name'] ?? 'Neuveden')) ?></td>
         <td>
           <?php if ($card['status'] === 'pending'): ?>
             <strong class="status-badge status-badge--pending">Čeká na schválení</strong>
@@ -216,11 +224,11 @@ adminHeader('Jídelní a nápojový lístek');
           <?php endif; ?>
         </td>
         <td class="actions">
-          <a href="food_form.php?id=<?= (int)$card['id'] ?>" class="btn">Upravit</a>
-          <a href="food_items.php?card=<?= (int)$card['id'] ?>" class="btn">Položky lístku</a>
-          <a href="revisions.php?type=food&amp;id=<?= (int)$card['id'] ?>" class="btn">Historie revizí</a>
+          <a href="food_form.php?id=<?= (int)$card['id'] ?>" class="btn">Upravit<span class="sr-only">: <?= h((string)$card['title']) ?></span></a>
+          <a href="food_items.php?card=<?= (int)$card['id'] ?>" class="btn">Položky lístku<span class="sr-only">: <?= h((string)$card['title']) ?></span></a>
+          <a href="revisions.php?type=food&amp;id=<?= (int)$card['id'] ?>" class="btn">Historie revizí<span class="sr-only">: <?= h((string)$card['title']) ?></span></a>
           <?php if ($card['is_publicly_visible']): ?>
-            <a href="<?= h((string)$card['public_path']) ?>" class="btn" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
+            <a href="<?= h((string)$card['public_path']) ?>" class="btn" target="_blank" rel="noopener noreferrer">Zobrazit na webu<span class="sr-only">: <?= h((string)$card['title']) ?></span><?= newWindowLinkSrOnlySuffix() ?></a>
           <?php endif; ?>
           <?php if ($card['status'] === 'pending' && $canApprove): ?>
             <form action="approve.php" method="post">
@@ -228,7 +236,7 @@ adminHeader('Jídelní a nápojový lístek');
               <input type="hidden" name="module" value="food">
               <input type="hidden" name="id" value="<?= (int)$card['id'] ?>">
               <input type="hidden" name="redirect" value="<?= h($currentListUrl) ?>">
-              <button type="submit" class="btn btn-success">Schválit</button>
+              <button type="submit" class="btn btn-success">Schválit<span class="sr-only">: <?= h((string)$card['title']) ?></span></button>
             </form>
           <?php endif; ?>
           <form action="food_delete.php" method="post" novalidate<?= $deleteHasError ? ' aria-describedby="food-delete-error"' : '' ?>>
@@ -244,7 +252,7 @@ adminHeader('Jídelní a nápojový lístek');
               </label>
               <?php adminRenderFieldError($deleteConfirmField, $deleteErrorFields, [], 'Před smazáním znovu potvrďte přesun tohoto lístku do Koše.'); ?>
             <button type="submit" class="btn btn-danger"
-                    data-confirm="Smazat lístek &quot;<?= h(addslashes((string)$card['title'])) ?>&quot;?">Smazat</button>
+                    data-confirm="Přesunout lístek &quot;<?= h((string)$card['title']) ?>&quot; do Koše?">Přesunout do Koše<span class="sr-only">: <?= h((string)$card['title']) ?></span></button>
             </fieldset>
           </form>
         </td>

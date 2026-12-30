@@ -7,8 +7,10 @@ $pdo = db_connect();
 $input = siteSearchInput($_GET['q'] ?? '', true);
 $query = $input['query'];
 $partial = false;
-$results = $input['error'] === '' ? adminCommandSearch($pdo, $query, 40, $partial) : [];
-$pinnedItems = adminCommandPinnedItems($pdo, adminCommandCurrentUserId());
+$shortcutsAvailable = true;
+$incomplete = $pinsLoaded = false;
+$results = $input['error'] === '' ? adminCommandSearch($pdo, $query, 40, $partial, $shortcutsAvailable) : [];
+$pinnedItems = $shortcutsAvailable ? adminCommandPinnedItems($pdo, adminCommandCurrentUserId(), $incomplete, $pinsLoaded) : [];
 $currentUrl = BASE_URL . '/admin/command.php' . ($query !== '' ? '?q=' . rawurlencode($query) : '');
 
 adminHeader('Hledání v administraci');
@@ -21,7 +23,7 @@ adminHeader('Hledání v administraci');
   <fieldset class="admin-filter-fieldset">
     <legend class="sr-only">Vyhledávání</legend>
     <label for="admin-command-page-q">Hledaný výraz</label>
-    <input type="search" id="admin-command-page-q" name="q" value="<?= h($query) ?>" class="admin-search-input" maxlength="200" placeholder="Například článek, média, nastavení nebo rezervace"
+    <input type="search" id="admin-command-page-q" name="q" value="<?= h($query) ?>" class="admin-search-input" maxlength="200" autocomplete="off" placeholder="Například článek, média, nastavení nebo rezervace"
            aria-describedby="command-page-help<?= $input['error'] !== '' ? ' command-page-error' : '' ?>"<?= $input['error'] !== '' ? ' aria-invalid="true"' : '' ?>>
     <button type="submit" class="btn">Hledat</button>
     <p id="command-page-help" class="field-help">Pro hledání v obsahu zadejte alespoň 2 znaky, nejvýše 200. Prázdné pole zobrazí doporučené položky.</p>
@@ -31,15 +33,21 @@ adminHeader('Hledání v administraci');
   </fieldset>
 </form>
 
-<?php if (!adminCommandCanPin($pdo, adminCommandCurrentUserId())): ?>
+<?php if (!$pinsLoaded): ?>
   <p role="status">Osobní zkratky nejsou nyní dostupné. Odkazy můžete otevřít i bez připnutí.</p>
-<?php elseif ($pinnedItems !== []): ?>
+<?php elseif ($incomplete): ?>
+  <p role="status">Některé zkratky se nepodařilo načíst. Zkuste to později.</p>
+<?php endif; ?>
+<?php if ($pinnedItems !== []): ?>
 <section class="admin-section-spaced" aria-labelledby="admin-command-pinned-heading">
   <h2 id="admin-command-pinned-heading">Moje zkratky</h2>
   <ul class="admin-command-results">
     <?php foreach ($pinnedItems as $item): ?>
       <li class="admin-command-result">
         <a href="<?= h((string)$item['url']) ?>"><?= h(adminCommandDisplayLabel($item)) ?></a>
+        <?php if (isset($item['context'])): ?>
+          <span class="admin-inline-meta"><?= h((string)$item['description']) ?></span>
+        <?php endif; ?>
         <?php if (!isset($item['context']) && $item['badge'] !== ''): ?>
           <span class="admin-inline-meta"><?= h((string)$item['badge']) ?></span>
         <?php endif; ?>
@@ -77,7 +85,7 @@ adminHeader('Hledání v administraci');
             <?php endif; ?>
             <p><?= h((string)$item['description']) ?></p>
           </div>
-          <?php if (!empty($item['pin_available'])): ?>
+          <?php if ($pinsLoaded && !empty($item['pin_available'])): ?>
             <form method="post" action="<?= h(BASE_URL . '/admin/shortcut.php') ?>" class="admin-command-pin-form">
               <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
               <input type="hidden" name="action" value="<?= !empty($item['pinned']) ? 'unpin' : 'pin' ?>">

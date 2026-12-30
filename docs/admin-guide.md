@@ -1,5 +1,7 @@
 # Podrobný průvodce administrací – Kora CMS
 
+
+Při změně oprávnění se zkratka řídí aktuálním přístupem k položce. Odkaz na médium otevře přímo editor daného souboru, zatímco akce **Nahrát média** vede na výběr souborů. Při nedostupnosti úložiště zkratek lze pokračovat v hledání bez připínání.
 Tento dokument doplňuje [README.md](../README.md) o podrobnější informace k jednotlivým modulům a funkcím. README obsahuje vše potřebné pro instalaci, konfiguraci a provoz. Tento soubor je určený pro administrátory, kteří chtějí detailnější přehled o možnostech CMS.
 
 Nový modul, který má v manifestu `admin_paths` a `admin_capability`, dostane automaticky základní zkratku v command centru a v případě chybějícího ručního zařazení také fallback položku v administrační navigaci v sekci `Další moduly`.
@@ -238,7 +240,7 @@ U stránek, událostí, dokumentů Vývěsky, položek Ke stažení, jídelních
 
 ## Hledání pro návštěvníky
 
-Ve widgetu a na stránce vyhledávání zadejte 2 až 200 znaků. Například `10%` hledá i znak procenta, `soubor_1` i podtržítko. Při chybném zadání stránka napoví, jak dotaz opravit. Výpis omezuje počet výsledků z každého zdroje, proto může pomoci konkrétnější dotaz. Upozornění na neúplné hledání znamená, že se některý zdroj nepodařilo načíst. Správce jej dohledá v provozním logu podle `search source query failed`.
+Ve widgetu a na stránce vyhledávání zadejte 2 až 200 znaků. Například `10%` hledá i znak procenta, `soubor_1` i podtržítko. Při chybném zadání stránka napoví, jak dotaz opravit. Výsledky jsou stránkované. U veřejných lístků můžete hledat také název nebo popis pokrmu. U receptů se prohledávají i suroviny, jejich skupiny, jednotky a poznámky. Výsledek otevře celý lístek nebo recept. Upozornění na neúplné hledání znamená, že se některý zdroj nepodařilo načíst. Správce jej dohledá v provozním logu podle `search source query failed`.
 
 ## Command centrum administrace
 
@@ -895,6 +897,10 @@ Feed respektuje:
 
 Veřejný přehled blogu vytváří pro měsíce s publikovanými články sekci `Archiv blogu`. Odkazy používají stabilní adresu `/{slug-blogu}/archiv/RRRR/MM`, například `/snd/archiv/2026/07`, mají vlastní canonical URL a neprázdné měsíce se zapisují do sitemap. Starší odkazy s parametrem `?archiv=RRRR-MM` zůstávají funkční; při změně slugu blogu se čistá archivní URL přesměruje na aktuální slug stejně jako ostatní blogové adresy.
 
+### Kolize blogu s katalogem aplikací
+
+Adresa `/aplikace` je vyhrazena pro katalog softwaru. Existující blog se stejným slugem se automaticky nepřejmenuje. Ve správě blogů mu zvolte jiný slug, upravte ručně vložené odkazy a čtenářům nabídněte novou adresu RSS. Nespoléhejte na přesměrování z adresy, kterou už používá katalog. Takový blog přejmenujte také před přenosem na nový web: import konfliktní nový blog ani jeho starou adresu nezaloží.
+
 ## Blog RSS feedy
 
 Kora CMS poskytuje globální RSS feed i samostatné feedy jednotlivých blogů. Ve společném odběru se články a novinky řadí podle data vydání od nejnovějších, nejvýše 20 položek z každého modulu. Nepoužité filtry vynechte: prázdný parametr neznamená odběr celého webu.
@@ -908,6 +914,12 @@ Kora CMS poskytuje globální RSS feed i samostatné feedy jednotlivých blogů.
 ---
 
 ## Jídelní a nápojové lístky
+
+### Vyhledání nabídky a výběr lístků
+
+V archivu můžete kombinovat výraz, den podávání, dietní štítky, vyloučené alergeny a dostupnost. Například při hledání veganského salátu na úterý nestačí úterní nabídka masa a veganský salát ve středu. Jestliže hledaný výraz odpovídá celému lístku, musí i tak alespoň jedna položka splnit zvolené podmínky. Filtry vycházejí z údajů zadaných provozovatelem. Z detailu se vrátíte ke zvolenému výpisu včetně čísla stránky.
+
+V administraci lze lístek najít i podle jeho položek. Hromadný výběr v záhlaví označí pouze řádky příslušné tabulky, celkový počet zahrnuje i výběr ve druhé tabulce. Změníte-li výběr, musíte přesun do koše znovu potvrdit.
 
 ### Kontrola poptávek a přenos lístků
 

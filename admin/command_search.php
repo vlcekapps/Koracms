@@ -19,6 +19,7 @@ if ($input['error'] !== '') {
 }
 $query = $input['query'];
 $partial = false;
+$shortcutsAvailable = false;
 $limit = filter_var($_GET['limit'] ?? 20, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 50]]);
 $results = array_map(
     static function (array $item): array {
@@ -35,12 +36,13 @@ $results = array_map(
             'pin_available' => !empty($item['pin_available']),
         ];
     },
-    adminCommandSearch($pdo, $query, $limit !== false ? (int)$limit : 20, $partial)
+    adminCommandSearch($pdo, $query, $limit !== false ? (int)$limit : 20, $partial, $shortcutsAvailable)
 );
 
 sendJsonResponse([
     'query' => $query,
     'results' => $results,
     'partial' => $partial,
+    'shortcuts_available' => $shortcutsAvailable,
     'csrf_token' => csrfToken(),
 ]);

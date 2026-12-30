@@ -2926,6 +2926,13 @@ assert_equals([
 $foodFilterSql = foodStructuredFilterExistsSql($foodFilterState);
 assert_contains('EXISTS (SELECT 1 FROM cms_food_items fi', $foodFilterSql['sql'], 'food filter SQL uses structured items EXISTS');
 assert_equals(['vegetarian', 'gluten_free', 1, 7], $foodFilterSql['params'], 'food filter SQL keeps stable parameter order');
+$combinedFoodSql = foodStructuredFilterExistsSql($foodFilterState, 'c', '2026-03-01', '100%_!');
+assert_equals(1, substr_count($combinedFoodSql['sql'], 'EXISTS ('), 'food day and item filters match the same row');
+assert_contains('fs.card_id = fi.card_id', $combinedFoodSql['sql'], 'food item belongs to a section of the same card');
+assert_equals(array_merge(['2026-03-01', 'vegetarian', 'gluten_free', 1, 7], array_fill(0, 5, '%100!%!_!!%')), $combinedFoodSql['params'], 'food search escapes wildcards in all fields');
+assert_equals(false, foodStructuredFiltersAreActive(normalizeFoodStructuredFilters([
+    'bez_alergenu' => [['1'], '7a'], 'dieta' => [['vegan']], 'pouze_dostupne' => ['1'],
+])), 'food filters ignore malformed request values');
 assert_equals([
     ['label' => 'Porce', 'value' => '1 porce'],
     ['label' => 'Energie', 'value' => '2100 kJ'],

@@ -2,6 +2,9 @@
 $cards = $cards ?? [];
 $filterType = (string)($filterType ?? 'vse');
 $searchQuery = (string)($searchQuery ?? '');
+$searchError = (string)($searchError ?? '');
+$dayError = (string)($dayError ?? '');
+$invalidFilter = $searchError !== '' || $dayError !== '';
 $scope = (string)($scope ?? 'all');
 $scopeLinks = $scopeLinks ?? [];
 $filterSummary = $filterSummary ?? [];
@@ -29,7 +32,7 @@ $servingDateFilter = normalizeFoodServingDate((string)($servingDateFilter ?? '')
       <a class="button-secondary" href="<?= BASE_URL ?>/food/index.php"><span aria-hidden="true">&larr;</span> Aktuální lístek</a>
     </div>
 
-    <?php if ($scopeLinks !== []): ?>
+    <?php if ($scopeLinks !== [] && !$invalidFilter): ?>
       <h2 id="food-archive-scope-heading" class="sr-only">Rozsah výpisu lístků</h2>
       <nav class="tab-nav" aria-labelledby="food-archive-scope-heading">
         <?php foreach ($scopeLinks as $scopeLink): ?>
@@ -43,9 +46,9 @@ $servingDateFilter = normalizeFoodServingDate((string)($servingDateFilter ?? '')
       </nav>
     <?php endif; ?>
 
-    <form class="filter-bar filter-bar--stack" action="<?= BASE_URL ?>/food/archive.php" method="get">
+    <form class="filter-bar filter-bar--stack" action="<?= BASE_URL ?>/food/archive.php" method="get" role="search" aria-labelledby="food-archive-legend">
       <fieldset class="filter-bar__fieldset">
-        <legend class="filter-bar__legend">Filtrovat lístky</legend>
+        <legend id="food-archive-legend" class="filter-bar__legend">Filtrovat lístky</legend>
 
         <div class="filter-grid">
           <div class="form-group">
@@ -55,9 +58,14 @@ $servingDateFilter = normalizeFoodServingDate((string)($servingDateFilter ?? '')
               class="form-control"
               type="search"
               name="q"
+              maxlength="200"
+              aria-describedby="food-archive-help<?= $searchError !== '' ? ' food-archive-q-error' : '' ?>"<?= $searchError !== '' ? ' aria-invalid="true"' : '' ?>
               value="<?= h($searchQuery) ?>"
-              placeholder="Název, poznámka nebo obsah lístku"
             >
+            <small id="food-archive-help">Hledejte v lístku i v názvech a popisech položek. Nejvýše 200 znaků.</small>
+            <?php if ($searchError !== ''): ?>
+              <p id="food-archive-q-error" class="field-error" role="alert"><?= h($searchError) ?></p>
+            <?php endif; ?>
           </div>
 
           <div class="form-group">
@@ -71,27 +79,38 @@ $servingDateFilter = normalizeFoodServingDate((string)($servingDateFilter ?? '')
 
           <div class="form-group">
             <label for="food-archive-day">Den podávání</label>
-            <input id="food-archive-day" class="form-control" type="date" name="den" value="<?= h($servingDateFilter) ?>">
+            <input id="food-archive-day" class="form-control" type="date" name="den" value="<?= h($servingDateFilter) ?>"<?= $dayError !== '' ? ' aria-invalid="true" aria-describedby="food-archive-day-error"' : '' ?>>
+            <?php if ($dayError !== ''): ?>
+              <p id="food-archive-day-error" class="field-error" role="alert"><?= h($dayError) ?></p>
+            <?php endif; ?>
           </div>
         </div>
 
         <input type="hidden" name="scope" value="<?= h($scope) ?>">
+        <?php foreach (foodStructuredFilterQueryParams($foodFilters) as $name => $values): ?>
+          <?php foreach ((array)$values as $value): ?>
+            <input type="hidden" name="<?= h($name) ?><?= is_array($values) ? '[]' : '' ?>" value="<?= h((string)$value) ?>">
+          <?php endforeach; ?>
+        <?php endforeach; ?>
 
         <div class="button-row button-row--start">
           <button class="button-primary" type="submit">Použít filtr</button>
-          <?php if ($hasActiveFilters): ?>
-            <a class="button-secondary" href="<?= h($clearUrl) ?>">Zrušit filtr</a>
+          <?php if ($hasActiveFilters || $invalidFilter): ?>
+            <a class="button-secondary" href="<?= h($clearUrl) ?>">Zrušit všechny filtry</a>
           <?php endif; ?>
         </div>
       </fieldset>
     </form>
 
+    <?php if (!$invalidFilter): ?>
     <?php
     $foodFilterAction = BASE_URL . '/food/archive.php';
-    $foodFilterTitleId = 'food-archive-structured-filter-title';
-    require __DIR__ . '/food-filters.php';
-    ?>
+        $foodFilterTitleId = 'food-archive-structured-filter-title';
+        $foodFilterShowSummary = false;
+        require __DIR__ . '/food-filters.php';
+        ?>
 
+    <h2 id="food-archive-results" class="section-title section-title--compact" tabindex="-1">Výsledky v archivu</h2>
     <?php if ($filterSummaryLabel !== ''): ?>
       <p class="meta-row meta-row--tight">
         <strong>Aktivní filtry:</strong>
@@ -100,7 +119,7 @@ $servingDateFilter = normalizeFoodServingDate((string)($servingDateFilter ?? '')
     <?php endif; ?>
 
     <?php if ($resultCountLabel !== ''): ?>
-      <p class="meta-row meta-row--tight">
+      <p class="meta-row meta-row--tight" role="status">
         <span><?= h($resultCountLabel) ?></span>
       </p>
     <?php endif; ?>
@@ -120,9 +139,9 @@ $servingDateFilter = normalizeFoodServingDate((string)($servingDateFilter ?? '')
                 <span><?= h((string)($card['state_label'] ?? 'Platí nyní')) ?></span>
               </p>
 
-              <h2 id="<?= h($foodCardTitleId) ?>" class="card__title">
+              <h3 id="<?= h($foodCardTitleId) ?>" class="card__title">
                 <a href="<?= h((string)($card['listing_path'] ?? $card['public_path'])) ?>"><?= h((string)$card['title']) ?></a>
-              </h2>
+              </h3>
 
               <p class="meta-row meta-row--tight"><?= h((string)$card['validity_label']) ?></p>
 
@@ -132,11 +151,11 @@ $servingDateFilter = normalizeFoodServingDate((string)($servingDateFilter ?? '')
 
               <?php if (!empty($card['has_structured_items'])): ?>
                 <?php
-                $previewLabels = foodCardItemPreviewLabels($card['sections']);
-                $structuredCount = foodCardStructuredItemCount($card['sections']);
-                ?>
+                    $previewLabels = foodCardItemPreviewLabels($card['sections']);
+                  $structuredCount = foodCardStructuredItemCount($card['sections']);
+                  ?>
                 <p class="meta-row meta-row--tight">
-                  <span><?= h($structuredCount === 1 ? '1 položka lístku' : $structuredCount . ' položek lístku') ?></span>
+                  <span><?= h($structuredCount === 1 ? '1 položka lístku' : $structuredCount . ($structuredCount < 5 ? ' položky lístku' : ' položek lístku')) ?></span>
                   <?php if ($previewLabels !== []): ?>
                     <span><?= h(implode(', ', $previewLabels)) ?></span>
                   <?php endif; ?>
@@ -144,7 +163,7 @@ $servingDateFilter = normalizeFoodServingDate((string)($servingDateFilter ?? '')
               <?php endif; ?>
 
               <div class="button-row button-row--start">
-                <a class="button-secondary" href="<?= h((string)($card['listing_path'] ?? $card['public_path'])) ?>">Zobrazit lístek</a>
+                <a class="button-secondary" href="<?= h((string)($card['listing_path'] ?? $card['public_path'])) ?>">Zobrazit lístek<span class="sr-only">: <?= h((string)$card['title']) ?></span></a>
               </div>
             </div>
           </article>
@@ -156,6 +175,7 @@ $servingDateFilter = normalizeFoodServingDate((string)($servingDateFilter ?? '')
           <?= $pagerHtml ?>
         </div>
       <?php endif; ?>
+    <?php endif; ?>
     <?php endif; ?>
   </section>
 </div>

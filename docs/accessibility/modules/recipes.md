@@ -1,5 +1,9 @@
 # Recepty: Accessibility Conformance Report
 
+## Nalezení receptu podle suroviny po RC.3
+
+WCAG 2.4.4 a 2.4.5: hledání webu i katalog používají stejnou textovou shodu včetně surovin. Odkazem je název receptu, nikoli název jednotlivé suroviny. Důkaz: `build/rc_public_search_selftest.php` a `build/http_integration.php`. Ručně zbývá v seznamu odkazů odečítače porovnat stejně nazvané výsledky různých typů.
+
 ## Obnova obrázků (RC2-476)
 
 WCAG 1.1.1, 1.3.1: výpis, detail, karta a postup používají skutečnou adresu veřejného média a popis obrázku. Chybějící či soukromá fotografie nezpůsobí načtení úvodní stránky jako obrázku. Text postupu zůstává dostupný. Výstižnost alternativ odpovídajících receptu ověřuje redaktor.

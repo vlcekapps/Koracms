@@ -147,8 +147,10 @@ try {
 } catch (UnexpectedValueException) {
     $target->expect('COUNT(*) FROM cms_pages', 0);
 }
-foreach (['appmarket', 'changelog', 'recipes'] as $reserved) {
+foreach (['aplikace', 'appmarket', 'changelog', 'recipes'] as $reserved) {
     checkTransfer(in_array($reserved, reservedBlogSlugs(), true), 'Kolize veřejné adresy: ' . $reserved);
+    importBlogContent($target, ['blogs' => [['id' => 9876, 'name' => 'Kolize', 'slug' => $reserved]]]);
+    $target->expect('COUNT(*) FROM cms_blogs WHERE id = 9876', 0);
 }
 importBlogContent($target, ['articles' => [
     ['id' => '1', 'title' => 'Starší'], ['id' => 2, 'title' => 'A'], ['id' => '2', 'title' => 'B'],

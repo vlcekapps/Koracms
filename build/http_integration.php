@@ -17098,6 +17098,10 @@ try {
         || !str_contains($recipeIngredientSearchResponse['body'], $recipeTitle)) {
         $recipeIssues[] = 'hledání receptů nenašlo recept podle názvu ingredience';
     }
+    $recipeSiteSearch = fetchUrl($baseUrl . BASE_URL . '/search.php?type=recipe&q=' . rawurlencode($recipeIngredientNeedle), '', 0);
+    if (httpIntegrationStatusCode($recipeSiteSearch) !== 200 || !str_contains($recipeSiteSearch['body'], $recipeTitle)) {
+        $recipeIssues[] = 'celowebové hledání nenašlo recept podle ingredience';
+    }
 
     $recipeTimeFilterResponse = fetchUrl(
         $baseUrl . BASE_URL . '/recipes/index.php?cas_max=50',
@@ -17915,6 +17919,35 @@ try {
         || !str_contains($foodFilteredArchiveResponse['body'], $foodTitle)
         || !str_contains($foodFilteredArchiveResponse['body'], 'HTTP Veganský salát')) {
         $foodStructuredIssues[] = 'archiv jídelních lístků nefiltruje podle strukturovaných položek';
+    }
+    $archiveFilters = ['scope' => 'all', 'dieta' => ['vegan', 'gluten_free'], 'bez_alergenu' => [1, 7], 'pouze_dostupne' => '1'];
+    $filteredCardPath = foodCardPublicPath(['slug' => $foodSlug], $archiveFilters);
+    $filteredCard = fetchUrl($baseUrl . $filteredCardPath, '', 0);
+    if (!str_contains($foodFilteredArchiveResponse['body'], 'href="' . h($filteredCardPath) . '"')
+        || httpIntegrationStatusCode($filteredCard) !== 200
+        || !str_contains($filteredCard['body'], 'href="' . h(BASE_URL . '/food/archive.php?' . http_build_query($archiveFilters)) . '"')) {
+        $foodStructuredIssues[] = 'přechod z archivu na detail a zpět nezachoval filtry';
+    }
+
+    $pdo->prepare("INSERT INTO cms_food_sections (card_id, title, serving_date) VALUES (?, ?, ?)")
+        ->execute([$foodCardId, 'HTTP Prázdná sekce', '2098-01-02']);
+    $createdFoodSectionIds[] = (int)$pdo->lastInsertId();
+    foreach ([['den' => '2098-01-02'], ['q' => 'Smažený sýr']] as $otherDish) {
+        $mismatch = fetchUrl($baseUrl . BASE_URL . '/food/archive.php?' . http_build_query($archiveFilters + $otherDish), '', 0);
+        if (httpIntegrationStatusCode($mismatch) !== 200 || str_contains($mismatch['body'], $foodTitle)) {
+            $foodStructuredIssues[] = 'archiv spojil shody z různých položek nebo dnů: ' . array_key_first($otherDish);
+        }
+    }
+    $invalidFoodDay = fetchUrl($baseUrl . BASE_URL . '/food/archive.php?den=2026-02-30', '', 0);
+    if (httpIntegrationStatusCode($invalidFoodDay) !== 200 || !str_contains($invalidFoodDay['body'], 'aria-describedby="food-archive-day-error"')
+        || !str_contains($invalidFoodDay['body'], 'id="food-archive-day-error"') || str_contains($invalidFoodDay['body'], $foodTitle)) {
+        $foodStructuredIssues[] = 'neplatné datum v archivu neukázalo chybu u pole nebo vrátilo nefiltrované výsledky';
+    }
+    foreach (['/search.php?type=food_card&q=' => '', '/admin/food.php?q=' => $adminSession['cookie']] as $searchPath => $searchCookie) {
+        $foodSearchResult = fetchUrl($baseUrl . BASE_URL . $searchPath . rawurlencode('Veganský'), $searchCookie, 0);
+        if (httpIntegrationStatusCode($foodSearchResult) !== 200 || !str_contains($foodSearchResult['body'], $foodTitle)) {
+            $foodStructuredIssues[] = 'hledání podle položky lístku nefunguje: ' . $searchPath;
+        }
     }
 
     $foodDayArchiveResponse = fetchUrl($baseUrl . BASE_URL . '/food/archive.php?' . http_build_query(['den' => date('Y-m-d')]), '', 0);

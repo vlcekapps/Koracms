@@ -1,5 +1,11 @@
 # Food: Accessibility Conformance Report
 
+## Archiv, karty a hromadný výběr po RC.3
+
+- WCAG 1.3.1, 2.1.1, 2.4.4, 2.4.6: bez skriptů mají obě nabídky vlastní nadpis. S JavaScriptem lze ovládat záložky klávesnicí. Detail uchová kontext archivu. Správa lístků rozlišuje výběr podle tabulky a akce podle konkrétního lístku.
+- WCAG 3.3.1, 3.3.2, 4.1.3: chybu data či výrazu čtěte u příslušného pole. Počet výsledků odpovídá společným podmínkám pro jednotlivé pokrmy. Změna výběru zneplatní staré potvrzení akce.
+- Důkaz: `build/unit_tests.php`, `build/http_integration.php`, `build/rc_bulk_selection_selftest.js` a `build/rc_food_tabs_selftest.js`. Ručně zbývá s NVDA projít obě nabídky bez skriptů, přepnout záložky šipkami, ověřit návrat z detailu a při zvětšení projít obě administrační tabulky a částečný výběr.
+
 ## Obnova obrázků (RC2-476)
 
 WCAG 1.1.1, 1.3.1: bez miniatury se použije ověřený veřejný originál, bez něj se obrázek nevkládá. Popis jídla, cena, alergeny a dostupnost nezávisí na fotografii. Důkaz: `build/rc_content_picker_http.php` a skutečný upload pro jídelní lístek v `build/http_integration.php`. Ručně porovnejte čtení údajů s obrázkem i bez něj.

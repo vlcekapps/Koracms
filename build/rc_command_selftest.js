@@ -66,7 +66,7 @@ const context = vm.createContext({
     return new Promise(resolve => requests.push({url, options, resolve}));
   }
 });
-const bootstrap = spawnSync('php', ['-r', [
+const bootstrap = spawnSync(process.env.PHP_BINARY || 'php', ['-r', [
   'const BASE_URL = ""; function csrfToken(){return "original";} function h($s){return $s;} function cspNonce(){return "test";}',
   '$src = file_get_contents("admin/layout.php");',
   '$fn = strstr($src, "function adminRenderContentLockRefreshScript(");',
@@ -84,8 +84,8 @@ function type(query) {
   input.value = query;
   input.events.input();
 }
-async function respond(request, payload, ok = true) {
-  request.resolve({ok, json: async () => payload});
+async function respond(request, payload, ok = true, status = ok ? 200 : 500) {
+  request.resolve({ok, status, json: async () => payload});
   await new Promise(resolve => setImmediate(resolve));
 }
 
@@ -103,7 +103,7 @@ async function respond(request, payload, ok = true) {
   timers.get(nextTimer)();
   const current = requests.shift();
   assert.equal(new URL(current.url).searchParams.get('q'), 'Články');
-  const article = {type: 'screen', key: 'blog.articles', label: 'Články blogu', pin_available: true};
+  const article = {type: 'screen', key: 'blog.articles', url: '/admin/blog.php', label: 'Články blogu', pin_available: true};
   await respond(current, {results: [article], csrf_token: 'original'});
   await respond(first, {results: [], csrf_token: 'late'});
   const button = results.children[0].children[1];
@@ -145,6 +145,55 @@ async function respond(request, payload, ok = true) {
   key('k', document.body, true);
   await respond(requests.shift(), {partial: true, results: []});
   assert.match(status.textContent, /nepodařilo prohledat/);
+  type('chybný');
+  timers.get(nextTimer)();
+  await respond(requests.shift(), {message: 'Zkraťte hledaný výraz.'}, false, 422);
+  assert.equal(input.attributes['aria-invalid'], 'true');
+  assert.match(input.attributes['aria-describedby'], /admin-command-status/);
+  assert.equal(status.textContent, 'Zkraťte hledaný výraz.');
+  type('článek');
+  assert.equal(input.attributes['aria-invalid'], undefined);
+  assert.equal(input.attributes['aria-describedby'], 'admin-command-dialog-help');
+  timers.get(nextTimer)();
+  const draft = {type:'content', key:'blog:4', label:'Koncept', context:'Článek č. 4',
+    url:'/admin/blog_form.php?id=4', pin_available:true};
+  await respond(requests.shift(), {results: [draft]});
+  const pin = results.children[0].children[1];
+  pin.focus();
+  results.events.click({target:pin});
+  assert.equal(pin.attributes['aria-disabled'], 'true');
+  assert.match(status.textContent, /Ukládám/);
+  await respond(requests.shift(), {success:true, item:{...draft, label:'Nový název', description:'Naplánováno'}});
+  assert.equal(document.activeElement, pin);
+  assert.equal(pin.attributes['aria-label'], 'Odepnout zkratku Nový název, Článek č. 4');
+  assert.equal(results.children[0].children[0].children[0].textContent, 'Nový název, Článek č. 4');
+  assert.equal(results.children[0].children[0].children[1].textContent, 'Naplánováno');
+  results.events.click({target:pin});
+  await respond(requests.shift(), {success:false, message:'Položka není dostupná. Zopakujte hledání.', item:null}, false, 422);
+  assert.equal(results.children.length, 0);
+  assert.equal(document.activeElement, input);
+  assert.match(status.textContent, /Zopakujte hledání/);
+  type('soukromý dotaz');
+  timers.get(nextTimer)();
+  await respond(requests.shift(), {results: [draft]});
+  results.events.click({target:results.children[0].children[1]});
+  const slowPin = requests.shift();
+  key('Escape');
+  assert.equal(input.value, '');
+  assert.equal(results.children.length, 0);
+  key('k', document.body, true);
+  await respond(slowPin, {success:true, message:'Připnuto.', csrf_token:'sixth'});
+  await respond(requests.shift(), {results:[article]});
+  assert.equal(dialog.dataset.csrfToken, 'sixth');
+  assert.doesNotMatch(status.textContent, /Koncept|Připnuto/);
+  assert.equal(results.children.length, 1);
+  const denied = results.children[0].children[1];
+  denied.focus();
+  results.events.click({target:denied});
+  await respond(requests.shift(), {success:false}, false, 401);
+  assert.equal(results.children.length, 0);
+  assert.equal(document.activeElement, input);
+  assert.match(status.textContent, /Přihlášení vypršelo.*Escape/);
   key('Escape');
   assert.equal(requests.length, 0);
   console.log('Command palette OK: focus, keyboard, stale search, pin/unpin, CSRF, heartbeat, incomplete results');

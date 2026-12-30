@@ -1103,7 +1103,7 @@ function saveBlogSlugRedirect(PDO $pdo, int $blogId, string $oldSlug): void
 function reservedBlogSlugs(): array
 {
     return [
-        'admin', 'appmarket', 'auth', 'authors', 'author', 'board', 'build', 'changelog', 'chat',
+        'admin', 'aplikace', 'appmarket', 'auth', 'authors', 'author', 'board', 'build', 'changelog', 'chat',
         'contact', 'dist', 'docs', 'downloads', 'events', 'faq', 'feed',
         'food', 'forms', 'gallery', 'lib', 'news', 'places', 'podcast',
         'polls', 'public', 'recipes', 'reservations', 'search', 'shop', 'sitemap', 'themes',
@@ -4323,6 +4323,9 @@ function normalizeFoodAllergenList($value): array
     $allowed = array_keys(foodAllergenDefinitions());
     $allergens = [];
     foreach ($rawValues as $rawValue) {
+        if (!is_int($rawValue) && (!is_string($rawValue) || !ctype_digit(trim($rawValue)))) {
+            continue;
+        }
         $allergen = (int)$rawValue;
         if (in_array($allergen, $allowed, true) && !in_array($allergen, $allergens, true)) {
             $allergens[] = $allergen;
@@ -4347,6 +4350,9 @@ function normalizeFoodDietaryFlags($value): array
     $allowed = array_keys(foodDietaryFlagDefinitions());
     $flags = [];
     foreach ($rawValues as $rawValue) {
+        if (!is_string($rawValue)) {
+            continue;
+        }
         $flag = trim((string)$rawValue);
         if (in_array($flag, $allowed, true) && !in_array($flag, $flags, true)) {
             $flags[] = $flag;
@@ -4398,7 +4404,7 @@ function normalizeFoodStructuredFilters(array $source): array
 {
     $dietaryFlags = normalizeFoodDietaryFlags($source['dieta'] ?? []);
     $excludedAllergens = normalizeFoodAllergenList($source['bez_alergenu'] ?? []);
-    $availableOnly = trim((string)($source['pouze_dostupne'] ?? '')) === '1';
+    $availableOnly = is_scalar($source['pouze_dostupne'] ?? null) && trim((string)$source['pouze_dostupne']) === '1';
 
     return [
         'dietary_flags' => $dietaryFlags,
@@ -4547,22 +4553,6 @@ function foodFilterSectionsByServingDate(array $sections, string $servingDate): 
         $sections,
         static fn (array $section): bool => normalizeFoodServingDate((string)($section['serving_date'] ?? '')) === $servingDate
     ));
-}
-
-/**
- * @return array{sql:string,params:list<string>}
- */
-function foodServingDateExistsSql(string $servingDate, string $cardAlias = 'cms_food_cards'): array
-{
-    $servingDate = normalizeFoodServingDate($servingDate);
-    if ($servingDate === '') {
-        return ['sql' => '', 'params' => []];
-    }
-
-    return [
-        'sql' => "EXISTS (SELECT 1 FROM cms_food_sections fs WHERE fs.card_id = {$cardAlias}.id AND fs.serving_date = ?)",
-        'params' => [$servingDate],
-    ];
 }
 
 /**
@@ -4746,14 +4736,20 @@ function foodStructuredAllergenLegend(array $sections): array
  * @param array{dietary_flags?:list<string>,excluded_allergens?:list<int>,available_only?:bool} $filters
  * @return array{sql:string,params:list<int|string>}
  */
-function foodStructuredFilterExistsSql(array $filters, string $cardAlias = 'cms_food_cards'): array
+function foodStructuredFilterExistsSql(array $filters, string $cardAlias = 'cms_food_cards', string $servingDate = '', string $query = ''): array
 {
-    if (!foodStructuredFiltersAreActive($filters)) {
+    $servingDate = normalizeFoodServingDate($servingDate);
+    $requiresItem = $servingDate !== '' || foodStructuredFiltersAreActive($filters);
+    if (!$requiresItem && $query === '') {
         return ['sql' => '', 'params' => []];
     }
 
     $conditions = ["fi.card_id = {$cardAlias}.id"];
     $params = [];
+    if ($servingDate !== '') {
+        $conditions[] = 'fs.serving_date = ?';
+        $params[] = $servingDate;
+    }
     if (!empty($filters['available_only'])) {
         $conditions[] = 'fi.is_available = 1';
     }
@@ -4766,10 +4762,19 @@ function foodStructuredFilterExistsSql(array $filters, string $cardAlias = 'cms_
         $params[] = $allergen;
     }
 
-    return [
-        'sql' => 'EXISTS (SELECT 1 FROM cms_food_items fi WHERE ' . implode(' AND ', $conditions) . ')',
-        'params' => $params,
-    ];
+    // Den, vlastnosti a případná shoda v názvu jídla musí patřit téže položce.
+    $cardMatch = '';
+    if ($query !== '') {
+        $cardMatch = "({$cardAlias}.title LIKE ? ESCAPE '!' OR {$cardAlias}.description LIKE ? ESCAPE '!'
+            OR {$cardAlias}.content LIKE ? ESCAPE '!')";
+        $itemMatch = "(fi.title LIKE ? ESCAPE '!' OR fi.description LIKE ? ESCAPE '!')";
+        $conditions[] = $requiresItem ? "({$cardMatch} OR {$itemMatch})" : $itemMatch;
+        $params = array_merge($params, array_fill(0, 5, siteSearchLikePattern($query)));
+    }
+    $exists = 'EXISTS (SELECT 1 FROM cms_food_items fi
+        INNER JOIN cms_food_sections fs ON fs.id = fi.section_id AND fs.card_id = fi.card_id
+        WHERE ' . implode(' AND ', $conditions) . ')';
+    return ['sql' => $requiresItem ? $exists : "({$cardMatch} OR {$exists})", 'params' => $params];
 }
 
 /**

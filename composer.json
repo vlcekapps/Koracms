@@ -156,6 +156,8 @@
       "node build/rc_command_selftest.js",
       "php build/rc_comment_moderation_selftest.php",
       "node build/rc_comment_selection_selftest.js",
+      "node build/rc_bulk_selection_selftest.js",
+      "node build/rc_food_tabs_selftest.js",
       "node build/rc_navigation_selftest.js",
       "node build/rc_reservation_schedule_selftest.js",
       "php build/rc_pdo_fetch_selftest.php"

@@ -2,12 +2,14 @@
 $backUrl = (string)($backUrl ?? (BASE_URL . '/food/archive.php'));
 $backLabel = (string)($backLabel ?? 'Zpět do archivu');
 $foodFilters = is_array($foodFilters ?? null) ? $foodFilters : normalizeFoodStructuredFilters([]);
+$archiveContext = $archiveContext ?? [];
+$dayLinkParams = $archiveContext + foodStructuredFilterQueryParams($foodFilters);
 $servingDateFilter = normalizeFoodServingDate((string)($servingDateFilter ?? ''));
 $foodServingSections = is_array($card['source_sections'] ?? null) ? $card['source_sections'] : (is_array($card['sections'] ?? null) ? $card['sections'] : []);
 $foodServingDates = [];
 foreach ($foodServingSections as $foodServingSection) {
     $foodServingDate = normalizeFoodServingDate((string)($foodServingSection['serving_date'] ?? ''));
-    if ($foodServingDate !== '') {
+    if ($foodServingDate !== '' && !empty($foodServingSection['items'])) {
         $foodServingDates[$foodServingDate] = foodServingDateLabel($foodServingDate);
     }
 }
@@ -43,21 +45,24 @@ $foodActiveStructuredFilter = !empty($card['structured_filter_active']) || !empt
 
     <?php
     $foodFilterAction = (string)$card['public_path'];
-    $foodFilterClearUrl = (string)$card['public_path'];
-    $foodFilterTitleId = 'food-card-structured-filter-title';
-    $foodFilterHiddenFields = foodServingDateQueryParams($servingDateFilter);
-    require __DIR__ . '/food-filters.php';
-    ?>
+$foodFilterHiddenFields = $archiveContext + foodServingDateQueryParams($servingDateFilter);
+$foodFilterClearUrl = foodCardPublicPath($card, $foodFilterHiddenFields);
+$foodFilterTitleId = 'food-card-structured-filter-title';
+if ((string)$card['slug'] === '') {
+    $foodFilterHiddenFields['id'] = (int)$card['id'];
+}
+require __DIR__ . '/food-filters.php';
+?>
 
-    <?php if ($foodServingDates !== []): ?>
+    <?php if ($foodServingDates !== [] || $servingDateFilter !== ''): ?>
       <section class="food-day-nav" aria-labelledby="food-card-day-nav-title">
         <h2 id="food-card-day-nav-title" class="section-title section-title--compact">Dny v lístku</h2>
         <nav class="tab-nav" aria-labelledby="food-card-day-nav-title">
           <a class="tab-nav__link<?= $servingDateFilter === '' ? ' is-active' : '' ?>"
-             href="<?= h(appendUrlQuery((string)$card['public_path'], foodStructuredFilterQueryParams($foodFilters))) ?>"
+             href="<?= h(foodCardPublicPath($card, $dayLinkParams)) ?>"
              <?= $servingDateFilter === '' ? 'aria-current="page"' : '' ?>>Celý lístek</a>
           <?php foreach ($foodServingDates as $foodServingDate => $foodServingDateLabel): ?>
-            <?php $foodDayUrl = appendUrlQuery((string)$card['public_path'], array_merge(foodStructuredFilterQueryParams($foodFilters), ['den' => $foodServingDate])); ?>
+            <?php $foodDayUrl = foodCardPublicPath($card, $dayLinkParams + ['den' => $foodServingDate]); ?>
             <a class="tab-nav__link<?= $servingDateFilter === $foodServingDate ? ' is-active' : '' ?>"
                href="<?= h($foodDayUrl) ?>"
                <?= $servingDateFilter === $foodServingDate ? 'aria-current="page"' : '' ?>>
@@ -70,20 +75,20 @@ $foodActiveStructuredFilter = !empty($card['structured_filter_active']) || !empt
 
     <?php if (!empty($card['has_structured_items'])): ?>
       <?php
-      $foodStructuredSections = $card['sections'];
-      $foodStructuredMenuId = 'food-card-structured-menu';
-      $foodStructuredMenuHeading = 'Položky lístku';
-      $foodStructuredEmptyMessage = '';
-      require __DIR__ . '/food-structured-menu.php';
-      ?>
+  $foodStructuredSections = $card['sections'];
+        $foodStructuredMenuId = 'food-card-structured-menu';
+        $foodStructuredMenuHeading = 'Položky lístku';
+        $foodStructuredEmptyMessage = '';
+        require __DIR__ . '/food-structured-menu.php';
+        ?>
     <?php elseif ($foodActiveStructuredFilter && !empty($card['has_structured_source_items'])): ?>
       <?php
-      $foodStructuredSections = $card['sections'];
-      $foodStructuredMenuId = 'food-card-structured-menu';
-      $foodStructuredMenuHeading = 'Položky lístku';
-      $foodStructuredEmptyMessage = 'Tento lístek nemá žádnou položku odpovídající filtru.';
-      require __DIR__ . '/food-structured-menu.php';
-      ?>
+        $foodStructuredSections = $card['sections'];
+        $foodStructuredMenuId = 'food-card-structured-menu';
+        $foodStructuredMenuHeading = 'Položky lístku';
+        $foodStructuredEmptyMessage = 'Tento lístek nemá žádnou položku odpovídající filtru.';
+        require __DIR__ . '/food-structured-menu.php';
+        ?>
     <?php elseif ($foodActiveStructuredFilter): ?>
       <p class="empty-state">Tento lístek nemá strukturované položky, které by šlo filtrovat.</p>
     <?php endif; ?>

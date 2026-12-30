@@ -24,11 +24,15 @@ $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 $perPage = 12;
 
-$q = trim((string)($_GET['q'] ?? ''));
-$filterType = trim((string)($_GET['typ'] ?? 'vse'));
-$scope = trim((string)($_GET['scope'] ?? 'all'));
+$input = siteSearchInput($_GET['q'] ?? '', true);
+$q = $input['query'];
+$filterType = is_string($_GET['typ'] ?? null) ? trim($_GET['typ']) : 'vse';
+$scope = is_string($_GET['scope'] ?? null) ? trim($_GET['scope']) : 'all';
 $foodFilters = normalizeFoodStructuredFilters($_GET);
-$servingDateFilter = normalizeFoodServingDate((string)($_GET['den'] ?? ''));
+$rawDay = $_GET['den'] ?? '';
+$servingDateFilter = is_string($rawDay) ? normalizeFoodServingDate($rawDay) : '';
+$dayError = $rawDay !== '' && $servingDateFilter === '' ? 'Zadejte platný den podávání, nebo datum vymažte.' : '';
+$invalidFilter = $input['error'] !== '' || $dayError !== '';
 
 if (!in_array($filterType, ['food', 'beverage', 'vse'], true)) {
     $filterType = 'vse';
@@ -39,17 +43,8 @@ if (!in_array($scope, ['current', 'upcoming', 'archive', 'all'], true)) {
 
 $whereParts = [foodCardPublicVisibilitySql()];
 $params = [];
-
-if ($q !== '') {
-    $whereParts[] = '(title LIKE ? OR description LIKE ? OR content LIKE ?
-        OR EXISTS (
-            SELECT 1 FROM cms_food_items fi
-            WHERE fi.card_id = cms_food_cards.id
-              AND (fi.title LIKE ? OR fi.description LIKE ?)
-        ))';
-    for ($i = 0; $i < 5; $i++) {
-        $params[] = '%' . $q . '%';
-    }
+if ($q !== '' && !$invalidFilter) {
+    rateLimit('food_search', 30, 60);
 }
 
 if ($filterType !== 'vse') {
@@ -57,50 +52,32 @@ if ($filterType !== 'vse') {
     $params[] = $filterType;
 }
 
-$structuredFilterSql = foodStructuredFilterExistsSql($foodFilters);
-if ($structuredFilterSql['sql'] !== '') {
-    $whereParts[] = $structuredFilterSql['sql'];
-    $params = array_merge($params, $structuredFilterSql['params']);
-}
-$servingDateSql = foodServingDateExistsSql($servingDateFilter);
-if ($servingDateSql['sql'] !== '') {
-    $whereParts[] = $servingDateSql['sql'];
-    $params = array_merge($params, $servingDateSql['params']);
-}
-
-$countCardsForScope = static function (string $scopeKey) use ($pdo, $whereParts, $params): int {
-    $scopeWhereParts = $whereParts;
-    if ($scopeKey !== 'all') {
-        $scopeWhereParts[] = '(' . foodCardScopeVisibilitySql($scopeKey) . ')';
+$scopeCounts = ['current' => 0, 'upcoming' => 0, 'archive' => 0, 'all' => 0];
+if (!$invalidFilter) {
+    $filter = foodStructuredFilterExistsSql($foodFilters, 'cms_food_cards', $servingDateFilter, $q);
+    if ($filter['sql'] !== '') {
+        $whereParts[] = $filter['sql'];
+        $params = array_merge($params, $filter['params']);
     }
 
-    $stmt = $pdo->prepare(
-        'SELECT COUNT(*) FROM cms_food_cards WHERE ' . implode(' AND ', $scopeWhereParts)
+    $counts = $pdo->prepare(
+        'SELECT COUNT(*) AS total,
+            SUM(' . foodCardScopeVisibilitySql('current') . ') AS current_count,
+            SUM(' . foodCardScopeVisibilitySql('upcoming') . ') AS upcoming_count,
+            SUM(' . foodCardScopeVisibilitySql('archive') . ') AS archive_count
+         FROM cms_food_cards WHERE ' . implode(' AND ', $whereParts)
     );
-    $stmt->execute($params);
-
-    return (int)$stmt->fetchColumn();
-};
-
-$scopeCounts = [
-    'current' => $countCardsForScope('current'),
-    'upcoming' => $countCardsForScope('upcoming'),
-    'archive' => $countCardsForScope('archive'),
-    'all' => $countCardsForScope('all'),
-];
-
-$scopeWhereParts = $whereParts;
-if ($scope !== 'all') {
-    $scopeWhereParts[] = '(' . foodCardScopeVisibilitySql($scope) . ')';
+    $counts->execute($params);
+    $countsRow = $counts->fetch(PDO::FETCH_ASSOC);
+    foreach ($scopeCounts as $key => $_count) {
+        $scopeCounts[$key] = (int)$countsRow[$key === 'all' ? 'total' : $key . '_count'];
+    }
 }
-$whereSql = 'WHERE ' . implode(' AND ', $scopeWhereParts);
-
-$pagination = paginate(
-    $pdo,
-    "SELECT COUNT(*) FROM cms_food_cards {$whereSql}",
-    $params,
-    $perPage
-);
+if ($scope !== 'all') {
+    $whereParts[] = '(' . foodCardScopeVisibilitySql($scope) . ')';
+}
+$whereSql = 'WHERE ' . implode(' AND ', $whereParts);
+$pagination = paginateArray($scopeCounts[$scope], $perPage, inputInt('get', 'strana') ?? 1);
 ['total' => $totalItems, 'totalPages' => $pages, 'page' => $page, 'offset' => $offset] = $pagination;
 
 $stateOrderSql = "CASE
@@ -120,23 +97,25 @@ $orderSql = match ($scope) {
         id DESC",
 };
 
-$cardsStmt = $pdo->prepare(
-    "SELECT id, type, title, slug, description, content, valid_from, valid_to, is_current,
-            is_published, status, created_at, updated_at
-     FROM cms_food_cards
-     {$whereSql}
-     ORDER BY {$orderSql}
-     LIMIT ? OFFSET ?"
-);
-$cardsStmt->execute(array_merge($params, [$perPage, $offset]));
-$cards = array_map(
-    static fn (array $card): array => hydrateFoodCardPresentation($card),
-    $cardsStmt->fetchAll()
-);
-$cards = array_map(
-    static fn (array $card): array => foodApplyServingDateToCard(foodApplyStructuredFiltersToCard($card, $foodFilters), $servingDateFilter),
-    foodAttachSectionsToCards($pdo, $cards)
-);
+$cards = [];
+if ($totalItems > 0) {
+    $cardsStmt = $pdo->prepare(
+        "SELECT id, type, title, slug, description, valid_from, valid_to, is_current,
+                is_published, status, created_at, updated_at
+         FROM cms_food_cards
+         {$whereSql}
+         ORDER BY {$orderSql}
+         LIMIT {$perPage} OFFSET {$offset}"
+    );
+    $cardsStmt->execute($params);
+    $cards = array_map(
+        static fn (array $card): array => foodApplyServingDateToCard(
+            foodApplyStructuredFiltersToCard(hydrateFoodCardPresentation($card), $foodFilters),
+            $servingDateFilter
+        ),
+        foodAttachSectionsToCards($pdo, $cardsStmt->fetchAll())
+    );
+}
 
 $buildFoodArchiveUrl = static function (array $overrides = []) use ($q, $filterType, $scope, $foodFilters, $servingDateFilter): string {
     $query = [];
@@ -209,14 +188,19 @@ $pageHeading = match ($scope) {
 };
 
 $metaTitle = $pageHeading . ' - ' . $siteName;
-if ($filterSummary !== []) {
+if ($invalidFilter) {
+    $metaTitle = $pageHeading . ' – opravte filtr - ' . $siteName;
+} elseif ($filterSummary !== []) {
     $metaTitle = $pageHeading . ' - ' . implode(', ', $filterSummary) . ' - ' . $siteName;
+}
+if ($pages > 1) {
+    $metaTitle = $pageHeading . ' – strana ' . $page . ' z ' . $pages . ' - ' . $siteName;
 }
 
 $pagerBase = $buildFoodArchiveUrl(['strana' => null]);
 $pagerBase .= str_contains($pagerBase, '?') ? '&' : '?';
 
-$listingQuery = ['scope' => $scope];
+$listingQuery = ['scope' => $scope] + foodStructuredFilterQueryParams($foodFilters);
 if ($q !== '') {
     $listingQuery['q'] = $q;
 }
@@ -242,13 +226,15 @@ renderPublicPage([
     'title' => $metaTitle,
     'meta' => [
         'title' => $metaTitle,
-        'url' => siteUrl(str_replace(BASE_URL, '', $buildFoodArchiveUrl(['strana' => null]))),
+        'url' => siteUrl($invalidFilter ? '/food/archive.php' : substr($buildFoodArchiveUrl(), strlen(BASE_URL))),
     ],
     'view' => 'modules/food-archive',
     'view_data' => [
         'cards' => $cards,
         'filterType' => $filterType,
         'searchQuery' => $q,
+        'searchError' => $input['error'],
+        'dayError' => $dayError,
         'scope' => $scope,
         'foodFilters' => $foodFilters,
         'foodFilterHiddenFields' => [
@@ -261,13 +247,12 @@ renderPublicPage([
             'dieta' => null,
             'bez_alergenu' => null,
             'pouze_dostupne' => null,
-            'den' => null,
             'strana' => null,
         ]),
         'scopeLinks' => $scopeLinks,
         'filterSummary' => $filterSummary,
         'resultCountLabel' => foodCardsCountLabel($totalItems),
-        'pagerHtml' => renderPager($page, $pages, $pagerBase, 'Stránkování archivu lístků', 'Předchozí stránka', 'Další stránka'),
+        'pagerHtml' => renderPager($page, $pages, $pagerBase, 'Stránkování archivu lístků', 'Předchozí stránka', 'Další stránka', 'food-archive-results'),
         'hasActiveFilters' => $q !== '' || $filterType !== 'vse' || $scope !== 'all' || $servingDateFilter !== '' || foodStructuredFiltersAreActive($foodFilters),
         'clearUrl' => BASE_URL . '/food/archive.php',
         'pageHeading' => $pageHeading,

@@ -11881,7 +11881,7 @@ $adminBulkSelectLabelExpectations = [
     'admin/downloads.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
     'admin/events.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
     'admin/faq.php' => ['<label for="check-all" class="sr-only">Vybrat vše na této stránce</label><input type="checkbox" id="check-all">'],
-    'admin/food.php' => ['<label for="check-all-<?= h($type) ?>" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all-<?= h($type) ?>" data-check-all="bulk-form">'],
+    'admin/food.php' => ['<label for="check-all-<?= h($type) ?>" class="sr-only">Vybrat všechny ', 'lístky v této tabulce</label><input type="checkbox" id="check-all-<?= h($type) ?>" data-check-all="bulk-form">'],
     'admin/form_submissions.php' => ['<label for="form-submissions-check-all" class="sr-only">Vybrat všechny odpovědi formuláře na této stránce</label><input type="checkbox" id="form-submissions-check-all" form="form-submission-bulk-form" aria-describedby="form-selection-help">'],
     'admin/gallery_albums.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
     'admin/gallery_photos.php' => ['<label for="gallery-photos-check-all" class="sr-only">Vybrat všechny fotografie na této stránce</label><input type="checkbox" id="gallery-photos-check-all" class="bulk-select-all">'],
@@ -15995,7 +15995,12 @@ foreach ([
     ],
     'food admin reflow anchors' => [
         $adminMobileFoodSource,
-        ['<div class="table-responsive">', '<caption><?= h($captions[$type]) ?></caption>', 'class="actions"', 'class="btn">Historie revizí</a>'],
+        [
+            '<div class="table-responsive" role="region" aria-labelledby="food-list-<?= h($type) ?>" tabindex="0">',
+            '<caption id="food-list-<?= h($type) ?>"><?= h($captions[$type]) ?></caption>',
+            'class="actions"',
+            'class="btn">Historie revizí<span class="sr-only">: <?= h((string)$card[\'title\']) ?></span></a>',
+        ],
     ],
     'food orders admin reflow anchors' => [
         $adminMobileFoodOrdersSource,

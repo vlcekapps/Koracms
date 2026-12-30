@@ -1,5 +1,9 @@
 # Veřejné vyhledávání
 
+## Lístky a recepty po RC.3
+
+WCAG 2.4.4, 2.4.5: položky lístků a suroviny receptů rozšiřují možnosti hledání, nikoli počet výsledků pro tentýž dokument. `build/rc_public_search_selftest.php` ověřuje obě varianty dotazu, příslušnost položek a vazby v HTML. Skutečné hledání podle vloženého pokrmu a suroviny ověřuje `build/http_integration.php`. Ručně zbývá ověřit orientaci v návratu z detailu a při kombinaci typů obsahu.
+
 Dílčí příloha ACR pro `search.php` a výchozí šablonu výsledků, 29. 12. 2026. Nehodnotí widget, cílové stránky, vlastní šablony ani shodu celého webu.
 
 ## Dopad a důkaz

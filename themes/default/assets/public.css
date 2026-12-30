@@ -1019,6 +1019,11 @@ body.theme-public textarea.form-control {
   border-color: var(--accent);
 }
 
+.tabs-nav[hidden],
+.tab-panel[hidden] {
+  display: none;
+}
+
 .tabs-nav {
   display: flex;
   flex-wrap: wrap;

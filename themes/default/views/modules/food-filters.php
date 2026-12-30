@@ -9,7 +9,7 @@ $foodFilterDescriptionId = $foodFilterTitleId . '-description';
 $dietaryDefinitions = foodDietaryFlagDefinitions();
 $allergenDefinitions = foodAllergenDefinitions();
 ?>
-<form class="filter-bar filter-bar--stack food-structured-filters" action="<?= h($foodFilterAction) ?>" method="get" aria-labelledby="<?= h($foodFilterTitleId) ?>">
+<form class="filter-bar filter-bar--stack food-structured-filters" action="<?= h($foodFilterAction) ?>" method="get" aria-labelledby="<?= h($foodFilterTitleId) ?>" aria-describedby="<?= h($foodFilterDescriptionId) ?>">
   <fieldset class="filter-bar__fieldset">
     <legend id="<?= h($foodFilterTitleId) ?>" class="filter-bar__legend">Filtrovat položky lístku</legend>
     <p id="<?= h($foodFilterDescriptionId) ?>" class="field-help field-help--flush">Filtr pracuje se strukturovanými položkami, dietními štítky a alergeny zadanými správcem.</p>
@@ -20,7 +20,7 @@ $allergenDefinitions = foodAllergenDefinitions();
       <?php endif; ?>
     <?php endforeach; ?>
 
-    <div class="food-filter-grid" aria-describedby="<?= h($foodFilterDescriptionId) ?>">
+    <div class="food-filter-grid">
       <fieldset class="food-filter-group">
         <legend>Dietní štítky</legend>
         <div class="food-filter-options">
@@ -66,7 +66,7 @@ $allergenDefinitions = foodAllergenDefinitions();
   </fieldset>
 </form>
 
-<?php if ($foodFilterSummary !== []): ?>
+<?php if ($foodFilterSummary !== [] && ($foodFilterShowSummary ?? true)): ?>
   <p class="meta-row meta-row--tight">
     <strong>Aktivní filtr položek:</strong>
     <span><?= h(implode(', ', $foodFilterSummary)) ?></span>

@@ -13,6 +13,8 @@
   var searchTimer = null;
   var activeRequest = null;
   var pendingPin = false;
+  var dialogSession = 0;
+  var resultNodes = new WeakMap();
   var shortcutFeedback = '';
   var partialWarning = '';
 
@@ -57,15 +59,41 @@
     button.setAttribute('aria-label', button.textContent + ' zkratku ' + button.dataset.commandLabel);
   }
 
-  function renderResults(items, partial) {
+  function usableResult(item) {
+    if (!item || typeof item.key !== 'string' || !item.key || typeof item.label !== 'string' || !item.label.trim() ||
+        typeof item.url !== 'string' || !item.url || !['screen', 'action', 'content'].includes(item.type)) {
+      return false;
+    }
+    try {
+      var base = new URL('.', new URL(dialog.dataset.searchUrl, window.location.origin));
+      var target = new URL(item.url, window.location.origin);
+      return target.origin === window.location.origin && target.pathname.startsWith(base.pathname) &&
+        target.pathname.endsWith('.php');
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function setTarget(nodes, item) {
+    nodes.link.href = item.url;
+    nodes.link.textContent = item.label + (item.context ? ', ' + item.context : '');
+    nodes.meta.textContent = item.description || '';
+  }
+
+  function renderResults(items, partial, shortcutsAvailable) {
     resultsList.innerHTML = '';
+    var valid = items.filter(usableResult);
+    partial = partial || valid.length !== items.length;
     partialWarning = partial ? 'Některé části administrace se nepodařilo prohledat. Zkuste hledání později.' : '';
-    if (!items.length) {
-      reportSearch(partialWarning || 'Žádné výsledky.', true);
+    if (shortcutsAvailable === false) {
+      partialWarning += (partialWarning ? ' ' : '') + 'Osobní zkratky nejsou nyní dostupné.';
+    }
+    if (!valid.length) {
+      reportSearch(((partial ? '' : 'Žádné výsledky. ') + partialWarning).trim(), true);
       return;
     }
 
-    items.forEach(function (item) {
+    valid.forEach(function (item) {
       var row = document.createElement('li');
       row.className = 'admin-command-result';
 
@@ -74,13 +102,12 @@
 
       var link = document.createElement('a');
       link.className = 'admin-command-result__link';
-      link.href = item.url || '#';
-      link.textContent = (item.label || 'Položka') + (item.context ? ', ' + item.context : '');
       body.appendChild(link);
 
       var meta = document.createElement('p');
       meta.className = 'admin-command-result__meta';
-      meta.textContent = item.description || '';
+      var nodes = {link: link, meta: meta};
+      setTarget(nodes, item);
       body.appendChild(meta);
 
       if (item.badge && !item.context) {
@@ -92,13 +119,14 @@
 
       row.appendChild(body);
 
-      if (item.pin_available) {
+      if (shortcutsAvailable !== false && item.pin_available) {
         var button = document.createElement('button');
         button.type = 'button';
         button.className = 'btn btn-muted admin-command-result__pin';
         button.dataset.commandLabel = link.textContent;
         button.dataset.commandItemType = item.type || '';
         button.dataset.commandItemKey = item.key || '';
+        resultNodes.set(button, nodes);
         updatePinButton(button, item.pinned);
         row.appendChild(button);
       }
@@ -106,7 +134,7 @@
       resultsList.appendChild(row);
     });
 
-    reportSearch('Počet zobrazených výsledků: ' + items.length + '.' + (partial ? ' ' + partialWarning : ''), partial);
+    reportSearch('Počet zobrazených výsledků: ' + valid.length + '.' + (partialWarning ? ' ' + partialWarning : ''), !!partialWarning);
   }
 
   function cancelSearch() {
@@ -120,7 +148,11 @@
 
   function runSearch() {
     cancelSearch();
-    if (dialog.hidden || pendingPin) {
+    if (dialog.hidden) {
+      return;
+    }
+    if (pendingPin) {
+      status.textContent = 'Čekám na uložení zkratky…';
       return;
     }
     var query = input.value.trim();
@@ -128,6 +160,7 @@
     var initialToken = dialog.dataset.csrfToken;
     activeRequest = request;
     resultsList.setAttribute('aria-busy', 'true');
+    status.textContent = 'Hledám…';
 
     var url = new URL(dialog.dataset.searchUrl || '', window.location.origin);
     url.searchParams.set('q', query);
@@ -138,6 +171,13 @@
       headers: {'Accept': 'application/json'},
       signal: request.signal
     }).then(function (response) {
+      if (response.status === 422) {
+        return response.json().then(function (payload) {
+          var invalid = new Error(payload.message || 'Zkontrolujte hledaný výraz.');
+          invalid.status = 422;
+          throw invalid;
+        });
+      }
       if (!response.ok) {
         var failure = new Error('search failed');
         failure.status = response.status;
@@ -151,31 +191,43 @@
       if (!payload || !Array.isArray(payload.results)) {
         throw new Error('invalid search results');
       }
+      syncCsrfToken(payload.csrf_token, initialToken);
+      renderResults(payload.results, payload.partial, payload.shortcuts_available);
       activeRequest = null;
       resultsList.removeAttribute('aria-busy');
-      syncCsrfToken(payload.csrf_token, initialToken);
-      renderResults(payload.results, payload.partial);
     }).catch(function (error) {
       if (activeRequest !== request || dialog.hidden || error.name === 'AbortError') {
         return;
       }
       activeRequest = null;
       resultsList.removeAttribute('aria-busy');
+      resultsList.innerHTML = '';
       if (error.status === 401) {
         reportSearch('Přihlášení vypršelo. Zavřete hledání klávesou Escape a přihlaste se znovu v jiné kartě.', true);
       } else if (error.status === 403) {
         reportSearch('Pro hledání v administraci nemáte oprávnění.', true);
+      } else if (error.status === 422) {
+        input.setAttribute('aria-invalid', 'true');
+        input.setAttribute('aria-describedby', 'admin-command-dialog-help admin-command-status');
+        reportSearch(error.message, true);
       } else {
         reportSearch('Hledání se nepodařilo. Klávesou Enter otevřete stránku výsledků.', true);
       }
     });
   }
 
-  function scheduleSearch() {
+  function clearSearch() {
     cancelSearch();
+    input.removeAttribute('aria-invalid');
+    input.setAttribute('aria-describedby', 'admin-command-dialog-help');
     resultsList.innerHTML = '';
+    partialWarning = '';
     status.classList.add('sr-only');
     status.textContent = '';
+  }
+
+  function scheduleSearch() {
+    clearSearch();
     searchTimer = window.setTimeout(runSearch, 350);
   }
 
@@ -192,6 +244,7 @@
       return;
     }
     lastFocused = document.activeElement;
+    dialogSession++;
     status.classList.add('sr-only');
     resultsList.innerHTML = '';
     overlay.hidden = false;
@@ -211,9 +264,9 @@
     dialog.hidden = true;
     openButton.setAttribute('aria-expanded', 'false');
     document.body.classList.remove('admin-command-open');
-    status.textContent = '';
+    input.value = '';
     shortcutFeedback = '';
-    cancelSearch();
+    clearSearch();
     if (lastFocused && lastFocused !== document.body && lastFocused.isConnected !== false && typeof lastFocused.focus === 'function') {
       lastFocused.focus();
     } else {
@@ -237,6 +290,9 @@
       return;
     }
     pendingPin = true;
+    var session = dialogSession;
+    var responseStatus = 0;
+    var stale = false;
     var pinning = button.dataset.commandShortcutAction === 'pin';
     var feedback = '';
     var formData = new FormData();
@@ -245,8 +301,8 @@
     formData.append('action', button.dataset.commandShortcutAction || '');
     formData.append('item_type', button.dataset.commandItemType || '');
     formData.append('item_key', button.dataset.commandItemKey || '');
-    status.classList.add('sr-only');
-    status.textContent = '';
+    status.classList.remove('sr-only');
+    status.textContent = 'Ukládám změnu zkratky…';
     var pinButtons = resultsList.querySelectorAll('[data-command-shortcut-action]');
     pinButtons.forEach(function (item) { item.setAttribute('aria-disabled', 'true'); });
 
@@ -256,6 +312,7 @@
       headers: {'Accept': 'application/json'},
       body: formData
     }).then(function (response) {
+      responseStatus = response.status;
       return response.json().then(function (payload) {
         if (!response.ok || !payload.success) {
           throw payload;
@@ -264,6 +321,12 @@
       });
     }).then(function (payload) {
       syncCsrfToken(payload.csrf_token, dialog.dataset.csrfToken);
+      if (payload.item && usableResult(payload.item) && payload.item.key === button.dataset.commandItemKey &&
+          payload.item.type === button.dataset.commandItemType) {
+        var nodes = resultNodes.get(button);
+        setTarget(nodes, payload.item);
+        button.dataset.commandLabel = nodes.link.textContent;
+      }
       updatePinButton(button, pinning);
       feedback = payload.message || 'Zkratka upravena.';
     }).catch(function (payload) {
@@ -275,18 +338,30 @@
       }
       feedback = payload && payload.success === false && payload.message
         ? payload.message : 'Zkratku se nepodařilo upravit. Zkontrolujte přihlášení.';
+      stale = responseStatus === 401 || responseStatus === 403 || (responseStatus === 422 && !(payload && payload.item));
+      if (responseStatus === 401) {
+        feedback = 'Přihlášení vypršelo. Zavřete hledání klávesou Escape a přihlaste se znovu v jiné kartě.';
+      }
     }).finally(function () {
       pendingPin = false;
       pinButtons.forEach(function (item) { item.removeAttribute('aria-disabled'); });
       if (dialog.hidden) {
         return;
       }
-      if (resultsList.contains(button)) {
+      if (session !== dialogSession) {
+        runSearch();
+      } else if (resultsList.contains(button)) {
+        if (stale) {
+          if (resultsList.contains(document.activeElement)) {
+            input.focus();
+          }
+          clearSearch();
+        }
         status.classList.remove('sr-only');
         status.textContent = feedback + (partialWarning ? ' ' + partialWarning : '');
       } else {
         // The user changed the query while the POST was in flight.
-        shortcutFeedback = button.dataset.commandLabel + ': ' + feedback + ' ';
+        shortcutFeedback = (stale ? '' : button.dataset.commandLabel + ': ') + feedback + ' ';
         runSearch();
       }
     });

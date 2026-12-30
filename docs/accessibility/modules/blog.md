@@ -4,6 +4,10 @@ Stav: modulová příloha k hlavnímu WCAG/ACR draftu pro Kora CMS.
 
 Tento dokument hodnotí Blog jako součást produktu Kora CMS podle WCAG 2.2 Level AA. Nejde o právní certifikaci. Cílem je prakticky popsat pokryté obrazovky, automatické důkazy, ruční scénáře a místa, kde odpovědnost přechází z CMS na autora obsahu.
 
+## Odkazy na blogy po RC.3
+
+WCAG 2.4.4, 3.3.1: adresa `/aplikace` patří katalogu softwaru. Formulář blogu používá stávající chybu u pole pro vyhrazený slug. Import nevytváří konfliktní blog ani alias. Viz `build/rc_blog_transfer_selftest.php`, [RSS](feeds.md) a [mapa webu](sitemap.md). Ručně ověřit, že po zadání vyhrazeného slugu lze chybu přečíst u pole a opravit bez ztráty rozepsaného popisu.
+
 ## RC2-420: starší vložená videa
 
 Kora při zobrazení článku nahradí samostatné značky `embed` s rozpoznanou adresou YouTube pojmenovanými přehrávači s nadpisy a odkazy pro samostatné otevření. Pokud chybí název, pořadové číslo rozliší více starších videí v jednom textu. `build/unit_tests.php` kontroluje dvě adresy v jednom článku, názvy, čas a zachování okolního textu i příkladů kódu. `build/runtime_audit.php` ověřuje skutečný HTML výstup článku. Výstižný název, titulky, přepis a popis obrazu musí ověřit autor. Přístupnost přehrávače třetí strany tím není potvrzena.

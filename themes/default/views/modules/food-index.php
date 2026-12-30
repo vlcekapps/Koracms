@@ -9,27 +9,35 @@
 
     <?php
     $foodFilterAction = BASE_URL . '/food/index.php';
-    $foodFilterClearUrl = BASE_URL . '/food/index.php';
     $foodFilterTitleId = 'food-index-structured-filter-title';
     $foodFilters = is_array($foodFilters ?? null) ? $foodFilters : normalizeFoodStructuredFilters([]);
     $servingDateFilter = normalizeFoodServingDate((string)($servingDateFilter ?? ''));
     $foodFilterHiddenFields = foodServingDateQueryParams($servingDateFilter);
+    $foodFilterClearUrl = appendUrlQuery($foodFilterAction, $foodFilterHiddenFields);
+    $detailQuery = foodStructuredFilterQueryParams($foodFilters) + $foodFilterHiddenFields;
     require __DIR__ . '/food-filters.php';
     ?>
+    <?php if ($servingDateFilter !== ''): ?>
+      <p>Den podávání: <?= h(foodServingDateLabel($servingDateFilter)) ?>.
+        <a data-food-clear-day href="<?= h(appendUrlQuery($foodFilterAction, foodStructuredFilterQueryParams($foodFilters))) ?>">Zobrazit všechny dny</a>
+      </p>
+    <?php endif; ?>
 
     <h2 id="food-tabs-heading" class="sr-only">Typ lístku</h2>
-    <div class="tabs-nav" role="tablist" aria-labelledby="food-tabs-heading">
-      <button type="button" class="tabs-nav__tab" role="tab" aria-selected="true" aria-controls="food-panel-food"
+    <div class="tabs-nav" role="tablist" aria-labelledby="food-tabs-heading" hidden
+         data-default-tab="<?= !$foodCard && $beverageCard ? 'beverage' : 'food' ?>">
+      <button type="button" class="tabs-nav__tab" aria-controls="food-panel-food"
               id="food-tab-food" data-tab="food" tabindex="0">Jídelní lístek</button>
-      <button type="button" class="tabs-nav__tab" role="tab" aria-selected="false" aria-controls="food-panel-beverage"
+      <button type="button" class="tabs-nav__tab" aria-controls="food-panel-beverage"
               id="food-tab-beverage" data-tab="beverage" tabindex="-1">Nápojový lístek</button>
     </div>
 
-    <section id="food-panel-food" class="tab-panel" role="tabpanel" aria-labelledby="food-tab-food" data-panel="food">
+    <section id="food-panel-food" class="tab-panel" aria-labelledby="food" data-panel="food">
+      <h2 id="food" class="sr-only">Jídelní lístek</h2>
       <?php if ($foodCard): ?>
         <?php $foodCardActiveStructuredFilter = !empty($foodCard['structured_filter_active']) || !empty($foodCard['serving_date_filter_active']); ?>
         <h2 class="section-title section-title--compact">
-          <a href="<?= h((string)$foodCard['public_path']) ?>"><?= h((string)$foodCard['title']) ?></a>
+          <a href="<?= h(foodCardPublicPath($foodCard, $detailQuery)) ?>"><?= h((string)$foodCard['title']) ?></a>
         </h2>
         <?php if ($foodCard['meta_label'] !== ''): ?>
           <p class="meta-row meta-row--tight"><?= h((string)$foodCard['meta_label']) ?></p>
@@ -37,19 +45,19 @@
         <?php if (!empty($foodCard['has_structured_items'])): ?>
           <?php
           $foodStructuredSections = $foodCard['sections'];
-          $foodStructuredMenuId = 'food-panel-food-menu';
-          $foodStructuredMenuHeading = 'Položky jídelního lístku';
-          $foodStructuredEmptyMessage = '';
-          require __DIR__ . '/food-structured-menu.php';
-          ?>
+            $foodStructuredMenuId = 'food-panel-food-menu';
+            $foodStructuredMenuHeading = 'Položky jídelního lístku';
+            $foodStructuredEmptyMessage = '';
+            require __DIR__ . '/food-structured-menu.php';
+            ?>
         <?php elseif ($foodCardActiveStructuredFilter && !empty($foodCard['has_structured_source_items'])): ?>
           <?php
-          $foodStructuredSections = $foodCard['sections'];
-          $foodStructuredMenuId = 'food-panel-food-menu';
-          $foodStructuredMenuHeading = 'Položky jídelního lístku';
-          $foodStructuredEmptyMessage = 'Aktuální jídelní lístek nemá žádnou položku odpovídající filtru.';
-          require __DIR__ . '/food-structured-menu.php';
-          ?>
+            $foodStructuredSections = $foodCard['sections'];
+            $foodStructuredMenuId = 'food-panel-food-menu';
+            $foodStructuredMenuHeading = 'Položky jídelního lístku';
+            $foodStructuredEmptyMessage = 'Aktuální jídelní lístek nemá žádnou položku odpovídající filtru.';
+            require __DIR__ . '/food-structured-menu.php';
+            ?>
         <?php elseif ($foodCardActiveStructuredFilter): ?>
           <p class="empty-state">Aktuální jídelní lístek nemá strukturované položky, které by šlo filtrovat.</p>
         <?php endif; ?>
@@ -64,7 +72,7 @@
           <div class="prose menu-content"><?= renderContent((string)$foodCard['content']) ?></div>
         <?php endif; ?>
         <div class="button-row button-row--start">
-          <a class="button-secondary" href="<?= h((string)$foodCard['public_path']) ?>">Detail lístku</a>
+          <a class="button-secondary" href="<?= h(foodCardPublicPath($foodCard, $detailQuery)) ?>">Detail lístku<span class="sr-only">: <?= h((string)$foodCard['title']) ?></span></a>
           <?php if (foodCardCanAcceptOrders($foodCard)): ?>
             <a class="button-primary" href="<?= BASE_URL ?>/food/order.php?slug=<?= rawurlencode((string)$foodCard['slug']) ?>">Poptat objednávku</a>
           <?php endif; ?>
@@ -74,31 +82,32 @@
       <?php endif; ?>
     </section>
 
-    <section id="food-panel-beverage" class="tab-panel" role="tabpanel" aria-labelledby="food-tab-beverage" data-panel="beverage" hidden>
+    <section id="food-panel-beverage" class="tab-panel" aria-labelledby="beverage" data-panel="beverage">
+      <h2 id="beverage" class="sr-only">Nápojový lístek</h2>
       <?php if ($beverageCard): ?>
         <?php $beverageCardActiveStructuredFilter = !empty($beverageCard['structured_filter_active']) || !empty($beverageCard['serving_date_filter_active']); ?>
         <h2 class="section-title section-title--compact">
-          <a href="<?= h((string)$beverageCard['public_path']) ?>"><?= h((string)$beverageCard['title']) ?></a>
+          <a href="<?= h(foodCardPublicPath($beverageCard, $detailQuery)) ?>"><?= h((string)$beverageCard['title']) ?></a>
         </h2>
         <?php if ($beverageCard['meta_label'] !== ''): ?>
           <p class="meta-row meta-row--tight"><?= h((string)$beverageCard['meta_label']) ?></p>
         <?php endif; ?>
         <?php if (!empty($beverageCard['has_structured_items'])): ?>
           <?php
-          $foodStructuredSections = $beverageCard['sections'];
-          $foodStructuredMenuId = 'food-panel-beverage-menu';
-          $foodStructuredMenuHeading = 'Položky nápojového lístku';
-          $foodStructuredEmptyMessage = '';
-          require __DIR__ . '/food-structured-menu.php';
-          ?>
+            $foodStructuredSections = $beverageCard['sections'];
+            $foodStructuredMenuId = 'food-panel-beverage-menu';
+            $foodStructuredMenuHeading = 'Položky nápojového lístku';
+            $foodStructuredEmptyMessage = '';
+            require __DIR__ . '/food-structured-menu.php';
+            ?>
         <?php elseif ($beverageCardActiveStructuredFilter && !empty($beverageCard['has_structured_source_items'])): ?>
           <?php
-          $foodStructuredSections = $beverageCard['sections'];
-          $foodStructuredMenuId = 'food-panel-beverage-menu';
-          $foodStructuredMenuHeading = 'Položky nápojového lístku';
-          $foodStructuredEmptyMessage = 'Aktuální nápojový lístek nemá žádnou položku odpovídající filtru.';
-          require __DIR__ . '/food-structured-menu.php';
-          ?>
+            $foodStructuredSections = $beverageCard['sections'];
+            $foodStructuredMenuId = 'food-panel-beverage-menu';
+            $foodStructuredMenuHeading = 'Položky nápojového lístku';
+            $foodStructuredEmptyMessage = 'Aktuální nápojový lístek nemá žádnou položku odpovídající filtru.';
+            require __DIR__ . '/food-structured-menu.php';
+            ?>
         <?php elseif ($beverageCardActiveStructuredFilter): ?>
           <p class="empty-state">Aktuální nápojový lístek nemá strukturované položky, které by šlo filtrovat.</p>
         <?php endif; ?>
@@ -113,7 +122,7 @@
           <div class="prose menu-content"><?= renderContent((string)$beverageCard['content']) ?></div>
         <?php endif; ?>
         <div class="button-row button-row--start">
-          <a class="button-secondary" href="<?= h((string)$beverageCard['public_path']) ?>">Detail lístku</a>
+          <a class="button-secondary" href="<?= h(foodCardPublicPath($beverageCard, $detailQuery)) ?>">Detail lístku<span class="sr-only">: <?= h((string)$beverageCard['title']) ?></span></a>
           <?php if (foodCardCanAcceptOrders($beverageCard)): ?>
             <a class="button-primary" href="<?= BASE_URL ?>/food/order.php?slug=<?= rawurlencode((string)$beverageCard['slug']) ?>">Poptat objednávku</a>
           <?php endif; ?>
@@ -124,16 +133,29 @@
     </section>
 
     <div class="article-actions">
-      <a class="button-secondary" href="<?= BASE_URL ?>/food/archive.php">Archiv lístků</a>
+      <a class="button-secondary" href="<?= h(appendUrlQuery(BASE_URL . '/food/archive.php', $detailQuery)) ?>">Archiv lístků</a>
     </div>
   </section>
 </div>
 
 <script nonce="<?= cspNonce() ?>">
 document.addEventListener('DOMContentLoaded', function () {
-  var tabs = Array.prototype.slice.call(document.querySelectorAll('.tabs-nav__tab'));
-  var panels = Array.prototype.slice.call(document.querySelectorAll('.tab-panel'));
-  if (tabs.length === 0 || panels.length === 0) return;
+  var list = document.querySelector('[aria-labelledby="food-tabs-heading"]');
+  if (!list) return;
+  var tabs = Array.from(list.querySelectorAll('[data-tab]'));
+  var panels = tabs.map(function (tab) { return document.getElementById(tab.getAttribute('aria-controls')); });
+  if (tabs.length !== 2 || panels.some(function (panel) { return !panel; })) return;
+  panels.forEach(function (panel, index) {
+    tabs[index].setAttribute('role', 'tab');
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', tabs[index].id);
+    panel.querySelector('h2').hidden = true;
+    panel.setAttribute('tabindex', '0');
+  });
+
+  var form = document.querySelector('form.food-structured-filters');
+  var clearFilters = form && form.querySelector('a.button-secondary');
+  var clearDay = document.querySelector('[data-food-clear-day]');
 
   function activateTab(type, moveFocus, updateHash) {
     tabs.forEach(function (tab) {
@@ -149,8 +171,12 @@ document.addEventListener('DOMContentLoaded', function () {
       panel.hidden = panel.getAttribute('data-panel') !== type;
     });
 
+    if (form) form.action = form.action.split('#')[0] + '#' + type;
+    if (clearFilters) clearFilters.hash = type;
+    if (clearDay) clearDay.hash = type;
+
     if (updateHash) {
-      window.location.hash = type === 'beverage' ? 'beverage' : 'food';
+      window.history.replaceState(window.history.state, '', '#' + type);
     }
   }
 
@@ -178,7 +204,17 @@ document.addEventListener('DOMContentLoaded', function () {
     });
   });
 
-  var hash = window.location.hash.replace('#', '');
-  activateTab(hash === 'beverage' || hash === 'napojovy' ? 'beverage' : 'food', false, false);
+  function showLinkedTab(event) {
+    var hash = window.location.hash.slice(1);
+    if (hash === 'napojovy') hash = 'beverage';
+    if (hash !== 'food' && hash !== 'beverage') {
+      if (event) return;
+      hash = list.getAttribute('data-default-tab');
+    }
+    activateTab(hash, false, false);
+  }
+  showLinkedTab();
+  list.hidden = false;
+  window.addEventListener('hashchange', showLinkedTab);
 });
 </script>

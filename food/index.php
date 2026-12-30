@@ -11,7 +11,7 @@ if (!isModuleEnabled('food')) {
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 $foodFilters = normalizeFoodStructuredFilters($_GET);
-$servingDateFilter = normalizeFoodServingDate((string)($_GET['den'] ?? ''));
+$servingDateFilter = normalizeFoodServingDate(is_string($_GET['den'] ?? null) ? $_GET['den'] : '');
 
 $foodCardRow = $pdo->query(
     "SELECT * FROM cms_food_cards

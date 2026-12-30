@@ -422,6 +422,22 @@ function recipeCookbookPublicPath(string $categorySlug = ''): string
     return BASE_URL . '/recipes/kucharka.epub';
 }
 
+/** @return array{sql:string,params:list<string>} */
+function recipeSearchSql(string $query): array
+{
+    $sql = "(r.title LIKE ? ESCAPE '!' OR r.summary LIKE ? ESCAPE '!' OR r.notes LIKE ? ESCAPE '!' OR c.name LIKE ? ESCAPE '!'
+        OR EXISTS (
+            SELECT 1 FROM cms_recipe_ingredients ri
+            WHERE ri.recipe_id = r.id
+              AND (ri.name LIKE ? ESCAPE '!' OR ri.note LIKE ? ESCAPE '!' OR ri.unit LIKE ? ESCAPE '!')
+        )
+        OR EXISTS (
+            SELECT 1 FROM cms_recipe_ingredient_groups rig
+            WHERE rig.recipe_id = r.id AND rig.title LIKE ? ESCAPE '!'
+        ))";
+    return ['sql' => $sql, 'params' => array_fill(0, 8, siteSearchLikePattern($query))];
+}
+
 function recipePublicVisibilitySql(string $alias = 'r'): string
 {
     $prefix = $alias !== '' ? $alias . '.' : '';

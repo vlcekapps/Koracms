@@ -12,19 +12,27 @@ $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 
 $cardId = inputInt('get', 'id');
-$slug = foodCardSlug(trim((string)($_GET['slug'] ?? '')));
+$slug = foodCardSlug(is_string($_GET['slug'] ?? null) ? $_GET['slug'] : '');
 
-$listingQuery = [];
-foreach (['q', 'typ', 'scope', 'strana'] as $queryKey) {
-    $queryValue = trim((string)($_GET[$queryKey] ?? ''));
-    if ($queryValue !== '') {
-        $listingQuery[$queryKey] = $queryValue;
-    }
+$archiveContext = [];
+$search = siteSearchInput($_GET['q'] ?? '', true);
+if ($search['error'] === '' && $search['query'] !== '') {
+    $archiveContext['q'] = $search['query'];
+}
+if (in_array($_GET['typ'] ?? null, ['food', 'beverage'], true)) {
+    $archiveContext['typ'] = $_GET['typ'];
+}
+if (in_array($_GET['scope'] ?? null, ['all', 'current', 'upcoming', 'archive'], true)) {
+    $archiveContext['scope'] = $_GET['scope'];
+}
+$archivePage = inputInt('get', 'strana');
+if ($archivePage !== null && $archivePage > 1) {
+    $archiveContext['strana'] = $archivePage;
 }
 $foodFilters = normalizeFoodStructuredFilters($_GET);
-$servingDateFilter = normalizeFoodServingDate((string)($_GET['den'] ?? ''));
-$listingQuery = array_merge($listingQuery, foodStructuredFilterQueryParams($foodFilters));
-$listingQuery = array_merge($listingQuery, foodServingDateQueryParams($servingDateFilter));
+$servingDateFilter = normalizeFoodServingDate(is_string($_GET['den'] ?? null) ? $_GET['den'] : '');
+$itemQuery = foodStructuredFilterQueryParams($foodFilters) + foodServingDateQueryParams($servingDateFilter);
+$listingQuery = $archiveContext + $itemQuery;
 
 if ($slug !== '') {
     $stmt = $pdo->prepare(
@@ -74,7 +82,7 @@ $card = foodApplyServingDateToCard($card, $servingDateFilter);
 $canonicalPath = foodCardPublicPath($card);
 $legacyPath = $cardId !== null ? BASE_URL . '/food/card.php?id=' . urlencode((string)$cardId) : '';
 if ($cardId !== null && $canonicalPath !== '' && $canonicalPath !== $legacyPath) {
-    header('Location: ' . $canonicalPath, true, 302);
+    header('Location: ' . internalRedirectTarget(foodCardPublicPath($card, $listingQuery), $canonicalPath), true, 302);
     exit;
 }
 
@@ -87,13 +95,13 @@ if ($description === '') {
 
 $backUrl = BASE_URL . '/food/archive.php';
 $backLabel = 'Zpět do archivu';
-if ($listingQuery !== []) {
+if ($archiveContext !== []) {
     $backUrl .= '?' . http_build_query($listingQuery);
 } elseif ((string)($card['state_key'] ?? 'current') === 'current') {
-    $backUrl = BASE_URL . '/food/index.php' . ((string)$card['type'] === 'beverage' ? '#beverage' : '#food');
+    $backUrl = appendUrlQuery(BASE_URL . '/food/index.php', $itemQuery) . ((string)$card['type'] === 'beverage' ? '#beverage' : '#food');
     $backLabel = 'Zpět na aktuální lístek';
-} elseif ((string)($card['state_key'] ?? '') === 'upcoming') {
-    $backUrl = BASE_URL . '/food/archive.php?scope=upcoming';
+} else {
+    $backUrl = appendUrlQuery($backUrl, ['scope' => $card['state_key']] + $itemQuery);
 }
 
 renderPublicPage([
@@ -111,6 +119,7 @@ renderPublicPage([
         'validityLabel' => $card['validity_label'],
         'backUrl' => $backUrl,
         'backLabel' => $backLabel,
+        'archiveContext' => $archiveContext,
         'foodFilters' => $foodFilters,
         'servingDateFilter' => $servingDateFilter,
     ],

@@ -705,37 +705,94 @@ function bulkActionBar(bool $showPublish = true): string
 }
 
 /**
- * Vrátí JS pro select-all a enable/disable bulk tlačítek.
- * Checkboxy mají form="bulk-form", select-all má id="check-all".
+ * Výběr v záhlaví patří tabulce, počet a akce celému formuláři.
+ * Řádky jsou mimo formulář a odkazují na něj přes form="bulk-form".
  */
 function bulkCheckboxJs(): string
 {
-    $nonce = cspNonce();
-    return '<script nonce="' . $nonce . '">'
-        . '(function(){'
-        . 'var form=document.getElementById("bulk-form");if(!form)return;'
-        . 'var checkAllNodes=Array.from(document.querySelectorAll("[data-check-all=\'bulk-form\']"));'
-        . 'if(checkAllNodes.length===0){var legacyCheckAll=document.getElementById("check-all");if(legacyCheckAll)checkAllNodes=[legacyCheckAll];}'
-        . 'var cbs=document.querySelectorAll("input[name=\'ids[]\']");'
-        . 'var statusEl=form.querySelector("[data-selection-status]")||document.getElementById("bulk-status");'
-        . 'var buttons=form.querySelectorAll(".bulk-action-btn");'
-        . 'function u(){'
-        . 'var c=document.querySelectorAll("input[name=\'ids[]\']:checked").length;'
-        . 'buttons.forEach(function(b){b.disabled=c===0;});'
-        . 'if(statusEl){'
-        . 'if(c===0)statusEl.textContent="Zatím není vybraná žádná položka.";'
-        . 'else statusEl.textContent="Vybráno: "+c;'
-        . '}'
-        . 'checkAllNodes.forEach(function(checkAll){checkAll.checked=c===cbs.length&&c>0;});'
-        . '}'
-        . 'checkAllNodes.forEach(function(checkAll){checkAll.addEventListener("change",function(){cbs.forEach(function(cb){cb.checked=checkAll.checked;});u();});});'
-        . 'cbs.forEach(function(cb){cb.addEventListener("change",u);});'
-        . 'form.addEventListener("submit",function(e){'
-        . 'var btn=e.submitter||document.activeElement;'
-        . 'if(btn&&btn.dataset.confirm&&!confirm(btn.dataset.confirm)){e.preventDefault();}'
-        . '});'
-        . '})();'
-        . '</script>';
+    return '<script nonce="' . cspNonce() . '">' . <<<'JS'
+(() => {
+    const form = document.getElementById('bulk-form');
+    if (!form) return;
+
+    const controls = Array.from(form.elements);
+    const rows = controls.filter(el => el.type === 'checkbox' && el.name === 'ids[]');
+    const confirmations = controls.filter(el => el.type === 'checkbox'
+        && (el.name === 'confirm_bulk_delete' || el.name === 'confirm_place_bulk_delete'));
+    const buttons = controls.filter(el => el.matches('.bulk-action-btn'));
+    const status = form.querySelector('[data-selection-status], #bulk-status');
+    const emptyText = status?.textContent;
+    const headers = Array.from(document.querySelectorAll(
+        'input[data-check-all="bulk-form"], input#check-all:not([data-check-all]), input.bulk-select-all:not([data-check-all])'
+    )).filter(el => el.type === 'checkbox' && (el.form === form || (!el.form && !el.hasAttribute('form'))));
+
+    function selectable(row) {
+        return row.form === form && !row.matches(':disabled');
+    }
+
+    function tableRows(header) {
+        const table = header.closest('table');
+        return table ? rows.filter(row => selectable(row) && row.closest('table') === table) : [];
+    }
+
+    function update(clearConfirmation = true) {
+        const count = rows.filter(row => selectable(row) && row.checked).length;
+        const reset = clearConfirmation && confirmations.some(el => el.checked);
+        if (reset) confirmations.forEach(el => { el.checked = false; });
+        buttons.forEach(button => { button.disabled = count === 0; });
+        headers.forEach(header => {
+            const group = tableRows(header);
+            const selected = group.filter(row => row.checked).length;
+            header.disabled = group.length === 0;
+            header.checked = selected > 0 && selected === group.length;
+            header.indeterminate = selected > 0 && selected < group.length;
+        });
+        if (status) {
+            const message = (count ? 'Vybráno celkem: ' + count + '.' : emptyText)
+                + (reset ? ' Potvrzení hromadné akce bylo zrušeno.' : '');
+            if (status.textContent !== message) status.textContent = message;
+        }
+    }
+
+    headers.forEach(header => header.addEventListener('change', () => {
+        if (header.matches(':disabled')) return;
+        tableRows(header).forEach(row => { row.checked = header.checked; });
+        update();
+    }));
+    rows.forEach(row => row.addEventListener('change', () => {
+        if (selectable(row)) update();
+    }));
+    confirmations.forEach(el => el.addEventListener('change', () => update(false)));
+
+    // Při návratu historií neobnovovat ani souhlas v samostatném formuláři řádku.
+    window.addEventListener('pageshow', () => {
+        rows.forEach(row => {
+            if (row.form !== form) return;
+            row.closest('tr')?.querySelectorAll('input[type="checkbox"][name^="confirm_"]').forEach(el => {
+                if (el.form && el.form === el.closest('form') && el.name.endsWith('_delete_' + row.value)) {
+                    el.checked = false;
+                }
+            });
+        });
+        update();
+    });
+
+    // Dialog patří až k odeslání, ne také k obecnému click handleru v adminFooter().
+    const prompts = new Map();
+    buttons.forEach(button => {
+        if (button.dataset.confirm) {
+            prompts.set(button, button.dataset.confirm);
+            delete button.dataset.confirm;
+        }
+    });
+    form.addEventListener('submit', event => {
+        const prompt = prompts.get(event.submitter || document.activeElement);
+        if (prompt && !confirm(prompt)) event.preventDefault();
+    });
+    update();
+})();
+</script>
+JS;
 }
 
 function adminOrderButtons(string $formId, string $key, string $title, int $index, int $total): void

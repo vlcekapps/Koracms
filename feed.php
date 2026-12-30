@@ -4,12 +4,9 @@ require_once __DIR__ . '/db.php';
 $isHeadRequest = requireReadOnlyHttpMethod();
 checkMaintenanceMode('text');
 
-$siteName = trim(getSetting('site_name', 'Kora CMS'));
-if ($siteName === '') {
-    $siteName = 'Kora CMS';
-}
-$siteDesc = getSetting('site_description', '');
 $pdo = db_connect();
+$isFeedBlogSlug = static fn (string $slug): bool => $slug !== '' && slugify($slug) === $slug
+    && !in_array($slug, reservedBlogSlugs(), true);
 
 foreach (['blog', 'category', 'tag'] as $parameter) {
     if (array_key_exists($parameter, $_GET) && (!is_string($_GET[$parameter]) || trim($_GET[$parameter]) === '')) {
@@ -22,6 +19,7 @@ $feedTagInput = trim($_GET['tag'] ?? '');
 $feedCategorySlug = blogCategorySlug($feedCategoryInput);
 $feedTagSlug = blogTagSlug($feedTagInput);
 $feedBlog = null;
+$legacyBlog = null;
 $feedBlogId = null;
 $feedCategory = null;
 $feedTag = null;
@@ -35,21 +33,16 @@ if ($hasInvalidTaxonomyInput) {
 }
 
 if ($feedBlogSlug !== '') {
-    if (!isModuleEnabled('blog')) {
+    if (!isModuleEnabled('blog') || !$isFeedBlogSlug($feedBlogSlug)) {
         sendReadOnlyNotFoundResponse('Blog nebyl nalezen.', $isHeadRequest);
     }
     $feedBlog = getBlogBySlug($feedBlogSlug);
     if (!$feedBlog) {
         $legacyBlog = getBlogByLegacySlug($feedBlogSlug);
-        if ($legacyBlog) {
-            $target = internalRedirectTarget(blogFeedPath($legacyBlog, $feedCategorySlug, $feedTagSlug));
-            if ($target !== '') {
-                header('Location: ' . $target, true, 301);
-                exit;
-            }
+        if (!$legacyBlog || !$isFeedBlogSlug((string)$legacyBlog['slug']) || $legacyBlog['slug'] === $feedBlogSlug) {
+            sendReadOnlyNotFoundResponse('Blog nebyl nalezen.', $isHeadRequest);
         }
-
-        sendReadOnlyNotFoundResponse('Blog nebyl nalezen.', $isHeadRequest);
+        $feedBlog = $legacyBlog;
     }
 
     $feedBlogId = (int)$feedBlog['id'];
@@ -64,7 +57,7 @@ if ($feedBlogId !== null && $feedCategorySlug !== '') {
     );
     $categoryStmt->execute([$feedBlogId, $feedCategorySlug]);
     $feedCategory = $categoryStmt->fetch();
-    if (!$feedCategory) {
+    if (!$feedCategory || $feedCategory['slug'] !== $feedCategorySlug) {
         sendReadOnlyNotFoundResponse('Kategorie nebyla nalezena.', $isHeadRequest);
     }
 }
@@ -78,69 +71,120 @@ if ($feedBlogId !== null && $feedTagSlug !== '') {
     );
     $tagStmt->execute([$feedBlogId, $feedTagSlug]);
     $feedTag = $tagStmt->fetch();
-    if (!$feedTag) {
+    if (!$feedTag || $feedTag['slug'] !== $feedTagSlug) {
         sendReadOnlyNotFoundResponse('Štítek nebyl nalezen.', $isHeadRequest);
     }
 }
 
-$isBlogFeed = $feedBlogId !== null;
-$feedItemLimit = $isBlogFeed
-    ? max(1, min(100, (int)($feedBlog['feed_item_limit'] ?? 20)))
-    : 20;
-$channelTitle = $isBlogFeed
-    ? trim((string)($feedBlog['meta_title'] ?? '')) ?: ((string)$feedBlog['name'] . ' – ' . $siteName)
-    : $siteName;
-$channelLink = $isBlogFeed ? blogIndexUrl($feedBlog) : siteUrl('/index.php');
-$channelDescription = $isBlogFeed
-    ? trim((string)($feedBlog['rss_subtitle'] ?? ''))
-    : trim((string)$siteDesc);
-if ($channelDescription === '') {
-    $channelDescription = $isBlogFeed
-        ? trim((string)($feedBlog['meta_description'] ?? ''))
-        : trim((string)$siteDesc);
+if ($legacyBlog !== null) {
+    $target = internalRedirectTarget(blogFeedPath($legacyBlog, $feedCategorySlug, $feedTagSlug));
+    if ($target === '') {
+        sendReadOnlyNotFoundResponse('Blog nebyl nalezen.', $isHeadRequest);
+    }
+    header('Location: ' . $target, true, 301);
+    exit;
 }
-if ($channelDescription === '') {
-    $channelDescription = $isBlogFeed
-        ? trim((string)($feedBlog['description'] ?? ''))
-        : $channelTitle;
-}
-if ($channelDescription === '') {
-    $channelDescription = $channelTitle;
-}
-$selfUrl = $isBlogFeed ? blogFeedUrl($feedBlog) : siteUrl('/feed.php');
 
-if (is_array($feedCategory)) {
-    $channelTitle = 'Kategorie ' . (string)$feedCategory['name'] . ' – ' . (string)$feedBlog['name'];
-    $channelLink = blogCategoryUrl($feedBlog, $feedCategory);
-    $taxonomyDescription = trim((string)($feedCategory['meta_description'] ?? ''));
-    if ($taxonomyDescription === '') {
-        $taxonomyDescription = normalizePlainText((string)($feedCategory['description'] ?? ''));
-    }
-    if ($taxonomyDescription !== '') {
-        $channelDescription = $taxonomyDescription;
-    }
-    $selfUrl = blogCategoryFeedUrl($feedBlog, $feedCategory);
-} elseif (is_array($feedTag)) {
-    $channelTitle = 'Štítek #' . (string)$feedTag['name'] . ' – ' . (string)$feedBlog['name'];
-    $channelLink = blogTagUrl($feedBlog, $feedTag);
-    $taxonomyDescription = trim((string)($feedTag['meta_description'] ?? ''));
-    if ($taxonomyDescription === '') {
-        $taxonomyDescription = normalizePlainText((string)($feedTag['description'] ?? ''));
-    }
-    if ($taxonomyDescription !== '') {
-        $channelDescription = $taxonomyDescription;
-    }
-    $selfUrl = blogTagFeedUrl($feedBlog, $feedTag);
-}
 sendContentTypeNoSniffHeaders('application/rss+xml; charset=UTF-8');
 if ($isHeadRequest) {
     exit;
 }
 
-// Před odstraněním značek oddělíme odstavce a řádky, nikoli slova uvnitř zvýraznění.
-$separateBlocks = static function (string $html): string {
-    return preg_replace('~</(?:p|div|li|h[1-6]|blockquote|td|th|tr)>|<br\s*/?>~i', ' ', $html) ?? $html;
+$feedLabel = static function (string $value, string $fallback = ''): string {
+    $label = trim(preg_replace('/[\s\p{Cc}\x{200B}\x{FEFF}]+/u', ' ', $value) ?? '');
+    return $label !== '' ? $label : $fallback;
 };
+
+// Stejný Markdown jako na detailu, ale bez spouštění formulářů a dalších dynamických vložek.
+require_once __DIR__ . '/lib/Parsedown.php';
+$markdown = new Parsedown();
+$feedMarkup = static function (string $source) use ($markdown): string {
+    if ($source === '') {
+        return '';
+    }
+    $source = preg_replace('~<(script|style|template|iframe)\b[^>]*>.*?(?:</\1\s*>|\z)~is', ' ', $source) ?? '';
+    $source = preg_replace(
+        '~\[(audio|video|gallery|pdf|form|poll|download|podcast|podcast_episode|place|event|board|recipe)(?:\s+[^\]]*)?\].*?\[/\1\]~is',
+        ' ',
+        $source
+    ) ?? '';
+    $source = preg_replace('~\[/?code(?:\s+[^\]]*)?\]~i', ' ', $source) ?? '';
+    $html = $markdown->text($source);
+    // Oddělit bloky i řádky, nikoli slabiky uvnitř zvýraznění.
+    return preg_replace('~</?(?:p|div|li|h[1-6]|blockquote|td|th|tr|br|hr|pre|section|dt|dd|figcaption)\b~i', ' $0', $html) ?? '';
+};
+
+$siteName = $feedLabel(getSetting('site_name', 'Kora CMS'), 'Kora CMS');
+$isBlogFeed = $feedBlogId !== null;
+$feedItemLimit = $isBlogFeed
+    ? max(1, min(100, (int)($feedBlog['feed_item_limit'] ?? 20)))
+    : 20;
+$blogName = $feedLabel((string)($feedBlog['name'] ?? ''), $feedBlogSlug);
+$channelTitle = $isBlogFeed
+    ? $feedLabel((string)($feedBlog['meta_title'] ?? ''), $blogName . ' – ' . $siteName)
+    : $siteName;
+$channelLink = $isBlogFeed ? blogIndexUrl($feedBlog) : siteUrl('/index.php');
+if ($feedBlogSlug === 'blog' && $feedBlogId !== (int)(getDefaultBlog()['id'] ?? 0)) {
+    $channelLink = appendUrlQuery($channelLink, ['blog_id' => $feedBlogId]);
+}
+$selfUrl = $isBlogFeed ? blogFeedUrl($feedBlog) : siteUrl('/feed.php');
+
+if (is_array($feedCategory)) {
+    $channelTitle = 'Kategorie ' . $feedLabel((string)$feedCategory['name'], $feedCategorySlug) . ' – ' . $blogName;
+    $channelLink = blogCategoryUrl($feedBlog, $feedCategory);
+    $selfUrl = blogCategoryFeedUrl($feedBlog, $feedCategory);
+} elseif (is_array($feedTag)) {
+    $channelTitle = 'Štítek #' . $feedLabel((string)$feedTag['name'], $feedTagSlug) . ' – ' . $blogName;
+    $channelLink = blogTagUrl($feedBlog, $feedTag);
+    $selfUrl = blogTagFeedUrl($feedBlog, $feedTag);
+}
+
+$taxonomy = $feedCategory ?? $feedTag;
+$channelDescription = $channelTitle;
+$descriptions = $isBlogFeed
+    ? [
+        $taxonomy['meta_description'] ?? '',
+        $taxonomy['description'] ?? '',
+        $feedBlog['rss_subtitle'] ?? '',
+        $feedBlog['meta_description'] ?? '',
+        $feedBlog['description'] ?? '',
+    ]
+    : [getSetting('site_description', '')];
+foreach ($descriptions as $description) {
+    if ($description !== '') {
+        $plain = $feedLabel(normalizePlainText($feedMarkup((string)$description)));
+        if ($plain !== '') {
+            $channelDescription = $plain;
+            break;
+        }
+    }
+}
+
+// Prázdný slug dovoluje odkaz přes ID. Přepsání vadného slugu může otevřít jinou položku.
+// Další dávku čteme jen tehdy, když vyřazené řádky zabraly místo v limitu.
+$feedRows = static function (PDOStatement $stmt, array $params, int $limit) use ($isFeedBlogSlug): Generator {
+    $remaining = $limit;
+    $offset = 0;
+    do {
+        $stmt->execute([...$params, $limit, $offset]);
+        $count = 0;
+        foreach ($stmt as $row) {
+            $count++;
+            $slug = (string)($row['slug'] ?? '');
+            if ((int)$row['id'] <= 0 || ($slug !== '' && slugify($slug) !== $slug)
+                || (isset($row['blog_slug']) && !$isFeedBlogSlug((string)$row['blog_slug']))) {
+                continue;
+            }
+            yield $row;
+            if (--$remaining === 0) {
+                $stmt->closeCursor();
+                return;
+            }
+        }
+        $offset += $count;
+    } while ($count === $limit);
+};
+
 $feedItems = [];
 if (isModuleEnabled('blog')) {
     $articleWhere = [
@@ -185,18 +229,15 @@ if (isModuleEnabled('blog')) {
          INNER JOIN cms_blogs b ON b.id = a.blog_id
          WHERE " . implode(' AND ', $articleWhere) . "
          ORDER BY COALESCE(a.publish_at, a.created_at) DESC, a.id DESC
-         LIMIT ?"
+         LIMIT ? OFFSET ?"
     );
-    $articleParams[] = $feedItemLimit;
-    $articleStmt->execute($articleParams);
-    foreach ($articleStmt as $article) {
-        $perex = trim((string)($article['perex'] ?? ''));
-        $title = trim((string)$article['title']);
+    foreach ($feedRows($articleStmt, $articleParams, $feedItemLimit) as $article) {
+        $perex = $feedLabel(articleExcerpt($feedMarkup((string)($article['perex'] ?? '')), 300));
         $feedItems[] = [
-            'title' => $title !== '' ? $title : 'Článek č. ' . (int)$article['id'],
+            'title' => $feedLabel((string)$article['title'], 'Článek č. ' . (int)$article['id']),
             'link' => articlePublicUrl($article),
             'published' => (int)$article['published_ts'],
-            'description' => $perex !== '' ? $perex : articleExcerpt($separateBlocks((string)$article['content']), 300),
+            'description' => $perex !== '' ? $perex : $feedLabel(articleExcerpt($feedMarkup((string)$article['content']), 300)),
         ];
     }
 }
@@ -207,16 +248,20 @@ if (!$isBlogFeed && isModuleEnabled('news')) {
          FROM cms_news
          WHERE " . newsPublicVisibilitySql() . "
          ORDER BY COALESCE(publish_at, created_at) DESC, id DESC
-         LIMIT ?"
+         LIMIT ? OFFSET ?"
     );
-    $newsStmt->execute([20]);
-    foreach ($newsStmt as $newsItem) {
-        $content = $separateBlocks((string)$newsItem['content']);
+    foreach ($feedRows($newsStmt, [], $feedItemLimit) as $newsItem) {
+        $content = $feedMarkup((string)$newsItem['content']);
+        $description = $feedLabel(newsExcerpt($content, 300));
+        $title = $feedLabel((string)$newsItem['title']);
+        if ($title === '' && $description === '') {
+            $title = 'Novinka č. ' . (int)$newsItem['id'];
+        }
         $feedItems[] = [
-            'title' => newsTitleCandidate((string)$newsItem['title'], $content),
+            'title' => $feedLabel(newsTitleCandidate($title, $content), 'Novinka č. ' . (int)$newsItem['id']),
             'link' => newsPublicUrl($newsItem),
             'published' => (int)$newsItem['published_ts'],
-            'description' => newsExcerpt($content, 300),
+            'description' => $description,
         ];
     }
     // Limit platí pro každý modul zvlášť. Při shodě času zachová PHP 8 pořadí z SQL.
@@ -241,7 +286,8 @@ echo '<?xml version="1.0" encoding="UTF-8"?>';
     <pubDate><?= gmdate(DATE_RSS, $item['published']) ?></pubDate>
     <?php endif; ?>
     <?php if ($item['description'] !== ''): ?>
-    <description><?= feedXml($item['description']) ?></description>
+    <?php // Čtečky zpracovávají popis položky po dekódování XML ještě jako HTML.?>
+    <description><?= feedXml(htmlspecialchars($item['description'], ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8')) ?></description>
     <?php endif; ?>
   </item>
 <?php endforeach; ?>

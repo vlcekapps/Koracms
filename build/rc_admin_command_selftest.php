@@ -24,6 +24,11 @@ function currentUserId(): int
     return $GLOBALS['accountId'];
 }
 
+function koraLog(string $level, string $message, array $context = []): void
+{
+    $GLOBALS['warnings'][] = [$level, $message, $context];
+}
+
 function currentUserHasCapability(string $capability): bool
 {
     return $capability === 'admin_access' || in_array($capability, $GLOBALS['caps'], true);
@@ -122,7 +127,97 @@ checkCommand($items !== [] && !array_filter(array_column($items, 'pin_available'
 $page = adminCommandContentItem('page', ['id' => 42, 'title' => 'Info', 'blog_id' => 3, 'status' => 'disabled']);
 checkCommand($page['context'] === 'Stránka č. 42' && str_contains($page['description'], 'Blog je vypnutý'), 'Rozlišení stránky.');
 checkCommand(adminCommandDisplayLabel($page) === 'Info, Stránka č. 42', 'Rozlišení odkazu a odepnutí v přehledu.');
-echo "Command PHP OK: roles, modules, personal shortcuts, content labels\n";
+$accountId = 7;
+$caps = ['news_manage_own', 'content_manage_shared', 'blog_manage_own'];
+$modules = ['news', 'blog', 'events', 'forms', 'recipes'];
+$warnings = [];
+$db = new class('sqlite::memory:', null, null, [PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]) extends PDO {
+    public function prepare(string $query, array $options = []): PDOStatement|false
+    {
+        // Only translate the MySQL upsert clause; exercise the real bound values.
+        return parent::prepare(str_replace(
+            'ON DUPLICATE KEY UPDATE label = VALUES(label), url = VALUES(url)',
+            'ON CONFLICT(user_id, item_type, item_key) DO UPDATE SET label = excluded.label, url = excluded.url',
+            $query
+        ), $options);
+    }
+};
+$db->sqliteCreateFunction('NOW', static fn (): string => '2026-03-01 10:00:00');
+$db->exec(<<<'SQL'
+    CREATE TABLE cms_admin_shortcuts (id INTEGER PRIMARY KEY, user_id INTEGER, item_type, item_key, sort_order, label, url,
+        UNIQUE(user_id, item_type, item_key));
+    INSERT INTO cms_admin_shortcuts VALUES
+        (1, 7, 'content', 'news:1', 1, 'Starý název', 'https://example.test/'),
+        (2, 7, 'content', 'blog:2', 2, '', ''),
+        (3, 7, 'content', 'media:3', 3, 'Původní soukromý název', ''),
+        (4, 8, 'screen', 'profile', 1, '', '');
+    CREATE TABLE cms_news (id INTEGER PRIMARY KEY, title, slug, content, status, author_id INTEGER, publish_at, unpublish_at, deleted_at, created_at, updated_at);
+    INSERT INTO cms_news (id, title, author_id, status, publish_at) VALUES
+        (1, 'Test novinky', 7, 'published', '2026-03-02'), (2, 'Test cizí', 8, 'draft', NULL);
+    CREATE TABLE cms_articles AS SELECT *, 3 AS blog_id, '' AS perex FROM cms_news WHERE id = 1;
+    UPDATE cms_articles SET id = 2, title = 'Test blogu', unpublish_at = NOW(), publish_at = NULL;
+    CREATE TABLE cms_blogs (id INTEGER, team_restricted INTEGER);
+    INSERT INTO cms_blogs VALUES (3, 1);
+    CREATE TABLE cms_blog_members (blog_id INTEGER, user_id INTEGER);
+    INSERT INTO cms_blog_members VALUES (3, 7);
+    CREATE TABLE cms_pages (id INTEGER, title, slug, content, status, blog_id, is_published, publish_at, unpublish_at, deleted_at, created_at, updated_at);
+    INSERT INTO cms_pages (id, title, status, blog_id, is_published) VALUES (9, 'Test stránky', 'published', 3, 1);
+    CREATE TABLE cms_media (id INTEGER, original_name, filename, alt_text, caption, credit, visibility, created_at);
+    INSERT INTO cms_media (id, original_name, visibility) VALUES (3, 'Test souboru', 'private');
+    CREATE TABLE cms_events (id INTEGER, title, slug, description, location, status, is_published, publish_at, unpublish_at, deleted_at, created_at, updated_at);
+    INSERT INTO cms_events (id, title, status, is_published) VALUES (4, 'Test akce', 'published', 0);
+    CREATE TABLE cms_forms (id INTEGER, title, slug, description, is_active, created_at, updated_at);
+    INSERT INTO cms_forms (id, title, is_active) VALUES (5, 'Test formuláře', 0);
+    CREATE TABLE cms_recipes (id INTEGER, title, slug, summary, notes, status, category_id, publish_at, deleted_at, created_at, updated_at);
+    CREATE TABLE cms_recipe_categories (id INTEGER, is_active);
+    INSERT INTO cms_recipes (id, title, status, category_id) VALUES (6, 'Test receptu', 'published', 10);
+    INSERT INTO cms_recipe_categories VALUES (10, 0);
+SQL);
+$partial = $incomplete = $available = false;
+$matches = array_column(adminCommandSearch($db, 'Test', 40, $partial), null, 'key');
+checkCommand(!$partial && !$warnings && !isset($matches['news:2']), 'Neúplné hledání nebo cizí novinka.');
+foreach ([
+    'news:1' => 'Naplánováno', 'blog:2' => 'Publikace skončila', 'event:4' => 'Skryto',
+    'recipe:6' => 'Skryto', 'form:5' => 'Neaktivní', 'media:3' => 'Soukromé', 'page:9' => 'Publikováno',
+] as $key => $state) {
+    $resolved = adminCommandResolveItem($db, 'content', $key);
+    checkCommand(isset($matches[$key]) && str_contains($matches[$key]['description'], $state)
+        && $matches[$key]['description'] === $resolved['description'] && $matches[$key]['url'] === $resolved['url'], $key . ': ' . $state);
+}
+checkCommand($matches['media:3']['url'] === '/kora/admin/media.php?edit=3#media-edit-title', 'Odkaz na editor média.');
+checkCommand(adminCommandResolveItem($db, 'action', 'upload.media')['url'] === '/kora/admin/media.php#media_files', 'Odkaz na nahrávání.');
+$saved = adminCommandPinnedItems($db, 7);
+checkCommand(array_column($saved, 'key') === ['news:1', 'blog:2', 'media:3']
+    && $saved[0]['label'] === 'Test novinky' && $saved[0]['url'] === '/kora/admin/news_form.php?id=1', 'Zastaralý cíl zkratky.');
+checkCommand(adminCommandPinItem($db, 7, 'content', 'media:3')['label'] === 'Test souboru'
+    && $db->query("SELECT label FROM cms_admin_shortcuts WHERE id = 3")->fetchColumn() === '', 'Název soukromého souboru v úložišti zkratek.');
+$modules = ['forms', 'events', 'recipes'];
+checkCommand(array_column(adminCommandPinnedItems($db, 7), 'key') === ['media:3']
+    && adminCommandPinItem($db, 7, 'content', 'news:1') === null, 'Obsah vypnutých modulů.');
+$modules = ['news', 'blog', 'events', 'forms', 'recipes'];
+checkCommand(adminCommandPinnedItems($db, 7) === $saved, 'Vypnutí modulu nesmí smazat zkratky.');
+$accountId = 0;
+$db->exec('UPDATE cms_news SET author_id = 0 WHERE id = 2');
+checkCommand(adminCommandResolveContentItem($db, 'news:2') === null, 'Účet bez ID nesmí získat osiřelou novinku.');
+$accountId = 7;
+$db->exec("UPDATE cms_news SET author_id = 8 WHERE id = 1; DELETE FROM cms_blog_members");
+foreach (['news:1', 'blog:2'] as $key) {
+    checkCommand(adminCommandPinItem($db, 7, 'content', $key) === null, 'Připnutí po ztrátě práv: ' . $key);
+}
+$keys = array_column(adminCommandSearch($db, 'Test'), 'key');
+checkCommand(!array_intersect(['news:1', 'blog:2'], $keys) && array_column(adminCommandPinnedItems($db, 7), 'key') === ['media:3'], 'Ztráta práv.');
+$modules = ['news'];
+$caps[] = 'news_manage_all';
+checkCommand(str_contains(adminCommandResolveContentItem($db, 'page:9')['description'], 'Blog je vypnutý'), 'Blogová stránka zůstává upravitelná.');
+$db->exec("UPDATE cms_news SET deleted_at = NOW() WHERE id = 1");
+checkCommand(adminCommandResolveContentItem($db, 'news:1') === null, 'Položka v koši.');
+$db->exec('DROP TABLE cms_news');
+checkCommand(array_column(adminCommandPinnedItems($db, 7, $incomplete), 'key') === ['media:3'] && $incomplete, 'Výpadek jednoho cíle zkratky.');
+checkCommand(adminCommandSearch($db, 'Test', 20, $partial) !== [] && $partial, 'Zbývající výsledky při výpadku zdroje.');
+$db->exec('DROP TABLE cms_admin_shortcuts');
+$items = adminCommandSearch($db, 'profil', 20, $partial, $available);
+checkCommand($items !== [] && !$available && !$items[0]['pin_available'], 'Výpadek zkratek nesmí zablokovat hledání.');
+echo "Command PHP OK: roles, modules, personal shortcuts, current targets, publication states, partial outages\n";
 
 // Exercise the actual browser script without a web server or persistent files.
 $script = <<<'JS'
@@ -152,6 +247,7 @@ const dialog = id('admin-command-dialog'), input = id('admin-command-dialog-q');
 const status = id('admin-command-status'), results = id('admin-command-results');
 const open = id('admin-command-open'), close = id('admin-command-close');
 dialog.hidden = true;
+dialog.dataset.searchUrl = '/kora/admin/command_search.php';
 dialog.querySelectorAll = () => [close, input];
 require('./admin/assets/command.js');
 function key(key, options = {}) {
@@ -173,7 +269,7 @@ async function reply(payload, ok = true, status = 200) {
   assert.equal(document.activeElement, close);
   key('Tab', {shiftKey:true});
   assert.equal(document.activeElement, input);
-  const item = {label:'Info', context:'Stránka č. 42', pin_available:true, pinned:true};
+  const item = {type:'content', key:'page:42', url:'/kora/admin/page_form.php?id=42', label:'Info', context:'Stránka č. 42', pin_available:true, pinned:true};
   await reply({partial:true, results:[item]});
   assert.equal(results.children.length, 1);
   assert.match(status.textContent, /1.*nepodařilo prohledat/);
@@ -192,6 +288,14 @@ async function reply(payload, ok = true, status = 200) {
   assert.match(status.textContent, /Info, Stránka č. 42: Připnuto.*Žádné výsledky/);
   key('Escape');
   assert.equal(document.activeElement, open);
+  assert.equal(input.value, '');
+  assert.equal(results.children.length, 0);
+  key('k', {ctrlKey:true});
+  await reply({results:[null, {...item, url:'https://example.org/admin/page_form.php'}, {...item, url:''}, item], shortcuts_available:false});
+  assert.equal(results.children.length, 1);
+  assert.equal(results.children[0].children.length, 1);
+  assert.match(status.textContent, /1.*nepodařilo prohledat.*zkratky nejsou/);
+  key('Escape');
   for (const [code, message] of [[401, /Přihlášení vypršelo.*Escape.*jiné kartě/], [403, /nemáte oprávnění/], [500, /Klávesou Enter/]]) {
     key('k', {ctrlKey:true});
     await reply({}, false, code);

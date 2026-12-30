@@ -22,6 +22,7 @@ set_error_handler(static function (int $level, string $message): void {
 
 require_once dirname(__DIR__) . '/lib/definitions.php';
 require_once dirname(__DIR__) . '/lib/presentation.php';
+require_once dirname(__DIR__) . '/lib/recipes.php';
 require_once dirname(__DIR__) . '/lib/pagination.php';
 
 // Only load function definitions, never db.php or the HTTP bootstrap.
@@ -83,7 +84,7 @@ final class SearchStatement extends PDOStatement
 }
 
 function db_connect(): SearchFixture { return $GLOBALS['fixture']; }
-function isModuleEnabled(string $module): bool { return in_array($module, ['news', 'gallery', 'podcast'], true); }
+function isModuleEnabled(string $module): bool { return in_array($module, ['news', 'gallery', 'podcast', 'recipes', 'food'], true); }
 function rateLimit(string $key, int $count, int $period): void { searchCheck($key === 'search', 'Rate limit'); }
 function koraLog(string $level, string $message, array $context): void { db_connect()->errors[] = $context['source']; }
 function galleryPublicParentIds(PDO $pdo): array
@@ -177,6 +178,22 @@ $dom = searchRender(['q' => 'zpráva', 'type' => 'gallery_photo']);
 foreach ($fixture->queries as [$sql]) {
     searchCheck(str_contains($sql, 'p.alt_text LIKE') && str_contains($sql, 'a.parent_id IN (12)')
         && !str_contains($sql, "p.title <> ''"), 'Photo search scope');
+}
+
+foreach ([
+    'food_card' => ['cms_food_cards', 'cms_food_items fi', 'fs.card_id = fi.card_id', 'fi.card_id = cms_food_cards.id'],
+    'recipe' => ['cms_recipes', 'cms_recipe_ingredients ri', 'ri.recipe_id = r.id', 'c.is_active = 1'],
+] as $kind => [$table, $children, $relation, $scope]) {
+    $fixture->rows[$table] = [['type' => $kind, 'id' => 42, 'slug' => 'pokus', 'title' => 'Test nabídky']];
+    foreach ([true, false] as $fulltext) {
+        $fixture->fulltext = $fulltext;
+        $dom = searchRender(['q' => 'lilek', 'type' => $kind]);
+        searchCheck($dom->evaluate('string(//h3/a)') === 'Test nabídky', 'Missing ' . $kind);
+        foreach (array_slice($fixture->queries, -2) as [$sql, $params]) {
+            searchCheck(str_contains($sql, $children) && str_contains($sql, $relation) && str_contains($sql, $scope)
+                && str_contains($sql, 'MATCH(') === $fulltext && in_array('%lilek%', $params, true), 'Scope of ' . $kind);
+        }
+    }
 }
 
 $fixture->rows = [];
