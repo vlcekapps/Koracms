@@ -10,6 +10,7 @@ $selectedOptionIds = $selectedOptionIds ?? [];
       $maxChoices = pollConfiguredMaxChoices($poll, count($options));
       $resultDenominator = $multipleMode ? (int)($voterCount ?? 0) : (int)($totalVotes ?? 0);
       $resultsVisible = !empty($resultsVisible);
+      $description = trim((string)($poll['description'] ?? ''));
       ?>
     <section class="surface<?= $isEmbedded ? ' surface--embed' : '' ?>" aria-labelledby="poll-title">
       <div class="section-heading">
@@ -19,8 +20,8 @@ $selectedOptionIds = $selectedOptionIds ?? [];
         </div>
       </div>
 
-      <?php if (!empty($poll['excerpt'])): ?>
-        <p class="section-subtitle"><?= h((string)$poll['excerpt']) ?></p>
+      <?php if ($description !== ''): ?>
+        <p class="section-subtitle"><?= nl2br(h($description), false) ?></p>
       <?php endif; ?>
 
       <?php $pollFeedbackIdSuffix = (int)($poll['id'] ?? 0); ?>
@@ -37,7 +38,16 @@ $selectedOptionIds = $selectedOptionIds ?? [];
       <?php endif; ?>
 
       <?php if ($showForm): ?>
-        <form method="post" action="<?= h(pollPublicPath($poll, $isEmbedded ? ['embed' => '1'] : [])) ?>" class="form-stack poll-vote-form" novalidate>
+        <p id="poll-vote-policy" class="poll-note">
+          Z jedné IP adresy lze hlasovat jen jednou. Hlas nelze změnit.
+          <?= match ($poll['results_visibility'] ?? 'after_vote') {
+              'hidden' => 'Výsledky nejsou veřejné.',
+              'closed' => 'Výsledky budou dostupné po uzavření ankety.',
+              'always' => 'Výsledky jsou veřejné i před hlasováním.',
+              default => 'Výsledky uvidíte po hlasování nebo po uzavření ankety.',
+          } ?>
+        </p>
+        <form method="post" action="<?= h(pollPublicPath($poll, $isEmbedded ? ['embed' => '1'] : [])) ?>" class="form-stack poll-vote-form" aria-labelledby="poll-title" aria-describedby="poll-vote-policy" novalidate>
           <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
           <input type="hidden" name="ballot_review" value="<?= h(pollBallotReview($poll, $options)) ?>">
           <?= honeypotField() ?>
@@ -80,6 +90,9 @@ $selectedOptionIds = $selectedOptionIds ?? [];
       <?php if ($resultsVisible): ?>
         <section aria-labelledby="poll-results-title">
           <h2 id="poll-results-title" class="section-title section-title--compact">Výsledky</h2>
+          <?php if ($multipleMode): ?>
+            <p class="poll-note">Procenta udávají podíl hlasujících, kteří vybrali danou odpověď. Součet může být vyšší než 100 %.</p>
+          <?php endif; ?>
 
           <div class="poll-results" role="list" aria-labelledby="poll-results-title">
             <?php foreach ($options as $option): ?>
@@ -91,7 +104,7 @@ $selectedOptionIds = $selectedOptionIds ?? [];
               <div class="poll-result" role="listitem">
                 <div class="poll-result__header">
                   <span id="<?= h($optionLabelId) ?>"><?= h((string)$option['option_text']) ?></span>
-                  <span id="<?= h($optionValueId) ?>"><?= h((string)$percentage) ?>&nbsp;% (<?= h(pollVoteSelectionLabel((int)$option['vote_count'], $multipleMode)) ?>)</span>
+                  <span id="<?= h($optionValueId) ?>"><?= str_replace('.', ',', (string)$percentage) ?>&nbsp;% (<?= h(pollVoteSelectionLabel((int)$option['vote_count'], $multipleMode)) ?>)</span>
                 </div>
                 <progress
                   class="poll-result__track"
@@ -109,19 +122,17 @@ $selectedOptionIds = $selectedOptionIds ?? [];
             <p><strong>Celkem hlasů: <?= (int)$totalVotes ?></strong></p>
           <?php endif; ?>
 
-          <?php if (!$isActive): ?>
-            <p class="poll-note">Tato anketa je uzavřena.</p>
-          <?php elseif ($hasVoted && !$voted && $voteErrorMessage === ''): ?>
-            <p class="poll-note">U této ankety už jste hlasoval/a.</p>
-          <?php endif; ?>
         </section>
       <?php elseif (!$showForm): ?>
         <section aria-labelledby="poll-results-hidden-title">
           <h2 id="poll-results-hidden-title" class="section-title section-title--compact"><?= ($poll['results_visibility'] ?? '') === 'closed' ? 'Výsledky budou dostupné po uzavření ankety' : 'Výsledky nejsou veřejné' ?></h2>
-          <?php if ($hasVoted && !$voted && $voteErrorMessage === ''): ?>
-            <p class="poll-note">U této ankety už bylo hlasováno.</p>
-          <?php endif; ?>
         </section>
+      <?php endif; ?>
+
+      <?php if (!$isActive): ?>
+        <p class="poll-note">Tato anketa je uzavřena.</p>
+      <?php elseif ($hasVoted && !$voted && $voteErrorMessage === ''): ?>
+        <p class="poll-note">Z této IP adresy už bylo hlasováno.</p>
       <?php endif; ?>
 
       <?php if (!$isEmbedded): ?>
@@ -175,7 +186,8 @@ $selectedOptionIds = $selectedOptionIds ?? [];
         <?php if ($archiv): ?>
           <input type="hidden" name="archiv" value="1">
         <?php endif; ?>
-        <div class="button-row button-row--start button-row--filters">
+        <fieldset class="form-fieldset button-row button-row--start button-row--filters">
+          <legend class="sr-only"><?= $archiv ? 'Hledání v archivu anket' : 'Hledání v aktivních anketách' ?></legend>
           <div>
             <label for="poll-search">Hledat v anketách</label>
             <input type="search" id="poll-search" name="q" value="<?= h($q) ?>" placeholder="Otázka nebo popis">
@@ -184,7 +196,7 @@ $selectedOptionIds = $selectedOptionIds ?? [];
           <?php if ($q !== ''): ?>
             <a class="button-secondary" href="<?= h($clearUrl) ?>">Zrušit hledání</a>
           <?php endif; ?>
-        </div>
+        </fieldset>
       </form>
 
       <?php if (empty($polls)): ?>
@@ -213,13 +225,13 @@ $selectedOptionIds = $selectedOptionIds ?? [];
                     <span>Hlasujících: <?= (int)$listPoll['voter_count'] ?></span>
                   <?php endif; ?>
                   <span><?= h((string)($listPoll['vote_mode_label'] ?? 'Jedna možnost')) ?></span>
-                  <time datetime="<?= h(str_replace(' ', 'T', (string)$listPoll['created_at'])) ?>"><?= formatCzechDate((string)$listPoll['created_at']) ?></time>
+                  <span>Vytvořeno: <time datetime="<?= h(str_replace(' ', 'T', (string)$listPoll['created_at'])) ?>"><?= formatCzechDate((string)$listPoll['created_at']) ?></time></span>
                   <?php if (!empty($listPoll['end_date'])): ?>
                     <span>Konec: <?= formatCzechDate((string)$listPoll['end_date']) ?></span>
                   <?php endif; ?>
                 </p>
 
-                <?php if (!empty($listPoll['excerpt'])): ?>
+                <?php if (($listPoll['excerpt'] ?? '') !== ''): ?>
                   <p><?= h((string)$listPoll['excerpt']) ?></p>
                 <?php endif; ?>
 

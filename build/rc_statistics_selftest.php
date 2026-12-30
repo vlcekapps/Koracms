@@ -78,7 +78,7 @@ final class StatisticsStatement extends PDOStatement
                 ['page_ref_id' => 18, 'normalized_path' => '/tajna-cesta', 'title_snapshot' => 'tajny-titulek', 'views' => 1] + $page,
                 ['page_type' => 'news', 'module_key' => 'news', 'views' => 99] + $page,
             ];
-        } elseif (str_contains($this->sql, 'COALESCE(page_ref_id, 0)')) {
+        } elseif (str_contains($this->sql, 'FROM cms_page_views') && str_contains($this->sql, 'ORDER BY created_at, id')) {
             $visit = $page + ['stat_date' => $today, 'ip_hash' => 'interni-hash'];
             $this->rows = [
                 $visit + ['page_url' => '/nova?token=tajny'],

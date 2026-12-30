@@ -267,6 +267,8 @@ RC2-209 až RC2-213: [Přesměrování](modules/redirects.md) doplňují dílč�
 
 RC2-204 až RC2-208: [Galerie](modules/gallery.md) doplňuje podklady k 1.3.1, 2.4.4, 2.4.6, 3.3.1, 3.3.3 a 4.1.2. HTTP scénář `rc_gallery_navigation_http` ověřuje návraty podle výběru, jmenovité odkazy, kontext řazení a vazbu chyby na výběr souborů. Čtení ve čtečce a přiblížení zbývá ověřit ručně.
 
+RC2-483 až RC2-487: [Ankety](modules/polls.md), [komentáře](modules/comments.md) a [FAQ](modules/faq.md). 1.3.1, 2.1.1, 2.4.4, 3.3.1 až 3.3.4, 4.1.2 a 4.1.3: popsané oblasti tabulek, vazby na důvod omezeného výběru, stav uzavření, odmítnutí starého podání a návrat k rozepsané odpovědi. DOM, JS a HTTP nepokrývají samotný přednes ani viditelnost fokusu při zvětšení.
+
 RC2-477 až RC2-482: [Rezervace](modules/reservations.md), [Události](modules/events.md) a [Provoz](modules/operational-health.md). DOM a integrační testy pokrývají rozlišení odkazu na termín, názvy tabulek a časů (1.3.1, 2.4.4, 2.4.6, 2.5.3), rozlišení výsledku rezervace od výsledku e-mailu, textové chyby a potvrzení aktuálního dopadu (1.4.1, 3.3.1, 3.3.3, 3.3.4, 4.1.2, 4.1.3). Zbývá ověřit posouvání klávesnicí, zvětšení a skutečnou řeč odečítače.
 
 RC2-472 až RC2-476: [instalace](modules/setup.md) a [provoz](modules/operational-health.md) přidávají souhrn, kontrolu stavu před zápisem a nové potvrzení zálohy (1.3.1, 3.3.1 až 3.3.4, 4.1.2). [Galerie](modules/gallery.md), [Média](modules/media.md), [Recepty](modules/recipes.md), [Food](modules/food.md) a [App Market](modules/appmarket.md) oddělují dostupnost textu od dostupnosti obrázku (1.1.1, 2.4.4). Automatické důkazy jsou v přílohách. Ruční ověření zůstává otevřené.

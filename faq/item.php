@@ -12,8 +12,11 @@ $method = requireHttpMethods(['GET', 'HEAD', 'POST']);
 $id = inputInt('get', 'id');
 $slug = faqSlug(is_string($_GET['slug'] ?? null) ? trim($_GET['slug']) : '');
 $thanks = ($_GET['feedback'] ?? '') === 'thanks';
+// The public answer is indexable, but its voting form contains a session-specific CSRF token.
 if ($method === 'POST' || $thanks) {
     sendNoStoreNoIndexHeaders();
+} else {
+    header('Cache-Control: private, no-store');
 }
 if ($id === null && $slug === '') {
     header('Location: ' . BASE_URL . '/faq/index.php');
@@ -59,7 +62,7 @@ if (!$faq) {
     ]);
 }
 
-$feedbackVersion = hash('sha256', serialize([$faq['id'], $faq['question'], $faq['answer']]));
+$feedbackVersion = faqAnswerVersion($faq);
 $faq = hydrateFaqPresentation($faq);
 $feedbackErrorField = '';
 $feedbackSuccess = $method === 'GET' && $thanks && ($_SESSION['faq_feedback_thanks'] ?? null) === (int)$faq['id'];
@@ -82,7 +85,7 @@ if ($faqCatId > 0 || isset($listingQuery['kat'])) {
     $faqBreadcrumbs = faqCategoryBreadcrumbs($catsById, $faqCatId);
 }
 
-if ($slug === '' && !empty($faq['slug']) && $method !== 'POST') {
+if ($slug === '' && $faq['slug'] !== '' && $method !== 'POST') {
     header('Location: ' . faqPublicPath($faq, $listingQuery));
     exit;
 }
@@ -104,17 +107,17 @@ if ($method === 'POST') {
     } elseif (!is_string($_POST['note'] ?? '') || mb_strlen($feedbackNote) > 1000) {
         $feedbackErrorField = 'note';
         $feedbackError = 'Poznámka může mít nejvýše 1 000 znaků.';
-    } elseif (($_POST['feedback_version'] ?? $feedbackVersion) !== $feedbackVersion) {
+    } elseif (($_POST['feedback_version'] ?? null) !== $feedbackVersion) {
         $feedbackError = 'Odpověď se změnila. Před odesláním hodnocení si ji prosím znovu přečtěte.';
     } else {
         $visitorHash = faqFeedbackVisitorHash((int)$faq['id']);
         try {
             $pdo->beginTransaction();
-            $check = $pdo->prepare('SELECT id, question, answer FROM cms_faqs WHERE id = ? AND '
+            $check = $pdo->prepare('SELECT id, question, excerpt, answer FROM cms_faqs WHERE id = ? AND '
                 . faqPublicVisibilitySql() . ' FOR UPDATE');
             $check->execute([(int)$faq['id']]);
-            $current = $check->fetch(PDO::FETCH_NUM);
-            if (!$current || hash('sha256', serialize($current)) !== $feedbackVersion) {
+            $current = $check->fetch(PDO::FETCH_ASSOC);
+            if (!$current || faqAnswerVersion($current) !== $feedbackVersion) {
                 $pdo->rollBack();
                 $feedbackError = 'Odpověď se mezitím změnila. Obnovte prosím stránku a zkontrolujte její obsah.';
             } else {

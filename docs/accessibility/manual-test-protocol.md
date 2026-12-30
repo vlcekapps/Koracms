@@ -349,6 +349,19 @@ Podle [scénářů přesměrování](modules/redirects.md) projít hledání, dr
 2. S NVDA a Firefoxem projděte záhlaví, výběr stránky, názvy akcí a přechod 25. snímku dolů na další stránku. Zkontrolujte cíl a čtecí kurzor. S filtrem má být vysvětleno, jak se k řazení vrátit.
 3. Vraťte starou kartu po souběžné úpravě. Zkuste i chybu pořadí a společné nahrání platného a chybného obrázku. Ověřte srozumitelnost zprávy, vazbu chyby na pole a možnost opravit jen chybný soubor. Opakujte při 200 % a 400 % a šířce 320 CSS px. [Rozsah a důkazy](modules/gallery.md).
 
+### Import z WordPressu (RC2-489)
+
+Na testovací kopii webu otevřít náhled WXR. Bez myši zkontrolovat instrukce u cíle, rozlišení globálních stránek a časový limit. Odeslat bez souhlasu, ověřit čtení chyby i zachování výběru. Ve druhé kartě vytvořit nový náhled. První nesmí nic importovat ani zrušit druhý. Druhý zrušit bez zaškrtnutí souhlasu.
+
+### Hlasování, komentáře a FAQ (RC2-483 až RC2-487)
+
+Použijte vlastní testovací data, dvě relace, klávesnici a NVDA s Firefoxem. Při zvětšení na 200 a 400 % zkontrolujte posun tabulek i viditelnost fokusu. Zapište konkrétní obrazovku, hlášení a případnou překážku.
+
+1. V první relaci otevřete anketu, ve druhé změňte instrukce. Odešlete původní volbu. Ověřte chybu bez započtení hlasu. Hlasujte znovu nad aktuálním zadáním. Po obnovení nebo otevření odkazu ve druhé relaci se poděkování nemá opakovat. Zkontrolujte oznámení uzavření i bez veřejných výsledků.
+2. Vyberte komentáře k veřejnému i neveřejnému článku. Ověřte vysvětlení, proč nelze schválit celou skupinu, a po odznačení překážky dostupnost schválení. Zaškrtněte potvrzení smazání, přejděte jinam a vraťte se historií. Ověřte, že se neobnovil souhlas, aniž byste mazání odeslali.
+3. Ve FAQ přejděte na druhou stránku přes filtr nadřazené kategorie. Jednu otázku otevřete ve dvou relacích. Po uložení v první ověřte, že druhá nepřepíše změny, zpřístupní rozepsaný text a ohlásí otevření aktuální verze v novém panelu. Ověřte návrat k filtrům i odmítnutí zastaralé dávky jako celku.
+4. Na veřejném detailu FAQ rozepsanou poznámku odešlete až po změně odpovědi správcem. Zkontrolujte zachovaný text, volbu, přístupnost chyby a po nové kontrole jediné potvrzení. Na hostingu zopakujte s aktivní cache, která nesmí předávat formulář jiné relaci.
+
 ### Termíny a provoz po nasazení (RC2-477 až RC2-482)
 
 1. Jen s testovacím účtem a zdrojem otevřete s NVDA seznam odkazů. Rozlište dva stejnojmenné termíny podle času a formátu ICS. Importujte jeden soubor a porovnejte místní čas, diakritiku, místo a poznámku k přístupnosti. Osobní pozvánku ani token nesdílejte.

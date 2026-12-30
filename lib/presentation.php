@@ -2300,6 +2300,43 @@ function faqExcerpt(array $faq, int $limit = 220): string
     return mb_strimwidth($answerExcerpt, 0, $limit, '...', 'UTF-8');
 }
 
+/** @param array<string,mixed> $faq */
+function faqAnswerVersion(array $faq): string
+{
+    return hash('sha256', serialize([
+        (int)$faq['id'], (string)$faq['question'], (string)($faq['excerpt'] ?? ''), (string)$faq['answer'],
+    ]));
+}
+
+/** Compare the raw saved fields, not a truncated excerpt or a second-resolution timestamp.
+ * @param array<string,mixed> $faq
+ */
+function faqEditorReview(array $faq): string
+{
+    return hash('sha256', serialize([
+        faqAnswerVersion($faq), (string)$faq['slug'], (int)($faq['category_id'] ?? 0),
+        (string)($faq['meta_title'] ?? ''), (string)($faq['meta_description'] ?? ''),
+        (string)$faq['status'], (int)$faq['is_published'],
+    ]));
+}
+
+/**
+ * @param array<string,mixed> $input
+ * @return array{q?:string,status?:string,kat?:int,feedback?:string,strana?:int}
+ */
+function faqAdminListingContext(array $input): array
+{
+    $context = faqListingContext($input);
+    unset($context['zobrazeni']);
+    if (in_array($input['status'] ?? null, ['draft', 'pending', 'published', 'hidden'], true)) {
+        $context['status'] = $input['status'];
+    }
+    if (($input['feedback'] ?? '') === 'needs') {
+        $context['feedback'] = 'needs';
+    }
+    return $context;
+}
+
 function faqPublicVisibilitySql(string $alias = ''): string
 {
     $prefix = $alias !== '' ? rtrim($alias, '.') . '.' : '';

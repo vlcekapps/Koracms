@@ -12,7 +12,7 @@ function adminEditorFormFields(): array
         'place' => ['name', 'slug', 'place_kind', 'category', 'locality', 'address', 'excerpt', 'description', 'url', 'latitude', 'longitude', 'opening_hours', 'contact_phone', 'contact_email', 'meta_title', 'meta_description', 'article_status'],
         'board' => ['title', 'slug', 'board_type', 'category_id', 'excerpt', 'description', 'posted_date', 'removal_date', 'contact_name', 'contact_phone', 'contact_email', 'publish_at', 'unpublish_at', 'article_status'],
         'food' => ['type', 'title', 'slug', 'description', 'content', 'valid_from', 'valid_to', 'order_email', 'order_instructions'],
-        'faq' => ['question', 'slug', 'excerpt', 'answer', 'category_id', 'meta_title', 'meta_description', 'article_status'],
+        'faq' => ['question', 'slug', 'excerpt', 'answer', 'category_id', 'meta_title', 'meta_description', 'article_status', 'faq_review'],
         'gallery_album' => ['name', 'slug', 'description', 'parent_id', 'cover_photo_id', 'default_credit', 'default_license_label', 'default_license_url', 'album_review'],
         'gallery_photo' => ['title', 'slug', 'alt_text', 'caption', 'description', 'credit', 'license_label', 'license_url', 'taken_at', 'location_label', 'sort_order', 'photo_review'],
         'poll' => ['question', 'slug', 'description', 'status', 'vote_mode', 'max_choices', 'results_visibility', 'start_date', 'start_time', 'end_date', 'end_time', 'meta_title', 'meta_description'],

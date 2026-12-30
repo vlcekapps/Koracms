@@ -16,18 +16,14 @@ $whereParts = ['p.deleted_at IS NULL'];
 $params = [];
 
 if ($q !== '') {
-    $whereParts[] = '(p.question LIKE ? OR p.description LIKE ? OR p.slug LIKE ?)';
-    $params[] = '%' . $q . '%';
-    $params[] = '%' . $q . '%';
-    $params[] = '%' . $q . '%';
+    $whereParts[] = "(p.question LIKE ? ESCAPE '!' OR p.description LIKE ? ESCAPE '!' OR p.slug LIKE ? ESCAPE '!')";
+    $params = array_fill(0, 3, siteSearchLikePattern($q));
 }
 
-$now = date('Y-m-d H:i:s');
 if ($statusFilter === 'active') {
     $whereParts[] = pollPublicVisibilitySql('p', 'active');
 } elseif ($statusFilter === 'scheduled') {
-    $whereParts[] = "COALESCE(p.status, 'active') = 'active' AND p.start_date IS NOT NULL AND p.start_date > ?";
-    $params[] = $now;
+    $whereParts[] = "COALESCE(p.status, 'active') = 'active' AND p.start_date > NOW() AND (p.end_date IS NULL OR p.end_date > NOW())";
 } elseif ($statusFilter === 'closed') {
     $whereParts[] = pollPublicVisibilitySql('p', 'archive');
 }
@@ -76,7 +72,7 @@ adminHeader('Ankety');
   <fieldset class="admin-filter-fieldset button-row button-row--baseline admin-stack-sm">
     <legend class="sr-only">Filtrování anket</legend>
   <div>
-    <label for="q" class="visually-hidden">Hledat v anketách</label>
+    <label for="q">Hledat v anketách</label>
     <input type="search" id="q" name="q" placeholder="Hledat v anketách..." value="<?= h($q) ?>" class="admin-search-input">
   </div>
   <div>
@@ -105,15 +101,16 @@ adminHeader('Ankety');
   </p>
 <?php else: ?>
   <?= bulkActions('polls', $currentListUrl, 'Hromadné akce s anketami', 'anketa', false) ?>
+  <div class="table-responsive" tabindex="0" role="region" aria-labelledby="polls-table-caption">
   <table>
-    <caption>Přehled anket</caption>
+    <caption id="polls-table-caption">Přehled anket</caption>
     <thead>
       <tr>
         <th scope="col"><label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all"></th>
         <th scope="col">Otázka</th>
         <th scope="col">Stav</th>
         <th scope="col">Typ</th>
-        <th scope="col">Výsledky</th>
+        <th scope="col">Viditelnost výsledků</th>
         <th scope="col">Hlasující</th>
         <th scope="col">Začátek</th>
         <th scope="col">Konec</th>
@@ -132,13 +129,13 @@ adminHeader('Ankety');
         ?>
       <tr<?= $state === 'scheduled' ? ' class="table-row--scheduled"' : '' ?>>
         <td><label for="poll-select-<?= (int)$poll['id'] ?>" class="sr-only">Vybrat <?= h((string)$poll['question']) ?></label><input type="checkbox" id="poll-select-<?= (int)$poll['id'] ?>" name="ids[]" value="<?= (int)$poll['id'] ?>" form="bulk-form"></td>
-        <td>
-          <strong><?= h((string)$poll['question']) ?></strong><br>
-          <small class="table-meta">/polls/<?= h((string)$poll['slug']) ?></small>
+        <th scope="row" aria-labelledby="poll-question-<?= (int)$poll['id'] ?>">
+          <strong id="poll-question-<?= (int)$poll['id'] ?>"><?= h((string)$poll['question']) ?></strong><br>
+          <small class="table-meta"><?= h(pollPublicPath($poll)) ?></small>
           <?php if ($poll['excerpt'] !== ''): ?>
             <br><small class="table-meta"><?= h((string)$poll['excerpt']) ?></small>
           <?php endif; ?>
-        </td>
+        </th>
         <td><strong class="status-badge <?= h($stateBadgeClass) ?>"><?= h((string)$poll['state_label']) ?></strong></td>
         <td><?= h((string)($poll['vote_mode_label'] ?? 'Jedna možnost')) ?></td>
         <td><?= h((string)($poll['results_visibility_label'] ?? 'Po hlasování')) ?></td>
@@ -156,6 +153,7 @@ adminHeader('Ankety');
     <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
   <?= renderPager($page, $pages, $pagerBaseUrl, 'Stránkování anket', 'Novější stránka', 'Starší stránka') ?>
   <?= bulkCheckboxJs() ?>
 <?php endif; ?>

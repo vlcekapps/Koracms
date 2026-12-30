@@ -22,6 +22,14 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- **Import WordPressu:** náhled WXR platí půl hodiny v daném přihlášení. Pokud vybraný blog mezitím zmizí nebo zápis selže, import nezasáhne výchozí blog a nezanechá část dávky. Při kontrole duplicit článků se zohledňuje cílový blog, u stránek se zachová stav konceptu.
+
+- **Statistiky:** odstranění části podrobných návštěv už nesníží archivované denní součty ani nesmaže z výkonu obsahu a CSV jinou stránku stejného dne.
+
+- **FAQ:** více správců už si při souběžné práci nepřepíše otázku. Editor nabídne rozepsanou odpověď ke zkopírování, schválení i přesun do Koše vyžadují aktuální výběr. Hlas bez platné verze odpovědi se nezapíše. Správa stránkuje po 20 a zahrnuje podkategorie.
+- **Ankety:** změna zadání nebo pravidel zobrazení výsledků vyžaduje novou kontrolu před hlasováním. Odkaz sám nevyvolá poděkování za hlas. U vícevýběru je vysvětlen základ procent a u uzavřených anket stav i při skrytých výsledcích.
+- **Komentáře:** moderátor při výběru pozná, co brání schválení. Návrat historií ruší potvrzení mazání, ne výběr. Výpadek oznámení po uložení už nenutí čtenáře odesílat komentář znovu. Import z WordPressu správně přenáší stav schválení.
+
 - **Rezervace:** dnešní dokončený termín už nezmizí do půlnoci. Přehledy nic samy neuzavírají. Cron uloží stav a historii společně a po chybě zápisu může operaci zopakovat. Správce rozpozná neodeslané připomínky, při stránkování neztratí filtry a ze seznamu otevře přímo správný zdroj.
 - **Storno rezervace:** z účtu i z odkazu v e-mailu vyžaduje výslovné potvrzení, a to i bez JavaScriptu. Každý termín má vlastní popisek. Selhání odeslání e-mailu už nepředstírá úspěšné odeslání ani nevyzývá k opakování uložené rezervace.
 - **Smazání zdroje:** přepíše jen dosud neskončené čekající a potvrzené rezervace. Změna jejich seznamu, stavu nebo termínu vyžaduje novou kontrolu. Historie zůstává v účtu i po smazání zdroje.

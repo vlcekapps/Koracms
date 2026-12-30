@@ -1,5 +1,16 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Hlasování, moderace, znalostní báze a statistiky, 2026-12-30
+
+- RC2-483: [Ankety](accessibility/modules/polls.md) zobrazují celé zadání a při odeslání kontrolují také popis a pravidla výsledků. Zkopírovaná URL neprokáže přijetí hlasu. Čitelný stav po uzavření, vysvětlení procent, rozlišení nuly od prázdné hodnoty a oprava filtru naplánovaných anket. Důkaz: `rc_poll_interaction_selftest.php`.
+- RC2-484: [Komentáře](accessibility/modules/comments.md) vysvětlují blokovanou dávku. Zastaralý stav se nepřepíše, souhlasy s mazáním se při návratu ruší. Výpadek pošty po zápisu nezmění výsledek pro čtenáře. Nový import WXR sjednocuje oba příznaky schválení, nemění již uložené řádky. Důkazy: `rc_comment_moderation_selftest.php` a `rc_comment_selection_selftest.js`.
+- RC2-485: [FAQ](accessibility/modules/faq.md) nevydává detail s formulářem ke sdílenému ukládání. Hlas vyžaduje aktuální znění včetně úvodu i na staré adrese. `http_integration.php` kontroluje zachování poznámky a původního hlasu při odmítnutí.
+- RC2-486: FAQ porovnává redakční pole pod zámkem při uložení, schválení ze seznamu i fronty a při mazání. Změna jediné vybrané otázky zastaví hromadnou akci. Editor odděluje starší text od odkazu na aktuální verzi.
+- RC2-487: přehled FAQ stránkuje v databázi, umožňuje posun klávesnicí, zahrnuje podkategorie a uchová filtry. Důkazy pro RC2-486 a 487: `unit_tests.php`, `rc_editor_publication_selftest.php`, `rc_faq_integrity_http.php`.
+- RC2-488: [Statistiky](accessibility/modules/statistics.md) po dílčím úklidu nahradily součty celého dne jen jeho zbytkem. Oprava rozpoznává chybějící údaje podle dne, typu a ID. Pod zámkem slučuje staré adresy pouze při úplnějším přepočtu dané položky. Důkaz: `rc_statistics_mysql_selftest.php` a `visitor_content_trends_http` včetně kontrolního CSV. Testovací úklid maže agregaci jen podle typu a vlastního ID.
+- RC2-489: [Import z WordPressu](accessibility/modules/comments.md) váže náhled na přihlášení, čas a obsah WXR. Výběr cíle nesmí přejít na výchozí blog. Jedna transakce zahrnuje i nový blog a členství. Duplicitní články se posuzují v cílovém blogu, stránky mezi globálními stránkami. Důkaz: `rc_comment_moderation_selftest.php` včetně chyby uprostřed dávky.
+- Bez změn schématu. Zbývá [ruční ověření](accessibility/manual-test-protocol.md) čtečkou a na hostingu.
+
 ## Kalendáře, provoz a životní cyklus rezervací, 2026-12-29
 
 - RC2-477: [Události](accessibility/modules/events.md) a [Rezervace](accessibility/modules/reservations.md) sdílejí sestavení ICS. Kontrola data, UTC, zalamování podle bajtů bez porušení UTF-8, platnost osobního stažení jen před začátkem, rozpoznatelné názvy odkazů a žádná adresa ze skrytého místa. Starší pozvánka může po změně UID vyžadovat ruční odstranění duplikátu.

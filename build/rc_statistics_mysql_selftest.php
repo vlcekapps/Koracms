@@ -42,4 +42,30 @@ foreach (['cms_stats_content_daily', 'cms_stats_daily'] as $table) {
 }
 $check((int)$pdo->query("SELECT COUNT(*) FROM cms_page_views")->fetchColumn() === 1, 'Expected only live day after retention');
 $check((int)$pdo->query("SELECT COUNT(*) FROM cms_stats_content_daily WHERE normalized_path LIKE '%token%'")->fetchColumn() === 0, 'Query string in daily results');
-echo "OK: Statistics retention across multiple batches and repeated cleanup.\n";
+
+// Removing raw rows for one page must not invalidate archived totals for a mixed day.
+$mixed = $pdo->prepare("INSERT INTO cms_page_views (created_at, page_type, page_url, ip_hash)
+    VALUES (CURDATE() - INTERVAL 1 DAY, 'page', ?, ?)");
+$mixed->execute(['/archiv', hash('sha256', 'archive')]);
+$archivedId = (int)$pdo->lastInsertId();
+$mixed->execute(['/dalsi', hash('sha256', 'remaining')]);
+$check(statsProcessRetention($pdo, 30), 'Mixed day not archived');
+$pdo->prepare('DELETE FROM cms_page_views WHERE id = ?')->execute([$archivedId]);
+$check(statsProcessRetention($pdo, 30) && statsProcessRetention($pdo, 30), 'Partial day blocked further processing');
+foreach (['cms_stats_content_daily', 'cms_stats_daily'] as $table) {
+    $totals = $pdo->query("SELECT SUM(total_views), SUM(unique_visitors) FROM {$table} WHERE stat_date = CURDATE() - INTERVAL 1 DAY")->fetch(PDO::FETCH_NUM);
+    $check(array_map('intval', $totals) === [2, 2], 'Partial raw cleanup erased history: ' . $table);
+}
+$check((int)$pdo->query("SELECT COUNT(*) FROM cms_stats_content_daily WHERE normalized_path = '/archiv'")->fetchColumn() === 1,
+    'Missing page after cleanup of just its raw rows');
+$pdo->exec("INSERT INTO cms_page_views (created_at, page_type, page_ref_id, page_url, ip_hash)
+    VALUES (CURDATE() - INTERVAL 1 DAY, 'page', 2147483647, '/pridana', 'late')");
+$check(statsProcessRetention($pdo, 30) && statsProcessRetention($pdo, 30), 'Incomplete mixed day with a late arrival');
+$check((int)$pdo->query("SELECT SUM(total_views) FROM cms_stats_content_daily WHERE stat_date = CURDATE() - INTERVAL 1 DAY")->fetchColumn() === 3,
+    'Late visits for a different page must not be masked by a matching daily total');
+$pdo->exec("INSERT INTO cms_page_views (created_at, page_type, page_ref_id, page_url, ip_hash)
+    VALUES (CURDATE() - INTERVAL 1 DAY, 'page', 2147483647, '/nova-adresa', 'late')");
+$check(statsProcessRetention($pdo, 30), 'Additional historic alias failed');
+$totals = $pdo->query("SELECT SUM(total_views), SUM(unique_visitors), COUNT(*) FROM cms_stats_content_daily WHERE page_ref_id = 2147483647")->fetch(PDO::FETCH_NUM);
+$check(array_map('intval', $totals) === [2, 1, 1], 'Duplicate historical page or visitor after alias change');
+echo "OK: Statistics retention across batches, partial days and repeated cleanup.\n";

@@ -1436,7 +1436,7 @@ function pendingReviewSources(): array
         'pages' => ['Stránky', 'cms_pages', 'page_form.php', 'pages.php',
             "item.title, CONCAT_WS(' · ', COALESCE(b.name, 'Globální stránka'), item.slug) AS meta", $blogJoin],
         'faq' => ['FAQ', 'cms_faqs', 'faq_form.php', 'faq.php',
-            'item.question AS title, c.name AS meta, item.excerpt, LEFT(item.answer, 500) AS answer',
+            'item.*, item.question AS title, c.name AS meta',
             ' LEFT JOIN cms_faq_categories c ON c.id = item.category_id'],
         'board' => [boardModulePublicLabel(), 'cms_board', 'board_form.php', 'board.php',
             "item.title, CONCAT_WS(' · ', item.posted_date, {$author}) AS meta", $userJoin],
@@ -1580,6 +1580,7 @@ function pendingReviewRows(PDO $pdo, string $category, array $nonEmptyKeys, int 
             $meta = trim((string)$row['meta']);
             $rows[$key][$id] = [
                 'id' => $id, 'module_label' => $source['label'], 'approval_module' => $key,
+                'faq_review' => $key === 'faq' ? faqEditorReview($row) : '',
                 'title' => $title !== '' ? $title : 'Bez názvu č. ' . $id,
                 'date' => $row['created_at'], 'meta' => $key === 'faq' && $meta === '' ? faqExcerpt($row, 80) : $meta,
                 'edit_url' => appendUrlQuery($source['edit'], ['id' => $id] + $params),

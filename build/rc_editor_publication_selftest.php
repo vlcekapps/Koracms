@@ -656,6 +656,9 @@ try {
         loadFunction('admin/layout.php', $function);
     }
     loadFunction('lib/ui.php', 'validateDateTimeLocal');
+    foreach (['appendUrlQuery', 'faqListingContext', 'faqAdminListingContext', 'faqAnswerVersion', 'faqEditorReview'] as $function) {
+        loadFunction('lib/presentation.php', $function);
+    }
     foreach (['isValidArticlePreviewToken', 'newsPublicVisibilitySql', 'eventPublicVisibilitySql', 'faqCategoryLabels', 'faqCategoryBreadcrumbs'] as $function) {
         loadFunction('lib/presentation.php', $function);
     }
@@ -835,7 +838,8 @@ try {
         $GLOBALS['trace'] = [];
         $db->existing['status'] = $previousStatus;
         $db->existing['is_published'] = 1;
-        $_POST = ['id' => '1', 'question' => 'FAQ edit', 'answer' => 'Updated', 'slug' => 'old',
+        $db->existing += ['question' => 'FAQ', 'answer' => 'Old'];
+        $_POST = ['id' => '1', 'question' => 'FAQ edit', 'answer' => 'Updated', 'slug' => 'old', 'faq_review' => faqEditorReview($db->existing),
             'article_status' => 'published', 'is_published' => '1'];
         same(runFile('admin/faq_save.php')->kind, 'redirect', 'FAQ approval redirect');
         same($db->saved[8] ?? null, 'pending', 'FAQ changes require approval');

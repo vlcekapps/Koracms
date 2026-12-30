@@ -36,6 +36,17 @@ if ($id !== null && isset($moduleConfig[$module])) {
     $pdo = db_connect();
     try {
         $pdo->beginTransaction();
+        if ($module === 'faq') {
+            $review = $pdo->prepare("SELECT * FROM cms_faqs WHERE id = ? AND deleted_at IS NULL AND status = 'pending' FOR UPDATE");
+            $review->execute([$id]);
+            $question = $review->fetch(PDO::FETCH_ASSOC);
+            if ($question && ($_POST['faq_review'] ?? null) !== faqEditorReview($question)) {
+                $pdo->rollBack();
+                $_SESSION['admin_content_error'] = 'Otázka se mezitím změnila. Před schválením ji znovu zkontrolujte.';
+                header('Location: ' . $redirect);
+                exit;
+            }
+        }
         $previousBoardDocument = null;
         if ($module === 'board') {
             $previousStmt = $pdo->prepare("SELECT * FROM cms_board WHERE id = ? AND deleted_at IS NULL AND status = 'pending' FOR UPDATE");

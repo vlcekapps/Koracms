@@ -212,7 +212,8 @@ try {
             $redirectToForm($id, 'changed', $redirectTarget);
         }
         $candidate = ['id' => $id, 'question' => $question, 'vote_mode' => $voteMode, 'max_choices' => $maxChoices];
-        if (pollBallotReview($existingPoll, $existingOptions) !== pollBallotReview($candidate, $validOptions)) {
+        if (pollBallotReview($existingPoll, $existingOptions, includeContext: false)
+            !== pollBallotReview($candidate, $validOptions, includeContext: false)) {
             foreach ($existingOptions as $existingOption) {
                 if (pollOptionHasVotes($pdo, $id, (int)$existingOption['id'])) {
                     $redirectToForm($id, 'has_votes', $redirectTarget);

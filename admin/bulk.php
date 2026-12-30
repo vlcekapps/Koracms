@@ -107,7 +107,7 @@ $notices = [];
 try {
     $pdo->beginTransaction();
     $columns = match ($module) {
-        'board' => '*',
+        'board', 'faq' => '*',
         'pages' => 'id, blog_id',
         default => 'id',
     };
@@ -119,6 +119,17 @@ try {
         $_SESSION['admin_content_error'] = 'Některá položka už není dostupná. Nic se nezměnilo. Vyberte položky znovu.';
         header('Location: ' . $redirect);
         exit;
+    }
+    if ($module === 'faq') {
+        $reviews = is_array($_POST['faq_reviews'] ?? null) ? $_POST['faq_reviews'] : [];
+        foreach ($rows as $question) {
+            if (($reviews[(int)$question['id']] ?? null) !== faqEditorReview($question)) {
+                $pdo->rollBack();
+                $_SESSION['admin_content_error'] = 'Výběr obsahuje změněnou otázku. Nic se nezměnilo. Zkontrolujte otázky a vyberte je znovu.';
+                header('Location: ' . $redirect);
+                exit;
+            }
+        }
     }
     if ($module === 'blog_categories') {
         $pdo->prepare("UPDATE cms_articles SET category_id = NULL WHERE category_id IN ({$ph})")->execute($ids);

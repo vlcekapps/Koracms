@@ -67,6 +67,8 @@ RC2-209 až RC2-213: [Přesměrování](modules/redirects.md). **P2, ručně ov�
 
 RC2-204 až RC2-208: [Galerie](modules/gallery.md). **P2, ručně ověřit:** návrat mezi stránkami přesunutého snímku, rozpoznatelnost jmenovitých akcí v tabulce a čtení výsledku částečného nahrání pomocí NVDA. Testovat i při 400% zvětšení. Automatická kontrola HTML sama neověří místo čtecího kurzoru.
 
+RC2-483 až RC2-487: **P1 před stabilní verzí**, [projít protokol](manual-test-protocol.md) pro [hlasování](modules/polls.md), [moderaci](modules/comments.md) a [FAQ](modules/faq.md). Ověřit oznámení změny zadání, smíšený výběr, návrat historií a možnost zachránit odpověď po konfliktu. Zaznamenat prostředí, výsledek a konkrétní odchylky.
+
 RC2-477 až RC2-482: **P1 před stabilní verzí**, [projít protokol](manual-test-protocol.md) pro pojmenování termínů, storno z účtu i odkazu bez JavaScriptu, návrat z chyby a přístup k tabulkám s NVDA. Po prvním plánovaném běhu porovnat stav rezervace, historii a přehled cronu. Evidovat prohlížeč, verzi odečítače, výsledek a případnou překážku; soukromé URL neukládat.
 
 RC2-472 až RC2-476: **P1 před stabilní verzí**, [ověřit nasazení a čtení s NVDA](manual-test-protocol.md) včetně potvrzení, výsledku a dostupnosti souborů. Skutečnou obnovu chybového stavu nacvičit odděleně, ne na živém webu. Zaznamenat prostředí, výsledek a případnou překážku.

@@ -12,6 +12,8 @@ foreach ([
     'rc_legacy_auth_selftest.php',
     'rc_reservations_selftest.php',
     'rc_module_state_selftest.php',
+    'rc_poll_interaction_selftest.php',
+    'rc_comment_moderation_selftest.php',
     'rc_audit_log_selftest.php',
     'rc_sitemap_selftest.php',
     'rc_reservations_audit_selftest.php',

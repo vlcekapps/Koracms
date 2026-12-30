@@ -18,6 +18,8 @@ Zdrojové repository, redirect, encoding, mojibake a whitespace audity zahrnují
 
 Navazující [modulový audit pro RC.2](docs/rc2-module-audit-2026-09.md) chrání neveřejné revize, zachovává odmítnuté formuláře Galerie a Anket a zpřesňuje poptávky Food i stavová hlášení Kontaktu. Regrese běží ve stejném `composer ci:module-ready`; databázové schéma ani číslo vydání se tímto blokem nemění.
 
+U [anket](docs/accessibility/modules/polls.md) a [FAQ](docs/accessibility/modules/faq.md) CMS porovnává hlas s právě zobrazeným zněním. Při souběžné úpravě FAQ se správce dostane k rozepsané i aktuální odpovědi. [Moderace komentářů](docs/accessibility/modules/comments.md) vysvětluje, proč nelze celou skupinu schválit. Správa všech tří modulů hledá znaky `%`, `_` a `!` doslovně.
+
 Audit dále pokrývá atomické zprávy/odpovědi a čerstvou retenční kontrolu Chatu, zachování editoru a čerstvý souhlas s mazáním Ke stažení a Událostí. Opakované akce zachovávají délku a při chybě nevzniká částečná série; sdílené obrázky zůstávají i pro obnovu z koše. Izolované testy vykonávají produkční handlery, skutečné MySQL procesy ověřují zámky Chatu a HTTP testy vyvolávají kontrolované chyby zápisu. Automatické důkazy nenahrazují ruční NVDA, reflow ani hostingový smoke.
 
 Navazující audit Vývěsky chrání původní soubory při chybě uploadu či evidence zveřejnění, zachovává odmítnutý editor a vyžaduje čerstvé potvrzení mazání. Uložení, přesun do Koše a obnova drží související databázové změny v transakci; úklid respektuje sdílené soubory i Koš. Newsletter po chybě neobnovuje souhlas s rozesílkou a administrační resend zachovává funkční potvrzovací odkazy. Důkazy běží v `composer ci:module-ready`, bez změny schématu nebo vydání.

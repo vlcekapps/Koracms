@@ -11880,7 +11880,7 @@ $adminBulkSelectLabelExpectations = [
     'admin/contact.php' => ['<label for="contact-check-all" class="sr-only">Vybrat všechny kontaktní zprávy na této stránce</label><input type="checkbox" id="contact-check-all" form="contact-bulk-form" aria-describedby="contact-selection-help">', 'id="contact-selection-help"'],
     'admin/downloads.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
     'admin/events.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
-    'admin/faq.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
+    'admin/faq.php' => ['<label for="check-all" class="sr-only">Vybrat vše na této stránce</label><input type="checkbox" id="check-all">'],
     'admin/food.php' => ['<label for="check-all-<?= h($type) ?>" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all-<?= h($type) ?>" data-check-all="bulk-form">'],
     'admin/form_submissions.php' => ['<label for="form-submissions-check-all" class="sr-only">Vybrat všechny odpovědi formuláře na této stránce</label><input type="checkbox" id="form-submissions-check-all" form="form-submission-bulk-form" aria-describedby="form-selection-help">'],
     'admin/gallery_albums.php' => ['<label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all">'],
@@ -13188,6 +13188,9 @@ if (!str_contains($faqItemSource, '$relatedFaqs')) {
     $faqSourceIssues[] = 'faq detail is missing related questions support';
 }
 if (!str_contains($faqItemSource, 'FOR UPDATE')
+    || !str_contains($faqItemSource, 'Cache-Control: private, no-store')
+    || !str_contains($faqItemSource, "['feedback_version'] ?? null")
+    || !str_contains($faqItemSource, 'faqAnswerVersion($current)')
     || !str_contains($faqItemSource, 'faq_feedback_thanks')
     || !str_contains($faqArticleViewSource, 'feedback_version')
     || !str_contains($faqArticleViewSource, 'aria-invalid="true" aria-describedby="faq-feedback-error"')) {
@@ -14003,6 +14006,8 @@ if (!str_contains($pollSaveSource, 'pollBallotReview(') || !str_contains($pollSa
     || !str_contains($pollSaveSource, "empty(\$existingPoll['deleted_at'])")
     || !str_contains($pollFormSource, 'id="poll-locked"') || !str_contains($pollFormSource, 'foreach ($savedOptions as $option)')
     || !str_contains($pollVotingSource, 'hash_equals(pollBallotReview(')
+    || !str_contains($pollIndexControllerSource, 'poll_vote_success')
+    || !str_contains($pollFormSource, "let slugManual = <?= \$poll['slug'] !== ''")
     || !str_contains($pollIndexViewSource, 'name="ballot_review"')
     || !str_contains($pollIndexControllerSource, "header('Cache-Control: private, no-store')")
     || !str_contains($pollVotingSource, 'COUNT(DISTINCT ip_hash) AS voter_count')) {
@@ -16887,7 +16892,9 @@ if (!str_contains($statsSource, 'function statsNormalizePagePath(')
     $adminFieldErrorIssues[] = 'content statistics must normalize paths and aggregate before raw page view retention cleanup';
 }
 if (!str_contains($statsSource, 'foreach (statsContentDailyMismatchDates($pdo) as $statDate)')
-    || !str_contains($statsSource, 'DELETE FROM cms_stats_content_daily WHERE stat_date = ?')
+    || !str_contains($statsSource, 'DELETE FROM cms_stats_content_daily WHERE stat_date = ? AND page_type = ? AND page_ref_id = ? AND path_hash <> ?')
+    || !str_contains($statsSource, 'GREATEST(total_views, VALUES(total_views))')
+    || !str_contains($statsSource, 'HAVING COALESCE(SUM(content_stats.total_views), 0) < raw_stats.raw_views')
     || !str_contains($statsSource, 'statsBuildRawContentDailyRows($pdo, $statDate, $statDate)')) {
     $adminFieldErrorIssues[] = 'content statistics lazy aggregation must rebuild only concrete mismatched days in bounded batches';
 }
@@ -19306,6 +19313,9 @@ if (!str_contains($blogSeriesAdminSource, "\$confirmFieldName = 'confirm_blog_se
     $adminFieldErrorIssues[] = 'blog series delete action is missing server-side review-and-confirm guardrails';
 }
 if (!str_contains($commentsOverviewSource, "\$deleteConfirmField = 'confirm_comment_delete_' . \$commentId;")
+    || !str_contains($commentsOverviewSource, 'data-approval=')
+    || !str_contains($commentsOverviewSource, 'siteSearchLikePattern($q)')
+    || !str_contains($commentsOverviewSource, "getElementById('confirm-comment-delete-' + checkbox.value).checked = false")
     || !str_contains($commentsOverviewSource, 'id="comments-delete-form-error" class="error" role="alert" aria-atomic="true"')
     || !str_contains($commentsOverviewSource, 'adminFieldAttributes($deleteConfirmField, $deleteErrorFields, [], [$deleteReviewId], $deleteFieldErrorId)')
     || !str_contains($commentsOverviewSource, "adminRenderFieldError(\$deleteConfirmField, \$deleteErrorFields")
@@ -24596,7 +24606,7 @@ foreach ([
     'composer.json' => 'php build/rc_poll_mysql_selftest.php',
     'polls/index.php' => "'save' => 'Hlas se nepodařilo uložit.",
     'themes/default/views/modules/polls-index.php' => '$selectedOptionIds',
-    'faq/item.php' => "if (\$slug === '' && !empty(\$faq['slug']) && \$method !== 'POST')",
+    'faq/item.php' => "if (\$slug === '' && \$faq['slug'] !== '' && \$method !== 'POST')",
 ] as $rc2File => $rc2Fragment) {
     if (!str_contains((string)file_get_contents(__DIR__ . '/../' . $rc2File), $rc2Fragment)) {
         $rc2ModuleIssues[] = $rc2File . ' is missing the follow-up RC2 protection.';
@@ -25096,23 +25106,27 @@ if ($newsIntegrityIssues === []) {
 echo "=== rc2_faq_and_approval_integrity ===\n";
 $faqIntegrityIssues = [];
 foreach ([
-    'admin/approve.php' => ["requireHttpMethods(['POST'])", 'verifyCsrf()', 'adminContentModuleKey($module)',
+    'admin/approve.php' => ["requireHttpMethods(['POST'])", 'verifyCsrf()', 'adminContentModuleKey($module)', 'faqEditorReview($question)',
         'requireCapability(adminContentApprovalCapability($module)', "deleted_at IS NULL AND status = 'pending'", '$approve->rowCount()'],
-    'admin/bulk.php' => ["requireHttpMethods(['POST'])", 'verifyCsrf()', 'adminContentModuleKey($module)',
+    'admin/bulk.php' => ["requireHttpMethods(['POST'])", 'verifyCsrf()', 'adminContentModuleKey($module)', 'faqEditorReview($question)',
         'requireCapability(adminContentApprovalCapability($module))', 'AND author_id = ?', 'deleted_at = NOW()', 'FOR UPDATE'],
-    'admin/faq_save.php' => ['FOR UPDATE', 'AND deleted_at IS NULL', 'faqRevisionSnapshot($savedData, $categoryNames), true)',
+    'admin/review_queue.php' => ['name="faq_review"'],
+    'admin/faq_save.php' => ['FOR UPDATE', 'faqEditorReview($oldData)', 'AND deleted_at IS NULL', 'faqRevisionSnapshot($savedData, $categoryNames), true)',
         'faqPublicPath($savedData), 301, true)', '$pdo->commit()', '$pdo->rollBack()'],
-    'admin/faq_form.php' => ['id="faq-answer-label"', '<textarea id="answer"', 'quill.clipboard.convert(',
+    'admin/faq_form.php' => ['id="faq-answer-label"', '<textarea id="answer"', 'quill.clipboard.convert(', 'data-autosave-revision', 'faqEditorReview(',
+        "let slugManual = <?= \$faq['slug'] !== ''",
         "setAttribute('aria-labelledby', 'faq-answer-label')", "'aria-required', 'aria-invalid', 'aria-describedby'", 'disabled aria-describedby="form-error"'],
     'admin/faq_cats.php' => ['faqCategoryParentAllowed(', 'FOR UPDATE', 'faqCategoryPath($updatedCategory), 301, true)', "adminRenderFieldError('parent_id'"],
     'admin/faq_cat_delete.php' => ['$pdo->beginTransaction()', 'FOR UPDATE', '$pdo->rollBack()', '$pdo->commit()', 'faqCategoryReview(', 'faqCategoryImpacts($pdo, $id)'],
     'lib/faq_transfer.php' => ['importFaqCatalog(', 'jsonTransferRows(', 'cms_faq_feedback', 'deleted_at', 'sort_order'],
     'admin/import.php' => ['importFaqCatalog('],
-    'admin/faq.php' => ['confirm_faq_delete_', 'adminRenderFieldError($confirmField', 'value="draft"'],
-    'admin/faq_delete.php' => ['verifyCsrf()', "requireHttpMethods(['POST'])", "['confirm_faq_delete_' . \$id]", "!== '1'", '$stmt->rowCount()'],
+    'admin/faq.php' => ['confirm_faq_delete_', 'adminRenderFieldError($confirmField', 'value="draft"', 'faqCategoryDescendantIds(',
+        'name="faq_reviews[', 'aria-labelledby="faq-overview-caption"', 'renderPager(', 'siteSearchLikePattern('],
+    'admin/faq_delete.php' => ['verifyCsrf()', "requireHttpMethods(['POST'])", "['confirm_faq_delete_' . \$id]", "!== '1'", '$stmt->rowCount()', 'FOR UPDATE', 'faqEditorReview($current)'],
     'admin/trash.php' => ['DELETE FROM cms_faq_feedback WHERE faq_id = ?', 'deleteRedirectsTargetingPath($pdo, $path, true)'],
     'build/rc_news_integrity_http.php' => ['Author allowed bulk news status change', 'Mixed author selection changed news'],
-    'build/rc_faq_integrity_http.php' => ['FAQ rollback failed', 'FAQ cyclic parent accepted', 'FAQ purge left feedback', 'Missing or duplicate FAQ ARIA target'],
+    'build/rc_faq_integrity_http.php' => ['FAQ rollback failed', 'FAQ cyclic parent accepted', 'FAQ purge left feedback', 'Missing or duplicate FAQ ARIA target',
+        'Stale selection changed part of the FAQ batch', 'FAQ editor overwrote a concurrent metadata change'],
     'build/http_integration.php' => ['rcFaqIntegrityHttpChecks('],
     'docs/accessibility/a11y-impact-decisions.md' => ['rc_faq_integrity_http.php'],
 ] as $file => $fragments) {

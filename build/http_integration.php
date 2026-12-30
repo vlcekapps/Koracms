@@ -98,7 +98,7 @@ $createdChatMessageIds = [];
 $createdChatReplyIds = [];
 $createdNavLinkIds = [];
 $createdPageViewIds = [];
-$createdStatsContentTokens = [];
+$contentTrendPageId = null;
 $createdTempFiles = [];
 $createdRedirectPaths = [];
 
@@ -6662,6 +6662,50 @@ try {
 
     httpIntegrationPrintResult('json_import_utf8_http', $jsonImportIssues, $failures);
 
+    $wpUrl = $baseUrl . BASE_URL . '/admin/wp_import.php';
+    $wpIssues = [];
+    $wpPage = fetchUrl($wpUrl, $adminSession['cookie'], 0);
+    $wpPath = httpIntegrationCreateTempFile(
+        'kora-wxr-',
+        '<rss xmlns:wp="http://wordpress.org/export/1.2/"><channel><title>Kontrola WXR</title><wp:wxr_version>1.2</wp:wxr_version></channel></rss>',
+        $createdTempFiles
+    );
+    $wpPreview = postMultipartUrl(
+        $wpUrl,
+        ['csrf_token' => extractHiddenInputValue($wpPage['body'], 'csrf_token')],
+        ['wxr_file' => ['path' => $wpPath, 'filename' => 'preview.xml', 'type' => 'application/xml']],
+        $adminSession['cookie'],
+        0
+    );
+    $wpToken = extractHiddenInputValue($wpPreview['body'], 'wxr_preview');
+    if (httpIntegrationStatusCode($wpPreview) !== 200 || !preg_match('/^[a-f0-9]{32}$/D', $wpToken)
+        || str_contains($wpPreview['body'], 'kora_wp_import_') || str_contains($wpPreview['body'], 'wxr_cached')
+        || !str_contains($wpPreview['body'], 'Kontrola WXR') || !str_contains($wpPreview['body'], 'id="wp-target-help"')) {
+        $wpIssues[] = 'Náhled WXR neobsahuje kontrolu cíle, vrací cestu nebo chybí jednorázový identifikátor.';
+    } else {
+        $wpFields = ['do_import' => '1', 'wxr_preview' => $wpToken, 'target_blog_id' => '0'];
+        $wpReview = postUrl($wpUrl, $wpFields + [
+            'csrf_token' => extractHiddenInputValue($wpPreview['body'], 'csrf_token'),
+        ], $adminSession['cookie'], 0);
+        if (httpIntegrationStatusCode($wpReview) !== 200 || !str_contains($wpReview['body'], 'id="wp-import-confirm-error"')
+            || extractHiddenInputValue($wpReview['body'], 'wxr_preview') !== $wpToken) {
+            $wpIssues[] = 'Nepotvrzený import nezachoval náhled a chybu potvrzení.';
+        }
+        $wpCancel = postUrl($wpUrl, $wpFields + [
+            'csrf_token' => extractHiddenInputValue($wpReview['body'], 'csrf_token'), 'cancel_import' => '1',
+        ], $adminSession['cookie'], 0);
+        $wpPage = fetchUrl($wpUrl, $adminSession['cookie'], 0);
+        $wpExpired = postUrl($wpUrl, $wpFields + [
+            'csrf_token' => extractHiddenInputValue($wpPage['body'], 'csrf_token'),
+        ], $adminSession['cookie'], 0);
+        $wpMessage = fetchUrl($wpUrl, $adminSession['cookie'], 0);
+        if (httpIntegrationStatusCode($wpCancel) !== 302 || httpIntegrationStatusCode($wpExpired) !== 302
+            || !str_contains($wpMessage['body'], 'Náhled už není platný') || !str_contains($wpMessage['body'], 'role="alert"')) {
+            $wpIssues[] = 'Zrušený náhled WXR lze dále použít nebo chybí přístupná chyba.';
+        }
+    }
+    httpIntegrationPrintResult('rc2_wp_preview_http', $wpIssues, $failures);
+
     $adminImportA11yIssues = [];
     foreach ([
         'wp_import' => [
@@ -7083,7 +7127,6 @@ try {
 
     $contentTrendsIssues = [];
     $contentTrendsToken = bin2hex(random_bytes(4));
-    $createdStatsContentTokens[] = $contentTrendsToken;
     $contentTrendsTitle = 'HTTP content trend page ' . $contentTrendsToken;
     $contentTrendsSlug = 'http-content-trend-' . $contentTrendsToken;
     $contentTrendTo = date('Y-m-d');
@@ -7149,9 +7192,10 @@ try {
     if (str_contains($contentTrendsResponse['body'], 'token=secret') || str_contains($contentTrendsResponse['body'], '#detail')) {
         $contentTrendsIssues[] = 'obsahové trendy zobrazily query token nebo fragment URL';
     }
-    $contentAggregateViewsStmt = $pdo->prepare("SELECT COALESCE(SUM(total_views), 0) FROM cms_stats_content_daily WHERE title_snapshot = ?");
-    $contentAggregateViewsStmt->execute([$contentTrendsTitle]);
-    if ((int)$contentAggregateViewsStmt->fetchColumn() < 2) {
+    $contentAggregateViewsStmt = $pdo->prepare("SELECT COALESCE(SUM(total_views), 0) FROM cms_stats_content_daily
+        WHERE page_type = 'page' AND page_ref_id = ? AND stat_date = ? AND title_snapshot = ?");
+    $contentAggregateViewsStmt->execute([$contentTrendPageId, $contentTrendFrom, $contentTrendsTitle]);
+    if ((int)$contentAggregateViewsStmt->fetchColumn() !== 2) {
         $contentTrendsIssues[] = 'starší raw návštěvy se neuložily do denních obsahových agregací';
     }
 
@@ -16670,7 +16714,10 @@ try {
         $faqDetailPath = faqPublicPath($faqRow);
         $faqDetailResponse = fetchUrl($baseUrl . $faqDetailPath, $faqFeedbackSession['cookie'], 0);
         $faqFeedbackCsrf = extractHiddenInputValue($faqDetailResponse['body'], 'csrf_token');
+        $faqAnswerVersion = extractHiddenInputValue($faqDetailResponse['body'], 'feedback_version');
         if (httpIntegrationStatusCode($faqDetailResponse) !== 200
+            || $faqAnswerVersion === ''
+            || !str_contains(strtolower(implode("\n", $faqDetailResponse['headers'])), 'no-store')
             || !str_contains($faqDetailResponse['body'], 'Pomohla vám tato odpověď?')
             || $faqFeedbackCsrf === '') {
             $faqIssues[] = 'detail FAQ nezobrazuje přístupný feedback formulář s CSRF tokenem';
@@ -16679,7 +16726,7 @@ try {
         $faqFeedbackResponse = postUrl(
             $baseUrl . $faqDetailPath,
             [
-                'feedback_version' => extractHiddenInputValue($faqDetailResponse['body'], 'feedback_version'),
+                'feedback_version' => $faqAnswerVersion,
                 'csrf_token' => $faqFeedbackCsrf,
                 'vote' => 'not_helpful',
                 'note' => 'Chybí mi jeden praktický příklad.',
@@ -16719,6 +16766,7 @@ try {
         $faqFeedbackSecondResponse = postUrl(
             $baseUrl . $faqDetailPath,
             [
+                'feedback_version' => $faqAnswerVersion,
                 'csrf_token' => $faqFeedbackCsrf,
                 'vote' => 'helpful',
                 'note' => 'Pomohla ukázka <text>.',
@@ -16775,14 +16823,24 @@ try {
         if (!str_contains($faqStaleResponse['body'], 'Odpověď se změnila.') || !str_contains($faqStaleResponse['body'], 'Nový text')) {
             $faqIssues[] = 'FAQ hodnocení změněné odpovědi nevyžádalo novou kontrolu';
         }
-        $faqLegacyCsrf = extractHiddenInputValue($faqStaleResponse['body'], 'csrf_token');
+        $faqMissingVersion = postUrl($baseUrl . $faqDetailPath, [
+            'csrf_token' => extractHiddenInputValue($faqStaleResponse['body'], 'csrf_token'),
+            'vote' => 'not_helpful', 'note' => 'Rozepsaná <poznámka>.',
+        ], $faqFeedbackSession['cookie'], 0);
+        if (httpIntegrationStatusCode($faqMissingVersion) !== 200
+            || !str_contains($faqMissingVersion['body'], 'Odpověď se změnila.')
+            || !str_contains($faqMissingVersion['body'], 'Rozepsaná &lt;poznámka&gt;.')
+            || extractHiddenInputValue($faqMissingVersion['body'], 'feedback_version') !== $faqAnswerVersion) {
+            $faqIssues[] = 'FAQ bez verze musí vrátit formulář s poznámkou k nové kontrole.';
+        }
+        $faqLegacyCsrf = extractHiddenInputValue($faqMissingVersion['body'], 'csrf_token');
         $faqLegacyBadCsrf = postRawUrl($baseUrl . $faqLegacyPath, http_build_query(['csrf_token' => 'invalid', 'vote' => 'not_helpful']), 'application/x-www-form-urlencoded', $faqFeedbackSession['cookie'], 0);
         $faqFeedbackCountStmt->execute([$faqId]);
         $faqAfterInvalidCsrf = $faqFeedbackCountStmt->fetch(PDO::FETCH_NUM);
         if (httpIntegrationStatusCode($faqLegacyBadCsrf) !== 403 || (int)$faqAfterInvalidCsrf[0] !== 1 || $faqAfterInvalidCsrf[1] !== 'helpful') {
             $faqIssues[] = 'starý FAQ endpoint neověřuje CSRF před změnou hlasu';
         }
-        $faqLegacyPost = postUrl($baseUrl . $faqLegacyPath, ['csrf_token' => $faqLegacyCsrf, 'vote' => 'not_helpful', 'note' => 'Změna přes starý odkaz.'], $faqFeedbackSession['cookie'], 0);
+        $faqLegacyPost = postUrl($baseUrl . $faqLegacyPath, ['csrf_token' => $faqLegacyCsrf, 'feedback_version' => $faqAnswerVersion, 'vote' => 'not_helpful', 'note' => 'Změna přes starý odkaz.'], $faqFeedbackSession['cookie'], 0);
         $faqLegacyStoredStmt = $pdo->prepare('SELECT COUNT(*), MAX(vote), MAX(note) FROM cms_faq_feedback WHERE faq_id = ?');
         $faqLegacyStoredStmt->execute([$faqId]);
         $faqLegacyStored = $faqLegacyStoredStmt->fetch(PDO::FETCH_NUM);
@@ -16793,7 +16851,7 @@ try {
         }
 
         $genericBulkDeleteScenarioRan = true;
-        $faqBulkDeletePage = fetchUrl($baseUrl . BASE_URL . '/admin/faq.php', $adminSession['cookie'], 0);
+        $faqBulkDeletePage = fetchUrl($baseUrl . BASE_URL . '/admin/faq.php?q=' . rawurlencode($faqQuestion), $adminSession['cookie'], 0);
         $faqBulkDeleteCsrf = extractHiddenInputValue($faqBulkDeletePage['body'], 'csrf_token');
         foreach ([
             'id="faq-bulk-delete-review-help"',
@@ -16858,6 +16916,7 @@ try {
         $faqBulkDeleteConfirmedResponse = postUrl(
             $baseUrl . BASE_URL . '/admin/bulk.php',
             [
+                'faq_reviews' => [$faqId => extractHiddenInputValue($faqBulkDeletePage['body'], 'faq_reviews[' . $faqId . ']')],
                 'csrf_token' => $faqBulkDeleteCsrf,
                 'module' => 'faq',
                 'redirect' => BASE_URL . '/admin/faq.php',
@@ -24495,15 +24554,9 @@ try {
         $pdo->prepare("DELETE FROM cms_chat_topics WHERE id = ?")->execute([$chatTopicIdToDelete]);
     }
 
-    foreach ($createdStatsContentTokens as $statsContentTokenToDelete) {
-        $pdo->prepare(
-            "DELETE FROM cms_stats_content_daily
-             WHERE title_snapshot LIKE ?
-                OR normalized_path LIKE ?"
-        )->execute([
-            '%' . $statsContentTokenToDelete . '%',
-            '%' . $statsContentTokenToDelete . '%',
-        ]);
+    if ($contentTrendPageId !== null) {
+        $pdo->prepare("DELETE FROM cms_stats_content_daily WHERE page_type = 'page' AND page_ref_id = ?")
+            ->execute([$contentTrendPageId]);
     }
 
     foreach ($createdPageViewIds as $pageViewIdToDelete) {

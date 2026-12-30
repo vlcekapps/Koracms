@@ -1340,6 +1340,23 @@ assert_equals('dulezita-oznameni', boardCategorySlug('Důležitá oznámení'), 
 assert_equals('/board/kategorie/dulezita-oznameni', boardCategoryRequestPath(['id' => 4, 'slug' => 'dulezita-oznameni']), 'board category clean request path uses slug');
 assert_equals('/board/index.php?kat=4', boardCategoryRequestPath(['id' => 4, 'slug' => '']), 'board category request path falls back to legacy filter');
 assert_equals('casto-kladene-dotazy', faqCategorySlug('Často kladené dotazy'), 'FAQ category slug normalizes Czech diacritics');
+assert_equals('/faq/0', faqPublicRequestPath(['slug' => '0']), 'FAQ accepts zero as a slug');
+assert_equals('/polls/0', pollPublicRequestPath(['slug' => '0']), 'Poll accepts zero as a slug');
+$faqRaw = ['id' => 17, 'slug' => 'zdroj', 'question' => 'Kde?', 'answer' => 'Zde.', 'excerpt' => '', 'category_id' => 9, 'status' => 'pending', 'is_published' => 0];
+$faqReview = faqEditorReview($faqRaw);
+assert_equals($faqReview, faqEditorReview(['id' => '17', 'category_id' => '9', 'is_published' => '0'] + $faqRaw), 'FAQ review is independent of PDO integer casts');
+foreach (['id' => 18, 'question' => 'Kdy?', 'answer' => 'Jinde.', 'excerpt' => 'Jiný souhrn'] as $field => $value) {
+    $different = [$field => $value] + $faqRaw;
+    assert_true(faqAnswerVersion($different) !== faqAnswerVersion($faqRaw) && faqEditorReview($different) !== $faqReview, 'FAQ review includes ' . $field);
+}
+foreach (['slug' => 'zmena', 'category_id' => 8, 'meta_title' => 'SEO', 'meta_description' => 'Popis', 'status' => 'draft', 'is_published' => 1] as $field => $value) {
+    $different = [$field => $value] + $faqRaw;
+    assert_true(faqAnswerVersion($different) === faqAnswerVersion($faqRaw) && faqEditorReview($different) !== $faqReview, 'Only admin review includes ' . $field);
+}
+assert_equals(['q' => '0', 'kat' => 7, 'strana' => 2, 'status' => 'draft', 'feedback' => 'needs'], faqAdminListingContext([
+    'q' => ' 0 ', 'kat' => '7', 'strana' => '2', 'status' => 'draft', 'feedback' => 'needs', 'zobrazeni' => 'inline', 'redirect' => '/ignored',
+]), 'FAQ admin list retains only its own filters');
+assert_equals([], faqAdminListingContext(['q' => [], 'kat' => -5, 'status' => [], 'strana' => '1', 'feedback' => 'bad']), 'FAQ ignores malformed admin filters');
 assert_equals('/faq/kategorie/instalace', faqCategoryRequestPath(['id' => 9, 'slug' => 'instalace']), 'FAQ category clean request path uses slug');
 assert_equals('/faq/index.php?kat=9', faqCategoryRequestPath(['id' => 9, 'slug' => '']), 'FAQ category request path falls back to legacy filter');
 assert_equals(

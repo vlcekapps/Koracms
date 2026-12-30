@@ -9,6 +9,11 @@ Dílčí příloha ACR, 29. 12. 2026. Rozsah: filtry, návštěvnost, zdroje, ob
 - **2.1.1, 2.4.1, 2.4.4, 2.4.6, 3.2.2:** výběr se uplatní tlačítkem. Odkazy obnoví výchozí filtr nebo přeskočí graf na nadpis výkonu obsahu. Otevření nového okna je součástí názvu odkazu, u veřejné stránky je doplněn i název stránky. Nedostupný obsah nemá aktivní odkaz.
 - **3.3.4, 4.1.3:** kontrola CSV uvádí rozsah, srovnávané období a význam sloupce „Unikátní návštěvníci“. Stažení vyžaduje samostatné potvrzení a platný CSRF token. Při výpadku čtení trendů se zobrazí chyba místo prázdného reportu či neúplného souboru. Do výstupu se nevrací historický titulek ani původní cesta jako náhrada chybějících veřejných údajů.
 
+## Historie po částečném úklidu (RC2-488)
+
+- 1.3.1 a 3.3.4: tabulky a potvrzený CSV export používají shodný přehled. Přepočet nesmí odstranit počty jiných položek stejného dne ani zmenšit dříve uložený celkový počet návštěv. Beze změny ovládání a rozsahu sdílených údajů.
+- `build/rc_statistics_mysql_selftest.php` ověřuje dvě položky téhož dne, částečný a opakovaný úklid, pozdější návštěvy, dvě adresy stejného ID a počet návštěvníků. HTTP test kontroluje i konkrétní hodnoty v CSV. Ručně porovnejte záhlaví a směr změny v tabulce s exportem, nikoli mazáním skutečných návštěv.
+
 ## Důkaz a meze
 
 [Izolovaný CLI test](../../../build/rc_statistics_selftest.php) kontroluje kalendářní meze, nedostupný modul, adresy při zápisu, sjednocení různých adres téže položky, denní počty, výpadek historie, srovnání období, záhlaví, odkazy a vazby popisků a chyb ve vykresleném HTML. Náhrada PDO neprovádí SQL na serveru. Starší již uložené denní součty za různé adresy nelze bez podrobných záznamů zpětně zbavit překryvů.

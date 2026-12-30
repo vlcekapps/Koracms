@@ -7,6 +7,7 @@ requireHttpMethods(['POST']);
 verifyCsrf();
 
 $pdo = db_connect();
+$context = faqAdminListingContext($_GET);
 $id = inputInt('post', 'id');
 $textField = static fn (string $key): string => is_string($_POST[$key] ?? null) ? trim($_POST[$key]) : '';
 $question = $textField('question');
@@ -18,9 +19,10 @@ $answer = is_string($_POST['answer'] ?? null) ? $_POST['answer'] : '';
 $categoryId = inputInt('post', 'category_id');
 $isPublished = ($_POST['is_published'] ?? '') === '1' ? 1 : 0;
 
-$redirectToForm = static function (string $errorCode) use ($id): void {
+$redirectToForm = static function (string $errorCode) use ($id, $context): void {
     adminEditorFormFlashStore('faq', $id, $_POST);
-    header('Location: ' . BASE_URL . '/admin/faq_form.php?err=' . rawurlencode($errorCode) . ($id ? '&id=' . $id : ''));
+    $path = BASE_URL . '/admin/faq_form.php';
+    header('Location: ' . internalRedirectTarget(appendUrlQuery($path, ['err' => $errorCode, 'id' => $id] + $context), $path));
     exit;
 };
 
@@ -66,6 +68,10 @@ try {
         if ($oldData === null) {
             $pdo->rollBack();
             $redirectToForm('missing');
+        }
+        if (($_POST['faq_review'] ?? null) !== faqEditorReview($oldData)) {
+            $pdo->rollBack();
+            $redirectToForm('changed');
         }
         $oldCategoryId = (int)($oldData['category_id'] ?? 0);
         if ($oldCategoryId > 0 && !isset($categoryNames[$oldCategoryId])) {
@@ -129,5 +135,7 @@ if ($status === 'pending' && ($oldData['status'] ?? '') !== 'pending') {
     }
 }
 
-header('Location: ' . BASE_URL . '/admin/faq.php');
+$_SESSION['admin_content_status'] = $wasNew ? 'Otázka byla přidána.' : 'Změny otázky byly uloženy.';
+$path = BASE_URL . '/admin/faq.php';
+header('Location: ' . internalRedirectTarget(appendUrlQuery($path, $context), $path));
 exit;

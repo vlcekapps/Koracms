@@ -288,7 +288,13 @@ function notifyAdminAboutPendingComment(array $article, string $authorName, stri
         . "Článek: {$articleUrl}\n"
         . "Moderace: {$adminUrl}\n";
 
-    if (!sendMail($recipient, 'Nový komentář čeká na schválení', $message)) {
+    try {
+        $sent = sendMail($recipient, 'Nový komentář čeká na schválení', $message);
+    } catch (Throwable) {
+        // The comment is already stored. Let the visitor reach the success redirect.
+        $sent = false;
+    }
+    if (!$sent) {
         mailLogFailure('notification_failed', [
             'notification' => 'comment_pending',
             'article_id' => (int)($article['id'] ?? 0),

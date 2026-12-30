@@ -126,6 +126,9 @@ adminHeader('Ke schválení', $counts['all']);
                     <form action="approve.php" method="post" class="admin-inline-form" data-submit-once>
                       <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
                       <input type="hidden" name="module" value="<?= h($row['approval_module']) ?>">
+                      <?php if ($row['approval_module'] === 'faq'): ?>
+                        <input type="hidden" name="faq_review" value="<?= h($row['faq_review']) ?>">
+                      <?php endif; ?>
                       <input type="hidden" name="id" value="<?= (int)$row['id'] ?>">
                       <input type="hidden" name="redirect" value="<?= h($redirectPath) ?>">
                       <fieldset class="admin-inline-fieldset">

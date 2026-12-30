@@ -195,7 +195,7 @@ adminHeader($id ? 'Upravit anketu' : 'Nová anketa');
 
     <label for="description">Popis</label>
     <textarea id="description" name="description" rows="4" aria-describedby="poll-description-help"><?= h((string)($poll['description'] ?? '')) ?></textarea>
-    <small id="poll-description-help" class="field-help">Volitelné. Krátké vysvětlení se zobrazí ve výpisu i na detailu ankety.</small>
+    <small id="poll-description-help" class="field-help">Volitelné. Ve výpisu se zobrazí úryvek, na detailu celý popis. Po změně popisu musí návštěvník s otevřeným formulářem vybrat odpověď znovu.</small>
 
     <label for="status">Stav</label>
     <select id="status" name="status"<?= adminFieldAttributes('status', $err, $fieldErrorMap) ?>>
@@ -244,7 +244,7 @@ adminHeader($id ? 'Upravit anketu' : 'Nová anketa');
       <?php endforeach; ?>
     </select>
     <?php adminRenderFieldError('results_visibility', $err, $fieldErrorMap, 'Vyberte, kdy se mají výsledky zobrazit.'); ?>
-    <small id="poll-results-visibility-help" class="field-help">Určuje, kdy veřejná stránka ankety ukáže číselné výsledky. Administrace výsledky vidí vždy.</small>
+    <small id="poll-results-visibility-help" class="field-help">Při volbě Po hlasování uvidí výsledky po uzavření ankety i ti, kdo nehlasovali. Pokud mají výsledky zůstat jen v administraci, zvolte Neveřejné.</small>
   </fieldset>
 
   <fieldset class="admin-fieldset-card admin-action-row">
@@ -387,6 +387,9 @@ adminHeader($id ? 'Upravit anketu' : 'Nová anketa');
     Hlasujících: <?= (int)$voterCount ?>.
     Vybraných odpovědí: <?= (int)$selectionCount ?>.
     Režim: <?= h((string)($savedPoll['vote_mode_label'] ?? 'Jedna možnost')) ?>.
+    <?php if ($multipleMode): ?>
+      Procenta udávají podíl hlasujících, kteří vybrali danou odpověď. Součet může být vyšší než 100 %.
+    <?php endif; ?>
   </p>
   <div role="list" class="admin-result-list" aria-labelledby="poll-results-heading">
     <?php foreach ($savedOptions as $option): ?>
@@ -394,7 +397,7 @@ adminHeader($id ? 'Upravit anketu' : 'Nová anketa');
       <div role="listitem" class="admin-result-item">
         <div class="admin-result-row">
           <span><?= h((string)$option['option_text']) ?></span>
-          <span><?= h((string)$percentage) ?> % (<?= h(pollVoteSelectionLabel((int)$option['vote_count'], $multipleMode)) ?>)</span>
+          <span><?= str_replace('.', ',', (string)$percentage) ?> % (<?= h(pollVoteSelectionLabel((int)$option['vote_count'], $multipleMode)) ?>)</span>
         </div>
         <progress class="admin-progress" value="<?= h((string)$percentage) ?>" max="100" aria-hidden="true"><?= h((string)$percentage) ?> %</progress>
       </div>
@@ -406,7 +409,7 @@ adminHeader($id ? 'Upravit anketu' : 'Nová anketa');
 (function () {
   const questionInput = document.getElementById('question');
   const slugInput = document.getElementById('slug');
-  let slugManual = <?= !empty($poll['slug']) ? 'true' : 'false' ?>;
+  let slugManual = <?= $poll['slug'] !== '' ? 'true' : 'false' ?>;
 
   const slugify = (value) => value
     .toLowerCase()

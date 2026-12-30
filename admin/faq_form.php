@@ -5,9 +5,11 @@ requireCapability('content_manage_shared', 'Přístup odepřen. Pro správu FAQ 
 requireModuleEnabled('faq');
 
 $pdo = db_connect();
+$context = faqAdminListingContext($_GET);
+$listUrl = appendUrlQuery(BASE_URL . '/admin/faq.php', $context);
 $id = inputInt('get', 'id');
-$formValues = adminEditorFormFlashTake('faq', $id);
 $err = is_string($_GET['err'] ?? null) ? trim($_GET['err']) : '';
+$formValues = $err === '' ? [] : adminEditorFormFlashTake('faq', $id);
 $faq = null;
 $feedbackSummary = ['helpful' => 0, 'not_helpful' => 0];
 $feedbackNotes = [];
@@ -17,13 +19,16 @@ if ($id !== null) {
     $stmt->execute([$id]);
     $faq = $stmt->fetch() ?: null;
     if (!$faq && $formValues === []) {
-        header('Location: faq.php');
+        header('Location: ' . internalRedirectTarget($listUrl, BASE_URL . '/admin/faq.php'));
         exit;
     }
-
 }
-$formUnavailable = ($id !== null && !$faq) || ($id === null && $err === 'missing');
-if ($formUnavailable) {
+$review = $faq ? faqEditorReview($faq) : '';
+$conflict = $faq && ($err === 'changed' || ($formValues !== [] && ($formValues['faq_review'] ?? null) !== $review));
+$formUnavailable = $conflict || ($id !== null && !$faq) || ($id === null && $err === 'missing');
+if ($conflict) {
+    $err = 'changed';
+} elseif ($formUnavailable) {
     $err = 'missing';
 }
 $publicPath = $faq && $faq['status'] === 'published' && (int)$faq['is_published'] === 1 ? faqPublicPath($faq) : '';
@@ -86,6 +91,7 @@ $formError = match ($err) {
     'question_length' => 'Otázka je příliš dlouhá. Zkraťte ji na nejvýše 500 znaků.',
     'meta_length' => 'Meta titulek je příliš dlouhý. Zkraťte jej na nejvýše 160 znaků.',
     'missing' => 'Otázka už není dostupná. Změny nebyly uloženy. Rozepsaný text můžete zkopírovat.',
+    'changed' => 'Otázka se mezitím změnila nebo nelze ověřit její verzi. Nic se neuložilo. Zkopírujte rozepsaný text a porovnejte jej s aktuální verzí.',
     'save' => 'Otázku se nepodařilo uložit. Zkontrolujte údaje a zkuste uložení znovu.',
     default => '',
 };
@@ -135,18 +141,22 @@ adminHeader($id ? 'Upravit položku znalostní báze' : 'Nová položka znalostn
 
 <?php if ($formError !== ''): ?>
   <p role="alert" class="error" id="form-error" aria-atomic="true"><?= h($formError) ?></p>
+  <?php if ($conflict): ?>
+    <p><a href="<?= h(appendUrlQuery('faq_form.php', ['id' => $id] + $context)) ?>" target="_blank" rel="noopener noreferrer">Otevřít aktuální verzi otázky<?= newWindowLinkSrOnlySuffix() ?></a></p>
+  <?php endif; ?>
 <?php endif; ?>
 
 <p class="admin-description admin-description--flush">
   Vyplňte potřebné údaje k otázce a odpovědi. Pole označená <span aria-hidden="true">*</span><span class="sr-only">hvězdičkou</span> jsou povinná.
 </p>
 
-<p><a href="faq.php"><span aria-hidden="true">←</span> Zpět na FAQ</a></p>
+<p><a href="<?= h($listUrl) ?>"><span aria-hidden="true">←</span> Zpět na FAQ</a></p>
 
-<form method="post" action="faq_save.php" novalidate<?= $formError !== '' ? ' aria-describedby="form-error"' : '' ?>>
+<form method="post" action="<?= h(appendUrlQuery('faq_save.php', $context)) ?>" novalidate<?= $formError !== '' ? ' aria-describedby="form-error"' : '' ?>>
   <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
   <?php if ($id): ?>
     <input type="hidden" name="id" value="<?= (int)$id ?>">
+    <input type="hidden" name="faq_review" value="<?= h($formUnavailable ? '' : $review) ?>" data-autosave-revision>
   <?php endif; ?>
 
   <fieldset>
@@ -227,7 +237,7 @@ adminHeader($id ? 'Upravit položku znalostní báze' : 'Nová položka znalostn
 
     <div class="button-row admin-fieldset-spaced">
       <button type="submit" class="btn"<?= $formUnavailable ? ' disabled aria-describedby="form-error"' : '' ?>><?= $id ? 'Uložit změny' : 'Přidat otázku FAQ' ?></button>
-      <a href="faq.php">Zrušit</a>
+      <a href="<?= h($listUrl) ?>">Zrušit</a>
       <?php if ($publicPath !== ''): ?>
         <a href="<?= h($publicPath) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a>
       <?php endif; ?>
@@ -239,7 +249,7 @@ adminHeader($id ? 'Upravit položku znalostní báze' : 'Nová položka znalostn
 (function () {
     const questionInput = document.getElementById('question');
     const slugInput = document.getElementById('slug');
-    let slugManual = <?= !empty($faq['slug']) ? 'true' : 'false' ?>;
+    let slugManual = <?= $faq['slug'] !== '' ? 'true' : 'false' ?>;
 
     const slugify = (value) => value
         .toLowerCase()

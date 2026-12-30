@@ -89,6 +89,8 @@ function rcFaqIntegrityHttpChecks(PDO $pdo, string $baseUrl, array $adminSession
         $check($list->query('//main//form[@method="get"]/fieldset[legend[normalize-space(.)="Filtrování otázek FAQ"]]')->length === 1
             && $list->query('//tbody/tr/td[5][normalize-space(.)="Koncept"]')->length === 1, 'FAQ draft presented as published or filter unnamed');
         $fields = ['id' => $id, 'slug' => $prefix . '-new', 'answer' => '<p>Rozepsaná odpověď</p>'] + $fields;
+        $fields['faq_review'] = extractHiddenInputValue($get('faq_form.php?id=' . $id)['body'], 'faq_review');
+        $check($fields['faq_review'] === faqEditorReview($read($id)), 'FAQ editor did not sign the stored version');
         $before = $snapshot($id);
         $approve = ['id' => $id, 'module' => 'faq', 'redirect' => BASE_URL . '/admin/faq.php'];
         $post('approve.php', $approve);
@@ -131,12 +133,27 @@ function rcFaqIntegrityHttpChecks(PDO $pdo, string $baseUrl, array $adminSession
         $invalid = $dom($get('faq_form.php?err=required&id=' . $id));
         $check($invalid->query('//*[@id="editor-answer"]/*')->length === 0 && $invalid->evaluate('string(//textarea[@id="answer"])') === $fields['answer'], 'FAQ editor embeds raw answer in markup');
         saveSetting('content_editor', 'html');
+        $pdo->prepare('UPDATE cms_faqs SET meta_description = ? WHERE id = ?')->execute(['Jiný správce', $id]);
+        $concurrent = $snapshot($id);
+        $conflict = $post('faq_save.php?q=' . $prefix . '&redirect=ignored', $fields);
+        $recovery = 'faq_form.php?err=changed&id=' . $id . '&q=' . $prefix;
+        $check(responseHasLocationHeader($conflict['headers'], BASE_URL . '/admin/' . $recovery, $baseUrl)
+            && $snapshot($id) === $concurrent, 'FAQ editor overwrote a concurrent metadata change or lost filters');
+        $rescue = $dom($get($recovery));
+        $check($rescue->evaluate('string(//textarea[@id="answer"])') === $fields['answer']
+            && $rescue->query('//button[@disabled and @aria-describedby="form-error"]')->length === 1
+            && $rescue->query('//input[@name="faq_review" and @value=""]')->length === 1
+            && $rescue->query('//a[@target="_blank" and contains(@href,"faq_form.php?id=' . $id . '&q=' . $prefix . '")]')->length === 1,
+            'Stale FAQ form lost the answer or offered to overwrite the new version');
+        $fields['faq_review'] = extractHiddenInputValue($get('faq_form.php?id=' . $id)['body'], 'faq_review');
         $post('faq_save.php', $fields);
         $saved = $snapshot($id);
         $check($saved[0]['answer'] === $fields['answer'] && $saved[1] !== [] && $saved[2][0]['new_path'] === faqPublicPath($saved[0]), 'FAQ save missed revision or canonical redirect');
         $pdo->prepare("INSERT INTO cms_faq_feedback (faq_id,vote,visitor_hash) VALUES (?,'helpful',?)")->execute([$id, hash('sha256', $prefix)]);
         $pdo->prepare("UPDATE cms_faqs SET status = 'pending', is_published = 0, sort_order = -1 WHERE id = ?")->execute([$id]);
         $queue = $get('review_queue.php?scope=content');
+        $queueReview = $dom($queue)->evaluate('string(//form[@action="approve.php" and input[@name="module" and @value="faq"] and input[@name="id" and @value="' . $id . '"]]/input[@name="faq_review"]/@value)');
+        $check($queueReview === faqEditorReview($read($id)), 'FAQ review queue did not include current version');
         $check(str_contains($queue['body'], 'Schválit<span class="sr-only">: FAQ, ' . $prefix), 'Pending FAQ missing named approval in queue');
         $before = $snapshot($id);
         foreach (['approve.php', 'bulk.php', 'faq_save.php', 'faq_delete.php', 'faq_cat_delete.php'] as $endpoint) {
@@ -154,7 +171,14 @@ function rcFaqIntegrityHttpChecks(PDO $pdo, string $baseUrl, array $adminSession
         $post('faq_delete.php', ['id' => $id, 'confirm_faq_delete_' . ($id + 1) => '1']);
         $confirm = $dom($get('faq.php?delete_error=confirm_required&delete_error_id=' . $id . '&q=' . $prefix));
         $check($snapshot($id) === $before && $confirm->query('//input[@name="confirm_faq_delete_' . $id . '" and @aria-invalid="true" and not(@checked)]')->length === 1, 'FAQ accepted mismatched consent or invalid bulk IDs');
-        $post('faq_delete.php', ['id' => $id, 'confirm_faq_delete_' . $id => '1']);
+        $delete = ['id' => $id, 'confirm_faq_delete_' . $id => '1'];
+        foreach (['', $fields['faq_review']] as $obsolete) {
+            $post('approve.php', ['faq_review' => $obsolete] + $approve);
+            $post('bulk.php', ['faq_reviews' => [$id => $obsolete]] + $bulk);
+            $post('faq_delete.php', ['faq_review' => $obsolete] + $delete);
+            $check($snapshot($id) === $before, 'Unreviewed or stale FAQ approved or deleted');
+        }
+        $post('faq_delete.php', ['faq_review' => $queueReview] + $delete);
         $trashed = $snapshot($id);
         $check(!empty($trashed[0]['deleted_at']) && !str_contains($get('review_queue.php?scope=content')['body'], $prefix), 'Trash remained in FAQ queue');
         $post('approve.php', $approve);
@@ -165,13 +189,13 @@ function rcFaqIntegrityHttpChecks(PDO $pdo, string $baseUrl, array $adminSession
             && $rescue->evaluate('string(//textarea[@id="answer"])') === $fields['answer'] && httpIntegrationStatusCode($get('faq_form.php?id=' . $id)) === 302, 'Stale FAQ changed trash or lost rescue text');
         $trash = ['module' => 'faq', 'id' => $id];
         $post('trash.php', ['action' => 'restore'] + $trash);
-        $post('approve.php', $approve);
+        $post('approve.php', ['faq_review' => $queueReview] + $approve);
         $check($read($id)['status'] === 'published' && (int)$read($id)['is_published'] === 1, 'Pending FAQ approval failed');
         foreach (['hide' => 0, 'publish' => 1] as $action => $expected) {
-            $post('bulk.php', ['action' => $action] + $bulk);
+            $post('bulk.php', ['action' => $action, 'faq_reviews' => [$id => faqEditorReview($read($id))]] + $bulk);
             $check((int)$read($id)['is_published'] === $expected && $read($id)['status'] === 'published', 'Bulk FAQ visibility failed: ' . $action);
         }
-        $post('bulk.php', $bulk);
+        $post('bulk.php', ['faq_reviews' => [$id => faqEditorReview($read($id))]] + $bulk);
         $trashed = $snapshot($id);
         $check(!empty($trashed[0]['deleted_at']) && $trashed[1] !== [] && $trashed[2] !== [] && $trashed[3] !== [], 'Bulk FAQ trash lost dependencies');
         $post('trash.php', ['action' => 'purge', 'confirm_permanent_delete' => '1'] + $trash);
@@ -197,6 +221,19 @@ function rcFaqIntegrityHttpChecks(PDO $pdo, string $baseUrl, array $adminSession
         $check($literal->query('//main//a[contains(.,"Zobrazit odpověď")]')->length === 0, 'FAQ wildcard not literal');
         $visible = faqSitemapCategories($pdo);
         $check(isset($visible[$root], $visible[$child]), 'FAQ parent category missing from sitemap');
+        for ($i = 14; $i <= 21; $i++) {
+            $insertFaq->execute([$child, $prefix . '-' . $i, $prefix . ' otázka ' . $i . ($i === 21 ? ' 100%_!' : '')]);
+        }
+        $overview = 'faq.php?kat=' . $root . '&status=published&q=';
+        $adminList = $dom($get($overview . $prefix . '&strana=2'));
+        $check($adminList->query('//*[@tabindex="0" and @aria-labelledby="faq-overview-caption"]//tbody/tr')->length === 1
+            && $adminList->query('//a[contains(@href,"faq_form.php?id=") and contains(@href,"strana=2") and contains(@href,"kat=' . $root . '") and contains(@href,"status=published") and contains(@href,"q=' . $prefix . '")]')->length === 1,
+            'FAQ parent filter, pagination, responsive table or return context lost');
+        $check($dom($get($overview . rawurlencode('%_!')))->query('//main//tbody/tr')->length === 1, 'FAQ admin wildcard not literal');
+        $pair = $rows('SELECT * FROM cms_faqs WHERE category_id = ? ORDER BY id LIMIT 2', [$child]);
+        $post('bulk.php', ['action' => 'hide', 'ids' => array_column($pair, 'id'),
+            'faq_reviews' => [$pair[0]['id'] => faqEditorReview($pair[0]), $pair[1]['id'] => 'old']] + $bulk);
+        $check($read((int)$pair[0]['id']) === $pair[0] && $read((int)$pair[1]['id']) === $pair[1], 'Stale selection changed part of the FAQ batch');
         $pdo->prepare("UPDATE cms_faqs SET status = 'pending' WHERE category_id = ?")->execute([$child]);
         $visible = faqSitemapCategories($pdo);
         $check(!isset($visible[$root]) && !isset($visible[$child]), 'FAQ hidden children leaked to sitemap');

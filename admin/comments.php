@@ -17,8 +17,9 @@ $from = ' FROM cms_comments c LEFT JOIN cms_articles a ON a.id = c.article_id LE
 $where = ' WHERE 1';
 $params = [];
 if ($q !== '') {
-    $where .= " AND (c.author_name LIKE ? OR c.author_email LIKE ? OR c.content LIKE ? OR COALESCE(a.title, '') LIKE ?)";
-    $params = array_fill(0, 4, '%' . $q . '%');
+    $where .= " AND (c.author_name LIKE ? ESCAPE '!' OR c.author_email LIKE ? ESCAPE '!'
+                 OR c.content LIKE ? ESCAPE '!' OR a.title LIKE ? ESCAPE '!')";
+    $params = array_fill(0, 4, siteSearchLikePattern($q));
 }
 
 $statusCounts = array_fill_keys(array_keys($statusDefinitions), 0);
@@ -72,12 +73,16 @@ $bulkDeletedCount = inputInt('get', 'count') ?? 0;
 
 $commentRows = [];
 $canApproveOnPage = false;
+$hasBlockedApproval = false;
 foreach ($comments as $comment) {
     $commentStatus = normalizeCommentStatus((string)$comment['status']);
     $rowActions = [];
-    if ($commentStatus !== 'approved' && !empty($comment['article_public'])) {
+    $approval = $commentStatus === 'approved' ? 'approved' : (empty($comment['article_public']) ? 'blocked' : 'available');
+    if ($approval === 'available') {
         $rowActions['approve'] = 'Schválit';
         $canApproveOnPage = true;
+    } elseif ($approval === 'blocked') {
+        $hasBlockedApproval = true;
     }
     if ($commentStatus !== 'pending') {
         $rowActions['pending'] = 'Do čekajících';
@@ -90,7 +95,8 @@ foreach ($comments as $comment) {
     }
 
     $commentRows[] = $comment + [
-        'article_title_display' => $comment['article_title'] ?: 'Bez článku',
+        'article_title_display' => trim((string)$comment['article_title']) !== '' ? $comment['article_title'] : 'Bez článku',
+        'approval' => $approval,
         'normalized_status' => $commentStatus,
         'row_actions' => $rowActions,
     ];
@@ -145,6 +151,9 @@ adminHeader('Komentáře');
     <fieldset class="admin-fieldset-card">
       <legend>Hromadné akce s vybranými komentáři</legend>
       <p id="comment-selection-help" class="field-help field-help--flush">Výběr platí jen na této stránce. Po výběru se vraťte k hromadným akcím nad tabulkou.</p>
+      <?php if ($canApproveOnPage && $hasBlockedApproval): ?>
+        <p class="field-help field-help--flush">Před schválením zrušte výběr komentářů, které nelze schválit. Jinak se neschválí ani ostatní.</p>
+      <?php endif; ?>
       <p data-selection-status="comments" class="field-help field-help--flush" aria-live="polite" aria-atomic="true"></p>
       <div class="button-row">
         <?php foreach ($bulkOptions as $bulkAction => $bulkLabel): ?>
@@ -159,7 +168,7 @@ adminHeader('Komentáře');
       <legend>Jen pro trvalé smazání</legend>
       <p id="comments-bulk-delete-review-help" class="field-help field-help--flush">Trvalé smazání odstraní text, údaje autora a stav moderace vybraných komentářů. Články zůstanou zachované a akci nelze vrátit.</p>
       <label for="confirm-comment-bulk-delete" class="admin-checkbox-label">
-        <input type="checkbox" id="confirm-comment-bulk-delete" name="confirm_comment_bulk_delete" value="1" required aria-required="true"<?= adminFieldAttributes('confirm_comment_bulk_delete', $bulkDeleteErrorFields, [], ['comments-bulk-delete-review-help'], 'confirm-comment-bulk-delete-error') ?>>
+        <input type="checkbox" id="confirm-comment-bulk-delete" name="confirm_comment_bulk_delete" autocomplete="off" value="1" required aria-required="true"<?= adminFieldAttributes('confirm_comment_bulk_delete', $bulkDeleteErrorFields, [], ['comments-bulk-delete-review-help'], 'confirm-comment-bulk-delete-error') ?>>
         Potvrzuji hromadné trvalé smazání vybraných komentářů.
       </label>
       <?php adminRenderFieldError('confirm_comment_bulk_delete', $bulkDeleteErrorFields, [], 'Před trvalým smazáním potvrďte, že jste zkontrolovali vybrané komentáře a nevratnost akce.', 'confirm-comment-bulk-delete-error'); ?>
@@ -196,12 +205,15 @@ adminHeader('Komentáře');
             <td>
               <label for="comment-select-<?= (int)$comment['id'] ?>" class="sr-only">Vybrat komentář č. <?= $commentId ?> od <?= h($comment['author_name']) ?></label>
               <input type="hidden" name="expected_status[<?= $commentId ?>]" value="<?= h($comment['normalized_status']) ?>" form="bulk-form">
-              <input type="checkbox" id="comment-select-<?= (int)$comment['id'] ?>" name="ids[]" value="<?= (int)$comment['id'] ?>" form="bulk-form">
+              <input type="checkbox" id="comment-select-<?= (int)$comment['id'] ?>" name="ids[]" value="<?= (int)$comment['id'] ?>" form="bulk-form"
+                     data-approval="<?= h($comment['approval']) ?>"<?php if (empty($comment['article_public'])): ?> aria-describedby="comment-unavailable-<?= $commentId ?>"<?php endif; ?>>
             </td>
             <td>
               <strong><?= h($comment['author_name']) ?></strong>
-              <?php if ($comment['author_email'] !== ''): ?>
-                <br><a href="mailto:<?= h($comment['author_email']) ?>"><?= h($comment['author_email']) ?></a>
+              <?php if (filter_var($comment['author_email'], FILTER_VALIDATE_EMAIL)): ?>
+                <br><a href="mailto:<?= h(str_replace('%40', '@', rawurlencode($comment['author_email']))) ?>"><?= h($comment['author_email']) ?></a>
+              <?php elseif ($comment['author_email'] !== ''): ?>
+                <br><?= h($comment['author_email']) ?>
               <?php endif; ?>
             </td>
             <td>
@@ -211,7 +223,7 @@ adminHeader('Komentáře');
                 </a>
               <?php else: ?>
                 <?= h((string)$comment['article_title_display']) ?>
-                <span class="field-help">Článek není veřejně dostupný. Komentář nelze schválit.</span>
+                <span class="field-help" id="comment-unavailable-<?= $commentId ?>">Článek není veřejně dostupný. <?= $comment['approval'] === 'blocked' ? 'Komentář nelze schválit.' : 'Schválený komentář se nyní nezobrazuje.' ?></span>
               <?php endif; ?>
             </td>
             <td>
@@ -250,7 +262,7 @@ adminHeader('Komentáře');
                   <legend class="sr-only">Trvalé smazání komentáře od <?= h((string)$comment['author_name']) ?></legend>
                   <p id="<?= h($deleteReviewId) ?>" class="field-help field-help--flush">Odstraní text, údaje autora a stav moderace; článek zůstane zachovaný. Akci nelze vrátit.</p>
                   <label for="<?= h($deleteConfirmId) ?>" class="admin-checkbox-label">
-                    <input type="checkbox" id="<?= h($deleteConfirmId) ?>" name="<?= h($deleteConfirmField) ?>" value="1" required aria-required="true"<?= adminFieldAttributes($deleteConfirmField, $deleteErrorFields, [], [$deleteReviewId], $deleteFieldErrorId) ?>>
+                    <input type="checkbox" id="<?= h($deleteConfirmId) ?>" name="<?= h($deleteConfirmField) ?>" autocomplete="off" value="1" required aria-required="true"<?= adminFieldAttributes($deleteConfirmField, $deleteErrorFields, [], [$deleteReviewId], $deleteFieldErrorId) ?>>
                     Potvrzuji trvalé smazání komentáře č. <?= $commentId ?>.
                   </label>
                   <?php adminRenderFieldError($deleteConfirmField, $deleteErrorFields, [], 'Před trvalým smazáním potvrďte, že jste zkontrolovali komentář a nevratnost akce.', $deleteFieldErrorId); ?>
@@ -277,12 +289,16 @@ adminHeader('Komentáře');
 
       const updateBulkUi = () => {
           deleteConfirmation.checked = false;
-          const selectedCount = checkboxes.filter((checkbox) => checkbox.checked).length;
+          const selected = checkboxes.filter((checkbox) => checkbox.checked);
+          const selectedCount = selected.length;
+          const blocked = selected.filter((checkbox) => checkbox.dataset.approval === 'blocked').length;
+          const canApprove = !blocked && selected.some((checkbox) => checkbox.dataset.approval === 'available');
           if (status) {
-              status.textContent = 'Počet vybraných komentářů: ' + selectedCount + '.';
+              status.textContent = 'Počet vybraných komentářů: ' + selectedCount + '.'
+                  + (blocked ? ' Schválení brání komentáře u neveřejných článků. Počet: ' + blocked + '.' : '');
           }
           actionButtons.forEach((button) => {
-              button.disabled = selectedCount === 0;
+              button.disabled = selectedCount === 0 || (button.value === 'approve' && !canApprove);
           });
           if (checkAll) {
               checkAll.checked = selectedCount > 0 && selectedCount === checkboxes.length;
@@ -301,7 +317,12 @@ adminHeader('Komentáře');
           checkbox.addEventListener('change', updateBulkUi);
       });
 
-      window.addEventListener('pageshow', updateBulkUi);
+      window.addEventListener('pageshow', () => {
+          updateBulkUi();
+          checkboxes.forEach((checkbox) => {
+              document.getElementById('confirm-comment-delete-' + checkbox.value).checked = false;
+          });
+      });
       updateBulkUi();
   })();
   </script>

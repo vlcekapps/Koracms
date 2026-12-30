@@ -659,22 +659,22 @@ function statsContentDailyMismatchDates(PDO $pdo, int $limit = 7): array
     $pageTypes = array_values(array_unique(array_merge(['page'], array_keys(moduleStatsPageTypeMap()))));
     $pageTypePlaceholders = implode(',', array_fill(0, count($pageTypes), '?'));
     $stmt = $pdo->prepare(
-        "SELECT raw_stats.stat_date
+        "SELECT DISTINCT raw_stats.stat_date
          FROM (
             SELECT DATE(created_at) AS stat_date,
+                   page_type, GREATEST(COALESCE(page_ref_id, 0), 0) AS ref_id,
                    COUNT(*) AS raw_views
             FROM cms_page_views
             WHERE created_at < CURDATE()
               AND page_type IN ({$pageTypePlaceholders})
-            GROUP BY DATE(created_at)
+            GROUP BY DATE(created_at), page_type, GREATEST(COALESCE(page_ref_id, 0), 0)
          ) raw_stats
-         LEFT JOIN (
-            SELECT stat_date,
-                   SUM(total_views) AS aggregate_views
-            FROM cms_stats_content_daily
-            GROUP BY stat_date
-         ) content_stats ON content_stats.stat_date = raw_stats.stat_date
-         WHERE COALESCE(content_stats.aggregate_views, -1) <> raw_stats.raw_views
+         LEFT JOIN cms_stats_content_daily content_stats
+             ON content_stats.stat_date = raw_stats.stat_date
+            AND content_stats.page_type = raw_stats.page_type
+            AND content_stats.page_ref_id = raw_stats.ref_id
+         GROUP BY raw_stats.stat_date, raw_stats.page_type, raw_stats.ref_id, raw_stats.raw_views
+         HAVING COALESCE(SUM(content_stats.total_views), 0) < raw_stats.raw_views
          ORDER BY raw_stats.stat_date ASC
          LIMIT {$limit}"
     );
@@ -688,7 +688,11 @@ function statsContentDailyMismatchDates(PDO $pdo, int $limit = 7): array
 
 function statsAggregateContentDaily(PDO $pdo): void
 {
-    $deleteStmt = $pdo->prepare("DELETE FROM cms_stats_content_daily WHERE stat_date = ?");
+    // Raw retention can leave only part of a day. Never replace a complete
+    // bucket with a smaller sample, or forget other pages from the same day.
+    $read = $pdo->prepare('SELECT page_type, page_ref_id, path_hash, total_views FROM cms_stats_content_daily WHERE stat_date = ? FOR UPDATE');
+    $deleteAliases = $pdo->prepare('DELETE FROM cms_stats_content_daily WHERE stat_date = ? AND page_type = ? AND page_ref_id = ? AND path_hash <> ?');
+    $key = static fn (array $row): string => $row['page_type'] . '|' . $row['page_ref_id'] . '|' . ((int)$row['page_ref_id'] > 0 ? '' : $row['path_hash']);
     foreach (statsContentDailyMismatchDates($pdo) as $statDate) {
         $dailyRows = statsBuildRawContentDailyRows($pdo, $statDate, $statDate);
         if ($dailyRows === []) {
@@ -696,8 +700,24 @@ function statsAggregateContentDaily(PDO $pdo): void
         }
         $pdo->beginTransaction();
         try {
-            $deleteStmt->execute([$statDate]);
-            statsUpsertContentDailyRows($pdo, $dailyRows);
+            $read->execute([$statDate]);
+            $archived = [];
+            while ($stored = $read->fetch(PDO::FETCH_ASSOC)) {
+                $bucket = $key($stored);
+                $archived[$bucket] = ($archived[$bucket] ?? 0) + (int)$stored['total_views'];
+            }
+            $updates = [];
+            foreach ($dailyRows as $row) {
+                $prior = $archived[$key($row)] ?? 0;
+                if ($row['total_views'] <= $prior) {
+                    continue;
+                }
+                if ($prior > 0 && $row['page_ref_id'] > 0) {
+                    $deleteAliases->execute([$statDate, $row['page_type'], $row['page_ref_id'], $row['path_hash']]);
+                }
+                $updates[] = $row;
+            }
+            statsUpsertContentDailyRows($pdo, $updates);
             $pdo->commit();
         } catch (\Throwable $e) {
             if ($pdo->inTransaction()) {
@@ -927,7 +947,8 @@ function statsProcessRetention(PDO $pdo, int $days): bool
          FROM cms_page_views
          WHERE created_at < CURDATE()
          GROUP BY DATE(created_at)
-         ON DUPLICATE KEY UPDATE total_views = VALUES(total_views), unique_visitors = VALUES(unique_visitors)"
+         ON DUPLICATE KEY UPDATE total_views = GREATEST(total_views, VALUES(total_views)),
+                                 unique_visitors = GREATEST(unique_visitors, VALUES(unique_visitors))"
     );
 
     $pending = statsContentDailyMismatchDates($pdo, 1);

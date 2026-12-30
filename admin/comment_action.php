@@ -14,7 +14,8 @@ $redirect = internalRedirectTarget(
     is_string($_POST['redirect'] ?? null) ? trim($_POST['redirect']) : '',
     BASE_URL . '/admin/comments.php?filter=' . urlencode($filter)
 );
-if ($id === null) {
+if ($id === null || (string)$id !== (string)$_POST['id']) {
+    $_SESSION['admin_content_error'] = 'Chybí platné číslo komentáře. Obnovte seznam a vyberte komentář znovu.';
     header('Location: ' . $redirect);
     exit;
 }
@@ -33,8 +34,10 @@ if ($action === 'delete') {
 
 $selection = commentReviewSelection([$id], [$id => $_POST['expected_status'] ?? null]);
 $changed = applyCommentReview(db_connect(), $selection, $action);
-if (!$changed) {
+if ($changed === null) {
     $_SESSION['admin_content_error'] = 'Komentář už není dostupný, mezitím změnil jeho stav jiný moderátor nebo článek není veřejný. Zkontrolujte aktuální seznam.';
+} elseif ($changed === []) {
+    $_SESSION['admin_content_status'] = 'Komentář č. ' . $id . ' už má požadovaný stav.';
 } elseif ($action === 'delete') {
     logAction('comment_delete', "id={$id}");
     $redirect = appendUrlQuery($redirect, ['ok' => 'deleted']);

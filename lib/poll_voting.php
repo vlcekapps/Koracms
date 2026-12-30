@@ -1,20 +1,26 @@
 <?php
 
 /**
- * Compare the actual ballot, including option identities and order, not vote totals.
+ * The voter also reviews the instructions and result policy. These remain
+ * editable after voting, unlike the question, options and selection rules.
  * @param array<string,mixed> $poll
  * @param array<int,array<string,mixed>> $options
  */
-function pollBallotReview(array $poll, array $options): string
+function pollBallotReview(array $poll, array $options, bool $includeContext = true): string
 {
     $answers = [];
     foreach ($options as $option) {
         $answers[] = [(int)$option['id'], trim((string)($option['option_text'] ?? $option['text'] ?? ''))];
     }
-    return hash('sha256', serialize([
+    $fields = [
         (int)$poll['id'], trim((string)$poll['question']), pollAllowsMultipleChoices($poll),
         pollConfiguredMaxChoices($poll, count($options)), $answers,
-    ]));
+    ];
+    if ($includeContext) {
+        $fields[] = trim((string)($poll['description'] ?? ''));
+        $fields[] = pollResultsVisibility((string)($poll['results_visibility'] ?? 'after_vote'));
+    }
+    return hash('sha256', serialize($fields));
 }
 
 /**
@@ -23,7 +29,7 @@ function pollBallotReview(array $poll, array $options): string
  */
 function pollEditorReview(array $poll, array $options): string
 {
-    $fields = [pollBallotReview($poll, $options)];
+    $fields = [pollBallotReview($poll, $options, includeContext: false)];
     foreach (['slug', 'description', 'status', 'results_visibility', 'start_date', 'end_date', 'meta_title', 'meta_description', 'created_at'] as $name) {
         $fields[] = (string)($poll[$name] ?? '');
     }

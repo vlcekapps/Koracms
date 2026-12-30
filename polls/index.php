@@ -64,7 +64,7 @@ $fetchPoll = static function (string $scope = 'all') use ($pdo, $pollId, $pollSl
 
 $voteError = '';
 $selectedOptionIds = [];
-$voted = isset($_GET['voted']);
+$voted = $_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['voted'] ?? null) === '1';
 $poll = null;
 $options = [];
 $hasVoted = false;
@@ -114,6 +114,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $detailRequested && isset($_POST['v
                 $pdo->rollBack();
             } else {
                 $pdo->commit();
+                $_SESSION['poll_vote_success'][(int)$votePoll['id']] = time() + 120;
                 $redirectQuery = ['voted' => '1'];
                 if ($isEmbedded) {
                     $redirectQuery['embed'] = '1';
@@ -134,10 +135,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $detailRequested && isset($_POST['v
 $pageTitle = 'Ankety';
 $pageMetaTitle = 'Ankety – ' . $siteName;
 $metaDescription = '';
-$pageUrl = siteUrl(appendUrlQuery('/polls/index.php', array_filter([
+$pageUrl = siteUrl(appendUrlQuery('/polls/index.php', [
     'archiv' => $archiv ? '1' : null,
     'q' => $q !== '' ? $q : null,
-])));
+]));
 
 if ($detailRequested) {
     $poll = $fetchPoll('all');
@@ -156,7 +157,7 @@ if ($detailRequested) {
     }
 
     $poll = hydratePollPresentation($poll);
-    if ($pollSlugValue === '' && !empty($poll['slug']) && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+    if ($pollSlugValue === '' && $poll['slug'] !== '' && $_SERVER['REQUEST_METHOD'] !== 'POST') {
         $redirectQuery = [];
         if ($voted) {
             $redirectQuery['voted'] = '1';
@@ -194,6 +195,14 @@ if ($detailRequested) {
     $voterCount = (int)($options[0]['voter_count'] ?? 0);
 
     $isActive = (string)($poll['state'] ?? '') === 'active';
+    // A previous vote from the same IP does not confirm this browser's submission.
+    if ($voted) {
+        $voted = ($_SESSION['poll_vote_success'][(int)$poll['id']] ?? 0) >= time();
+        unset($_SESSION['poll_vote_success'][(int)$poll['id']]);
+    }
+    if ($isActive && $hasVoted && $voteError !== '') {
+        $voteError = 'already_voted';
+    }
     $interactionState = pollDetailInteractionState($poll, $hasVoted, $voted);
     $voted = $interactionState['voted'];
     $showForm = $interactionState['showForm'];
@@ -215,9 +224,8 @@ if ($detailRequested) {
     $params = [];
 
     if ($q !== '') {
-        $whereParts[] = '(p.question LIKE ? OR p.description LIKE ?)';
-        $params[] = '%' . $q . '%';
-        $params[] = '%' . $q . '%';
+        $whereParts[] = "(p.question LIKE ? ESCAPE '!' OR p.description LIKE ? ESCAPE '!')";
+        $params = array_fill(0, 2, siteSearchLikePattern($q));
     }
 
     $whereSql = 'WHERE ' . implode(' AND ', $whereParts);
@@ -283,7 +291,7 @@ if ($detailRequested) {
 $voteErrorMessages = [
     'too_many' => 'Příliš mnoho pokusů, zkuste to prosím později.',
     'closed' => 'Tato anketa už není aktivní.',
-    'changed' => 'Anketa se mezitím změnila. Hlas nebyl uložen. Přečtěte si aktuální otázku a vyberte odpověď znovu.',
+    'changed' => 'Anketa se mezitím změnila. Hlas nebyl uložen. Přečtěte si aktuální zadání a podmínky hlasování a vyberte odpověď znovu.',
     'no_option' => 'Vyberte prosím jednu z možností.',
     'too_many_options' => 'Vybrali jste více možností, než tato anketa dovoluje.',
     'invalid_option' => 'Neplatná možnost hlasování.',

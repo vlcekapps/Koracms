@@ -77,7 +77,7 @@ $loadFaqPage = static function (bool $fulltext) use ($pdo, $faqSelect, $from, $p
     $order = 'c.sort_order, c.name, COALESCE(f.updated_at, f.created_at) DESC, f.id DESC';
     if ($q !== '') {
         // Keep category and substring matches even when another question matches the full-text index.
-        $like = '%' . strtr($q, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
+        $like = siteSearchLikePattern($q);
         $from .= " AND (f.question LIKE ? ESCAPE '!' OR f.excerpt LIKE ? ESCAPE '!'
                      OR f.answer LIKE ? ESCAPE '!' OR c.name LIKE ? ESCAPE '!'";
         array_push($params, $like, $like, $like, $like);

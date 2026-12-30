@@ -59,7 +59,7 @@ function renderPollResultsCsvExportForm(
       <input type="hidden" name="poll_id" value="<?= $pollId ?>">
       <input type="hidden" name="poll_review" value="<?= h(pollEditorReview($poll, $options)) ?>">
       <fieldset class="admin-fieldset-card">
-        <legend>Export výsledků</legend>
+        <legend id="poll-export-heading">Export výsledků</legend>
         <p id="poll-results-csv-export-review-help" class="field-help field-help--flush">
           CSV export obsahuje otázku ankety, typ hlasování, nastavení viditelnosti výsledků, počet hlasujících,
           počet vybraných odpovědí a souhrnné počty u jednotlivých možností. I souhrnné výsledky mohou být citlivé.
@@ -68,7 +68,7 @@ function renderPollResultsCsvExportForm(
         <dl class="admin-summary-list">
           <div>
             <dt>Anketa</dt>
-            <dd><?= h((string)$poll['question']) ?></dd>
+            <dd id="poll-export-question"><?= h((string)$poll['question']) ?></dd>
           </div>
           <div>
             <dt>Typ hlasování</dt>
@@ -91,7 +91,7 @@ function renderPollResultsCsvExportForm(
             <dd><?= count($options) ?></dd>
           </div>
         </dl>
-        <div class="table-wrap">
+        <div class="table-responsive" tabindex="0" role="region" aria-labelledby="poll-export-heading poll-export-question">
           <table>
             <caption>Výsledky před stažením CSV</caption>
             <thead>

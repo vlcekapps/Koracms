@@ -132,6 +132,8 @@ V **Komentářích** můžete hledat podle jména, kontaktní adresy, textu nebo
 
 Schválit lze jen komentáře k právě veřejným článkům. U konceptu, článku v koši nebo mimo období publikace najdete v přehledu místo odkazu vysvětlení. Do fronty ke schválení se čekající komentář vrátí po zveřejnění článku. Pokud se dostupnost článku změní během práce, schválení celé dávky se zastaví a neodešle se oznámení.
 
+Při výběru více komentářů sledujte údaj o počtu překážek schválení. S JavaScriptem se po návratu historií zruší souhlas s mazáním, výběr zůstane. Selhání e-mailového upozornění správci neruší přijetí komentáře. Při novém importu z WordPressu se schválené komentáře přenesou jako schválené, čekající zůstanou v moderaci. Dříve importované záznamy se nemění; případné nesrovnalosti zkontrolujte ručně.
+
 Čtenáři procházejí schválené komentáře od nejstarších po 20 a mohou přeskočit k formuláři. Po odeslání se vrátí k nadpisu diskuse se zprávou o výsledku, při okamžitém schválení na poslední stránku. Komentář má limit 10 000 znaků. Při validační chybě zůstane text ve formuláři k opravě.
 
 **Po nasazení** spusťte `migrate.php`. Doplní indexy pro diskusi u článku a pro moderaci podle stavu. Obsah komentářů ani formát exportu se nemění.
@@ -429,6 +431,10 @@ Obrazovka **Import / Export** pracuje s JSON soubory v UTF-8.
 CSV export odpovědí Form Builderu pracuje stejně: review obrazovka popíše citlivost odpovědí, aktuální filtr a počet exportovaných odpovědí. Bez potvrzovacího checkboxu se soubor neodešle a nevznikne audit log; po potvrzení se CSV stáhne přes bezpečné no-store/noindex/nosniff hlavičky.
 
 Samostatné importy z WordPressu a eStránek pracují s XML/WXR soubory. Před parsováním používají sdílenou upload validaci pro stav PHP uploadu, ověření dočasného souboru a odmítnutí prázdného souboru; WordPress náhled si dočasnou kopii ukládá přes stejný bezpečný helper do `uploads/tmp`. Downloader fotografií z eStránek vyžaduje cURL a přijímá jen konečnou veřejnou http/https URL na standardním portu. Před stažením ověří veřejné DNS adresy, připne spojení na ověřenou IP, blokuje interní a rezervované cíle, nepovoluje redirecty, kontroluje TLS, velikost odpovědi i skutečný obrazový formát JPEG, PNG, GIF nebo WebP.
+
+Náhled WordPressu patří přihlášenému správci a platí 30 minut. V jednom přihlášení může být připraven jediný náhled, i když máte otevřeno více karet. Akcí **Zrušit import** odstraníte dočasnou kopii. Po změně souboru, vypršení platnosti nebo zániku cílového blogu nahrajte export znovu a zkontrolujte cíl. Import se nepřepne na výchozí blog. Při chybě zápisu se vrátí celá dávka včetně nového blogu a správcovského členství.
+
+**Vytvořit nový blog z importu** převezme název a popis webu, při obsazené adrese přidá číselnou příponu. U existujícího blogu rozhoduje o přepsání názvu a popisu samostatné políčko. Články se stejným názvem a datem se přeskakují jen v cílovém blogu. Volba stránek se týká globálních stránek webu, nikoli stránek blogu. Koncept zůstane neveřejný.
 
 Chyby importních formulářů se mají ozvat nahoře jako alert a současně u konkrétního pole. JSON import radí neupravený export z Kora CMS v platném UTF-8, WordPress import radí WXR/XML export z administrace WordPressu, eStránky import radí XML zálohu z eStránek a downloader fotek odděleně označí XML soubor i základní URL webu.
 
@@ -1798,7 +1804,9 @@ Při změně slugu se automaticky uloží redirect ze staré adresy na novou, ta
 
 ### Co je nové v admin workflow
 
-- Přehled FAQ nově umí hledání, workflow stav a filtr podle kategorie.
+- Přehled nabízí 20 otázek na stránku. Filtr kategorie zahrnuje podkategorie. Hledání rozlišuje i doslovné znaky `%`, `_` a `!`. Návrat z editoru zachová hledání, stav, kategorii, filtr zpětné vazby i stránku, pokud ještě existuje.
+- Když někdo mezitím změní otázku, odpověď, kategorii, metadata nebo stav, starší formulář změnu nepřepíše. **Nezavírejte jej:** zkopírujte rozepsaný text, odkazem „Otevřít aktuální verzi otázky“ otevřete nový panel, porovnejte obě verze a změny uložte tam. Opakované schválení, přesun do Koše i hromadná akce vyžadují aktuální výběr. Při konfliktu se neprovede ani část dávky.
+- Pokud se odpověď od načtení změnila nebo ve formuláři chybí její verze, návštěvník ji musí před hodnocením znovu zkontrolovat. Poznámku nemusí psát znovu.
 - Revize ukládají nejen text otázky a odpovědi, ale i kategorii, SEO metadata a publikační stav.
 - FAQ export a import drží stejná pole jako aktuální editor, takže se metadata neztratí při migraci obsahu.
 - Kategorie FAQ se spravují samostatně: mají editovatelný slug, popis, `meta title`, `meta description` a veřejný odkaz `/faq/kategorie/{slug}`. Při změně slugu CMS uloží redirect ze staré URL.
@@ -2126,6 +2134,7 @@ Vývojové kontroly:
 - Měsíční grafy zahrnují běžný měsíc do dneška a pět předchozích kalendářních měsíců, nezávisle na filtru období. U rezervací rozhoduje termín konání, u komentářů se započítávají jen schválené a čekající příspěvky. Čtečka nabízí hodnoty v samostatných tabulkách.
 - Při zapnutém modulu Ke stažení obsahují podrobné statistiky také blok `Ke stažení`. Ukazuje dosavadní lokální stažení, otevření externích zdrojů a jejich součet u aktuálně zveřejněných položek; filtr období se na tyto čítače nevztahuje, návštěvy detailů jsou v bloku `Výkon obsahu` a externí otevření neprokazuje dokončené stažení na cílovém webu.
 - Podrobné statistiky obsahují blok `Výkon obsahu`. Ten kombinuje dlouhodobé denní agregace a dnešní živá raw data, ukazuje souhrn podle modulů, nejčtenější obsah, největší nárůsty proti předchozímu stejně dlouhému období a filtr podle modulu. Agregace neukládají IP hashe, user-agenty ani raw referrery, takže mohou zůstat dostupné i po vyčištění krátkodobých raw návštěv.
+- Při částečném úklidu se menším zbytkem podrobných návštěv nepřepisují uložené denní počty. Nové záznamy jiných stránek s vlastním ID se zpracují i při shodě celkového počtu za den. Z chybějících podrobností nelze zpětně obnovit už ztracené součty ani spolehlivě rozlišit nové a původní návštěvy téže položky. Tyto tabulky neupravujte ručně.
 - Výchozí období je posledních 30 dní včetně dneška, nejvýše lze vybrat 3650 dní. Neplatné datum nebo nedostupný modul nejdřív opravte ve filtru. U záznamů s ID se změna adresy nepočítá jako nový obsah. U nedostupné položky se neukazuje historický titulek ani odkaz. Unikátní návštěvníci jsou součet po dnech a u modulů také po položkách, nikoli počet různých osob za celé období.
 - V části **Správa modulů** nastavíte uchování podrobností na 1 až 3650 dní. Zkrácení může být nevratné. Cron i otevření statistik přepočítají v jedné dávce nejvýše sedm nedopočtených dnů od nejstaršího. Úklid odloží mazání od prvního chybějícího dne. Dokud přepočet neskončí, není k dispozici CSV výkonu obsahu. U většího objemu nechte doběhnout další spuštění cronu. Pokud hlášení nemizí, zkontrolujte cron a provozní log.
 - CSV export v bloku `Výkon obsahu` je pouze pro přihlášenou administraci a před stažením vyžaduje review interních metrik, období, filtru modulu, počtu řádků a potvrzení oprávnění. Potvrzený export posílá bezpečné no-store/noindex/nosniff hlavičky a obsahuje jen agregovaná pole: modul, název obsahu, typ, veřejnou URL, zobrazení, unikátní návštěvníky, předchozí období a změnu.
@@ -2326,6 +2335,8 @@ Praktické poznámky:
 ## Ankety – režimy hlasování, výsledky, plánování a SEO
 
 Modul ankety podporuje jednoduché hlasování jednou odpovědí i vícevýběrové ankety. Výsledky už nemusí být veřejné hned po hlasování; správce může rozhodnout, zda se ukážou vždy, po hlasování, až po uzavření nebo vůbec ne. Modul zároveň drží konzistentní veřejnou viditelnost s widgety, sitemapou a vyhledáváním, má revize a základní SEO workflow.
+
+Při změně popisu nebo viditelnosti výsledků musí hlasující znovu zkontrolovat zadání. Poděkování za přijatý hlas patří jen relaci, z níž byl odeslán, nikoli každému, kdo otevře stejný odkaz. U vícevýběru se procenta vztahují k počtu hlasujících, takže jejich součet může přesáhnout 100 %. Stav uzavřené ankety je vidět i bez zveřejnění výsledků.
 
 ### Co se nastavuje u ankety
 
