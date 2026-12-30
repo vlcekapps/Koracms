@@ -1,5 +1,12 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Po RC.3: přístupné tabulky, katalogy a profily
+
+- Veřejné adresy autorů, receptů, kategorií kuchařek a katalogu Ke stažení: vstupní slug se ověřuje odděleně od generování slugu při editaci. Velikost písmen se sjednotí, ale interpunkce, prázdné části nebo pole parametrů se neopravují na jméno jiného zdroje. Přímé čtení katalogu, položky a série podporuje pouze GET a HEAD.
+- [Tabulky](accessibility/modules/tables.md) a [Rezervace](accessibility/modules/reservations.md): posun v klávesnicí dostupném obalu, kalendář na úzkém displeji, rok v navigaci a správné předání jednorázové zprávy. Volitelný test šířek: `node build/rc_tables_selftest.js --browser` s Playwrightem a Chromem.
+- [Ke stažení](accessibility/modules/downloads.md): veřejná dostupnost, použitelnost zdrojů, filtry a návraty. [Recepty](accessibility/modules/recipes.md): konzistentní přepočet, chyby a vyprázdnění seznamu. [Autoři](accessibility/modules/authors.md): dostupnost profilů, návrat z novinky a stabilní pořadí při shodě data a ID.
+- Izolované důkazy v `composer test:rc-core` zahrnují běžné i řetězcové hodnoty PDO. Změny nevyžadují změnu schématu. Před vydáním zbývá ručně projít nové scénáře s odečítačem a na cílovém hostingu. Nejde o ověření produkčního prodeje.
+
 ## Po RC.3: objednávka, dostupnost souborů a veřejná navigace
 
 - Dodatečná kontrola v Chromu odhalila roztažení košíku na 573 px při šířce okna 320 px. Po opravě zůstává dokument široký 320 px a posouvá se jen tabulka. Reprodukce: `node build/rc_shop_layout_selftest.js --browser`. Testy obchodu rozlišují hosta, úplné přihlášení, cizí účet a neúplnou relaci.

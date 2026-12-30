@@ -689,9 +689,9 @@ $retentionDays = max(1, (int)getSetting('stats_retention_days', '90'));
   <?php elseif ($topReferrers === []): ?>
     <p>Za zvolené období nejsou k dispozici žádné externí odkazující stránky.</p>
   <?php else: ?>
-    <div class="table-responsive">
+    <div class="table-responsive" role="region" tabindex="0" aria-labelledby="statistics-referrers-caption">
       <table aria-labelledby="sec-referrers">
-        <caption class="sr-only">Externí odkazující stránky za období <?= h($dateFrom) ?> – <?= h($dateTo) ?></caption>
+        <caption id="statistics-referrers-caption" class="sr-only">Externí odkazující stránky za období <?= h($dateFrom) ?> – <?= h($dateTo) ?></caption>
         <thead>
           <tr>
             <th scope="col">Odkazující stránka</th>
@@ -737,9 +737,9 @@ $retentionDays = max(1, (int)getSetting('stats_retention_days', '90'));
     <p>Za zvolené období nejsou k dispozici obsahové trendy.</p>
   <?php else: ?>
     <h3 id="sec-content-modules">Výkon podle modulů</h3>
-    <div class="table-responsive">
+    <div class="table-responsive" role="region" tabindex="0" aria-labelledby="statistics-modules-caption">
       <table aria-labelledby="sec-content-modules">
-        <caption class="sr-only">Souhrn výkonu obsahu podle modulů za období <?= h($dateFrom) ?> – <?= h($dateTo) ?></caption>
+        <caption id="statistics-modules-caption" class="sr-only">Souhrn výkonu obsahu podle modulů za období <?= h($dateFrom) ?> – <?= h($dateTo) ?></caption>
         <thead>
           <tr>
             <th scope="col">Modul</th>
@@ -764,9 +764,9 @@ $retentionDays = max(1, (int)getSetting('stats_retention_days', '90'));
     </div>
 
     <h3 id="sec-content-top">Nejčtenější obsah za období</h3>
-    <div class="table-responsive">
+    <div class="table-responsive" role="region" tabindex="0" aria-labelledby="statistics-top-caption">
       <table aria-labelledby="sec-content-top">
-        <caption class="sr-only">Nejčtenější obsah za období <?= h($dateFrom) ?> – <?= h($dateTo) ?></caption>
+        <caption id="statistics-top-caption" class="sr-only">Nejčtenější obsah za období <?= h($dateFrom) ?> – <?= h($dateTo) ?></caption>
         <thead>
           <tr>
             <th scope="col">Pořadí</th>
@@ -799,9 +799,9 @@ $retentionDays = max(1, (int)getSetting('stats_retention_days', '90'));
     <?php if ($contentGrowthRows === []): ?>
       <p>Za zvolené období žádný obsah nerostl proti předchozímu stejně dlouhému období.</p>
     <?php else: ?>
-      <div class="table-responsive">
+      <div class="table-responsive" role="region" tabindex="0" aria-labelledby="statistics-growth-caption">
         <table aria-labelledby="sec-content-growth">
-          <caption class="sr-only">Obsah s největším nárůstem za období <?= h($dateFrom) ?> – <?= h($dateTo) ?></caption>
+          <caption id="statistics-growth-caption" class="sr-only">Obsah s největším nárůstem za období <?= h($dateFrom) ?> – <?= h($dateTo) ?></caption>
           <thead>
             <tr>
               <th scope="col">Obsah</th>
@@ -832,9 +832,9 @@ $retentionDays = max(1, (int)getSetting('stats_retention_days', '90'));
 <section aria-labelledby="sec-articles">
   <h2 id="sec-articles">Nejčtenější články</h2>
   <p class="field-help">Celkové počty zobrazení aktuálně zveřejněných článků podle jejich vlastních počítadel, bez ohledu na filtry.</p>
-  <div class="table-responsive">
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="statistics-articles-caption">
     <table>
-      <caption class="sr-only">Nejčtenější články za celou dobu</caption>
+      <caption id="statistics-articles-caption" class="sr-only">Nejčtenější články za celou dobu</caption>
       <thead>
         <tr><th scope="col">#</th><th scope="col">Článek</th><th scope="col">Zobrazení</th></tr>
       </thead>
@@ -857,9 +857,9 @@ $retentionDays = max(1, (int)getSetting('stats_retention_days', '90'));
 <section aria-labelledby="sec-pages">
   <h2 id="sec-pages">Nejčtenější statické stránky</h2>
   <p class="field-help">Zobrazení aktuálně zveřejněných stránek za zvolené období bez ohledu na filtr modulu. Zahrnuje globální stránky i stránky blogů.</p>
-  <div class="table-responsive">
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="statistics-pages-caption">
     <table>
-      <caption class="sr-only">Nejčtenější statické stránky za období <?= h($dateFrom) ?> – <?= h($dateTo) ?></caption>
+      <caption id="statistics-pages-caption" class="sr-only">Nejčtenější statické stránky za období <?= h($dateFrom) ?> – <?= h($dateTo) ?></caption>
       <thead>
         <tr>
           <th scope="col">#</th>
@@ -910,9 +910,9 @@ $retentionDays = max(1, (int)getSetting('stats_retention_days', '90'));
   <?php if ($topDownloads === []): ?>
     <p>Zatím nebyla zaznamenána žádná veřejná interakce se zdrojem ke stažení.</p>
   <?php else: ?>
-    <div class="table-responsive">
+    <div class="table-responsive" role="region" tabindex="0" aria-labelledby="statistics-downloads-caption">
       <table aria-labelledby="sec-downloads-performance">
-        <caption class="sr-only">Nejpoužívanější zdroje aktuálně zveřejněných položek ke stažení</caption>
+        <caption id="statistics-downloads-caption" class="sr-only">Nejpoužívanější zdroje aktuálně zveřejněných položek ke stažení</caption>
         <thead>
           <tr>
             <th scope="col">Položka</th>
@@ -951,9 +951,9 @@ $retentionDays = max(1, (int)getSetting('stats_retention_days', '90'));
 
   <?php if (!empty($resStatus)): ?>
   <h3>Stav rezervací</h3>
-  <div class="table-responsive">
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="statistics-booking-status-caption">
     <table>
-      <caption class="sr-only">Stav všech rezervací včetně budoucích</caption>
+      <caption id="statistics-booking-status-caption" class="sr-only">Stav všech rezervací včetně budoucích</caption>
       <thead><tr><th scope="col">Stav</th><th scope="col">Počet</th></tr></thead>
       <tbody>
       <?php foreach ($resStatus as $r): ?>
@@ -1007,9 +1007,9 @@ $retentionDays = max(1, (int)getSetting('stats_retention_days', '90'));
 
   <?php if (!empty($resTopRes)): ?>
   <h3>Nejžádanější zdroje</h3>
-  <div class="table-responsive">
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="statistics-resources-caption">
     <table>
-      <caption class="sr-only">Nejžádanější zdroje podle počtu všech rezervací</caption>
+      <caption id="statistics-resources-caption" class="sr-only">Nejžádanější zdroje podle počtu všech rezervací</caption>
       <thead><tr><th scope="col">Zdroj</th><th scope="col">Rezervací</th></tr></thead>
       <tbody>
       <?php foreach ($resTopRes as $r): ?>

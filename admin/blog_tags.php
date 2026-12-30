@@ -232,8 +232,9 @@ adminHeader('Štítky blogu' . (isMultiBlog() && $currentBlog ? ' – ' . $curre
 <?php if (empty($tags)): ?>
   <p>Zatím tu nejsou žádné štítky.</p>
 <?php else: ?>
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="blog-tags-table-caption">
   <table>
-    <caption>Přehled štítků blogu</caption>
+    <caption id="blog-tags-table-caption">Přehled štítků blogu</caption>
     <thead><tr><th scope="col">Název</th><th scope="col">Slug</th><th scope="col">Akce</th></tr></thead>
     <tbody>
     <?php foreach ($tags as $tag): ?>
@@ -339,5 +340,6 @@ adminHeader('Štítky blogu' . (isMultiBlog() && $currentBlog ? ' – ' . $curre
     <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
 <?php endif; ?>
 <?php adminFooter(); ?>

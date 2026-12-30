@@ -248,8 +248,9 @@ adminHeader('Ke stažení – série a verze');
 <?php if ($seriesRows === []): ?>
   <p>Zatím tu nejsou žádné série ke stažení.</p>
 <?php else: ?>
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="download-series-table-caption">
   <table>
-    <caption>Série a verze ke stažení</caption>
+    <caption id="download-series-table-caption">Série a verze ke stažení</caption>
     <thead>
       <tr>
         <th scope="col">Série</th>
@@ -320,6 +321,7 @@ adminHeader('Ke stažení – série a verze');
       <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
 <?php endif; ?>
 
 <?php adminFooter(); ?>

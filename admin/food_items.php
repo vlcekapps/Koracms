@@ -991,8 +991,9 @@ adminHeader('Položky lístku: ' . (string)$card['title']);
           </select>
           <button type="submit" class="btn">Použít na vybrané položky</button>
         </form>
+        <div class="table-responsive" role="region" tabindex="0" aria-labelledby="food-section-table-<?= (int)$sectionId ?>">
         <table>
-          <caption>Položky sekce <?= h((string)$section['title']) ?></caption>
+          <caption id="food-section-table-<?= (int)$sectionId ?>">Položky sekce <?= h((string)$section['title']) ?></caption>
           <thead>
             <tr>
               <th scope="col">Výběr</th>
@@ -1109,6 +1110,7 @@ adminHeader('Položky lístku: ' . (string)$card['title']);
             <?php endforeach; ?>
           </tbody>
         </table>
+        </div>
       <?php endif; ?>
     </section>
   <?php endforeach; ?>

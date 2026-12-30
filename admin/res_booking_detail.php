@@ -129,8 +129,9 @@ adminHeader('Detail rezervace #' . (int)$booking['id']);
 
 <p><a href="<?= h($redirect) ?>"><span aria-hidden="true">&larr;</span> <?= h($backLabel) ?></a></p>
 
+<div class="table-responsive" role="region" tabindex="0" aria-labelledby="booking-detail-table-caption">
 <table>
-  <caption class="sr-only">Informace o rezervaci</caption>
+  <caption id="booking-detail-table-caption" class="sr-only">Informace o rezervaci</caption>
   <tbody>
     <tr><th scope="row">ID</th><td><?= (int)$booking['id'] ?></td></tr>
     <tr>
@@ -169,14 +170,16 @@ adminHeader('Detail rezervace #' . (int)$booking['id']);
     <?php endif; ?>
   </tbody>
 </table>
+</div>
 
 <section aria-labelledby="reservation-history-heading">
   <h2 id="reservation-history-heading">Historie rezervace</h2>
   <?php if ($bookingEvents === []): ?>
     <p>Zatím tu není žádná zaznamenaná historie této rezervace.</p>
   <?php else: ?>
+    <div class="table-responsive" role="region" tabindex="0" aria-labelledby="booking-history-table-caption">
     <table>
-      <caption>Historie změn rezervace #<?= (int)$booking['id'] ?></caption>
+      <caption id="booking-history-table-caption">Historie změn rezervace #<?= (int)$booking['id'] ?></caption>
       <thead>
         <tr>
           <th scope="col">Čas</th>
@@ -196,6 +199,7 @@ adminHeader('Detail rezervace #' . (int)$booking['id']);
         <?php endforeach; ?>
       </tbody>
     </table>
+    </div>
   <?php endif; ?>
 </section>
 

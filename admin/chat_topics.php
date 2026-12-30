@@ -214,8 +214,9 @@ adminHeader('Témata chatu');
 <?php if ($topics === []): ?>
   <p>Zatím tu nejsou žádná témata. Bez témat funguje veřejný chat stejně jako dříve.</p>
 <?php else: ?>
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="chat-topics-table-caption">
   <table>
-    <caption>Témata veřejného chatu</caption>
+    <caption id="chat-topics-table-caption">Témata veřejného chatu</caption>
     <thead>
       <tr>
         <th scope="col">Název</th>
@@ -288,6 +289,7 @@ adminHeader('Témata chatu');
       <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
 <?php endif; ?>
 
 <?php adminFooter(); ?>

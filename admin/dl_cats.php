@@ -194,8 +194,9 @@ adminHeader('Ke stažení – kategorie');
 <?php if (empty($categories)): ?>
   <p>Zatím tu nejsou žádné kategorie.</p>
 <?php else: ?>
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="dl-cats-table-caption">
   <table>
-    <caption>Kategorie ke stažení</caption>
+    <caption id="dl-cats-table-caption">Kategorie ke stažení</caption>
     <thead>
       <tr>
         <th scope="col">Název</th>
@@ -277,11 +278,17 @@ adminHeader('Ke stažení – kategorie');
           </td>
           <td><code><?= h((string)$category['slug']) ?></code></td>
           <td><?= (int)$category['download_count'] ?></td>
-          <td><a href="<?= h(downloadCategoryPath($category)) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<?= newWindowLinkSrOnlySuffix() ?></a></td>
+          <td>
+            <?php if ($category['public_count'] > 0): ?>
+              <a href="<?= h(downloadCategoryPath($category)) ?>" target="_blank" rel="noopener noreferrer">Zobrazit na webu<span class="sr-only">: <?= h((string)$category['name']) ?></span><?= newWindowLinkSrOnlySuffix() ?></a>
+            <?php else: ?>
+              Bez veřejných položek
+            <?php endif; ?>
+          </td>
         <?php endif; ?>
         <td class="actions">
           <?php if ($editId !== $categoryId): ?>
-            <a href="dl_cats.php?edit=<?= $categoryId ?>" class="btn">Upravit</a>
+            <a href="dl_cats.php?edit=<?= $categoryId ?>" class="btn">Upravit<span class="sr-only">: <?= h((string)$category['name']) ?></span></a>
           <?php endif; ?>
           <form action="dl_cat_delete.php" method="post" class="admin-inline-form" novalidate<?= $categoryDeleteHasError ? ' aria-describedby="download-category-delete-error"' : '' ?>>
             <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
@@ -312,6 +319,7 @@ adminHeader('Ke stažení – kategorie');
     <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
 <?php endif; ?>
 <p><a href="downloads.php"><span aria-hidden="true">←</span> Zpět na soubory a položky</a></p>
 <?php adminFooter(); ?>

@@ -1296,6 +1296,16 @@ function slugify(string $text): string
     return trim($text, '-');
 }
 
+// Adresa může změnit velikost písmen jako v přepisu URL, ne vytvořit slug z cizího textu.
+function publicRouteSlug(mixed $value): string
+{
+    if (!is_string($value) || strlen($value) > 255 || !preg_match('/\A[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*\z/', $value)) {
+        return '';
+    }
+
+    return strtolower($value);
+}
+
 function articleSlug(string $value): string
 {
     return slugify(trim($value));
@@ -10454,7 +10464,7 @@ function fetchPublicAuthorContent(PDO $pdo, int $authorId, string $contentType, 
     $params = [];
 
     if (($contentType === 'vse' || $contentType === 'clanky') && isModuleEnabled('blog')) {
-        $queries[] = "SELECT 'article' AS content_type, a.id, a.title, a.slug, a.perex, a.content,
+        $queries[] = "SELECT 'article' AS content_type, a.id AS id, a.title, a.slug, a.perex, a.content,
                              a.image_file, a.created_at, COALESCE(a.publish_at, a.created_at) AS sort_date,
                              a.view_count, a.category_id, c.name AS category, a.blog_id, b.slug AS blog_slug,
                              '' AS meta_description
@@ -10469,7 +10479,7 @@ function fetchPublicAuthorContent(PDO $pdo, int $authorId, string $contentType, 
     }
 
     if (($contentType === 'vse' || $contentType === 'novinky') && isModuleEnabled('news')) {
-        $queries[] = "SELECT 'news' AS content_type, n.id, n.title, n.slug, '' AS perex, n.content,
+        $queries[] = "SELECT 'news' AS content_type, n.id AS id, n.title, n.slug, '' AS perex, n.content,
                              '' AS image_file, n.created_at, n.created_at AS sort_date,
                              0 AS view_count, NULL AS category_id, '' AS category, NULL AS blog_id, '' AS blog_slug,
                              n.meta_description
@@ -10485,7 +10495,7 @@ function fetchPublicAuthorContent(PDO $pdo, int $authorId, string $contentType, 
 
     $stmt = $pdo->prepare(
         implode(' UNION ALL ', $queries)
-        . ' ORDER BY sort_date DESC, id DESC LIMIT ? OFFSET ?'
+        . ' ORDER BY sort_date DESC, id DESC, content_type ASC LIMIT ? OFFSET ?'
     );
     $stmt->execute(array_merge($params, [$limit, $offset]));
 

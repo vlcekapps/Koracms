@@ -1120,6 +1120,8 @@ body.theme-public textarea.form-control {
 }
 
 .table-shell {
+  /* I absolutně umístěné popisky pro čtečky patří do posuvné oblasti. */
+  position: relative;
   overflow-x: auto;
 }
 
@@ -1130,10 +1132,29 @@ body.theme-public textarea.form-control {
   overflow-wrap: anywhere;
 }
 
-.page-shop .table-shell:focus-visible {
+.table-shell:focus-visible {
   outline-offset: -3px;
 }
 
+.calendar-day > a:focus-visible {
+  outline-color: #fff;
+  outline-offset: -4px;
+}
+
+.page-reservations-cancel-booking .auth-shell {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.page-reservations-cancel-booking .surface--narrow {
+  width: 100%;
+}
+
+:is(.page-reservations-my, .page-reservations-resource, .page-reservations-cancel-booking) :is(.surface, .stack-sections > section) {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+:is(.page-reservations-my, .page-reservations-resource, .page-reservations-cancel-booking) .data-table,
 .page-shop .data-table {
   overflow-wrap: normal;
 }
@@ -2135,6 +2156,7 @@ body.theme-public textarea.form-control {
 
 .calendar-table {
   width: 100%;
+  min-width: 42rem;
   border-collapse: collapse;
   table-layout: fixed;
 }

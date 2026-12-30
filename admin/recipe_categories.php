@@ -260,9 +260,9 @@ adminHeader('Kategorie receptů');
   </fieldset>
 </form>
 
-<div class="table-responsive">
+<div class="table-responsive" role="region" tabindex="0" aria-labelledby="recipe-categories-table-caption">
   <table>
-    <caption>Přehled a pořadí kategorií receptů</caption>
+    <caption id="recipe-categories-table-caption">Přehled a pořadí kategorií receptů</caption>
     <thead><tr><th scope="col">Kategorie</th><th scope="col">Recepty</th><th scope="col">Stav</th><th scope="col">Akce</th></tr></thead>
     <tbody>
     <?php foreach ($categories as $index => $category): ?>

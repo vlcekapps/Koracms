@@ -58,6 +58,7 @@ function dayAvailability(
     )['status'];
 }
 
+$requestMethod = requireHttpMethods(['GET', 'HEAD']);
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 $slug = is_string($_GET['slug'] ?? null) ? trim($_GET['slug']) : '';
@@ -77,14 +78,16 @@ if (!$resource) {
 $resourceId = (int)$resource['id'];
 
 $monthParam = is_string($_GET['month'] ?? null) ? $_GET['month'] : '';
-if (preg_match('/^\d{4}-\d{2}$/', $monthParam)) {
+$firstYear = 2020;
+$lastYear = 2100;
+if (preg_match('/^\d{4}-\d{2}$/D', $monthParam)) {
     $year = (int)substr($monthParam, 0, 4);
     $month = (int)substr($monthParam, 5, 2);
 } else {
     $year = (int)date('Y');
     $month = (int)date('n');
 }
-if ($month < 1 || $month > 12 || $year < 2020 || $year > 2100) {
+if ($month < 1 || $month > 12 || $year < $firstYear || $year > $lastYear) {
     $year = (int)date('Y');
     $month = (int)date('n');
 }
@@ -249,7 +252,7 @@ if ($descriptionSummary !== '' && mb_strlen($descriptionSummary, 'UTF-8') > 160)
 }
 
 $created = null;
-if (($_GET['msg'] ?? '') === 'ok' && ($_SESSION['reservation_created_guest']['resource_id'] ?? null) === (int)$resource['id']) {
+if ($requestMethod === 'GET' && ($_GET['msg'] ?? '') === 'ok' && ($_SESSION['reservation_created_guest']['resource_id'] ?? null) === (int)$resource['id']) {
     $created = $_SESSION['reservation_created_guest'];
     unset($_SESSION['reservation_created_guest']);
 }
@@ -272,10 +275,12 @@ renderPublicPage([
         'year' => $year,
         'dayLabels' => $dayLabels,
         'calendarWeeks' => $calendarWeeks,
-        'prevMonthUrl' => BASE_URL . '/reservations/resource.php?slug=' . rawurlencode($slug) . '&month=' . $prevMonth->format('Y-m'),
-        'nextMonthUrl' => BASE_URL . '/reservations/resource.php?slug=' . rawurlencode($slug) . '&month=' . $nextMonth->format('Y-m'),
-        'prevMonthLabel' => $monthNames[(int)$prevMonth->format('n')],
-        'nextMonthLabel' => $monthNames[(int)$nextMonth->format('n')],
+        'prevMonthUrl' => (int)$prevMonth->format('Y') >= $firstYear
+            ? reservationResourcePublicPath($resource, ['month' => $prevMonth->format('Y-m')]) : '',
+        'nextMonthUrl' => (int)$nextMonth->format('Y') <= $lastYear
+            ? reservationResourcePublicPath($resource, ['month' => $nextMonth->format('Y-m')]) : '',
+        'prevMonthLabel' => $monthNames[(int)$prevMonth->format('n')] . ' ' . $prevMonth->format('Y'),
+        'nextMonthLabel' => $monthNames[(int)$nextMonth->format('n')] . ' ' . $nextMonth->format('Y'),
         'successMessage' => $created !== null,
         'creationStatus' => $created['status'] ?? '',
         'noticeSent' => $created['sent'] ?? false,

@@ -762,8 +762,9 @@ adminHeader('Přesun článků mezi blogy');
 
 <section aria-labelledby="transfer-articles-heading" class="admin-stack-sm">
   <h2 id="transfer-articles-heading">Vybrané články</h2>
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="blog-transfer-table-caption">
   <table>
-    <caption>Vybrané články pro přesun</caption>
+    <caption id="blog-transfer-table-caption">Vybrané články pro přesun</caption>
     <thead>
       <tr>
         <th scope="col">Titulek</th>
@@ -784,6 +785,7 @@ adminHeader('Přesun článků mezi blogy');
       <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
 </section>
 
 <?php if ($targetBlog !== null && $slugConflict === ''): ?>

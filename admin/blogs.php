@@ -346,8 +346,9 @@ adminHeader('Správa blogů');
 <?php if (empty($blogs)): ?>
   <p>Zatím tu nejsou žádné blogy.</p>
 <?php else: ?>
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="blogs-table-caption">
   <table>
-    <caption>Přehled blogů</caption>
+    <caption id="blogs-table-caption">Přehled blogů</caption>
     <thead>
       <tr>
         <th scope="col">Název</th>
@@ -477,6 +478,7 @@ adminHeader('Správa blogů');
     <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
 <?php endif; ?>
 
 <div id="blog-overlay" class="blog-dialog-overlay" hidden></div>

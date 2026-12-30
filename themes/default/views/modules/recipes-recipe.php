@@ -35,21 +35,25 @@ $shoppingUrl = (string)($shoppingUrl ?? recipeShoppingPublicPath());
 
   <section class="surface surface--subtle" aria-labelledby="recipe-overview-title">
     <h2 id="recipe-overview-title" class="section-title section-title--compact">Přehled receptu</h2>
+    <?php if ($baseServings !== null || recipeTotalMinutes($recipe) !== null || $difficultyLabel !== '' || (int)($recipe['calories_kcal'] ?? 0) > 0): ?>
     <dl class="meta-list">
-      <?php if ((int)($recipe['servings'] ?? 0) > 0): ?><div><dt>Porce</dt><dd><?= (int)$recipe['servings'] ?></dd></div><?php endif; ?>
+      <?php if ($baseServings !== null): ?><div><dt>Porce</dt><dd><?= $requestedServings ?></dd></div><?php endif; ?>
       <?php if ((int)($recipe['prep_minutes'] ?? 0) > 0): ?><div><dt>Příprava</dt><dd><?= h(recipeDurationLabel((int)$recipe['prep_minutes'])) ?></dd></div><?php endif; ?>
       <?php if ((int)($recipe['cook_minutes'] ?? 0) > 0): ?><div><dt>Tepelná úprava</dt><dd><?= h(recipeDurationLabel((int)$recipe['cook_minutes'])) ?></dd></div><?php endif; ?>
       <?php if (recipeTotalMinutes($recipe) !== null): ?><div><dt>Celkový čas</dt><dd><?= h(recipeDurationLabel(recipeTotalMinutes($recipe))) ?></dd></div><?php endif; ?>
       <?php if ($difficultyLabel !== ''): ?><div><dt>Náročnost</dt><dd><?= h($difficultyLabel) ?></dd></div><?php endif; ?>
       <?php if ((int)($recipe['calories_kcal'] ?? 0) > 0): ?><div><dt>Energie na porci</dt><dd><?= (int)$recipe['calories_kcal'] ?> kcal</dd></div><?php endif; ?>
     </dl>
+    <?php endif; ?>
     <?php if (!empty($recipe['dietary_labels'])): ?>
       <h3>Dietní vlastnosti</h3>
       <ul class="chip-list"><?php foreach ($recipe['dietary_labels'] as $label): ?><li><?= h((string)$label) ?></li><?php endforeach; ?></ul>
     <?php endif; ?>
+    <h3>Alergeny</h3>
     <?php if (!empty($recipe['allergen_labels'])): ?>
-      <h3>Alergeny</h3>
       <ul><?php foreach ($recipe['allergen_labels'] as $number => $label): ?><li><?= h((string)$number . '. ' . (string)$label) ?></li><?php endforeach; ?></ul>
+    <?php else: ?>
+      <p>Autor neuvedl žádné alergeny. Neznamená to, že je recept neobsahuje.</p>
     <?php endif; ?>
   </section>
 
@@ -77,11 +81,16 @@ $shoppingUrl = (string)($shoppingUrl ?? recipeShoppingPublicPath());
         <p role="alert" id="recipe-serving-error" class="error">Zadejte celé číslo od 1 do <?= recipeServingsLimit($baseServings) ?>. Zobrazeno je původní množství.</p>
       <?php endif; ?>
       <p id="recipe-serving-help" class="field-help">
-        Přepočítají se pouze přesně číselně zadaná množství. Údaje jako „podle chuti“ zůstanou beze změny.
+        Zadejte 1 až <?= recipeServingsLimit($baseServings) ?> porcí. Přepočítají se pouze číselná množství ingrediencí.
+        Údaje jako „podle chuti“ a text postupu zůstanou beze změny.
       </p>
       <?php if ($scalingActive): ?>
-        <p class="meta-row">Ingredience jsou přepočítané z <?= $baseServings ?> na <?= $requestedServings ?> porcí.</p>
+        <p class="meta-row" role="status">Ingredience jsou přepočítané z <?= $baseServings ?> na <?= h(recipeServingsLabel($requestedServings)) ?>.</p>
       <?php endif; ?>
+    <?php elseif ($structure['groups'] === []): ?>
+      <p class="empty-state">U tohoto receptu nejsou uvedené ingredience.</p>
+    <?php else: ?>
+      <p class="field-help">Množství nelze přepočítat. Chybí počet porcí nebo číselná množství.</p>
     <?php endif; ?>
     <?php foreach ($structure['groups'] as $group): ?>
       <?php $groupTitle = trim((string)($group['title'] ?? '')); ?>
@@ -98,6 +107,7 @@ $shoppingUrl = (string)($shoppingUrl ?? recipeShoppingPublicPath());
       <?php endforeach; ?>
       </ul>
     <?php endforeach; ?>
+    <?php if ($structure['groups'] !== []): ?>
     <form method="post" action="<?= h($shoppingUrl) ?>">
       <fieldset class="button-row button-row--start">
         <legend class="sr-only">Nákupní seznam</legend>
@@ -105,14 +115,18 @@ $shoppingUrl = (string)($shoppingUrl ?? recipeShoppingPublicPath());
         <input type="hidden" name="action" value="add">
         <input type="hidden" name="recipe_id" value="<?= (int)$recipe['id'] ?>">
         <input type="hidden" name="servings" value="<?= $requestedServings ?>">
-        <button type="submit" class="button-secondary">Přidat recept do nákupního seznamu</button>
-        <a href="<?= h($shoppingUrl) ?>">Zobrazit nákupní seznam</a>
+        <button type="submit" class="button-secondary">Přidat recept do nákupního seznamu<?= $baseServings !== null ? ' (' . h(recipeServingsLabel($requestedServings)) . ')' : '' ?></button>
       </fieldset>
     </form>
+    <?php endif; ?>
+    <p><a href="<?= h($shoppingUrl) ?>">Zobrazit nákupní seznam</a></p>
   </section>
 
   <section aria-labelledby="recipe-steps-title">
     <h2 id="recipe-steps-title">Postup</h2>
+    <?php if ($structure['steps'] === []): ?>
+      <p class="empty-state">U tohoto receptu není uvedený postup.</p>
+    <?php else: ?>
     <ol class="recipe-step-list">
     <?php foreach ($structure['steps'] as $step): ?>
       <li>
@@ -125,6 +139,7 @@ $shoppingUrl = (string)($shoppingUrl ?? recipeShoppingPublicPath());
       </li>
     <?php endforeach; ?>
     </ol>
+    <?php endif; ?>
   </section>
 
   <?php if (trim((string)($recipe['notes'] ?? '')) !== ''): ?>

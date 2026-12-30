@@ -228,8 +228,9 @@ adminHeader('Témata kontaktu');
 <?php if ($topics === []): ?>
   <p>Zatím tu nejsou žádná témata. Bez témat funguje veřejný kontaktní formulář stejně jako dříve.</p>
 <?php else: ?>
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="contact-topics-table-caption">
   <table>
-    <caption>Témata kontaktního formuláře</caption>
+    <caption id="contact-topics-table-caption">Témata kontaktního formuláře</caption>
     <thead>
       <tr>
         <th scope="col">Název</th>
@@ -296,6 +297,7 @@ adminHeader('Témata kontaktu');
       <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
 <?php endif; ?>
 
 <?php adminFooter(); ?>

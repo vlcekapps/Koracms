@@ -15,25 +15,14 @@ if (!$allowPrivateAccess && !isModuleEnabled('downloads')) {
 }
 
 $stmt = db_connect()->prepare(
-    "SELECT id, external_url, is_published, deleted_at, COALESCE(status, 'published') AS status
+    "SELECT id, external_url
      FROM cms_downloads
-     WHERE id = ?"
+     WHERE id = ?" . ($allowPrivateAccess ? '' : ' AND ' . downloadPublicVisibilitySql())
 );
 $stmt->execute([$id]);
 $download = $stmt->fetch();
 
 if (!$download) {
-    sendFileDownloadNotFound('Externí zdroj nebyl nalezen.', $isHeadRequest);
-}
-
-if (
-    !$allowPrivateAccess
-    && (
-        $download['deleted_at'] !== null
-        || $download['status'] !== 'published'
-        || !(int)$download['is_published']
-    )
-) {
     sendFileDownloadNotFound('Externí zdroj nebyl nalezen.', $isHeadRequest);
 }
 
@@ -46,7 +35,7 @@ if (!$allowPrivateAccess && !$isHeadRequest) {
     try {
         db_connect()->prepare(
             "UPDATE cms_downloads
-             SET external_click_count = external_click_count + 1
+             SET external_click_count = external_click_count + 1, updated_at = updated_at
              WHERE id = ?"
         )->execute([$id]);
     } catch (\PDOException $e) {

@@ -15,8 +15,8 @@ $currentVersion = $currentVersion ?? null;
           <?php endif; ?>
           <?php if ($download['category_name'] !== ''): ?>
             <span>
-              <?php if (downloadCategorySlug((string)($download['category_slug'] ?? '')) !== ''): ?>
-                <a href="<?= h(downloadCategoryPath(['id' => $download['dl_category_id'] ?? 0, 'slug' => $download['category_slug']])) ?>"><?= h((string)$download['category_name']) ?></a>
+              <?php if ((int)($download['dl_category_id'] ?? 0) > 0): ?>
+                <a href="<?= h(downloadCategoryPath(['id' => $download['dl_category_id'], 'slug' => $download['category_slug'] ?? ''])) ?>"><?= h((string)$download['category_name']) ?></a>
               <?php else: ?>
                 <?= h((string)$download['category_name']) ?>
               <?php endif; ?>
@@ -24,6 +24,9 @@ $currentVersion = $currentVersion ?? null;
           <?php endif; ?>
           <?php if ($download['series_title'] !== '' && $download['series_slug'] !== ''): ?>
             <span><a href="<?= h(downloadSeriesPath(['id' => $download['download_series_id'] ?? 0, 'slug' => $download['series_slug']], $catalogQuery ?? [])) ?>"><?= h((string)$download['series_title']) ?></a></span>
+            <?php if ((int)$download['is_current_version'] === 1): ?>
+              <span>Aktuální verze</span>
+            <?php endif; ?>
           <?php endif; ?>
           <?php if ($download['version_label'] !== ''): ?>
             <span>Verze <?= h((string)$download['version_label']) ?></span>
@@ -53,9 +56,12 @@ $currentVersion = $currentVersion ?? null;
         <?php endif; ?>
 
         <?php if (is_array($currentVersion)): ?>
-          <p class="status-message status-message--info" role="status">
+          <p class="status-message status-message--info" role="status" aria-atomic="true">
             Tato položka není označená jako aktuální verze.
             <a href="<?= h(downloadPublicPath($currentVersion, $catalogQuery ?? [])) ?>">Přejít na aktuální verzi <?= h(downloadLinkLabel($currentVersion)) ?></a>.
+            <?php if (!empty($currentVersion['availability_notice'])): ?>
+              <?= h((string)$currentVersion['availability_notice']) ?>
+            <?php endif; ?>
           </p>
         <?php endif; ?>
       </div>
@@ -71,7 +77,7 @@ $currentVersion = $currentVersion ?? null;
     </section>
   <?php endif; ?>
 
-  <section class="surface" aria-labelledby="download-info-title">
+  <div class="surface">
     <div class="article-shell article-shell--sidebar">
       <div class="article-shell__content">
         <?php if (trim((string)$download['description']) !== ''): ?>
@@ -110,6 +116,9 @@ $currentVersion = $currentVersion ?? null;
                       <span><?= h((string)$version['platform_label']) ?></span>
                     <?php endif; ?>
                   </p>
+                  <?php if (!empty($version['availability_notice'])): ?>
+                    <p><?= h((string)$version['availability_notice']) ?></p>
+                  <?php endif; ?>
                 </li>
               <?php endforeach; ?>
             </ul>
@@ -118,7 +127,7 @@ $currentVersion = $currentVersion ?? null;
       </div>
 
       <aside class="article-shell__aside" aria-labelledby="download-info-title">
-        <section class="info-card" aria-labelledby="download-info-title">
+        <div class="info-card">
           <h2 id="download-info-title" class="section-title section-title--compact">Praktické informace</h2>
           <dl class="info-list">
             <?php if ($download['version_label'] !== ''): ?>
@@ -153,20 +162,20 @@ $currentVersion = $currentVersion ?? null;
 
           <div class="stack-actions stack-actions--spaced">
             <?php if ($download['has_file']): ?>
-              <a class="btn" href="<?= moduleFileUrl('downloads', (int)$download['id']) ?>"
-                 download="<?= h((string)$download['original_name']) ?>">Stáhnout soubor</a>
+              <a class="btn" href="<?= h(moduleFileUrl('downloads', (int)$download['id'])) ?>"
+                 download="<?= h((string)$download['original_name']) ?>">Stáhnout soubor<span class="sr-only">: <?= h(downloadLinkLabel($download)) ?></span></a>
             <?php endif; ?>
             <?php if ($download['has_external_url']): ?>
-              <a class="btn btn-secondary" href="<?= h(downloadExternalOpenPath($download)) ?>" target="_blank" rel="nofollow noopener noreferrer">Otevřít externí odkaz na <?= h((string)$download['external_host_label']) ?><?= newWindowLinkSrOnlySuffix() ?></a>
+              <a class="btn btn-secondary" href="<?= h(downloadExternalOpenPath($download)) ?>" target="_blank" rel="nofollow noopener noreferrer">Otevřít externí odkaz na <?= h((string)$download['external_host_label']) ?><span class="sr-only">: <?= h(downloadLinkLabel($download)) ?></span><?= newWindowLinkSrOnlySuffix() ?></a>
             <?php endif; ?>
             <?php if ($download['has_project_url']): ?>
               <a class="btn btn-secondary" href="<?= h((string)$download['project_url']) ?>" target="_blank" rel="noopener noreferrer">Domovská stránka projektu<?= newWindowLinkSrOnlySuffix() ?></a>
             <?php endif; ?>
           </div>
-        </section>
+        </div>
       </aside>
     </div>
-  </section>
+  </div>
 
   <section class="surface" aria-labelledby="download-actions-title">
     <div class="article-shell">

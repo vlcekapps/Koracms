@@ -3,21 +3,33 @@ $entries = is_array($entries ?? null) ? $entries : [];
 $message = trim((string)($message ?? ''));
 $error = (string)($error ?? '');
 $confirmError = !empty($confirmError);
+$hasUnavailable = !empty($hasUnavailable);
 ?>
-<div class="article-shell" aria-labelledby="recipe-shopping-title">
+<section class="article-shell" aria-labelledby="recipe-shopping-title">
   <header class="article-shell__header">
     <p class="section-kicker">Recepty</p>
     <h1 id="recipe-shopping-title" class="article-shell__title">Nákupní seznam</h1>
     <p class="article-shell__lead">
-      Suroviny zůstávají rozdělené podle receptů, aby CMS neslučoval podobné názvy ani neodhadoval převody jednotek.
+      Seznam se ukládá jen po dobu této relace. Suroviny jsou rozdělené podle receptů.
+      Zaškrtnutí surovin se neukládá. Po změně seznamu je potřeba je označit znovu.
     </p>
   </header>
 
-  <?php if ($error !== ''): ?><p class="error" role="alert" id="recipe-shopping-error"><?= h($error) ?></p><?php endif; ?>
+  <?php if ($error !== ''): ?>
+    <p class="error" role="alert" id="recipe-shopping-error">
+      <?= h($error) ?>
+      <?php if (is_array($retryRecipe ?? null)): ?>
+        <a href="<?= h(recipePublicPath($retryRecipe)) ?>">Zpět na recept: <?= h((string)$retryRecipe['title']) ?></a>
+      <?php endif; ?>
+    </p>
+  <?php endif; ?>
   <?php if ($message !== ''): ?><p class="success" role="status"><?= h($message) ?></p><?php endif; ?>
 
-  <?php if ($entries === []): ?>
-    <p class="empty-state">Nákupní seznam je prázdný. Přidejte do něj recept z jeho veřejného detailu.</p>
+  <?php if ($hasUnavailable): ?>
+    <p role="status">Některé uložené recepty nyní nejsou dostupné. Vyprázdněním seznamu odeberete i tyto recepty.</p>
+  <?php endif; ?>
+  <?php if ($entries === [] && !$hasUnavailable): ?>
+    <p class="empty-state" role="status">Nákupní seznam je prázdný. Přidejte do něj recept z jeho detailu.</p>
   <?php else: ?>
     <?php foreach ($entries as $entry): ?>
       <?php
@@ -27,10 +39,15 @@ $confirmError = !empty($confirmError);
         $baseServings = recipeNullablePositiveInt($recipe['servings'] ?? null);
         $recipeId = (int)($recipe['id'] ?? 0);
         $titleId = 'shopping-recipe-' . $recipeId;
+        $canScale = recipeCanScale($structure, $baseServings);
+        $detailUrl = recipePublicPath($recipe);
+        if ($canScale && $servings !== $baseServings) {
+            $detailUrl = appendUrlQuery($detailUrl, ['porce' => $servings]);
+        }
         ?>
       <article class="surface" aria-labelledby="<?= h($titleId) ?>">
-        <h2 id="<?= h($titleId) ?>"><a href="<?= h(recipePublicPath($recipe)) ?>"><?= h((string)$recipe['title']) ?></a></h2>
-        <?php if (recipeCanScale($structure, $baseServings)): ?>
+        <h2 id="<?= h($titleId) ?>"><a href="<?= h($detailUrl) ?>"><?= h((string)$recipe['title']) ?></a></h2>
+        <?php if ($canScale): ?>
           <?php $limit = recipeServingsLimit($baseServings);
             $invalid = ($servingsErrorId ?? 0) === $recipeId; ?>
           <form method="post">
@@ -53,7 +70,7 @@ $confirmError = !empty($confirmError);
             Zadejte 1 až <?= $limit ?> porcí. Přepočítají se jen číselná množství, text zůstane beze změny.
           </p>
         <?php else: ?>
-          <p class="field-help">Původní množství z receptu. Pro přepočet chybí počet porcí nebo číselná množství.</p>
+          <p class="field-help">Původní množství z receptu<?= $baseServings !== null ? ' (' . h(recipeServingsLabel($baseServings)) . ')' : '' ?>. Pro přepočet chybí počet porcí nebo číselná množství.</p>
         <?php endif; ?>
 
         <?php foreach (($structure['groups'] ?? []) as $group): ?>
@@ -94,7 +111,9 @@ $confirmError = !empty($confirmError);
     <?php endforeach; ?>
 
     <div class="article-actions">
-      <button type="button" class="button-secondary js-print-page">Vytisknout nákupní seznam</button>
+      <?php if ($entries !== []): ?>
+        <button type="button" class="button-secondary js-print-page">Vytisknout nákupní seznam</button>
+      <?php endif; ?>
       <form method="post">
         <fieldset>
           <legend class="sr-only">Vyprázdnění nákupního seznamu</legend>
@@ -112,4 +131,4 @@ $confirmError = !empty($confirmError);
   <?php endif; ?>
 
   <p><a class="button-secondary" href="<?= BASE_URL ?>/recipes/index.php"><span aria-hidden="true">←</span> Zpět na recepty</a></p>
-</div>
+</section>

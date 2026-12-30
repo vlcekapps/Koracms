@@ -23,7 +23,7 @@
           <?php if (empty($section['items'])): ?>
             <p class="empty-state"><?= h($section['empty']) ?></p>
           <?php else: ?>
-            <div class="table-shell">
+            <div class="table-shell" role="group" tabindex="0" aria-labelledby="<?= h($section['heading_id']) ?>">
               <table class="data-table" aria-labelledby="<?= h($section['heading_id']) ?>">
                 <thead>
                   <tr>
@@ -40,13 +40,13 @@
                 <tbody>
                   <?php foreach ($section['items'] as $booking): ?>
                     <tr>
-                      <td>
+                      <th scope="row">
                         <?php if (!empty($booking['resource_active']) && !empty($booking['resource_slug'])): ?>
                           <a href="<?= h(reservationResourcePublicPath($booking)) ?>"><?= h((string)$booking['resource_name']) ?></a>
                         <?php else: ?>
                           <?= h((string)($booking['resource_name'] ?? 'Odstraněný zdroj')) ?>
                         <?php endif; ?>
-                      </td>
+                      </th>
                       <td><time datetime="<?= h($booking['booking_date']) ?>"><?= formatCzechDate($booking['booking_date']) ?></time></td>
                       <td><?= h(substr($booking['start_time'], 0, 5)) ?> – <?= h(substr($booking['end_time'], 0, 5)) ?></td>
                       <td><?= (int)$booking['party_size'] ?></td>

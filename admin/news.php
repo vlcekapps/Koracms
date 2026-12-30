@@ -126,8 +126,9 @@ adminHeader('Novinky');
   </p>
 <?php else: ?>
   <?= bulkActions('news', $currentListUrl, 'Hromadné akce s novinkami', 'novinka', $canApproveNews) ?>
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="news-table-caption">
   <table>
-    <caption>Přehled novinek</caption>
+    <caption id="news-table-caption">Přehled novinek</caption>
     <thead>
       <tr>
         <th scope="col"><label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all"></th>
@@ -207,6 +208,7 @@ adminHeader('Novinky');
     <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
   <?= renderPager($page, $pages, $pagerBaseUrl, 'Stránkování novinek', 'Novější stránka', 'Starší stránka') ?>
   <?= bulkCheckboxJs() ?>
 <?php endif; ?>

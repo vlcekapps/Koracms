@@ -11,6 +11,7 @@ if (!isModuleEnabled('reservations')) {
 }
 
 $currentUrl = BASE_URL . '/reservations/my.php';
+$requestMethod = requireHttpMethods(['GET', 'HEAD']);
 requirePublicLogin($currentUrl);
 
 $pdo = db_connect();
@@ -69,11 +70,10 @@ while ($booking = $accountBookings->fetch(PDO::FETCH_ASSOC)) {
 $past = array_reverse($past);
 $cancelled = array_reverse($cancelled);
 
-$notice = $_SESSION['reservation_account_notice'] ?? null;
-unset($_SESSION['reservation_account_notice']);
+$notice = $requestMethod === 'GET' ? ($_SESSION['reservation_account_notice'] ?? null) : null;
 $flashMessage = $cancelError = $confirmBooking = null;
 if (is_array($notice) && $notice['user_id'] === $userId) {
-    if ($msg === 'cancel_error') {
+    if ($msg === 'cancel_error' && in_array($notice['message'], ['confirm', 'failed', 'unavailable'], true)) {
         $cancelError = match ($notice['message']) {
             'confirm' => 'Zaškrtněte potvrzení u rezervace, kterou chcete zrušit.',
             'failed' => 'Zrušení se nepodařilo uložit. Zkontrolujte stav rezervace u provozovatele.',
@@ -91,6 +91,9 @@ if (is_array($notice) && $notice['user_id'] === $userId) {
         if ($flashMessage !== null && !$notice['sent']) {
             $flashMessage .= ' Odeslání e-mailu se nepodařilo ověřit. Akci neopakujte, v případě potřeby kontaktujte provozovatele.';
         }
+    }
+    if ($flashMessage !== null || $cancelError !== null) {
+        unset($_SESSION['reservation_account_notice']);
     }
 }
 

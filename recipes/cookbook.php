@@ -12,7 +12,7 @@ if (!isModuleEnabled('recipes')) {
 }
 
 $pdo = db_connect();
-$categorySlug = recipeCategorySlug(is_string($_GET['category_slug'] ?? null) ? $_GET['category_slug'] : '');
+$categorySlug = publicRouteSlug($_GET['category_slug'] ?? null);
 if (isset($_GET['category_slug']) && $categorySlug === '') {
     renderPublicNotFoundPage(['title' => 'Kategorie kuchařky nebyla nalezena']);
 }

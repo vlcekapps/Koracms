@@ -175,8 +175,9 @@ adminHeader('Události');
   </p>
 <?php else: ?>
   <?= bulkActions('events', $currentListUrl, 'Hromadné akce s událostmi', 'událost') ?>
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="events-table-caption">
   <table>
-    <caption>Přehled událostí</caption>
+    <caption id="events-table-caption">Přehled událostí</caption>
     <thead>
       <tr>
         <th scope="col"><label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all"></th>
@@ -266,6 +267,7 @@ adminHeader('Události');
     <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
   <?= bulkCheckboxJs() ?>
 <?php endif; ?>
 

@@ -15,25 +15,14 @@ if (!$allowPrivateAccess && !isModuleEnabled('downloads')) {
 }
 
 $stmt = db_connect()->prepare(
-    "SELECT id, title, filename, original_name, file_size, is_published, deleted_at, COALESCE(status, 'published') AS status
+    "SELECT id, title, filename, original_name, file_size
      FROM cms_downloads
-     WHERE id = ?"
+     WHERE id = ?" . ($allowPrivateAccess ? '' : ' AND ' . downloadPublicVisibilitySql())
 );
 $stmt->execute([$id]);
 $file = $stmt->fetch();
 
 if (!$file) {
-    sendFileDownloadNotFound('Soubor nebyl nalezen.', $isHeadRequest);
-}
-
-if (
-    !$allowPrivateAccess
-    && (
-        $file['deleted_at'] !== null
-        || $file['status'] !== 'published'
-        || !(int)$file['is_published']
-    )
-) {
     sendFileDownloadNotFound('Soubor nebyl nalezen.', $isHeadRequest);
 }
 
@@ -59,7 +48,7 @@ if (!$allowPrivateAccess && !$isHeadRequest) {
     try {
         db_connect()->prepare(
             "UPDATE cms_downloads
-             SET download_count = download_count + 1
+             SET download_count = download_count + 1, updated_at = updated_at
              WHERE id = ?"
         )->execute([$id]);
     } catch (\PDOException $e) {

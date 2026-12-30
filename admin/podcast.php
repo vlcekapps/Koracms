@@ -178,9 +178,9 @@ adminHeader('Epizody podcastu: ' . (string)$show['title']);
   </p>
 <?php else: ?>
   <p class="meta-row meta-row--tight"><?= $totalEpisodes ?> epizod</p>
-  <div class="table-responsive">
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="podcast-table-caption">
   <table>
-    <caption>Přehled epizod podcastu</caption>
+    <caption id="podcast-table-caption">Přehled epizod podcastu</caption>
     <thead>
       <tr>
         <th scope="col">Epizoda</th>

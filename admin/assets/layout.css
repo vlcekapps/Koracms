@@ -146,7 +146,7 @@ nav .nav-summary { cursor:pointer; color:var(--admin-nav-text); font-size:.9rem;
 nav .nav-list--nested { margin:.2rem 0 0; padding:0; list-style:none; }
 nav .nav-link--nested { padding-left:.95rem; font-size:.85rem; color:var(--admin-nav-text); }
 nav a:hover, nav a:focus, nav summary:hover, nav summary:focus { background: var(--admin-nav-hover); color: #fff; text-decoration: none; }
-main { flex: 1; padding: 1.5rem 2rem; }
+main { flex: 1; min-width: 0; padding: 1.5rem 2rem; }
 h1 { margin-top: 0; overflow-wrap:anywhere; }
 table { border-collapse: collapse; width: 100%; }
 th, td { border: 1px solid var(--admin-border); padding: .4rem .6rem; text-align: left; }
@@ -585,6 +585,7 @@ input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="
 table.sr-only { table-layout:fixed; min-width:0!important; max-width:1px; }
 .honeypot-field { position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden; }
 :focus-visible { outline: 3px solid var(--admin-focus); outline-offset: 2px; scroll-margin-block: 1rem; }
+.table-responsive:focus-visible { outline-offset: -3px; }
 :target { scroll-margin-block-start: 1rem; }
 nav a:focus-visible { outline-color: var(--admin-focus-nav); }
 .skip-link { position:absolute;left:-999px;top:auto;width:1px;height:1px;overflow:hidden;z-index:999; }

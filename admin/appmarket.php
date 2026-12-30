@@ -81,9 +81,9 @@ adminHeader('Appmarket');
     <?php if ($apps === []): ?>
       <p>Zatím není vytvořená žádná aplikace. Začněte jejím názvem a krátkým popisem, potom přidejte první verzi.</p>
     <?php else: ?>
-      <div class="table-wrap">
+      <div class="table-responsive" role="region" tabindex="0" aria-labelledby="appmarket-apps-caption">
         <table>
-          <caption>Aplikace spravované Appmarketem</caption>
+          <caption id="appmarket-apps-caption">Aplikace spravované Appmarketem</caption>
           <thead>
             <tr>
               <th scope="col">Aplikace</th>
@@ -155,9 +155,9 @@ adminHeader('Appmarket');
       <?php if ($releases === []): ?>
         <p>Pro tuto aplikaci zatím není vytvořené žádné vydání. První přidáte přes Aktualizovat verzi.</p>
       <?php else: ?>
-        <div class="table-wrap">
+        <div class="table-responsive" role="region" tabindex="0" aria-labelledby="appmarket-versions-caption">
           <table aria-labelledby="appmarket-releases-heading">
-            <caption>Vydání aplikace <?= h((string)$selectedApp['name']) ?></caption>
+            <caption id="appmarket-versions-caption">Vydání aplikace <?= h((string)$selectedApp['name']) ?></caption>
             <thead>
               <tr>
                 <th scope="col">Verze</th>

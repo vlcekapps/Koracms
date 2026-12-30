@@ -60,7 +60,16 @@ $items = $items ?? [];
                 <?php if ($download['excerpt_plain'] !== ''): ?>
                   <p class="card__description"><?= h((string)$download['excerpt_plain']) ?></p>
                 <?php endif; ?>
-                <p><a class="section-link" href="<?= h(downloadPublicPath($download, $catalogQuery ?? [])) ?>">Zobrazit položku<span class="sr-only">: <?= h(downloadLinkLabel($download)) ?></span> <span aria-hidden="true">→</span></a></p>
+                <div class="card__actions">
+                  <a class="section-link" href="<?= h(downloadPublicPath($download, $catalogQuery ?? [])) ?>">Zobrazit položku<span class="sr-only">: <?= h(downloadLinkLabel($download)) ?></span> <span aria-hidden="true">→</span></a>
+                  <?php if ($download['has_file']): ?>
+                    <a class="section-link" href="<?= h(moduleFileUrl('downloads', (int)$download['id'])) ?>"
+                       download="<?= h((string)$download['original_name']) ?>">Stáhnout soubor<span class="sr-only">: <?= h(downloadLinkLabel($download)) ?></span> <span aria-hidden="true">→</span></a>
+                  <?php endif; ?>
+                  <?php if ($download['has_external_url']): ?>
+                    <a class="section-link" href="<?= h(downloadExternalOpenPath($download)) ?>" target="_blank" rel="nofollow noopener noreferrer">Otevřít externí odkaz na <?= h((string)$download['external_host_label']) ?><span class="sr-only">: <?= h(downloadLinkLabel($download)) ?></span><?= newWindowLinkSrOnlySuffix() ?> <span aria-hidden="true">→</span></a>
+                  <?php endif; ?>
+                </div>
               </div>
             </article>
           <?php endforeach; ?>

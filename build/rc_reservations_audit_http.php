@@ -155,6 +155,17 @@ function rcReservationAuditHttpChecks(PDO $pdo, string $baseUrl, array $adminSes
         $calendarUrl = '/reservations/resource.php?slug=' . rawurlencode($prefix) . '&month=' . substr($tomorrow, 0, 7);
         $pdo->prepare('UPDATE cms_res_resources SET min_advance_hours = 72 WHERE id = ?')->execute([$resourceId]);
         $calendar = $dom($get($calendarUrl)['body']);
+        $check($calendar->query('//div[@tabindex="0" and @aria-labelledby="reservation-calendar-caption"]/table')->length === 1
+            && $calendar->query('//h2[@id="reservation-calendar-title" and @tabindex="-1"]')->length === 1,
+            'calendar lacks a named scroll area or focus destination');
+        foreach (['2020-01' => ['next', '2020-02'], '2100-12' => ['prev', '2100-11'], '2026-12' => ['next', '2027-01']] as $month => [$direction, $target]) {
+            $calendarPage = $dom($get('/reservations/resource.php?slug=' . rawurlencode($prefix) . '&month=' . $month)['body']);
+            $monthNav = '//nav[@aria-labelledby="reservation-calendar-nav-heading"]/a';
+            $check($calendarPage->query($monthNav)->length === ($month === '2026-12' ? 2 : 1)
+                && $calendarPage->query($monthNav . '[@rel="' . $direction . '" and contains(@href,"month=' . $target
+                    . '#reservation-calendar-title") and contains(.,"' . substr($target, 0, 4) . '")]')->length === 1,
+                'calendar skips a year or links outside supported months: ' . $month);
+        }
         $check($calendar->query('//a[contains(@href,"date=' . $tomorrow . '")]')->length === 0
             && $calendar->query('//td[contains(@class,"calendar-day--late") and span[text()="Po uzávěrce"]]')->length > 0,
             'calendar offered a date after the advance deadline');

@@ -632,6 +632,7 @@ function adminFooter(): void
     $version = KORA_VERSION;
     $nonce = cspNonce();
     echo '<script src="' . h(BASE_URL . '/admin/assets/command.js?v=' . rawurlencode(KORA_VERSION)) . '" nonce="' . $nonce . '"></script>'
+       . '<script src="' . h(BASE_URL . '/assets/table-scroll.js?v=' . rawurlencode(KORA_VERSION)) . '" nonce="' . $nonce . '"></script>'
        . '<script nonce="' . $nonce . '">document.addEventListener("click",function(e){'
        . 'var b=e.target.closest("[data-confirm]");'
        . 'if(b&&b.tagName!=="FORM"&&!confirm(b.dataset.confirm)){e.preventDefault();e.stopPropagation();return;}'

@@ -139,9 +139,9 @@ adminHeader('Galerie – ' . $album['name']);
     <p>Pro přesun fotografií nahoru nebo dolů <a href="<?= h(galleryAdminPhotosUrl($albumId, [])) ?>">zrušte filtry a zobrazte celé album podle pořadí</a>.</p>
   <?php endif; ?>
   <?= bulkActions('gallery_photos', $currentUrl, 'Hromadné akce s fotografiemi', 'fotografie') ?>
-  <div class="table-responsive">
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="gallery-photos-table-caption">
   <table>
-    <caption>Fotografie v albu „<?= h($album['name']) ?>”</caption>
+    <caption id="gallery-photos-table-caption">Fotografie v albu „<?= h($album['name']) ?>”</caption>
     <thead>
       <tr>
         <th scope="col"><label for="gallery-photos-check-all" class="sr-only">Vybrat všechny fotografie na této stránce</label><input type="checkbox" id="gallery-photos-check-all" class="bulk-select-all"></th>

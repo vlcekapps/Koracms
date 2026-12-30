@@ -1,5 +1,14 @@
 # Recepty: Accessibility Conformance Report
 
+## Veřejné filtry, porce a nákupní seznam před vydáním
+
+- **Cíl odkazu (2.4.4):** vadná adresa neotevře podobně pojmenovanou kategorii ani recept. Chybný parametr kategorie u kuchařky nespustí export jiné kategorie. Samotný formát EPUB se nemění. Ověřuje `build/rc_recipe_public_selftest.php`.
+- **Výpis (WCAG 1.3.1, 2.4.4, 3.3.1–3.3.3, 4.1.3):** neexistující nebo neaktivní kategorie vrátí 404 i při volbě podle ID. Neplatný filtr nezobrazí širší sadu výsledků. Souhrn s `role="alert"` vysvětlí opravu, pole nebo skupina odkazuje na příslušnou chybu. Platné volby a číselný limit zůstávají k opravě. Platný dotaz bez shody má odlišné stavové hlášení. Z katalogu lze otevřít nákupní seznam i bez výsledků.
+- **Údaje receptu (WCAG 1.3.1, 2.4.4, 3.3.2, 4.1.3):** filtr alergenů vychází pouze z údajů autora. Výpis i detail upozorňují, že chybějící údaj nepotvrzuje nepřítomnost alergenu. Po odeslání přepočtu odpovídají porce v přehledu, množství i rozsahy, tlačítko pro přidání a strukturovaná data stejnému výběru. Slovní údaje a postup se nemění. Neplatný odkaz na zdroj se nevykreslí, název zdroje zůstane čitelný.
+- **Seznam (WCAG 2.4.4, 3.3.1, 3.3.3, 3.3.4, 4.1.2, 4.1.3):** odkaz zpět na recept zachová přepočet. Při neplatném prvním přidání vede odkaz z chyby k opravě na dostupném detailu. Chybná úprava nemění uložené porce. Skryté položky neprozradí název ani suroviny a nevyvolají nepravdivou zprávu o úspěchu. Celý seznam včetně nedostupných položek lze vyprázdnit s čerstvým potvrzením. Zaškrtnutí jednotlivých surovin platí jen na právě otevřené stránce.
+
+Samostatný důkaz: `php build/rc_recipe_public_selftest.php` a druhý běh s `KORA_RC_STRINGIFY_FETCHES=1`. CLI test používá SQLite v paměti, skutečné veřejné handlery bez aplikačního připojení a výchozí šablony. Ověřuje viditelnost a počty, kombinace filtrů, stránkování, vazby v DOM, přepočet, chyby, jednorázová hlášení, limit 50 receptů a potvrzení vyprázdnění. Nenahrazuje běh přes HTTP ani ověření MySQL, klávesnicí, odečítačem a při zvětšení. Stav celkové shody se nemění.
+
 ## Nalezení receptu podle suroviny po RC.3
 
 WCAG 2.4.4 a 2.4.5: hledání webu i katalog používají stejnou textovou shodu včetně surovin. Odkazem je název receptu, nikoli název jednotlivé suroviny. Důkaz: `build/rc_public_search_selftest.php` a `build/http_integration.php`. Ručně zbývá v seznamu odkazů odečítače porovnat stejně nazvané výsledky různých typů.
@@ -98,7 +107,7 @@ Důkaz: `build/rc_content_picker_http.php` ověřuje originál, popisy dvou obr�
 ## Bezpečnost podporující přístupnost
 
 - Veřejný katalog načítá pouze publikované, nesmazané a časově platné recepty v aktivní kategorii.
-- Publikace je možná až po ověření struktury receptu; čtenář proto nedostane veřejný detail bez ingrediencí nebo postupu.
+- Editor před publikací ověřuje strukturu receptu. Pokud u již zveřejněného záznamu přesto chybí ingredience nebo postup, detail to vysvětlí a zachová dostupnou část. Prázdné skupiny se ve výchozí šabloně nezobrazí. Recept bez dostupných ingrediencí nelze přidat do seznamu ani přímým odesláním formuláře.
 - Veřejné obrázky lze vybírat jen z knihovny médií a neplatné nebo neveřejné médium se nevykreslí.
 - Zdrojová URL receptu přijímá jen bezpečné `http://` nebo `https://` adresy.
 - Administrační změny používají capability modulu, CSRF a interně skládané návratové cíle.
@@ -141,6 +150,7 @@ Před stabilním vydáním projít:
 8. Přepočítat recept z výchozího počtu porcí na jiný počet a ověřit, že číselná množství se změní až po odeslání, slovní množství zůstane a čtečka neoznamuje každý stisk klávesy.
 9. Pouze klávesnicí přidat dva recepty do nákupního seznamu, změnit porce, zaškrtnout položky, vytisknout seznam a vymazat jej.
 10. Duplikovat recept a obnovit starší strukturu; ověřit varování dopadu, stav konceptu kopie, stavovou zprávu a návratovou verzi vytvořenou před obnovou.
+11. S odečítačem rozlišit neplatný filtr, prázdný výsledek a chybějící údaje o alergenech. Ze seznamu otevřít přepočítaný detail, porovnat množství a po skrytí všech položek ověřit dostupnost potvrzeného vyprázdnění.
 
 ## Známé mezery a rozhodnutí
 

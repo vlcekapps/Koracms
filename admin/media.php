@@ -942,9 +942,9 @@ adminHeader('Knihovna médií');
   <?php if ($collectionOptions === []): ?>
     <p>Zatím není vytvořená žádná kolekce médií.</p>
   <?php else: ?>
-    <div class="table-responsive">
+    <div class="table-responsive" role="region" tabindex="0" aria-labelledby="media-table-caption">
       <table>
-        <caption>Přehled kolekcí médií</caption>
+        <caption id="media-table-caption">Přehled kolekcí médií</caption>
         <thead>
           <tr>
             <th scope="col">Kolekce</th>

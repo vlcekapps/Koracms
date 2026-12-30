@@ -675,8 +675,8 @@ $xpath = dom(runFile('reservations/my.php'));
 same($xpath->query('//*[@aria-labelledby="reservations-past"]/tbody/tr')->length, 2, 'completed today and confirmed yesterday visible before cron');
 same($xpath->query('//*[@aria-labelledby="reservations-upcoming"]/tbody/tr')->length, 1, 'only future booking has actions');
 same($xpath->query('//*[@aria-labelledby="reservations-cancelled"]/tbody/tr')->length, 2, 'expired unapproved and deleted resource visible');
-same($xpath->query('//td[contains(., "Odstraněný zdroj") and not(a)]')->length, 1, 'no dead link for deleted resource');
-same($xpath->query('//td/a[contains(@href,"room-1")]')->length, 4, 'public resource links retained');
+same($xpath->query('//th[@scope="row" and contains(., "Odstraněný zdroj") and not(a)]')->length, 1, 'no dead link for deleted resource');
+same($xpath->query('//th[@scope="row"]/a[contains(@href,"room-1")]')->length, 4, 'public resource links retained');
 same(snapshot($pdo), $before, 'reading my bookings does not change any booking or event');
 $_GET = ['id' => (string)$missed];
 $xpath = dom(runFile('admin/res_booking_detail.php'));
@@ -747,7 +747,9 @@ foreach (['account', 'public_token'] as $source) {
     if ($account) {
         same($result, '/reservations/my.php?msg=cancel_error', 'account receives actionable error');
         $_GET = ['msg' => 'cancel_error'];
+        $_SERVER['REQUEST_METHOD'] = 'GET';
         $result = runFile($view);
+        $_SERVER['REQUEST_METHOD'] = 'POST';
     }
     $xpath = dom($result);
     same($xpath->query($selector . '[@aria-invalid="true" and @aria-describedby and not(@checked)]')->length, 1, 'invalid consent stays unchecked and gets a linked error');
@@ -761,6 +763,9 @@ foreach (['account', 'public_token'] as $source) {
     if ($account) {
         same($result, '/reservations/my.php?msg=cancelled', 'account redirects after success');
         $_GET = ['msg' => 'cancelled'];
+        $_SERVER['REQUEST_METHOD'] = 'HEAD';
+        runFile($view);
+        $_SERVER['REQUEST_METHOD'] = 'GET';
         $result = runFile($view);
         same(str_contains(runFile($view), 'Rezervace byla zrušena.'), false, 'account status is one use');
     }
@@ -781,6 +786,9 @@ $_POST += ['start_time' => '09:00', 'end_time' => '09:30', 'party_size' => '1', 
 $GLOBALS['failNotice'] = true;
 same(runFile('reservations/book.php'), '/reservations/my.php?msg=ok', 'committed booking survives an exception in mail delivery');
 unset($GLOBALS['failNotice']);
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_GET = ['msg' => 'cancel_error'];
+same(str_contains(runFile('reservations/my.php'), 'role="alert"'), false, 'a stale error URL cannot turn a creation notice into a cancellation failure');
 $_GET = ['msg' => 'ok'];
 same(str_contains(runFile('reservations/my.php'), 'Akci neopakujte'), true, 'account distinguishes creation from mail delivery');
 same(count(snapshot($pdo)['cms_res_booking_events']), 1, 'created event committed before mail');

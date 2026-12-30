@@ -224,9 +224,9 @@ adminHeader($heading);
   <?php if ($people === []): ?>
     <p>Zatím zde nejsou uvedeni žádní <?= $episodeId === null ? 'tvůrci pořadu' : 'hosté ani tvůrci epizody' ?>.</p>
   <?php else: ?>
-    <div class="table-responsive">
+    <div class="table-responsive" role="region" tabindex="0" aria-labelledby="podcast-people-table-caption">
       <table>
-        <caption><?= h($heading) ?></caption>
+        <caption id="podcast-people-table-caption"><?= h($heading) ?></caption>
         <thead><tr><th scope="col">Jméno</th><th scope="col">Role</th><th scope="col">Skupina</th><th scope="col">Akce</th></tr></thead>
         <tbody>
         <?php foreach ($people as $listedPerson):

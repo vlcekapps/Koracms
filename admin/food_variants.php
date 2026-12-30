@@ -360,9 +360,9 @@ adminHeader('Varianty položky: ' . (string)$item['title']);
   <?php if ($variants === []): ?>
     <p>Zatím nejsou vytvořené žádné varianty. Položka proto používá svou základní cenu a porci.</p>
   <?php else: ?>
-    <div class="table-responsive">
+    <div class="table-responsive" role="region" tabindex="0" aria-labelledby="food-variants-table-caption">
       <table>
-        <caption>Varianty položky <?= h((string)$item['title']) ?></caption>
+        <caption id="food-variants-table-caption">Varianty položky <?= h((string)$item['title']) ?></caption>
         <thead>
           <tr>
             <th scope="col">Varianta</th>

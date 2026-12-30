@@ -8,6 +8,10 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- Široké tabulky v administraci a rezervacích lze posouvat klávesnicí i bez JavaScriptu. Kalendář už na mobilu neroztahuje stránku, odkazy mezi měsíci uvádějí rok a končí na podporovaných měsících. Kontrola stránky bez načtení obsahu nespotřebuje potvrzení rezervace.
+- Ke stažení: přímý přenos i externí odkaz respektují zveřejnění položky. Počítadla nemění datum redakční úpravy. Katalog rozlišuje chybný filtr od prázdného výsledku, kontroluje dostupnost verzí a při návratu zachová použitelné filtry. Správa kategorií neodkazuje na prázdné veřejné stránky.
+- Recepty: přepočtené porce souhlasí s množstvím surovin i nákupním seznamem. Neplatný filtr nevypíše celý katalog, recept bez ingrediencí se nepřidá a seznam lze vyprázdnit i po skrytí všech jeho receptů.
+- Chybná adresa už neotevře jiný profil autora, recept, kategorii kuchařky, položku ani sérii ke stažení. U autorů je pořadí článků a novinek stabilní i při shodě času a ID, odkazy na novinky umožňují návrat k danému autorovi.
 - Na úzké obrazovce se v obchodě posouvá tabulka, nikoli celý košík. Tabulky v přehledu a detailu objednávek mají vlastní název a lze je procházet klávesnicí. Neúplné přihlášení neumožní načíst objednávku podle čísla ani předvyplnit osobní údaje.
 - Digitální obchod: Enter u množství aktualizuje košík místo odebrání první položky. Stará karta nezruší novější změny a zákazník musí znovu zkontrolovat změněnou objednávku nebo způsob platby. Produkty s nedostupným souborem nelze objednat.
 - Události zahrnují vícedenní akce do všech dotčených období. Výběr i hledání místa zohledňují veřejná místa konání. Přechod mezi termíny zachová cestu zpět k filtrovanému výpisu.

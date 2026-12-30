@@ -11,6 +11,10 @@ $selectedPlatform = (string)($selectedPlatform ?? '');
 $selectedSource = (string)($selectedSource ?? 'all');
 $featuredOnly = !empty($featuredOnly);
 $platformOptions = $platformOptions ?? [];
+$filterErrors = $filterErrors ?? [];
+$errorAttributes = static fn (string $name): string => isset($filterErrors[$name])
+    ? ' aria-invalid="true" aria-describedby="downloads-error-' . h($name) . '"'
+    : '';
 $filterSummary = $filterSummary ?? [];
 $filterSummaryLabel = implode(', ', $filterSummary);
 $resultCountLabel = (string)($resultCountLabel ?? '');
@@ -40,6 +44,17 @@ $pageKicker = (string)($pageKicker ?? 'Dokumenty, software a materiály');
       <fieldset class="filter-bar__fieldset">
         <legend class="filter-bar__legend">Filtrovat položky ke stažení</legend>
 
+        <?php if ($filterErrors !== []): ?>
+          <div class="status-message status-message--error" role="alert" aria-atomic="true" aria-labelledby="downloads-filter-error-title">
+            <p id="downloads-filter-error-title">Filtr nelze použít. Opravte výběr nebo zrušte filtr.</p>
+            <ul>
+              <?php foreach ($filterErrors as $name => $message): ?>
+                <li id="downloads-error-<?= h($name) ?>"><?= h($message) ?></li>
+              <?php endforeach; ?>
+            </ul>
+          </div>
+        <?php endif; ?>
+
         <div class="filter-grid">
           <div class="form-group">
             <label for="downloads-search-q">Hledat v položkách ke stažení</label>
@@ -47,7 +62,7 @@ $pageKicker = (string)($pageKicker ?? 'Dokumenty, software a materiály');
               id="downloads-search-q"
               class="form-control"
               type="search"
-              name="q"
+              name="q"<?= $errorAttributes('q') ?>
               value="<?= h($searchQuery) ?>"
               placeholder="Název, popis, platforma nebo požadavky"
             >
@@ -68,7 +83,7 @@ $pageKicker = (string)($pageKicker ?? 'Dokumenty, software a materiály');
 
           <div class="form-group">
             <label for="downloads-filter-type">Typ</label>
-            <select id="downloads-filter-type" class="form-control" name="typ">
+            <select id="downloads-filter-type" class="form-control" name="typ"<?= $errorAttributes('typ') ?>>
               <option value="all">Všechny typy</option>
               <?php foreach (downloadTypeDefinitions() as $typeKey => $typeMeta): ?>
                 <option value="<?= h($typeKey) ?>" <?= $selectedType === $typeKey ? 'selected' : '' ?>>
@@ -80,7 +95,7 @@ $pageKicker = (string)($pageKicker ?? 'Dokumenty, software a materiály');
 
           <div class="form-group">
             <label for="downloads-filter-platform">Platforma</label>
-            <select id="downloads-filter-platform" class="form-control" name="platform">
+            <select id="downloads-filter-platform" class="form-control" name="platform"<?= $errorAttributes('platform') ?>>
               <option value="">Všechny platformy</option>
               <?php foreach ($platformOptions as $platformOption): ?>
                 <option value="<?= h((string)$platformOption) ?>" <?= $selectedPlatform === (string)$platformOption ? 'selected' : '' ?>>
@@ -92,7 +107,7 @@ $pageKicker = (string)($pageKicker ?? 'Dokumenty, software a materiály');
 
           <div class="form-group">
             <label for="downloads-filter-source">Zdroj</label>
-            <select id="downloads-filter-source" class="form-control" name="source">
+            <select id="downloads-filter-source" class="form-control" name="source"<?= $errorAttributes('source') ?>>
               <option value="all"<?= $selectedSource === 'all' ? ' selected' : '' ?>>Vše</option>
               <option value="local"<?= $selectedSource === 'local' ? ' selected' : '' ?>>Jen lokální soubor</option>
               <option value="external"<?= $selectedSource === 'external' ? ' selected' : '' ?>>Jen externí odkaz</option>
@@ -102,7 +117,7 @@ $pageKicker = (string)($pageKicker ?? 'Dokumenty, software a materiály');
         </div>
 
         <label class="filter-option-toggle" for="downloads-filter-featured">
-          <input id="downloads-filter-featured" type="checkbox" name="featured" value="1" <?= $featuredOnly ? 'checked' : '' ?>>
+          <input id="downloads-filter-featured" type="checkbox" name="featured" value="1"<?= $errorAttributes('featured') ?><?= $featuredOnly ? ' checked' : '' ?>>
           Jen doporučené položky
         </label>
 
@@ -122,31 +137,34 @@ $pageKicker = (string)($pageKicker ?? 'Dokumenty, software a materiály');
       </p>
     <?php endif; ?>
 
-    <?php if ($resultCountLabel !== ''): ?>
+    <?php if ($filterErrors === [] && $resultCountLabel !== ''): ?>
       <p class="meta-row meta-row--tight">
         <span><?= h($resultCountLabel) ?></span>
       </p>
     <?php endif; ?>
 
-    <?php if (!$hasItems): ?>
+    <?php if (!$hasItems && $filterErrors === []): ?>
       <p class="empty-state">
         <?= h($hasActiveFilters ? 'Pro zadaný filtr se nenašla žádná položka ke stažení.' : 'Zatím tu nejsou žádné materiály ke stažení.') ?>
       </p>
-    <?php else: ?>
+    <?php elseif ($hasItems): ?>
       <div class="stack-sections">
-        <?php $groupIndex = 0; foreach ($grouped as $files):
-        $category = (string)($files[0]['category_name'] ?? '');
-        if ($category === '') {
-            $category = 'Ostatní';
-        }
-      ?>
+        <?php $groupIndex = 0;
+        foreach ($grouped as $files):
+            $category = (string)($files[0]['category_name'] ?? '');
+            if ($category === '') {
+                $category = 'Ostatní';
+            }
+            ?>
           <section aria-labelledby="downloads-group-<?= $groupIndex ?>">
             <?php if ($showCategoryHeadings): ?>
               <?php
-                $categoryLink = '';
+                      $categoryLink = '';
                 foreach ($categories as $categoryRow) {
-                    if ((int)$categoryRow['id'] === (int)($files[0]['dl_category_id'] ?? 0) && downloadCategorySlug((string)($categoryRow['slug'] ?? '')) !== '') {
-                        $categoryLink = downloadCategoryPath($categoryRow);
+                    if ((int)$categoryRow['id'] === (int)($files[0]['dl_category_id'] ?? 0)) {
+                        $categoryQuery = $catalogQuery ?? [];
+                        unset($categoryQuery['kat'], $categoryQuery['strana']);
+                        $categoryLink = appendUrlQuery(downloadCategoryPath($categoryRow), $categoryQuery);
                         break;
                     }
                 }
@@ -206,7 +224,7 @@ $pageKicker = (string)($pageKicker ?? 'Dokumenty, software a materiály');
                     <div class="card__actions">
                       <a class="section-link" href="<?= h(downloadPublicPath($download, $catalogQuery ?? [])) ?>">Zobrazit položku<span class="sr-only">: <?= h(downloadLinkLabel($download)) ?></span> <span aria-hidden="true">→</span></a>
                       <?php if ($download['has_file']): ?>
-                        <a class="section-link" href="<?= moduleFileUrl('downloads', (int)$download['id']) ?>"
+                        <a class="section-link" href="<?= h(moduleFileUrl('downloads', (int)$download['id'])) ?>"
                            download="<?= h((string)$download['original_name']) ?>">Stáhnout soubor<span class="sr-only">: <?= h(downloadLinkLabel($download)) ?></span> <span aria-hidden="true">→</span></a>
                       <?php endif; ?>
                       <?php if ($download['has_external_url']): ?>

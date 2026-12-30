@@ -250,9 +250,9 @@ adminHeader('Přesměrování (301/302)');
 <?php if (empty($redirects)): ?>
   <p><?= $search !== '' || $type ? 'Zvolenému filtru neodpovídá žádné přesměrování.' : 'Zatím tu nejsou žádná přesměrování.' ?></p>
 <?php else: ?>
-  <div class="table-responsive">
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="redirects-table-caption">
   <table>
-    <caption>Přehled přesměrování. Počet: <?= $pager['total'] ?>, strana <?= $pager['page'] ?> z <?= $pager['totalPages'] ?>.</caption>
+    <caption id="redirects-table-caption">Přehled přesměrování. Počet: <?= $pager['total'] ?>, strana <?= $pager['page'] ?> z <?= $pager['totalPages'] ?>.</caption>
     <thead>
       <tr>
         <th scope="col">Stará cesta</th>

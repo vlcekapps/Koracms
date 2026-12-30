@@ -1,5 +1,12 @@
 # Rezervace: modulová příloha ACR
 
+## Kalendář, přehled účtu a storno po RC.3
+
+- **1.3.1, 1.4.10, 2.1.1, 2.4.7:** otevírací doba, kalendář, přehledy účtu a detail při stornu mají [pojmenované posuvné skupiny](tables.md). Název prostoru je záhlavím řádku i u odstraněného zdroje, kde není odkaz. Kalendář zachovává sedm sloupců; skrytá data dnů neposouvají šířku dokumentu.
+- **2.4.3, 2.4.4:** odkazy obsahují měsíc a rok, vedou na nadpis s `tabindex="-1"` a nevznikají za koncem podporovaného období. Při přechodu z prosince do ledna ověřit čtení roku a návaznost Tab.
+- **4.1.3:** hlášení po vytvoření nebo zrušení rezervace patří pouze k odpovídajícímu návratu. HEAD je nespotřebuje, samotný parametr adresy nevytvoří falešný úspěch ani nezmění úspěšné vytvoření na chybu. Ručně ověřit oznámení jednou a rozdíl mezi uložením a upozorněním na nedoručený e-mail.
+- Důkazy: `build/rc_tables_selftest.js`, `build/rc_reservations_audit_selftest.php`, `build/rc_reservations_audit_http.php`. Zkouška s odečítačem pro tyto změny zůstává otevřená.
+
 ## Termíny, připomínky a smazání zdroje (RC2-477, RC2-479 až RC2-482)
 
 RC2-482: potvrzení storna je povinné i bez JavaScriptu. V účtu odlišuje legenda, popisek i tlačítko zdroj, den a čas. Server váže chybu na nezaškrtnutou volbu. Stavové hlášení odlišuje výsledek uložení od výsledku odesílání pošty; samotná URL úspěch nepotvrdí. `rc_reservations_audit_selftest.php` vykresluje oba formuláře, odmítá chybné potvrzení i CSRF a simuluje nedostupnou poštu. `rc_reservations_selftest.php` ověřuje návrat stavu při chybě historie. Zbývá ruční kontrola obou cest s NVDA.

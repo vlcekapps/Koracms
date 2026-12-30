@@ -335,9 +335,9 @@ $formError = match ($err) {
     <?php if (adminFieldHasError('hours', $err, $fieldErrorMap)): ?>
       <small id="hours-error" class="field-help field-error"><?= h($fieldErrorMessages['hours']) ?></small>
     <?php endif; ?>
-    <div class="table-responsive">
+    <div class="table-responsive" role="region" tabindex="0" aria-labelledby="res-resource-form-table-caption">
     <table>
-      <caption class="sr-only">Otevírací doba podle dnů</caption>
+      <caption id="res-resource-form-table-caption" class="sr-only">Otevírací doba podle dnů</caption>
       <thead>
         <tr>
           <th scope="col">Den</th>

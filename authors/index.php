@@ -5,7 +5,10 @@ checkMaintenanceMode();
 requireHttpMethods(['GET', 'HEAD']);
 
 $pdo = db_connect();
-$authors = fetchPublicAuthors($pdo);
+$authors = array_values(array_filter(
+    fetchPublicAuthors($pdo),
+    static fn (array $author): bool => $author['author_public_path'] !== ''
+));
 $siteName = getSetting('site_name', 'Kora CMS');
 $blogEnabled = isModuleEnabled('blog');
 $navigationBlog = $blogEnabled ? (getPublicBlogNavigationBlogs()[0] ?? null) : null;

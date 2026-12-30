@@ -172,6 +172,11 @@ function recipeServingsLimit(?int $base): int
     return max(100, min(10000, $base ?? 0));
 }
 
+function recipeServingsLabel(int $servings): string
+{
+    return $servings . ($servings >= 1 && $servings <= 4 ? ' porce' : ' porcí');
+}
+
 /** @param array<string,mixed> $structure */
 function recipeCanScale(array $structure, ?int $base): bool
 {
@@ -214,7 +219,7 @@ function recipeListingParams(array $input): array
     if ($query !== '') {
         $params['q'] = $query;
     }
-    $category = recipeCategorySlug(is_string($input['category_slug'] ?? null) ? $input['category_slug'] : '');
+    $category = publicRouteSlug($input['category_slug'] ?? null);
     if ($category !== '') {
         $params['category_slug'] = $category;
     }
@@ -239,6 +244,40 @@ function recipeListingParams(array $input): array
         $params['strana'] = $page;
     }
     return $params;
+}
+
+/**
+ * Neplatnou podmínku ve výpisu nesmíme zaměnit za úmyslně prázdný filtr.
+ * @param array<string,mixed> $input
+ * @param array<string,string|int|list<string>> $params
+ * @return array<string,string>
+ */
+function recipeListingErrors(array $input, array $params): array
+{
+    $errors = [];
+    if (!is_string($input['q'] ?? '')) {
+        $errors['q'] = 'Zadejte hledaný výraz jako text.';
+    }
+    if (($input['obtiznost'] ?? '') !== '' && !isset($params['obtiznost'])) {
+        $errors['obtiznost'] = 'Vyberte náročnost z nabídky.';
+    }
+    if (($input['cas_max'] ?? '') !== '' && !isset($params['cas_max'])) {
+        $errors['cas_max'] = 'Zadejte celkový čas jako celé číslo od 1 do 1440 minut.';
+    }
+    foreach (['dieta' => 'Vyberte dietní vlastnosti z nabídky.', 'bez_alergenu' => 'Vyberte alergeny z nabídky.'] as $key => $message) {
+        $raw = $input[$key] ?? '';
+        if ($raw === '') {
+            continue;
+        }
+        $values = is_string($raw) ? explode(',', $raw) : (array)$raw;
+        foreach ($values as $value) {
+            if ((!is_string($value) && !is_int($value)) || !in_array(trim((string)$value), (array)($params[$key] ?? []), true)) {
+                $errors[$key] = $message;
+                break;
+            }
+        }
+    }
+    return $errors;
 }
 
 /** @param array<string,mixed> $params */
@@ -279,6 +318,28 @@ function normalizeRecipeShoppingSelection(mixed $value): array
     }
 
     return $selection;
+}
+
+/**
+ * Při dosažení limitu ověříme celý výběr najednou včetně vazby na skupinu daného receptu.
+ * @param array<int,int> $selection
+ * @return array<int,int>
+ */
+function recipeAvailableShoppingSelection(PDO $pdo, array $selection): array
+{
+    if ($selection === []) {
+        return [];
+    }
+    $placeholders = implode(',', array_fill(0, count($selection), '?'));
+    $stmt = $pdo->prepare(
+        'SELECT DISTINCT r.id FROM cms_recipes r
+         INNER JOIN cms_recipe_categories c ON c.id = r.category_id AND c.is_active = 1
+         INNER JOIN cms_recipe_ingredients i ON i.recipe_id = r.id
+         INNER JOIN cms_recipe_ingredient_groups g ON g.id = i.group_id AND g.recipe_id = r.id
+         WHERE r.id IN (' . $placeholders . ') AND ' . recipePublicVisibilitySql('r')
+    );
+    $stmt->execute(array_keys($selection));
+    return array_intersect_key($selection, array_flip($stmt->fetchAll(PDO::FETCH_COLUMN)));
 }
 
 function recipeSlug(string $candidate): string
@@ -584,7 +645,7 @@ function recipeFindPublicById(PDO $pdo, int $recipeId): ?array
  *   step_count:int
  * }
  */
-function recipeLoadStructure(PDO $pdo, int $recipeId): array
+function recipeLoadStructure(PDO $pdo, int $recipeId, bool $includeEmptyGroups = true): array
 {
     $groupStmt = $pdo->prepare(
         'SELECT * FROM cms_recipe_ingredient_groups
@@ -608,6 +669,9 @@ function recipeLoadStructure(PDO $pdo, int $recipeId): array
         $group['ingredients'] = $ingredientsByGroup[(int)$group['id']] ?? [];
     }
     unset($group);
+    if (!$includeEmptyGroups) {
+        $groups = array_values(array_filter($groups, static fn (array $group): bool => $group['ingredients'] !== []));
+    }
 
     $stepStmt = $pdo->prepare(
         'SELECT s.*, m.filename AS media_filename, m.file_size AS media_file_size,
@@ -1099,8 +1163,9 @@ function recipeRevisionSnapshot(array $recipe): array
  * @param array{groups:list<array<string,mixed>>,steps:list<array<string,mixed>>,ingredient_count:int,step_count:int} $structure
  * @return array<string,mixed>
  */
-function recipeStructuredData(array $recipe, array $structure): array
+function recipeStructuredData(array $recipe, array $structure, ?int $requestedServings = null): array
 {
+    $baseServings = recipeNullablePositiveInt($recipe['servings'] ?? null);
     $ingredients = [];
     foreach ($structure['groups'] as $group) {
         foreach (($group['ingredients'] ?? []) as $ingredient) {
@@ -1108,7 +1173,7 @@ function recipeStructuredData(array $recipe, array $structure): array
                 continue;
             }
             $parts = array_filter([
-                recipeIngredientAmountLabel($ingredient),
+                recipeIngredientAmountLabel($ingredient, $baseServings, $requestedServings),
                 trim((string)($ingredient['name'] ?? '')),
                 trim((string)($ingredient['note'] ?? '')),
             ], static fn (string $part): bool => $part !== '');
@@ -1151,8 +1216,8 @@ function recipeStructuredData(array $recipe, array $structure): array
     if ($total !== null) {
         $data['totalTime'] = 'PT' . $total . 'M';
     }
-    if ((int)($recipe['servings'] ?? 0) > 0) {
-        $data['recipeYield'] = (int)$recipe['servings'] . ' porcí';
+    if ($baseServings !== null) {
+        $data['recipeYield'] = recipeServingsLabel($requestedServings ?? $baseServings);
     }
     $calories = (int)($recipe['calories_kcal'] ?? 0);
     if ($calories > 0) {

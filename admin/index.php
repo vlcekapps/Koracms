@@ -705,8 +705,9 @@ if (!empty($_SESSION['blog_team_access_ended'])) {
 <section class="admin-section-spaced--balanced" aria-labelledby="scheduled-heading">
   <h2 id="scheduled-heading">Naplánovaný obsah</h2>
   <p class="admin-description admin-description--flush admin-description--muted">Články, které se automaticky zveřejní v budoucnu.</p>
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="scheduled-table-caption">
   <table>
-    <caption class="sr-only">Naplánované publikace</caption>
+    <caption id="scheduled-table-caption" class="sr-only">Naplánované publikace</caption>
     <thead>
       <tr>
         <th scope="col">Název</th>
@@ -730,6 +731,7 @@ if (!empty($_SESSION['blog_team_access_ended'])) {
       <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
 </section>
 <?php endif; ?>
 
@@ -737,8 +739,9 @@ if (!empty($_SESSION['blog_team_access_ended'])) {
 <section class="admin-section-spaced" aria-labelledby="overview-heading-new">
   <h2 id="overview-heading-new"><?= $showOperationalOverview ? 'Přehled administrace' : 'Další přehledy' ?></h2>
   <?php if ($showOperationalOverview): ?>
+    <div class="table-responsive" role="region" tabindex="0" aria-labelledby="overview-table-caption">
     <table>
-      <caption>Přehled dostupných sekcí</caption>
+      <caption id="overview-table-caption">Přehled dostupných sekcí</caption>
       <thead>
         <tr>
           <th scope="col">Sekce</th>
@@ -756,6 +759,7 @@ if (!empty($_SESSION['blog_team_access_ended'])) {
         <?php endforeach; ?>
       </tbody>
     </table>
+    </div>
   <?php else: ?>
     <ul>
       <?php foreach ($overviewRows as $row): ?>

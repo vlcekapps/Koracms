@@ -47,9 +47,9 @@ adminHeader('Kontrola RSS feedu: ' . (string)$show['title']);
     <p class="success" role="status">RSS feed je připravený: nebyly nalezeny žádné známé chyby ani varování.</p>
   <?php else: ?>
     <p role="status"><?= $errorCount ?> chyb, <?= $warningCount ?> varování.</p>
-    <div class="table-responsive">
+    <div class="table-responsive" role="region" tabindex="0" aria-labelledby="podcast-feed-health-table-caption">
       <table>
-        <caption>Nálezy kontroly RSS feedu</caption>
+        <caption id="podcast-feed-health-table-caption">Nálezy kontroly RSS feedu</caption>
         <thead><tr><th scope="col">Závažnost</th><th scope="col">Nález</th><th scope="col">Akce</th></tr></thead>
         <tbody>
         <?php foreach ($issues as $issue): ?>

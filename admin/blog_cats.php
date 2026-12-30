@@ -290,8 +290,9 @@ adminHeader('Kategorie blogu' . (isMultiBlog() && $currentBlog ? ' – ' . $curr
   <p>Zatím tu nejsou žádné kategorie.</p>
 <?php else: ?>
   <?= bulkActions('blog_categories', BASE_URL . '/admin/blog_cats.php?blog_id=' . $blogId, 'Hromadné akce s kategoriemi', 'kategorie', false) ?>
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="blog-cats-table-caption">
   <table>
-    <caption>Přehled kategorií blogu</caption>
+    <caption id="blog-cats-table-caption">Přehled kategorií blogu</caption>
     <thead><tr><th scope="col"><label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all"></th><th scope="col">Název</th><th scope="col">Slug</th><th scope="col">Akce</th></tr></thead>
     <tbody>
     <?php foreach ($flatCategories as $category): ?>
@@ -412,6 +413,7 @@ adminHeader('Kategorie blogu' . (isMultiBlog() && $currentBlog ? ' – ' . $curr
     <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
   <?= bulkCheckboxJs() ?>
 <?php endif; ?>
 <?php adminFooter(); ?>

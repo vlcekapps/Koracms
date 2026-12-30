@@ -4,11 +4,11 @@ require_once __DIR__ . '/db.php';
 checkMaintenanceMode();
 requireHttpMethods(['GET', 'HEAD']);
 
-$slug = is_string($_GET['slug'] ?? null) ? authorSlug($_GET['slug']) : '';
+$slug = publicRouteSlug($_GET['slug'] ?? null);
 $pdo = db_connect();
 $author = fetchPublicAuthorBySlug($pdo, $slug);
 
-if (!$author) {
+if (!$author || $author['author_public_path'] === '') {
     renderPublicNotFoundPage([
         'title' => 'Autor nenalezen',
         'meta' => [
@@ -22,27 +22,36 @@ $contentType = normalizeAuthorContentType(is_string($_GET['typ'] ?? null) ? $_GE
 $contentCounts = fetchPublicAuthorContentCounts($pdo, (int)$author['id']);
 $contentFilterOptions = authorContentFilterOptions($contentCounts);
 $filterLabels = array_column($contentFilterOptions, 'label', 'type');
-if (!isset($filterLabels[$contentType])) {
+$requestedPage = inputInt('get', 'strana') ?? 1;
+$requestedType = $_GET['typ'] ?? 'vse';
+if (!isset($filterLabels[$contentType]) || !is_string($requestedType) || slugify($requestedType) !== $contentType) {
     $contentType = 'vse';
+    $requestedPage = 1;
 }
 $blogEnabled = $contentCounts['articles_enabled'];
 $newsOnly = $contentType === 'novinky' || (!$blogEnabled && $contentCounts['news_enabled']);
-$perPage = max(1, (int)getSetting($newsOnly ? 'news_per_page' : 'blog_per_page', '10'));
+$perPage = max(1, min(100, (int)getSetting($newsOnly ? 'news_per_page' : 'blog_per_page', '10')));
 $contentTotal = authorContentCountForType($contentCounts, $contentType);
-$pagination = paginateArray($contentTotal, $perPage);
+$pagination = paginateArray($contentTotal, $perPage, $requestedPage);
 ['totalPages' => $pages, 'page' => $page, 'offset' => $offset] = $pagination;
 $authorContentItems = fetchPublicAuthorContent($pdo, (int)$author['id'], $contentType, $perPage, $offset);
 
 $visibleBlogs = $blogEnabled ? getPublicBlogNavigationBlogs() : [];
 $blogsById = array_column($visibleBlogs, null, 'id');
-$backBlog = $visibleBlogs[0] ?? null;
-foreach ($authorContentItems as $item) {
-    $blogId = (int)($item['blog_id'] ?? 0);
-    if ($item['content_type'] === 'article' && isset($blogsById[$blogId])) {
-        $backBlog = $blogsById[$blogId];
-        break;
+$backBlog = null;
+// Číslo smíšené stránky neodpovídá stránce ve výpisu novinek autora.
+$newsQuery = ['autor' => $slug];
+if ($newsOnly && $page > 1) {
+    $newsQuery['strana'] = $page;
+}
+foreach ($authorContentItems as $index => $item) {
+    if ($item['content_type'] === 'news') {
+        $authorContentItems[$index]['public_path'] = appendUrlQuery($item['public_path'], $newsQuery);
+    } elseif ($item['content_type'] === 'article' && $backBlog === null) {
+        $backBlog = $blogsById[(int)($item['blog_id'] ?? 0)] ?? null;
     }
 }
+$backBlog ??= $visibleBlogs[0] ?? null;
 $filterQuery = $contentType === 'vse' ? [] : ['typ' => $contentType];
 $pageQuery = $filterQuery;
 $pageTitle = (string)$author['author_display_name'];

@@ -72,6 +72,9 @@ $currentRequestUri = (string)($currentRequestUri ?? '');
   </main>
   <?= renderThemePartial('footer', ['onVisitorLogin' => $viewName === 'auth/login'], $themeName) ?>
 </div>
+<?php if (str_contains($contentHtml, 'class="table-shell"')): ?>
+<script nonce="<?= cspNonce() ?>" src="<?= h(BASE_URL . '/assets/table-scroll.js?v=' . rawurlencode(KORA_VERSION)) ?>"></script>
+<?php endif; ?>
 <script nonce="<?= cspNonce() ?>">
 document.addEventListener('click', function (e) {
   var confirmTarget = e.target.closest('[data-confirm]');

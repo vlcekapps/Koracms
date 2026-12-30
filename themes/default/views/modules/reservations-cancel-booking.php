@@ -21,9 +21,9 @@
     <?php else: ?>
       <p class="section-subtitle">Opravdu chcete zrušit tuto rezervaci?</p>
 
-      <div class="table-shell">
+      <div class="table-shell" role="group" tabindex="0" aria-labelledby="reservation-cancel-caption">
         <table class="data-table">
-          <caption class="sr-only">Detail rezervace</caption>
+          <caption id="reservation-cancel-caption" class="sr-only">Detail rezervace</caption>
           <tbody>
             <tr><th scope="row">Zdroj</th><td><?= h($booking['resource_name']) ?></td></tr>
             <tr><th scope="row">Datum</th><td><time datetime="<?= h($booking['booking_date']) ?>"><?= formatCzechDate($booking['booking_date']) ?></time></td></tr>

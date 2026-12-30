@@ -2,16 +2,20 @@
 
 require_once __DIR__ . '/../db.php';
 checkMaintenanceMode();
+requireHttpMethods(['GET', 'HEAD']);
 
 if (!isModuleEnabled('downloads')) {
     header('Location: ' . BASE_URL . '/index.php');
     exit;
 }
 
-$seriesSlug = downloadSeriesSlug(is_string($_GET['slug'] ?? null) ? trim($_GET['slug']) : '');
-if ($seriesSlug === '') {
+$seriesSlug = publicRouteSlug($_GET['slug'] ?? null);
+if (!isset($_GET['slug'])) {
     header('Location: ' . BASE_URL . '/downloads/index.php');
     exit;
+}
+if ($seriesSlug === '') {
+    renderPublicNotFoundPage(['title' => 'Série nenalezena', 'body_class' => 'page-download-series-not-found']);
 }
 
 $pdo = db_connect();
@@ -49,7 +53,7 @@ $itemsStmt = $pdo->prepare(
             s.title AS series_title, s.slug AS series_slug, s.description AS series_description
      FROM cms_downloads d
      LEFT JOIN cms_dl_categories c ON c.id = d.dl_category_id
-     INNER JOIN cms_download_series s ON s.id = d.download_series_id
+     INNER JOIN cms_download_series s ON s.id = d.download_series_id AND s.is_active = 1
      WHERE d.download_series_id = ?
        AND d.deleted_at IS NULL
        AND d.status = 'published'
@@ -62,6 +66,16 @@ $items = array_map(
     static fn (array $download): array => hydratePublicDownloadPresentation($download),
     $itemsStmt->fetchAll()
 );
+if ($items === []) {
+    renderPublicNotFoundPage(['title' => 'Série nenalezena', 'body_class' => 'page-download-series-not-found']);
+}
+if (isset($catalogQuery['kat'])) {
+    $categoryCheck = $pdo->prepare('SELECT 1 FROM cms_downloads WHERE dl_category_id = ? AND ' . downloadPublicVisibilitySql() . ' LIMIT 1');
+    $categoryCheck->execute([$catalogQuery['kat']]);
+    if (!$categoryCheck->fetchColumn()) {
+        unset($catalogQuery['kat'], $catalogQuery['strana']);
+    }
+}
 
 $metaDescription = downloadExcerpt(['excerpt' => (string)($series['description'] ?? '')], 180);
 if ($metaDescription === '') {

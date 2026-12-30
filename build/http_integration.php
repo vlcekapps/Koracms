@@ -15566,6 +15566,10 @@ try {
     ]);
     $downloadCategoryId = (int)$pdo->lastInsertId();
     $createdDownloadCategoryIds[] = $downloadCategoryId;
+    $emptyDownloadCategorySlug = $downloadCategorySlug . '-empty';
+    $pdo->prepare("INSERT INTO cms_dl_categories (name, slug, created_at, updated_at) VALUES (?, ?, NOW(), NOW())")
+        ->execute(['HTTP bez veřejného obsahu', $emptyDownloadCategorySlug]);
+    $createdDownloadCategoryIds[] = (int)$pdo->lastInsertId();
 
     $pdo->prepare(
         "INSERT INTO cms_download_series (title, slug, description, is_active, sort_order, created_at, updated_at)
@@ -15883,7 +15887,9 @@ try {
     if (!str_contains($downloadCategoryAdmin['body'], 'name="slug"')
         || !str_contains($downloadCategoryAdmin['body'], 'name="description"')
         || !str_contains($downloadCategoryAdmin['body'], 'HTTP Kategorie ke stažení')
-        || !str_contains($downloadCategoryAdmin['body'], '/downloads/kategorie/' . $downloadCategorySlug)
+        || !str_contains($downloadCategoryAdmin['body'], '/downloads/kategorie/' . $downloadCategorySlug . '"')
+        || !str_contains($downloadCategoryAdmin['body'], 'HTTP bez veřejného obsahu')
+        || str_contains($downloadCategoryAdmin['body'], '/downloads/kategorie/' . $emptyDownloadCategorySlug)
     ) {
         $downloadIssues[] = 'správa kategorií ke stažení nezobrazuje slug, popis nebo veřejný odkaz';
     }
@@ -23164,7 +23170,7 @@ try {
             0
         );
         if (httpIntegrationStatusCode($appmarketAdminResponse) !== 200
-            || !str_contains($appmarketAdminResponse['body'], '<caption>Aplikace spravované Appmarketem</caption>')
+            || !str_contains($appmarketAdminResponse['body'], '<caption id="appmarket-apps-caption">Aplikace spravované Appmarketem</caption>')
             || !str_contains($appmarketAdminResponse['body'], 'name="confirm_action" value="withdraw"')
             || !str_contains($appmarketAdminResponse['body'], 'name="confirm_action" value="distribution"')
             || !str_contains($appmarketAdminResponse['body'], 'ARM 64-bit')

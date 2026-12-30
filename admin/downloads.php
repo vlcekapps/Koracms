@@ -223,9 +223,9 @@ adminHeader('Ke stažení');
   </p>
 <?php else: ?>
   <?= bulkActions('downloads', $currentListUrl, 'Hromadné akce s položkami ke stažení', 'položka') ?>
-  <div class="table-responsive">
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="downloads-table-caption">
   <table>
-    <caption>Přehled položek ke stažení</caption>
+    <caption id="downloads-table-caption">Přehled položek ke stažení</caption>
     <thead>
       <tr>
         <th scope="col"><label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all"></th>

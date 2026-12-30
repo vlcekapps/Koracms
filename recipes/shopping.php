@@ -30,9 +30,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $result = 'removed';
     } elseif ($recipeId !== null && ($action === 'add' || ($action === 'update' && isset($selection[$recipeId])))) {
         $recipe = recipeFindPublicById($pdo, $recipeId);
-        if ($recipe !== null) {
+        $structure = $recipe !== null ? recipeLoadStructure($pdo, $recipeId, includeEmptyGroups: false) : null;
+        if ($recipe !== null && $structure !== null && $structure['groups'] !== []) {
             $base = recipeNullablePositiveInt($recipe['servings'] ?? null);
-            $canScale = recipeCanScale(recipeLoadStructure($pdo, $recipeId), $base);
+            $canScale = recipeCanScale($structure, $base);
             $requested = recipeNullablePositiveInt($_POST['servings'] ?? null);
             if (!$canScale && $action === 'update') {
                 $result = 'fixed';
@@ -40,11 +41,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $result = 'servings';
             } else {
                 if (!isset($selection[$recipeId]) && count($selection) >= 50) {
-                    foreach (array_keys($selection) as $selectedId) {
-                        if (recipeFindPublicById($pdo, $selectedId) === null) {
-                            unset($selection[$selectedId]);
-                        }
-                    }
+                    $selection = recipeAvailableShoppingSelection($pdo, $selection);
                 }
                 if (!isset($selection[$recipeId]) && count($selection) >= 50) {
                     $result = 'full';
@@ -67,9 +64,12 @@ foreach ($selection as $recipeId => $servings) {
     if ($recipe === null) {
         continue;
     }
-    $structure = recipeLoadStructure($pdo, $recipeId);
+    $structure = recipeLoadStructure($pdo, $recipeId, includeEmptyGroups: false);
+    if ($structure['groups'] === []) {
+        continue;
+    }
     $base = recipeNullablePositiveInt($recipe['servings'] ?? null);
-    $entries[] = [
+    $entries[$recipeId] = [
         'recipe' => $recipe,
         'structure' => $structure,
         'servings' => recipeRequestedServings(recipeCanScale($structure, $base) ? $servings : null, $base),
@@ -81,11 +81,20 @@ if ($_SERVER['REQUEST_METHOD'] !== 'HEAD') {
     unset($_SESSION['recipe_shopping_notice']);
 }
 $result = $notice['result'] ?? '';
+$noticeId = (int)($notice['id'] ?? 0);
+$retryRecipe = null;
+if ($result === 'servings' && !isset($selection[$noticeId])) {
+    $retryRecipe = recipeFindPublicById($pdo, $noticeId);
+    $result = $retryRecipe === null ? 'missing' : 'retry';
+} elseif (in_array($result, ['added', 'updated', 'servings', 'fixed'], true) && !isset($entries[$noticeId])) {
+    $result = 'missing';
+}
 $error = match ($result) {
     'confirm' => 'Pro vyprázdnění seznamu nejprve zaškrtněte potvrzení.',
-    'missing' => 'Zvolený recept už není dostupný nebo není v seznamu. Zkontrolujte aktuální seznam.',
+    'missing' => 'Zvolený recept už není dostupný, nemá ingredience nebo není v seznamu. Zkontrolujte aktuální seznam.',
     'full' => 'Nákupní seznam už obsahuje 50 receptů. Před přidáním dalšího některý odeberte.',
     'fixed' => 'Tento recept nelze přepočítat. Ponechali jsme původní množství.',
+    'retry' => 'Recept se nepřidal. Na detailu zkontrolujte počet porcí a zkuste to znovu.',
     'servings' => 'Počet porcí se nezměnil. Zadejte celé kladné číslo v rozsahu uvedeném u receptu.',
     default => '',
 };
@@ -108,11 +117,13 @@ renderPublicPage([
     ],
     'view' => 'modules/recipes-shopping',
     'view_data' => [
-        'entries' => $entries,
+        'entries' => array_values($entries),
+        'hasUnavailable' => count($entries) < count($selection),
         'message' => $message,
         'error' => $error,
+        'retryRecipe' => $retryRecipe,
         'confirmError' => $result === 'confirm',
-        'servingsErrorId' => $result === 'servings' ? (int)($notice['id'] ?? 0) : 0,
+        'servingsErrorId' => $result === 'servings' ? $noticeId : 0,
     ],
     'current_nav' => 'recipes',
     'body_class' => 'page-recipes-shopping',

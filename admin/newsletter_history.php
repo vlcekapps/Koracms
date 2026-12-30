@@ -48,8 +48,9 @@ adminHeader('Detail rozesílky');
 
 <p><a href="<?= h($redirect) ?>">&larr; Zpět na přehled newsletteru</a></p>
 
+<div class="table-responsive" role="region" tabindex="0" aria-labelledby="newsletter-history-table-caption">
 <table>
-  <caption class="sr-only">Detail newsletteru</caption>
+  <caption id="newsletter-history-table-caption" class="sr-only">Detail newsletteru</caption>
   <tbody>
     <tr>
       <th scope="row">Předmět</th>
@@ -85,5 +86,6 @@ adminHeader('Detail rozesílky');
     </tr>
   </tbody>
 </table>
+</div>
 
 <?php adminFooter(); ?>

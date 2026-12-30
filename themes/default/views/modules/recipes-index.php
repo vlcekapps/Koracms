@@ -11,6 +11,7 @@ $maxTotalMinutes = isset($maxTotalMinutes) ? (int)$maxTotalMinutes : null;
 $heading = (string)($heading ?? 'Recepty');
 $intro = trim((string)($intro ?? ''));
 $filterSummary = is_array($filterSummary ?? null) ? $filterSummary : [];
+$filterErrors = is_array($filterErrors ?? null) ? $filterErrors : [];
 $total = (int)($total ?? count($recipes));
 $pagerHtml = (string)($pagerHtml ?? '');
 $clearUrl = (string)($clearUrl ?? (BASE_URL . '/recipes/index.php'));
@@ -23,6 +24,7 @@ $cookbookUrl = (string)($cookbookUrl ?? recipeCookbookPublicPath());
         <p class="section-kicker"><?= $activeCategory !== null ? 'Kategorie receptů' : 'Kuchařka webu' ?></p>
         <h1 id="recipes-title" class="section-title section-title--hero"><?= h($heading) ?></h1>
         <?php if ($intro !== ''): ?><p class="section-lead"><?= h(normalizePlainText($intro)) ?></p><?php endif; ?>
+        <p><a href="<?= h(recipeShoppingPublicPath()) ?>">Zobrazit nákupní seznam</a></p>
       </div>
     </div>
 
@@ -40,10 +42,23 @@ $cookbookUrl = (string)($cookbookUrl ?? recipeCookbookPublicPath());
           role="search" aria-labelledby="recipe-filter-legend">
       <fieldset class="filter-bar__fieldset">
         <legend id="recipe-filter-legend" class="filter-bar__legend">Filtrovat recepty</legend>
+        <?php if ($filterErrors !== []): ?>
+          <div class="error" role="alert">
+            <p>Recepty nelze vypsat. Opravte nebo zrušte filtr.</p>
+            <ul>
+              <?php if (isset($filterErrors['q'])): ?><li id="recipe-filter-error-q"><?= h($filterErrors['q']) ?></li><?php endif; ?>
+              <?php if (isset($filterErrors['obtiznost'])): ?><li id="recipe-filter-error-obtiznost"><?= h($filterErrors['obtiznost']) ?></li><?php endif; ?>
+              <?php if (isset($filterErrors['cas_max'])): ?><li id="recipe-filter-error-cas_max"><?= h($filterErrors['cas_max']) ?></li><?php endif; ?>
+              <?php if (isset($filterErrors['dieta'])): ?><li id="recipe-filter-error-dieta"><?= h($filterErrors['dieta']) ?></li><?php endif; ?>
+              <?php if (isset($filterErrors['bez_alergenu'])): ?><li id="recipe-filter-error-bez_alergenu"><?= h($filterErrors['bez_alergenu']) ?></li><?php endif; ?>
+            </ul>
+          </div>
+        <?php endif; ?>
         <div class="filter-grid">
           <div class="form-group">
             <label for="recipe-search">Hledat v receptech</label>
             <input type="search" id="recipe-search" name="q" class="form-control"
+                   <?= isset($filterErrors['q']) ? 'aria-invalid="true" aria-describedby="recipe-filter-error-q"' : '' ?>
                    value="<?= h($query) ?>" placeholder="Název, ingredience nebo poznámka">
           </div>
           <div class="form-group">
@@ -59,7 +74,8 @@ $cookbookUrl = (string)($cookbookUrl ?? recipeCookbookPublicPath());
           </div>
           <div class="form-group">
             <label for="recipe-difficulty">Náročnost</label>
-            <select id="recipe-difficulty" name="obtiznost" class="form-control">
+            <select id="recipe-difficulty" name="obtiznost" class="form-control"
+                    <?= isset($filterErrors['obtiznost']) ? 'aria-invalid="true" aria-describedby="recipe-filter-error-obtiznost"' : '' ?>>
               <option value="">Všechny úrovně</option>
               <?php foreach (recipeDifficultyDefinitions() as $difficultyKey => $difficultyLabel): ?>
                 <option value="<?= h($difficultyKey) ?>"<?= $difficulty === $difficultyKey ? ' selected' : '' ?>><?= h($difficultyLabel) ?></option>
@@ -69,12 +85,14 @@ $cookbookUrl = (string)($cookbookUrl ?? recipeCookbookPublicPath());
           <div class="form-group">
             <label for="recipe-max-time">Celkový čas nejvýše, minuty</label>
             <input type="number" id="recipe-max-time" name="cas_max" class="form-control"
-                   min="1" max="1440" value="<?= $maxTotalMinutes ?? '' ?>"
-                   aria-describedby="recipe-max-time-help">
-            <small id="recipe-max-time-help" class="field-help">Při aktivním filtru se recepty bez uvedeného celkového času nezobrazí.</small>
+                   min="1" max="1440" value="<?= h((string)($maxTotalMinutes ?? $timeInput ?? '')) ?>"
+                   <?= isset($filterErrors['cas_max']) ? 'aria-invalid="true"' : '' ?>
+                   aria-describedby="recipe-max-time-help<?= isset($filterErrors['cas_max']) ? ' recipe-filter-error-cas_max' : '' ?>">
+            <small id="recipe-max-time-help" class="field-help">Zadejte 1 až 1440 minut. Filtr sčítá uvedené časy přípravy a tepelné úpravy. Recepty bez časů vynechá.</small>
           </div>
         </div>
-        <fieldset class="filter-bar__fieldset">
+        <fieldset class="filter-bar__fieldset"
+                  <?= isset($filterErrors['dieta']) ? 'aria-invalid="true" aria-describedby="recipe-filter-error-dieta"' : '' ?>>
           <legend>Dietní vlastnosti, musí platit všechny vybrané</legend>
           <div class="checkbox-grid">
             <?php foreach (recipeDietaryFlagDefinitions() as $flagKey => $flagLabel): ?>
@@ -86,8 +104,10 @@ $cookbookUrl = (string)($cookbookUrl ?? recipeCookbookPublicPath());
             <?php endforeach; ?>
           </div>
         </fieldset>
-        <fieldset class="filter-bar__fieldset">
+        <fieldset class="filter-bar__fieldset" <?= isset($filterErrors['bez_alergenu']) ? 'aria-invalid="true"' : '' ?>
+                  aria-describedby="recipe-allergen-help<?= isset($filterErrors['bez_alergenu']) ? ' recipe-filter-error-bez_alergenu' : '' ?>">
           <legend>Vyloučit recepty obsahující alergeny</legend>
+          <p id="recipe-allergen-help" class="field-help">Filtr vychází jen z alergenů uvedených autorem. Chybějící údaj neznamená, že recept alergen neobsahuje.</p>
           <div class="checkbox-grid">
             <?php foreach (recipeAllergenDefinitions() as $allergenKey => $allergenLabel): ?>
               <?php
@@ -104,29 +124,28 @@ $cookbookUrl = (string)($cookbookUrl ?? recipeCookbookPublicPath());
         </fieldset>
         <div class="button-row button-row--start">
           <button type="submit" class="button-primary">Použít filtr</button>
-          <?php if ($filterSummary !== []): ?><a href="<?= h($clearUrl) ?>" class="button-secondary">Zrušit filtr</a><?php endif; ?>
-          <?php if (!empty($hasCookbook)): ?>
+          <?php if ($filterSummary !== [] || $filterErrors !== []): ?><a href="<?= h($clearUrl) ?>" class="button-secondary">Zrušit filtr</a><?php endif; ?>
+          <?php if (!empty($hasCookbook) && $filterErrors === []): ?>
             <a href="<?= h($cookbookUrl) ?>" class="button-secondary">Stáhnout kuchařku EPUB: <?= $activeCategory !== null ? 'celá kategorie ' . h((string)$activeCategory['name']) : 'všechny recepty' ?></a>
           <?php endif; ?>
         </div>
       </fieldset>
     </form>
 
-    <?php if ($filterSummary !== []): ?>
+    <?php if ($filterErrors === [] && $filterSummary !== []): ?>
       <p class="meta-row"><strong>Aktivní filtry:</strong> <?= h(implode(', ', $filterSummary)) ?></p>
     <?php endif; ?>
-    <p class="meta-row"><?= $total ?> <?= $total === 1 ? 'recept' : ($total >= 2 && $total <= 4 ? 'recepty' : 'receptů') ?></p>
-
-    <?php if ($recipes === []): ?>
-      <p class="empty-state">Pro zvolený filtr tu nejsou žádné veřejné recepty.</p>
-    <?php else: ?>
+    <?php if ($recipes === [] && $filterErrors === []): ?>
+      <p class="empty-state" role="status"><?= $filterSummary !== [] ? 'Pro zvolený filtr tu nejsou žádné veřejné recepty.' : 'Zatím tu nejsou žádné veřejné recepty.' ?></p>
+    <?php elseif ($recipes !== []): ?>
+      <p class="meta-row" role="status"><?= $total ?> <?= $total === 1 ? 'recept' : ($total >= 2 && $total <= 4 ? 'recepty' : 'receptů') ?></p>
       <div class="card-grid">
       <?php foreach ($recipes as $recipe): ?>
         <?php
         $titleId = 'recipe-card-title-' . (int)$recipe['id'];
           $recipeMetadata = [];
           if ((int)$recipe['servings'] > 0) {
-              $recipeMetadata[] = (int)$recipe['servings'] . ' porcí';
+              $recipeMetadata[] = recipeServingsLabel((int)$recipe['servings']);
           }
           if (recipeTotalMinutes($recipe) !== null) {
               $recipeMetadata[] = 'Celkem ' . recipeDurationLabel(recipeTotalMinutes($recipe));

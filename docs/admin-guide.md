@@ -42,6 +42,10 @@ Na webu se **Upravit** nabízí podle oprávnění cílového editoru. Autor ome
 
 Na stránce **Vyhledávání** zadejte 2 až 200 znaků. Volbou **Typ obsahu** lze hledání zúžit například na články nebo fotografie. Nabídka závisí na zapnutých modulech. Při listování po deseti výsledcích zůstává zachovaný dotaz i filtr. Odkaz **Hledat ve všech typech obsahu** zachová výraz a zruší omezení. Pokud typ mezitím přestal být dostupný, vyberte jiný typ a odešlete formulář znovu.
 
+## Široké tabulky a klávesnice
+
+Při větším zvětšení přejděte klávesou Tab na oblast pojmenovanou podle tabulky. Levou a pravou šipkou posunete její obsah, dalším Tab přejdete na odkazy a ovládací prvky. Ve čtecím režimu odečítače lze nadále použít jeho příkazy pro tabulky. Bez JavaScriptu se zastávka nabízí i u tabulek, které se vejdou celé. Pět textových tabulek pro odečítače u grafů ve statistikách další zastávku nemá.
+
 ## Nápověda a podpora v administraci
 
 Ve spodní části administrační navigace je stálý odkaz **Nápověda a podpora**. Nabídne jen agendy, ke kterým máte přístup, postup hlášení chyby a pojmenované odkazy na GitHub pro nainstalované vydání. Pokud verzi nelze určit, označí dokumentaci vývojové větve. Bez připojení otevřete v rozbaleném distribučním ZIPu soubor `docs/admin-guide.md` v textovém editoru.
@@ -141,6 +145,8 @@ Při výběru více komentářů sledujte údaj o počtu překážek schválení
 **Po nasazení** spusťte `migrate.php`. Doplní indexy pro diskusi u článku a pro moderaci podle stavu. Obsah komentářů ani formát exportu se nemění.
 
 ## Soukromí autorů a komentářů
+
+Veřejný přehled nabízí jen účty s použitelnou adresou profilu. Při vypnutí modulu se starý filtr jeho obsahu vrátí na první stránku všech dostupných příspěvků. Z detailu novinky se lze vrátit na novinky autora. Číslo stránky se přenáší jen z výpisu samotných novinek, protože u smíšeného obsahu se pořadí liší.
 
 V komentáři se zveřejní **jméno a text**. Lze použít přezdívku. Přihlášenému návštěvníkovi se může předvyplnit celé jméno, proto si ho má před odesláním zkontrolovat. Nepovinný e-mail je přístupný moderátorovi a slouží také k případnému oznámení o schválení. Do jména ani textu nepište adresu, kterou nechcete zveřejnit.
 
@@ -1055,6 +1061,8 @@ Detail lístku nově:
 
 ## Recepty
 
+Chybná volba filtru nezobrazí neomezené výsledky. U alergenů závisí výsledek na údajích zadaných autorem. Přepočet porcí se zachová při návratu z nákupního seznamu na recept. Nezmění slovní pokyny ani původní uložený recept. Pokud recept nemá suroviny, nelze jej do seznamu přidat. Skryté recepty se nevypisují; i seznam obsahující pouze takové recepty lze po potvrzení vyprázdnit.
+
 V přehledu **Recepty** lze samostatně najít naplánovaná vydání a recepty skryté kvůli kategorii. Veřejný odkaz se nabízí jen u viditelného receptu. Pokud při úpravě někdo recept odstraní, zkopírujte si rozepsané hodnoty z formuláře. Uložení je v takovém případě zablokované. Datum v konceptu se uchová, ale samo o sobě nezveřejňuje. Adresa `nakupni-seznam` je vyhrazena seznamu.
 
 ### Přenos receptů
@@ -1485,6 +1493,8 @@ Upozornění se posílá jen při první veřejné publikaci položky nebo při 
 
 ## Ke stažení – katalog verzí a veřejné filtry
 
+U kategorie bez zveřejněných položek se místo odkazu na web zobrazí „Bez veřejných položek“. Po zveřejnění první položky se odkaz nabídne automaticky. V katalogu i u dalších verzí se dostupnost souboru posuzuje odděleně od externího odkazu. Návštěvník tak může použít funkční externí zdroj i při chybějícím souboru. Počty stažení a přechodů nemění datum redakční úpravy.
+
 Z detailu i série se odkazem „Zpět na přehled ke stažení“ vrátíte ke svému hledání, kategorii, typu, platformě, zdroji, doporučení a stránce. Odkazy v kartách čtečka rozliší podle názvu a vyplněného čísla verze.
 
 **Publikace a změny zařazení.** Aktuální může být jen viditelná publikovaná položka. Koncept, skrytí ani čekání na schválení neoznačí novou verzi. Skrytím nebo přesunem aktuální verze do koše její označení zanikne; po obnově ho nastavte znovu. Bez práva schvalovat se při úpravě publikované položky nabídne čekání na schválení. Uložením bude položka do schválení neveřejná. Když mezitím zanikne kategorie nebo série, údaje v editoru zůstanou a formulář vysvětlí, co změnit.
@@ -1729,6 +1739,8 @@ Celá opakovaná série se uloží atomicky. Pokud zápis některého termínu s
 ---
 
 ## Rezervace – připomínky, kalendář a historie
+
+Odkazy na sousední měsíce uvádějí i rok a vedou zpět na nadpis kalendáře. Při zvětšení se vodorovně posouvá pouze tabulka. V přehledu „Moje rezervace“ je název prostoru záhlavím řádku. Kontrola adresy metodou HEAD nespotřebuje jednorázovou zprávu; starý odkaz na chybu storna nezmění úspěšné vytvoření rezervace na chybové hlášení.
 
 Modul **Rezervace** kromě zdrojů, kategorií, lokalit, veřejného booking flow a storna přes token umí kalendářové `.ics` pozvánky, e-mailové připomínky a provozní historii změn rezervace.
 

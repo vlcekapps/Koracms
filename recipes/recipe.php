@@ -9,7 +9,7 @@ if (!isModuleEnabled('recipes')) {
     exit;
 }
 
-$slug = recipeSlug(is_string($_GET['slug'] ?? null) ? $_GET['slug'] : '');
+$slug = publicRouteSlug($_GET['slug'] ?? null);
 $recipe = $slug !== '' ? recipeFindPublicBySlug(db_connect(), $slug) : null;
 if ($recipe === null) {
     renderPublicNotFoundPage([
@@ -25,7 +25,8 @@ if ($recipe === null) {
 }
 
 $pdo = db_connect();
-$structure = recipeLoadStructure($pdo, (int)$recipe['id']);
+$structure = recipeLoadStructure($pdo, (int)$recipe['id'], includeEmptyGroups: false);
+$recipe['source_url'] = normalizeHttpExternalUrl((string)($recipe['source_url'] ?? ''), false);
 $baseServings = recipeNullablePositiveInt($recipe['servings'] ?? null);
 $listingParams = recipeListingParams($_GET);
 $hasScalableIngredients = recipeCanScale($structure, $baseServings);
@@ -84,5 +85,5 @@ renderPublicPage([
     'body_class' => 'page-recipe-detail',
     'page_kind' => 'detail',
     'admin_edit_url' => BASE_URL . '/admin/recipe_form.php?id=' . (int)$recipe['id'],
-    'extra_head_html' => structuredDataScript(recipeStructuredData($recipe, $structure)),
+    'extra_head_html' => structuredDataScript(recipeStructuredData($recipe, $structure, $requestedServings)),
 ]);

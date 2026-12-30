@@ -142,9 +142,9 @@ adminHeader('Podpisové certifikáty');
   <?php if ($certificates === []): ?>
     <p>Žádný certifikát zatím není uložený. Při prvním nahrání APK se zjištěný certifikát založí jako neschválený.</p>
   <?php else: ?>
-    <div class="table-wrap">
+    <div class="table-responsive" role="region" tabindex="0" aria-labelledby="appmarket-certificates-table-caption">
       <table>
-        <caption>Podpisové certifikáty aplikace <?= h((string)$app['name']) ?></caption>
+        <caption id="appmarket-certificates-table-caption">Podpisové certifikáty aplikace <?= h((string)$app['name']) ?></caption>
         <thead><tr><th scope="col">SHA-256</th><th scope="col">Stav</th><th scope="col">Vydání</th><th scope="col">Akce</th></tr></thead>
         <tbody>
           <?php foreach ($certificates as $certificate): ?>

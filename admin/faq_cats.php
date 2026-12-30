@@ -245,8 +245,9 @@ adminHeader('Kategorie znalostní báze');
 <?php if (empty($categories)): ?>
   <p>Zatím tu nejsou žádné kategorie.</p>
 <?php else: ?>
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="faq-cats-table-caption">
   <table>
-    <caption>Přehled kategorií znalostní báze</caption>
+    <caption id="faq-cats-table-caption">Přehled kategorií znalostní báze</caption>
     <thead>
       <tr>
         <th scope="col">Název</th>
@@ -378,6 +379,7 @@ adminHeader('Kategorie znalostní báze');
     <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
 <?php endif; ?>
 
 <p><a href="faq.php"><span aria-hidden="true">&larr;</span> Zpět na znalostní bázi</a></p>

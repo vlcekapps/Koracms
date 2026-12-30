@@ -49,7 +49,7 @@
         </div>
       </div>
 
-      <div class="table-shell">
+      <div class="table-shell" role="group" tabindex="0" aria-labelledby="reservation-hours-title">
         <table class="data-table" aria-labelledby="reservation-hours-title">
           <thead>
             <tr>
@@ -107,17 +107,21 @@
     <div class="section-heading">
       <div>
         <p class="section-kicker">Výběr termínu</p>
-        <h2 id="reservation-calendar-title" class="section-title">Kalendář – <?= h($monthLabel) ?> <?= $year ?></h2>
+        <h2 id="reservation-calendar-title" class="section-title" tabindex="-1">Kalendář – <?= h($monthLabel) ?> <?= $year ?></h2>
       </div>
     </div>
 
     <h3 id="reservation-calendar-nav-heading" class="sr-only">Navigace v kalendáři</h3>
     <nav class="calendar-nav" aria-labelledby="reservation-calendar-nav-heading">
-      <a class="button-secondary" href="<?= h($prevMonthUrl) ?>#reservation-calendar-title"><span aria-hidden="true">←</span> <?= h($prevMonthLabel) ?></a>
-      <a class="button-secondary" href="<?= h($nextMonthUrl) ?>#reservation-calendar-title"><?= h($nextMonthLabel) ?> <span aria-hidden="true">→</span></a>
+      <?php if ($prevMonthUrl !== ''): ?>
+        <a class="button-secondary" rel="prev" href="<?= h($prevMonthUrl) ?>#reservation-calendar-title"><span aria-hidden="true">←</span> <?= h($prevMonthLabel) ?></a>
+      <?php endif; ?>
+      <?php if ($nextMonthUrl !== ''): ?>
+        <a class="button-secondary" rel="next" href="<?= h($nextMonthUrl) ?>#reservation-calendar-title"><?= h($nextMonthLabel) ?> <span aria-hidden="true">→</span></a>
+      <?php endif; ?>
     </nav>
 
-    <div class="table-shell">
+    <div class="table-shell" role="group" tabindex="0" aria-labelledby="reservation-calendar-caption">
       <table class="calendar-table" aria-labelledby="reservation-calendar-caption">
         <caption id="reservation-calendar-caption" class="sr-only">Kalendář rezervací na <?= h($monthLabel) ?> <?= $year ?></caption>
         <thead>

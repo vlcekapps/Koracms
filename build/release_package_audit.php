@@ -162,6 +162,7 @@ if (!is_file($releaseSmokePath)) {
         "'install.php',",
         "'migrate.php',",
         "'assets/error.css',",
+        "'assets/table-scroll.js',",
         "'themes/default/assets/public.css',",
         "'tools/appmarket-publish.ps1',",
         "'tools/appmarket-attest.php',",

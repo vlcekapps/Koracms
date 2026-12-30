@@ -166,9 +166,9 @@ adminHeader('Publikační tokeny');
   <?php if ($tokens === []): ?>
     <p>Zatím nebyl vytvořen žádný publikační token.</p>
   <?php else: ?>
-    <div class="table-wrap">
+    <div class="table-responsive" role="region" tabindex="0" aria-labelledby="appmarket-tokens-table-caption">
       <table>
-        <caption>Publikační tokeny aplikace <?= h((string)$app['name']) ?></caption>
+        <caption id="appmarket-tokens-table-caption">Publikační tokeny aplikace <?= h((string)$app['name']) ?></caption>
         <thead><tr><th scope="col">Název</th><th scope="col">Prefix</th><th scope="col">Ověřovací klíč</th><th scope="col">Platnost</th><th scope="col">Poslední použití</th><th scope="col">Akce</th></tr></thead>
         <tbody>
           <?php foreach ($tokens as $token): ?>

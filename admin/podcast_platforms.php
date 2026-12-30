@@ -178,9 +178,9 @@ adminHeader('Platformy podcastu: ' . (string)$show['title']);
   <?php if ($links === []): ?>
     <p>Zatím nejsou přidané žádné platformy.</p>
   <?php else: ?>
-    <div class="table-responsive">
+    <div class="table-responsive" role="region" tabindex="0" aria-labelledby="podcast-platforms-table-caption">
       <table>
-        <caption>Platformy podcastu <?= h((string)$show['title']) ?></caption>
+        <caption id="podcast-platforms-table-caption">Platformy podcastu <?= h((string)$show['title']) ?></caption>
         <thead><tr><th scope="col">Platforma</th><th scope="col">Odkaz</th><th scope="col">Akce</th></tr></thead>
         <tbody>
         <?php foreach ($links as $listedLink):

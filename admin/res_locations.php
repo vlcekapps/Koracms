@@ -111,8 +111,9 @@ adminHeader('Lokality rezervací');
 <?php if ($locations === []): ?>
   <p><?= $q !== '' ? 'Pro zvolený filtr tu teď nejsou žádné lokality rezervací.' : 'Zatím tu nejsou žádné lokality rezervací.' ?></p>
 <?php else: ?>
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="res-locations-table-caption">
   <table>
-    <caption>Lokality rezervací</caption>
+    <caption id="res-locations-table-caption">Lokality rezervací</caption>
     <thead><tr><th scope="col">Název</th><th scope="col">Adresa</th><th scope="col">Zdroje</th><th scope="col">Akce</th></tr></thead>
     <tbody>
     <?php foreach ($locations as $location): ?>
@@ -187,6 +188,7 @@ adminHeader('Lokality rezervací');
     <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
 <?php endif; ?>
 <p><a href="res_resources.php"><span aria-hidden="true">&larr;</span> Zpět na zdroje rezervací</a></p>
 <?php adminFooter(); ?>

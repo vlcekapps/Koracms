@@ -2988,7 +2988,16 @@ foreach ($pages as $page) {
     }
 
     if ($page['label'] === 'downloads_index') {
-        if (str_contains($result['body'], '/uploads/downloads/')) {
+        // Odečíst pouze veřejný náhled z img src, nikdy přímý odkaz na soubor.
+        $catalogWithoutPreviews = preg_replace_callback(
+            '~<img\s+src="([^"]*/uploads/downloads/images/([^"/]+))"~i',
+            static function (array $match): string {
+                $preview = downloadImageUrl(['image_file' => rawurldecode($match[2])]);
+                return $preview !== '' && h($preview) === $match[1] ? '<img src=""' : $match[0];
+            },
+            $result['body']
+        );
+        if ($catalogWithoutPreviews === null || str_contains($catalogWithoutPreviews, '/uploads/downloads/')) {
             $issues[] = 'downloads listing still exposes uploads/downloads paths';
         }
         if ($downloadCanonicalPath !== '' && !str_contains($result['body'], $downloadCanonicalPath)) {
@@ -15963,7 +15972,7 @@ foreach ([
     ],
     'statistics admin reflow anchors' => [
         $adminMobileStatisticsSource,
-        ['class="admin-summary-grid', 'class="admin-stat-bar"', 'class="admin-stat-progress"', '<div class="table-responsive">', '<div class="sr-only">'],
+        ['class="admin-summary-grid', 'class="admin-stat-bar"', 'class="admin-stat-progress"', '<div class="table-responsive" role="region" tabindex="0" aria-labelledby="statistics-referrers-caption">', '<div class="sr-only">'],
     ],
     'form builder reflow anchors' => [
         $adminMobileFormBuilderSource,
@@ -16004,31 +16013,31 @@ foreach ([
     ],
     'food orders admin reflow anchors' => [
         $adminMobileFoodOrdersSource,
-        ['<div class="table-responsive">', '<caption>Přehled objednávkových poptávek z jídelních a nápojových lístků</caption>', 'class="actions"'],
+        ['<div class="table-responsive" role="region" tabindex="0" aria-labelledby="food-orders-table-caption">', '<caption id="food-orders-table-caption">Přehled objednávkových poptávek z jídelních a nápojových lístků</caption>', 'class="actions"'],
     ],
     'downloads admin reflow anchors' => [
         $adminMobileDownloadsSource,
-        ['<div class="table-responsive">', '<caption>Přehled položek ke stažení</caption>', 'class="actions"', 'class="btn" target="_blank" rel="noopener noreferrer">Zobrazit na webu'],
+        ['<div class="table-responsive" role="region" tabindex="0" aria-labelledby="downloads-table-caption">', '<caption id="downloads-table-caption">Přehled položek ke stažení</caption>', 'class="actions"', 'class="btn" target="_blank" rel="noopener noreferrer">Zobrazit na webu'],
     ],
     'gallery albums admin reflow anchors' => [
         $adminMobileGalleryAlbumsSource,
-        ['<div class="table-responsive">', '<caption>Přehled alb</caption>', 'class="actions"', 'class="btn">Spravovat fotografie</a>'],
+        ['<div class="table-responsive" role="region" tabindex="0" aria-labelledby="gallery-albums-table-caption">', '<caption id="gallery-albums-table-caption">Přehled alb</caption>', 'class="actions"', 'class="btn">Spravovat fotografie</a>'],
     ],
     'gallery photos admin reflow anchors' => [
         $adminMobileGalleryPhotosSource,
-        ['<div class="table-responsive">', '<caption>Fotografie v albu', 'class="actions"'],
+        ['<div class="table-responsive" role="region" tabindex="0" aria-labelledby="gallery-photos-table-caption">', '<caption id="gallery-photos-table-caption">Fotografie v albu', 'class="actions"'],
     ],
     'reservation resource form reflow anchors' => [
         $adminMobileReservationResourceFormSource,
-        ['<div class="table-responsive">', '<caption class="sr-only">Otevírací doba podle dnů</caption>', 'class="res-resource-fieldset"'],
+        ['<div class="table-responsive" role="region" tabindex="0" aria-labelledby="res-resource-form-table-caption">', '<caption id="res-resource-form-table-caption" class="sr-only">Otevírací doba podle dnů</caption>', 'class="res-resource-fieldset"'],
     ],
     'podcast shows admin reflow anchors' => [
         $adminMobilePodcastShowsSource,
-        ['<div class="table-responsive">', '<caption>Přehled podcastů</caption>', 'class="actions"'],
+        ['<div class="table-responsive" role="region" tabindex="0" aria-labelledby="podcast-shows-table-caption">', '<caption id="podcast-shows-table-caption">Přehled podcastů</caption>', 'class="actions"'],
     ],
     'podcast episodes admin reflow anchors' => [
         $adminMobilePodcastEpisodesSource,
-        ['<div class="table-responsive">', '<caption>Přehled epizod podcastu</caption>', 'class="actions"'],
+        ['<div class="table-responsive" role="region" tabindex="0" aria-labelledby="podcast-table-caption">', '<caption id="podcast-table-caption">Přehled epizod podcastu</caption>', 'class="actions"'],
     ],
 ] as $adminMobileSourceLabel => [$adminMobileSource, $adminMobileFragments]) {
     foreach ($adminMobileFragments as $adminMobileFragment) {
@@ -23900,7 +23909,7 @@ foreach ([
     "requireModuleEnabled('appmarket')",
     'aria-labelledby="appmarket-overview-heading"',
     'aria-labelledby="appmarket-app-heading"',
-    '<caption>Aplikace spravované Appmarketem</caption>',
+    '<caption id="appmarket-apps-caption">Aplikace spravované Appmarketem</caption>',
     'appmarket_release_review.php?release_id=',
     'name="confirm_action" value="delete"',
     'name="confirm_action" value="withdraw"',

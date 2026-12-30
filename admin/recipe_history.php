@@ -122,9 +122,9 @@ adminHeader('Historie struktury: ' . (string)$recipe['title']);
   <?php if ($snapshots === []): ?>
     <p class="empty-state">Historie struktury zatím neobsahuje žádnou verzi.</p>
   <?php else: ?>
-    <div class="table-responsive">
+    <div class="table-responsive" role="region" tabindex="0" aria-labelledby="recipe-history-table-caption">
       <table>
-        <caption>Posledních <?= count($snapshots) ?> obnovitelných verzí struktury receptu</caption>
+        <caption id="recipe-history-table-caption">Posledních <?= count($snapshots) ?> obnovitelných verzí struktury receptu</caption>
         <thead>
           <tr>
             <th scope="col">Čas a důvod</th>

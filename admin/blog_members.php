@@ -541,8 +541,9 @@ adminHeader('Tým blogu' . ($currentBlog ? ' – ' . (string)$currentBlog['name'
     <?php if ($eligibleUsers === []): ?>
       <p>Zatím tu nejsou žádní interní uživatelé, které by šlo do blogu přiřadit.</p>
     <?php else: ?>
+      <div class="table-responsive" role="region" tabindex="0" aria-labelledby="blog-members-table-caption">
       <table>
-        <caption>Tým blogu</caption>
+        <caption id="blog-members-table-caption">Tým blogu</caption>
         <thead>
           <tr>
             <th scope="col">Uživatel</th>
@@ -612,6 +613,7 @@ adminHeader('Tým blogu' . ($currentBlog ? ' – ' . (string)$currentBlog['name'
           <?php endforeach; ?>
         </tbody>
       </table>
+      </div>
     <?php endif; ?>
 
     <?php if ($teamRestricted && $canManageAllBlogTeams): ?>

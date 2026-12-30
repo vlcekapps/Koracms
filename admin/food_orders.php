@@ -93,9 +93,9 @@ adminHeader('Objednávkové poptávky z lístků');
 <?php if ($orders === []): ?>
   <p>Pro zvolený filtr tu nejsou žádné objednávkové poptávky.</p>
 <?php else: ?>
-  <div class="table-responsive">
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="food-orders-table-caption">
   <table>
-    <caption>Přehled objednávkových poptávek z jídelních a nápojových lístků</caption>
+    <caption id="food-orders-table-caption">Přehled objednávkových poptávek z jídelních a nápojových lístků</caption>
     <thead>
       <tr>
         <th scope="col">Referenční kód</th>

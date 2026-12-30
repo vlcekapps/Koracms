@@ -253,8 +253,9 @@ adminHeader('Zajímavá místa');
       </div>
     </fieldset>
   </form>
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="places-table-caption">
   <table>
-    <caption>Přehled zajímavých míst</caption>
+    <caption id="places-table-caption">Přehled zajímavých míst</caption>
     <thead>
       <tr>
         <th scope="col"><label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all"></th>
@@ -346,6 +347,7 @@ adminHeader('Zajímavá místa');
     <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
   <?= renderPager($page, $pages, $pagerBaseUrl, 'Stránkování míst', 'Předchozí stránka', 'Další stránka') ?>
   <?= bulkCheckboxJs() ?>
 <?php endif; ?>

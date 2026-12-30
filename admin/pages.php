@@ -160,8 +160,9 @@ adminHeader('Statické stránky');
   </p>
 <?php else: ?>
   <?= bulkActions('pages', $currentRedirect, 'Hromadné akce se stránkami', 'stránka') ?>
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="pages-table-caption">
   <table>
-    <caption>Přehled statických stránek</caption>
+    <caption id="pages-table-caption">Přehled statických stránek</caption>
     <thead>
       <tr>
         <th scope="col"><label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all"></th>
@@ -262,6 +263,7 @@ adminHeader('Statické stránky');
       <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
   <?= bulkCheckboxJs() ?>
 <?php endif; ?>
 

@@ -285,8 +285,9 @@ adminHeader($blogCaptionTitle);
     </div>
   </fieldset>
 </form>
+<div class="table-responsive" role="region" tabindex="0" aria-labelledby="blog-table-caption">
 <table>
-    <caption>Přehled článků blogu</caption>
+    <caption id="blog-table-caption">Přehled článků blogu</caption>
     <thead>
       <tr>
         <th scope="col"><label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all"></th>
@@ -395,6 +396,7 @@ adminHeader($blogCaptionTitle);
     <?php endforeach; ?>
     </tbody>
   </table>
+</div>
   <div class="table-note">
     Po výběru článků můžete nahoře použít hromadnou akci<?= $multiBlog ? ' včetně přesunu do jiného blogu' : '' ?>.
   </div>

@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../db.php';
 checkMaintenanceMode();
+requireHttpMethods(['GET', 'HEAD']);
 
 if (!isModuleEnabled('downloads')) {
     header('Location: ' . BASE_URL . '/index.php');
@@ -9,10 +10,13 @@ if (!isModuleEnabled('downloads')) {
 }
 
 $id = inputInt('get', 'id');
-$slug = downloadSlug(is_string($_GET['slug'] ?? null) ? trim($_GET['slug']) : '');
-if ($id === null && $slug === '') {
+$slug = publicRouteSlug($_GET['slug'] ?? null);
+if (!isset($_GET['id']) && !isset($_GET['slug'])) {
     header('Location: ' . BASE_URL . '/downloads/index.php');
     exit;
+}
+if (isset($_GET['slug']) && $slug === '') {
+    renderPublicNotFoundPage(['title' => 'Položka nenalezena', 'body_class' => 'page-download-not-found']);
 }
 
 $pdo = db_connect();
@@ -58,9 +62,17 @@ if (!$download) {
 
 $download = hydratePublicDownloadPresentation($download);
 $catalogQuery = downloadListingContext($_GET);
+if (isset($catalogQuery['kat']) && $catalogQuery['kat'] !== (int)$download['dl_category_id']) {
+    // Po přechodu mezi verzemi může původní kategorie patřit jiné položce.
+    $categoryCheck = $pdo->prepare('SELECT 1 FROM cms_downloads WHERE dl_category_id = ? AND ' . downloadPublicVisibilitySql() . ' LIMIT 1');
+    $categoryCheck->execute([$catalogQuery['kat']]);
+    if (!$categoryCheck->fetchColumn()) {
+        unset($catalogQuery['kat'], $catalogQuery['strana']);
+    }
+}
 
 if ($slug === '' && (string)$download['slug'] !== '') {
-    header('Location: ' . downloadPublicPath($download, $catalogQuery));
+    header('Location: ' . internalRedirectTarget(downloadPublicPath($download, $catalogQuery), BASE_URL . '/downloads/index.php'));
     exit;
 }
 
@@ -83,27 +95,11 @@ if ((int)($download['download_series_id'] ?? 0) > 0) {
     );
     $versionsStmt->execute([(int)$download['download_series_id'], (int)$download['id']]);
     $otherVersions = array_map(
-        static fn (array $version): array => hydrateDownloadPresentation($version),
+        static fn (array $version): array => hydratePublicDownloadPresentation($version),
         $versionsStmt->fetchAll()
     );
-    if ((int)$download['is_current_version'] !== 1) {
-        $currentVersionStmt = $pdo->prepare(
-            "SELECT d.*, COALESCE(c.name, '') AS category_name, COALESCE(c.slug, '') AS category_slug,
-                    s.title AS series_title, s.slug AS series_slug, s.description AS series_description
-             FROM cms_downloads d
-             LEFT JOIN cms_dl_categories c ON c.id = d.dl_category_id
-             INNER JOIN cms_download_series s ON s.id = d.download_series_id AND s.is_active = 1
-             WHERE d.download_series_id = ?
-               AND d.id <> ?
-               AND d.is_current_version = 1
-               AND d.status = 'published'
-               AND d.is_published = 1
-               AND d.deleted_at IS NULL
-             LIMIT 1"
-        );
-        $currentVersionStmt->execute([(int)$download['download_series_id'], (int)$download['id']]);
-        $currentVersionRow = $currentVersionStmt->fetch() ?: null;
-        $currentVersion = $currentVersionRow ? hydrateDownloadPresentation($currentVersionRow) : null;
+    if (!$download['is_current_version'] && !empty($otherVersions[0]['is_current_version'])) {
+        $currentVersion = $otherVersions[0];
     }
 } elseif ((string)$download['series_key'] !== '') {
     $versionsStmt = $pdo->prepare(
@@ -120,7 +116,7 @@ if ((int)($download['download_series_id'] ?? 0) > 0) {
     );
     $versionsStmt->execute([(string)$download['series_key'], (int)$download['id']]);
     $otherVersions = array_map(
-        static fn (array $version): array => hydrateDownloadPresentation($version),
+        static fn (array $version): array => hydratePublicDownloadPresentation($version),
         $versionsStmt->fetchAll()
     );
 }

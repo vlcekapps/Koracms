@@ -153,8 +153,9 @@ adminHeader('Úřední deska');
   <p><?= $q !== '' || $statusFilter !== 'all' ? 'Pro zvolený filtr tu teď nejsou žádné položky.' : 'Zatím tu nejsou žádné položky této sekce.' ?></p>
 <?php else: ?>
   <?= bulkActions('board', $currentListUrl, 'Hromadné akce s vývěskou', 'dokument') ?>
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="board-table-caption">
   <table>
-    <caption>Přehled položek sekce <?= h($publicLabel) ?></caption>
+    <caption id="board-table-caption">Přehled položek sekce <?= h($publicLabel) ?></caption>
     <thead>
       <tr>
         <th scope="col"><label for="check-all" class="sr-only">Vybrat vše</label><input type="checkbox" id="check-all"></th>
@@ -274,6 +275,7 @@ adminHeader('Úřední deska');
     <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
   <?= bulkCheckboxJs() ?>
 <?php endif; ?>
 

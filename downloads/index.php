@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/../db.php';
 checkMaintenanceMode();
+requireHttpMethods(['GET', 'HEAD']);
 
 if (!isModuleEnabled('downloads')) {
     header('Location: ' . BASE_URL . '/index.php');
@@ -41,7 +42,7 @@ $perPage = 12;
 $filters = downloadListingContext($_GET);
 $q = $filters['q'] ?? '';
 $categoryId = $filters['kat'] ?? null;
-$categorySlug = downloadCategorySlug(is_string($_GET['category_slug'] ?? null) ? trim($_GET['category_slug']) : '');
+$categorySlug = publicRouteSlug($_GET['category_slug'] ?? null);
 $typeFilter = $filters['typ'] ?? 'all';
 $platformFilter = $filters['platform'] ?? '';
 $sourceFilter = $filters['source'] ?? 'all';
@@ -50,7 +51,7 @@ $featuredOnly = isset($filters['featured']);
 $categories = $pdo->query(
     "SELECT c.id, c.name, c.slug, c.description, c.meta_title, c.meta_description, c.updated_at, COUNT(d.id) AS item_count
      FROM cms_dl_categories c
-     LEFT JOIN cms_downloads d
+     INNER JOIN cms_downloads d
        ON d.dl_category_id = c.id
       AND d.deleted_at IS NULL
       AND d.status = 'published'
@@ -59,9 +60,12 @@ $categories = $pdo->query(
      ORDER BY c.name"
 )->fetchAll();
 $activeCategory = null;
-if ($categorySlug !== '') {
+if (isset($_GET['category_slug']) || ($_GET['kat'] ?? '') !== '') {
     foreach ($categories as $category) {
-        if (downloadCategorySlug((string)($category['slug'] ?? '')) === $categorySlug) {
+        $matches = isset($_GET['category_slug'])
+            ? $categorySlug !== '' && downloadCategorySlug((string)$category['slug']) === $categorySlug
+            : (int)$category['id'] === $categoryId;
+        if ($matches) {
             $activeCategory = $category;
             $categoryId = (int)$category['id'];
             break;
@@ -71,27 +75,16 @@ if ($categorySlug !== '') {
         renderPublicNotFoundPage([
             'title' => 'Kategorie nenalezena',
             'meta' => [
-                'url' => BASE_URL . '/downloads/kategorie/' . rawurlencode($categorySlug),
+                'url' => $categorySlug !== ''
+                    ? BASE_URL . '/downloads/kategorie/' . rawurlencode($categorySlug)
+                    : BASE_URL . '/downloads/index.php?kat=' . (int)$categoryId,
             ],
             'body_class' => 'page-download-category-not-found',
         ]);
     }
 }
-$validCategoryIds = array_map(static fn (array $category): int => (int)$category['id'], $categories);
-if ($categoryId !== null && !in_array($categoryId, $validCategoryIds, true)) {
-    $categoryId = null;
-}
-if ($categoryId !== null && $activeCategory === null) {
-    foreach ($categories as $category) {
-        if ((int)$category['id'] === $categoryId) {
-            $activeCategory = $category;
-            break;
-        }
-    }
-}
-
 $platformOptions = $pdo->query(
-    "SELECT DISTINCT platform_label
+    "SELECT DISTINCT TRIM(platform_label) AS platform_label
      FROM cms_downloads
      WHERE deleted_at IS NULL
        AND status = 'published'
@@ -100,19 +93,37 @@ $platformOptions = $pdo->query(
      ORDER BY platform_label"
 )->fetchAll(PDO::FETCH_COLUMN);
 $platformOptions = array_values(array_filter(array_map(static fn ($value): string => trim((string)$value), $platformOptions), static fn (string $value): bool => $value !== ''));
-if ($platformFilter !== '' && !in_array($platformFilter, $platformOptions, true)) {
+$filterErrors = [];
+if (!is_string($_GET['q'] ?? '')) {
+    $filterErrors['q'] = 'Zadejte jeden hledaný výraz.';
+}
+if (!in_array($_GET['typ'] ?? '', ['', 'all', $typeFilter], true)) {
+    $filterErrors['typ'] = 'Tento typ není dostupný. Vyberte typ z nabídky.';
+}
+if (!is_string($_GET['platform'] ?? '') || ($platformFilter !== '' && !in_array($platformFilter, $platformOptions, true))) {
+    $filterErrors['platform'] = 'Tato platforma není dostupná. Vyberte platformu z nabídky.';
     $platformFilter = '';
 }
+if (!in_array($_GET['source'] ?? '', ['', 'all', $sourceFilter], true)) {
+    $filterErrors['source'] = 'Tento zdroj není dostupný. Vyberte zdroj z nabídky.';
+}
+if (!in_array($_GET['featured'] ?? '', ['', '0', '1'], true)) {
+    $filterErrors['featured'] = 'Zvolte, zda zobrazit jen doporučené položky.';
+}
 
-$whereParts = ['d.deleted_at IS NULL', "d.status = 'published'", 'd.is_published = 1'];
+$whereParts = [downloadPublicVisibilitySql('d')];
 $params = [];
+if ($filterErrors !== []) {
+    $whereParts[] = '1 = 0';
+}
 
 if ($q !== '') {
-    $whereParts[] = "(d.title LIKE ? OR d.excerpt LIKE ? OR d.description LIKE ? OR COALESCE(c.name, '') LIKE ?
-        OR d.version_label LIKE ? OR d.platform_label LIKE ? OR d.license_label LIKE ? OR d.requirements LIKE ?)";
-    for ($i = 0; $i < 8; $i++) {
-        $params[] = '%' . $q . '%';
+    $searchParts = [];
+    foreach (['d.title', 'd.excerpt', 'd.description', 'c.name', 'd.version_label', 'd.platform_label', 'd.license_label', 'd.requirements'] as $field) {
+        $searchParts[] = "{$field} LIKE ? ESCAPE '!'";
     }
+    $whereParts[] = '(' . implode(' OR ', $searchParts) . ')';
+    $params = array_fill(0, count($searchParts), siteSearchLikePattern($q));
 }
 
 if ($categoryId !== null) {
@@ -126,7 +137,7 @@ if ($typeFilter !== 'all') {
 }
 
 if ($platformFilter !== '') {
-    $whereParts[] = 'd.platform_label = ?';
+    $whereParts[] = 'TRIM(d.platform_label) = ?';
     $params[] = $platformFilter;
 }
 
@@ -182,7 +193,7 @@ $items = array_map(
 );
 
 $grouped = groupDownloadsByCategory($items);
-$showCategoryHeadings = count($grouped) > 1;
+$showCategoryHeadings = count($grouped) > 1 || ($activeCategory === null && ($items[0]['category_name'] ?? '') !== '');
 
 $catalogQuery = downloadListingContext([
     'q' => $q,
@@ -205,13 +216,8 @@ $filterSummary = [];
 if ($q !== '') {
     $filterSummary[] = 'hledání: „' . $q . '“';
 }
-if ($categoryId !== null) {
-    foreach ($categories as $category) {
-        if ((int)$category['id'] === $categoryId) {
-            $filterSummary[] = 'kategorie: ' . (string)$category['name'];
-            break;
-        }
-    }
+if ($activeCategory !== null) {
+    $filterSummary[] = 'kategorie: ' . (string)$activeCategory['name'];
 }
 if ($typeFilter !== 'all') {
     $filterSummary[] = 'typ: ' . downloadTypeDefinitions()[$typeFilter]['label'];
@@ -274,10 +280,11 @@ renderPublicPage([
         'selectedSource' => $sourceFilter,
         'featuredOnly' => $featuredOnly,
         'platformOptions' => $platformOptions,
+        'filterErrors' => $filterErrors,
         'filterSummary' => $filterSummary,
         'resultCountLabel' => downloadsCountLabel($totalItems),
         'pagerHtml' => renderPager($page, $pages, $paginBase, 'Stránkování sekce ke stažení', 'Předchozí stránka', 'Další stránka'),
-        'hasActiveFilters' => $q !== '' || $categoryId !== null || $typeFilter !== 'all' || $platformFilter !== '' || $sourceFilter !== 'all' || $featuredOnly,
+        'hasActiveFilters' => $filterErrors !== [] || $filterSummary !== [],
         'clearUrl' => BASE_URL . '/downloads/index.php',
         'pageHeading' => $pageHeading,
         'pageKicker' => $pageKicker,

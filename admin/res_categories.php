@@ -110,8 +110,9 @@ adminHeader('Kategorie zdrojů rezervací');
 <?php if ($categories === []): ?>
   <p><?= $q !== '' ? 'Pro zvolený filtr tu teď nejsou žádné kategorie zdrojů rezervací.' : 'Zatím tu nejsou žádné kategorie zdrojů rezervací.' ?></p>
 <?php else: ?>
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="res-categories-table-caption">
   <table>
-    <caption>Kategorie zdrojů rezervací</caption>
+    <caption id="res-categories-table-caption">Kategorie zdrojů rezervací</caption>
     <thead><tr><th scope="col">Název</th><th scope="col">Pořadí</th><th scope="col">Zdroje</th><th scope="col">Akce</th></tr></thead>
     <tbody>
     <?php foreach ($categories as $category): ?>
@@ -186,6 +187,7 @@ adminHeader('Kategorie zdrojů rezervací');
     <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
 <?php endif; ?>
 <p><a href="res_resources.php"><span aria-hidden="true">&larr;</span> Zpět na zdroje rezervací</a></p>
 <?php adminFooter(); ?>

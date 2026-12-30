@@ -529,9 +529,9 @@ adminHeader('Ingredience a postup: ' . (string)$recipe['title']);
   </form>
 
   <?php if ($structure['groups'] !== []): ?>
-    <div class="table-responsive">
+    <div class="table-responsive" role="region" tabindex="0" aria-labelledby="recipe-groups-table-caption">
       <table>
-        <caption>Pořadí skupin ingrediencí</caption>
+        <caption id="recipe-groups-table-caption">Pořadí skupin ingrediencí</caption>
         <thead><tr><th scope="col">Skupina</th><th scope="col">Ingredience</th><th scope="col">Akce</th></tr></thead>
         <tbody>
         <?php foreach ($structure['groups'] as $group): ?>
@@ -636,9 +636,9 @@ adminHeader('Ingredience a postup: ' . (string)$recipe['title']);
         <?php if (empty($group['ingredients'])): ?>
           <p class="empty-state">V této skupině zatím nejsou ingredience.</p>
         <?php else: ?>
-          <div class="table-responsive">
+          <div class="table-responsive" role="region" tabindex="0" aria-labelledby="recipe-ingredients-table-<?= (int)$group['id'] ?>">
             <table>
-              <caption>Ingredience ve skupině <?= h(trim((string)$group['title']) !== '' ? (string)$group['title'] : 'Ingredience') ?></caption>
+              <caption id="recipe-ingredients-table-<?= (int)$group['id'] ?>">Ingredience ve skupině <?= h(trim((string)$group['title']) !== '' ? (string)$group['title'] : 'Ingredience') ?></caption>
               <thead><tr><th scope="col">Množství</th><th scope="col">Ingredience</th><th scope="col">Akce</th></tr></thead>
               <tbody>
               <?php foreach ($group['ingredients'] as $ingredient): ?>

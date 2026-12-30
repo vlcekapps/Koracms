@@ -393,8 +393,9 @@ adminHeader('Série článků blogu');
 <?php if ($seriesRows === []): ?>
   <p>V tomto blogu zatím nejsou žádné série článků.</p>
 <?php else: ?>
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="blog-series-table-caption">
   <table>
-    <caption>Série článků blogu <?= h((string)$blog['name']) ?></caption>
+    <caption id="blog-series-table-caption">Série článků blogu <?= h((string)$blog['name']) ?></caption>
     <thead>
       <tr>
         <th scope="col">Název</th>
@@ -459,4 +460,5 @@ adminHeader('Série článků blogu');
       <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
 <?php endif; ?>

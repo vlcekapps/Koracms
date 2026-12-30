@@ -155,8 +155,9 @@ adminHeader('Poptávka ' . (string)$order['reference_code']);
 
 <section class="form-card" aria-labelledby="food-order-items-title">
   <h2 id="food-order-items-title">Položky poptávky</h2>
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="food-order-table-caption">
   <table>
-    <caption>Položky uložené jako snapshot v okamžiku odeslání poptávky</caption>
+    <caption id="food-order-table-caption">Položky uložené jako snapshot v okamžiku odeslání poptávky</caption>
     <thead>
       <tr>
         <th scope="col">Položka</th>
@@ -182,6 +183,7 @@ adminHeader('Poptávka ' . (string)$order['reference_code']);
       <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
   <?php if ($order['total_amount'] !== null): ?>
     <p><strong>Orientační součet:</strong> <?= h(foodPriceLabel((string)$order['total_amount'], (string)$order['price_currency'])) ?></p>
   <?php endif; ?>

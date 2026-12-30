@@ -219,8 +219,9 @@ adminHeader('Vývěska a oznámení – kategorie');
 <?php if (empty($categories)): ?>
   <p>Zatím tu nejsou žádné kategorie.</p>
 <?php else: ?>
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="board-cats-table-caption">
   <table>
-    <caption>Kategorie úřední desky</caption>
+    <caption id="board-cats-table-caption">Kategorie úřední desky</caption>
     <thead>
       <tr>
         <th scope="col">Název</th>
@@ -355,6 +356,7 @@ adminHeader('Vývěska a oznámení – kategorie');
     <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
 <?php endif; ?>
 <p><a href="board.php"><span aria-hidden="true">&larr;</span> Zpět na dokumenty a oznámení</a></p>
 <?php adminFooter(); ?>

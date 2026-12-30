@@ -12,6 +12,7 @@ if (!isModuleEnabled('recipes')) {
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 $listingParams = recipeListingParams($_GET);
+$filterErrors = recipeListingErrors($_GET, $listingParams);
 $query = (string)($listingParams['q'] ?? '');
 $categorySlug = (string)($listingParams['category_slug'] ?? '');
 $categoryId = inputInt('get', 'category');
@@ -19,6 +20,7 @@ $difficulty = (string)($listingParams['obtiznost'] ?? '');
 $dietaryFlags = (array)($listingParams['dieta'] ?? []);
 $excludedAllergens = (array)($listingParams['bez_alergenu'] ?? []);
 $maxTotalMinutes = isset($listingParams['cas_max']) ? (int)$listingParams['cas_max'] : null;
+$timeInput = is_string($_GET['cas_max'] ?? null) ? trim($_GET['cas_max']) : '';
 if (isset($_GET['category_slug']) && $categorySlug === '') {
     renderPublicNotFoundPage(['title' => 'Kategorie receptů nenalezena']);
 }
@@ -51,7 +53,7 @@ if ($categorySlug !== '') {
             'body_class' => 'page-recipes-category-not-found',
         ]);
     }
-} elseif ($categoryId !== null) {
+} elseif (($_GET['category'] ?? '') !== '') {
     foreach ($categories as $category) {
         if ((int)$category['id'] === $categoryId) {
             $activeCategory = $category;
@@ -59,12 +61,15 @@ if ($categorySlug !== '') {
         }
     }
     if ($activeCategory === null) {
-        $categoryId = null;
+        renderPublicNotFoundPage(['title' => 'Kategorie receptů nenalezena']);
     }
 }
 
 $where = [recipePublicVisibilitySql('r')];
 $params = [];
+if ($filterErrors !== []) {
+    $where[] = '1 = 0';
+}
 if ($categoryId !== null) {
     $where[] = 'r.category_id = ?';
     $params[] = $categoryId;
@@ -82,8 +87,7 @@ foreach ($excludedAllergens as $allergen) {
     $params[] = $allergen;
 }
 if ($maxTotalMinutes !== null) {
-    $where[] = '(r.prep_minutes IS NOT NULL OR r.cook_minutes IS NOT NULL)';
-    $where[] = '(COALESCE(r.prep_minutes, 0) + COALESCE(r.cook_minutes, 0)) <= ?';
+    $where[] = '(COALESCE(r.prep_minutes, 0) + COALESCE(r.cook_minutes, 0)) BETWEEN 1 AND CAST(? AS SIGNED)';
     $params[] = $maxTotalMinutes;
 }
 if ($query !== '') {
@@ -159,7 +163,7 @@ if ($maxTotalMinutes !== null) {
 $heading = $activeCategory !== null ? (string)$activeCategory['name'] : 'Recepty';
 $intro = $activeCategory !== null
     ? trim((string)($activeCategory['description'] ?? ''))
-    : 'Přehled receptů s přesnými ingrediencemi, postupem a ověřenými údaji.';
+    : 'Vyberte si recept podle surovin, náročnosti nebo času na přípravu.';
 $title = $activeCategory !== null && trim((string)$activeCategory['meta_title']) !== ''
     ? (string)$activeCategory['meta_title']
     : $heading;
@@ -189,9 +193,11 @@ renderPublicPage([
         'dietaryFlags' => $dietaryFlags,
         'excludedAllergens' => $excludedAllergens,
         'maxTotalMinutes' => $maxTotalMinutes,
+        'timeInput' => preg_match('/^-?[0-9]+(?:\.[0-9]+)?$/D', $timeInput) ? $timeInput : '',
         'heading' => $heading,
         'intro' => $intro,
         'filterSummary' => $filterSummary,
+        'filterErrors' => $filterErrors,
         'total' => $total,
         'pagerHtml' => renderPager($page, $pages, $pagerBase, 'Stránkování receptů'),
         'clearUrl' => BASE_URL . '/recipes/index.php',

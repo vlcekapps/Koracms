@@ -341,8 +341,9 @@ adminHeader('Detail odpovědi formuláře');
   <?php endif; ?>
 </div>
 
+<div class="table-responsive" role="region" tabindex="0" aria-labelledby="submission-detail-caption">
 <table>
-  <caption class="sr-only">Detail odpovědi formuláře</caption>
+  <caption id="submission-detail-caption" class="sr-only">Detail odpovědi formuláře</caption>
   <tbody>
     <tr>
       <th scope="row">Referenční kód</th>
@@ -401,13 +402,15 @@ adminHeader('Detail odpovědi formuláře');
     </tr>
   </tbody>
 </table>
+</div>
 
 <h2>Odeslané údaje</h2>
 <?php if ($submissionDataInvalid): ?>
   <p class="error">Údaje odpovědi nelze přečíst. Před dalším zpracováním požádejte správce o kontrolu zálohy.</p>
 <?php endif; ?>
+<div class="table-responsive" role="region" tabindex="0" aria-labelledby="submission-fields-caption">
 <table>
-  <caption class="sr-only">Vyplněná pole odpovědi formuláře</caption>
+  <caption id="submission-fields-caption" class="sr-only">Vyplněná pole odpovědi formuláře</caption>
   <tbody>
     <?php foreach ($displayFields as $field): ?>
       <?php if (!formFieldStoresSubmissionValue($field)): ?>
@@ -427,6 +430,7 @@ adminHeader('Detail odpovědi formuláře');
     <?php endforeach; ?>
   </tbody>
 </table>
+</div>
 
 <h2>Rychlé kroky</h2>
 <?php if (githubIssueWebhookReview($formMeta, 'workflow_updated', $submissionId) !== ''): ?>

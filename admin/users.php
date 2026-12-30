@@ -120,8 +120,9 @@ adminHeader('Uživatelé a role');
   <p role="status">Žádný účet neodpovídá zadaným filtrům. Změňte výběr nebo zrušte filtry.</p>
 <?php else: ?>
 <p>Počet účtů: <?= $pagination['total'] ?>. Stránka <?= $pagination['page'] ?> z <?= $pagination['totalPages'] ?>.</p>
+<div class="table-responsive" role="region" tabindex="0" aria-labelledby="users-table-caption">
 <table>
-  <caption>Přehled uživatelů</caption>
+  <caption id="users-table-caption">Přehled uživatelů</caption>
   <thead>
     <tr>
       <th scope="col">E-mail</th>
@@ -231,6 +232,7 @@ adminHeader('Uživatelé a role');
   <?php endforeach; ?>
   </tbody>
 </table>
+</div>
 <?= renderPager($pagination['page'], $pagination['totalPages'], $pagerBase . (str_contains($pagerBase, '?') ? '&' : '?'), 'Stránkování uživatelů') ?>
 <?php endif; ?>
 

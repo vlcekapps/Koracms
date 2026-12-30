@@ -132,9 +132,9 @@ adminHeader('Recepty');
 <?php if ($recipes === []): ?>
   <p class="empty-state">Pro zvolený filtr tu nejsou žádné recepty.</p>
 <?php else: ?>
-  <div class="table-responsive">
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="recipes-table-caption">
     <table>
-      <caption>Přehled receptů<?= $status === 'trash' ? ' v koši' : '' ?></caption>
+      <caption id="recipes-table-caption">Přehled receptů<?= $status === 'trash' ? ' v koši' : '' ?></caption>
       <thead>
         <tr>
           <th scope="col">Recept</th>

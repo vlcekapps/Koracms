@@ -330,8 +330,9 @@ adminHeader('Události – typy akcí');
 <?php if ($types === []): ?>
   <p>Zatím tu nejsou žádné typy akcí.</p>
 <?php else: ?>
+  <div class="table-responsive" role="region" tabindex="0" aria-labelledby="event-types-table-caption">
   <table>
-    <caption>Správa typů akcí</caption>
+    <caption id="event-types-table-caption">Správa typů akcí</caption>
     <thead>
       <tr>
         <th scope="col">Název</th>
@@ -405,6 +406,7 @@ adminHeader('Události – typy akcí');
       <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
 <?php endif; ?>
 
 <?php adminFooter(); ?>
