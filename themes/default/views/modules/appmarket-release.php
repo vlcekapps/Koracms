@@ -22,9 +22,9 @@ $isLegacyRelease = ($release['metadata_source'] ?? 'apk') !== 'manual';
         <?php if ($isLegacyRelease): ?><span><?= h((string)$release['update_priority_label']) ?> aktualizace</span><?php endif; ?>
       </p>
       <div class="button-row button-row--start">
-        <a class="btn" href="<?= h(appmarketDownloadPath($app, (int)$release['version_code'])) ?>">Stáhnout <?= h(strtoupper((string)$release['file_extension'])) ?> pro <?= h((string)$release['platform_label']) ?></a>
+        <a class="btn" href="<?= h(appmarketDownloadPath($app, (int)$release['version_code'])) ?>">Stáhnout <?= h(strtoupper((string)$release['file_extension'])) ?> pro <?= h((string)$release['platform_label']) ?><span class="sr-only">: <?= h((string)$app['name']) ?> <?= h((string)$release['version_name']) ?>, <?= h((string)$release['release_channel_label']) ?> kanál</span></a>
         <?php if (!$isLatest && $latestRelease !== null): ?>
-          <a class="btn btn-secondary" href="<?= h(appmarketReleasePath($app, (int)$latestRelease['version_code'])) ?>">Přejít na aktuální verzi <?= h((string)$latestRelease['version_name']) ?> pro <?= h((string)$latestRelease['platform_label']) ?></a>
+          <a class="btn btn-secondary" href="<?= h(appmarketReleasePath($app, (int)$latestRelease['version_code'])) ?>">Přejít na aktuální verzi <?= h((string)$latestRelease['version_name']) ?> pro <?= h((string)$latestRelease['platform_label']) ?>, <?= h((string)$latestRelease['release_channel_label']) ?> kanál</a>
         <?php endif; ?>
       </div>
     </div>

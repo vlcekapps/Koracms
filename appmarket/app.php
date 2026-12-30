@@ -8,10 +8,11 @@ if (!isModuleEnabled('appmarket')) {
     exit;
 }
 
-$slug = appmarketAppSlug((string)($_GET['slug'] ?? ''));
+$slug = appmarketCatalogSlug($_GET['slug'] ?? null);
 $pdo = db_connect();
 $app = appmarketFindPublicAppBySlug($pdo, $slug);
-if ($app === null) {
+$selection = $app !== null ? appmarketCatalogSelection($pdo, (int)$app['id'], true) : null;
+if ($app === null || $selection === null || $selection['history'] === []) {
     renderPublicNotFoundPage([
         'title' => 'Aplikace nenalezena',
         'meta' => ['url' => appmarketAppUrl($slug)],
@@ -19,23 +20,9 @@ if ($app === null) {
     ]);
 }
 
-$releaseStmt = $pdo->prepare(
-    "SELECT r.*
-     FROM cms_appmarket_releases r
-     WHERE r.app_id = ?
-       AND " . appmarketReleasePublicVisibilitySql('r') . "
-     ORDER BY r.version_code DESC, r.id DESC"
-);
-$releaseStmt->execute([(int)$app['id']]);
-$releases = array_map(
-    static fn (array $release): array => appmarketHydrateReleasePresentation($release),
-    $releaseStmt->fetchAll()
-);
-$preferredReleases = appmarketPreferredPublicReleasesByPlatform($pdo, (int)$app['id']);
-
 $screenshotStmt = $pdo->prepare(
     "SELECT s.*, m.filename, m.original_name, m.mime_type, m.visibility, m.file_size,
-            COALESCE(NULLIF(s.alt_text, ''), m.alt_text) AS resolved_alt_text
+            COALESCE(NULLIF(TRIM(s.alt_text), ''), m.alt_text) AS resolved_alt_text
      FROM cms_appmarket_screenshots s
      INNER JOIN cms_media m ON m.id = s.media_id
      WHERE s.app_id = ?
@@ -82,8 +69,8 @@ renderPublicPage([
     'view' => 'modules/appmarket-app',
     'view_data' => [
         'app' => $app,
-        'preferredReleases' => $preferredReleases,
-        'releases' => $releases,
+        'preferredReleases' => $selection['preferred'],
+        'releases' => $selection['history'],
         'screenshots' => $screenshots,
     ],
     'current_nav' => 'appmarket',

@@ -1,5 +1,17 @@
 # Widgety, seznam blogů a výběr obsahu
 
+## Veřejné widgety (RC3)
+
+Rozsah ACR: úvodní stránka, postranní panel a patička. Automatický důkaz: `php build/rc_widget_public_selftest.php` (CLI, PDO SQLite v paměti, DOM, bez HTTP a provozní databáze).
+
+| WCAG 2.2 | Ověřené chování | Důkaz a hranice |
+|---|---|---|
+| 1.1.1, 1.3.1, 4.1.2 | Chybějící náhled nenahrazuje textový cíl. U nedostupné fotografie zůstává popis a odkaz na detail. Nadpisy a popis odběru mají neprázdné cíle vazeb ARIA. | Test kontroluje HTML včetně alternativy fotografie, absence vadných obrázků a vazeb na právě jeden prvek. Neposuzuje výstižnost autorských popisů. |
+| 2.4.4, 2.4.6, 2.5.3 | Název akce začíná viditelným textem a obsahuje název konkrétní položky, otázku nebo formulář. Verze odlišuje soubory. Vybrané album má vlastní odkaz vedle přehledu galerie. | Test kontroluje text a adresy odkazů, včetně náhradního názvu novinky, cesty podle ID a vlastního nadpisu formuláře. Nekontroluje výsledný strom přístupnosti v prohlížeči. |
+| 1.3.2, 2.4.4 | Neveřejné a nedostupné cíle se do výběru nedostanou. Chyba zdroje galerie neodebere následující odkaz na odběr. | Test porovnává dostupnost a vykreslení nad místními daty: blog a čas publikace, pořad, nadřazené album, stav formuláře, ankety a vývěsky, konec události, FAQ, místa, soubory a kontakt. Neověřuje odpověď serveru po přechodu. |
+
+Ručně ve Firefoxu s NVDA: pomocí H a D projít nadpisy a oblasti, v seznamu odkazů (NVDA+F7) rozlišit verze, akce a alba bez okolního textu. Klávesou Tab ověřit viditelný fokus, Enterem správný detail a po návratu pořadí čtení. U nedostupného média ověřit srozumitelnost zprávy a oddělení metadat. Hlasový výstup a ruční průchod nejsou tímto testem potvrzeny.
+
 ## Veřejná patička a tlačítka (RC3)
 
 - **1.4.10:** Odstavce s copyrightem, RSS a verzí zachovávají boční okraje společného sloupce. Na místní kopii patičky se statistikami, sociální sítí, vyhledáváním a odběrem se při deseti šířkách od 320 do 1 920 CSS px shodovaly levé okraje všech šesti bloků bez vodorovného posunu.

@@ -89,6 +89,16 @@ body.theme-public a:hover {
   text-decoration-thickness: 0.12em;
 }
 
+.skip-link:focus {
+  max-width: calc(100% - 2rem);
+  overflow-wrap: anywhere;
+}
+
+/* Po skoku na dlouhou stránku je vnější obrys mimo výřez. */
+main#obsah:focus-visible {
+  outline-offset: -3px;
+}
+
 body.theme-public img {
   max-width: 100%;
   height: auto;
@@ -127,6 +137,7 @@ body.theme-public textarea.form-control {
 .site-header__panel {
   display: grid;
   gap: 1.5rem;
+  overflow-wrap: anywhere;
   padding: clamp(1.25rem, 4vw, 2.5rem);
   background: rgba(255, 255, 255, 0.86);
   border: 1px solid rgba(255, 255, 255, 0.75);
@@ -152,7 +163,7 @@ body.theme-public textarea.form-control {
 }
 
 .site-header--split .site-header__panel {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) fit-content(60%);
   align-items: center;
 }
 
@@ -242,6 +253,7 @@ body.theme-public textarea.form-control {
 
 .site-header nav a[aria-current="page"] {
   color: #ffffff;
+  text-decoration-line: underline;
   background: var(--accent);
   border-color: var(--accent);
   box-shadow: 0 10px 24px rgba(var(--accent-rgb), 0.24);
@@ -2286,6 +2298,10 @@ body.theme-public textarea.form-control {
 
 .site-shell > footer p {
   margin-block: 0 0.8rem;
+}
+
+.site-shell > footer > p {
+  overflow-wrap: anywhere;
 }
 
 .site-shell > footer a:not(:where(.button-primary, .button-secondary, .button-danger)) {

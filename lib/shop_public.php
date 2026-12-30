@@ -122,7 +122,7 @@ function shopPublicProduct(PDO $pdo, int $id): ?array
     );
     $statement->execute([$id]);
     $product = $statement->fetch();
-    return is_array($product) ? $product : null;
+    return is_array($product) && shopProductFilePath($product) !== null ? $product : null;
 }
 
 /**
@@ -275,63 +275,10 @@ function shopPublicFieldError(array $errors, string $key): string
         : '';
 }
 
-function shopPublicPathKey(string $path): string
-{
-    $normalized = rtrim(str_replace('\\', '/', $path), '/');
-    return DIRECTORY_SEPARATOR === '\\' ? strtolower($normalized) : $normalized;
-}
-
-/**
- * Validate the immutable snapshot, not the current product's file.
- * @param array<string,mixed> $item
- */
+/** @param array<string,mixed> $item */
 function shopPublicVerifiedFile(array $item): ?string
 {
-    $name = (string)($item['file_storage_name'] ?? '');
-    $expectedHash = (string)($item['file_sha256'] ?? '');
-    $expectedSize = shopPublicPositiveInt($item['file_size'] ?? null);
-    if (preg_match('/\A[a-f0-9]{64}\.bin\z/', $name) !== 1
-        || preg_match('/\A[a-f0-9]{64}\z/', $expectedHash) !== 1
-        || $name !== $expectedHash . '.bin' || $expectedSize === null
-    ) {
-        return null;
-    }
-    $root = realpath(koraStoragePath('shop/files'));
-    if ($root === false) {
-        return null;
-    }
-    try {
-        $path = shopPrivatePath($name);
-    } catch (Throwable) {
-        return null;
-    }
-    if ($path === '') {
-        return null;
-    }
-    $resolved = realpath($path);
-    $webroot = realpath(dirname(__DIR__));
-    if ($resolved === false || $webroot === false
-        || shopPublicPathKey($resolved) !== shopPublicPathKey($root . DIRECTORY_SEPARATOR . $name)
-        || shopPublicPathKey($resolved) !== shopPublicPathKey($path)
-        || str_starts_with(shopPublicPathKey($resolved), shopPublicPathKey($webroot) . '/')
-        || !is_file($resolved) || !is_readable($resolved)
-    ) {
-        return null;
-    }
-    for ($part = $path; ; $part = dirname($part)) {
-        if (is_link($part)) {
-            return null;
-        }
-        if (dirname($part) === $part) {
-            break;
-        }
-    }
-    if (filesize($resolved) !== $expectedSize) {
-        return null;
-    }
-    try {
-        return shopProductFileValid($item) ? $resolved : null;
-    } catch (Throwable) {
-        return null;
-    }
+    // Use the immutable order snapshot even if a newer product file exists.
+    $path = shopProductFilePath($item);
+    return $path !== null && shopProductFileValid($item) ? $path : null;
 }

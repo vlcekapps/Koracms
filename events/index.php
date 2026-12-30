@@ -8,18 +8,6 @@ if (!isModuleEnabled('events')) {
     exit;
 }
 
-function eventsCountLabel(int $count): string
-{
-    if ($count === 1) {
-        return '1 akce';
-    }
-    if ($count >= 2 && $count <= 4) {
-        return $count . ' akce';
-    }
-
-    return $count . ' akcí';
-}
-
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
 $perPage = max(1, min(100, (int)getSetting('events_per_page', '10')));
@@ -71,14 +59,20 @@ if ($typeFilter !== 'all' && !isset($eventTypeByFilter[$typeFilter]) && !isset(e
     $typeFilter = 'all';
 }
 
-$locationOptions = $pdo->query(
-    "SELECT DISTINCT TRIM(location) AS location_label
-     FROM cms_events
-     WHERE " . eventPublicVisibilitySql() . "
-       AND TRIM(COALESCE(location, '')) <> ''
-     ORDER BY location_label"
-)->fetchAll(PDO::FETCH_COLUMN);
-$locationOptions = array_values(array_filter(array_map(static fn ($value): string => trim((string)$value), $locationOptions)));
+$placesEnabled = isModuleEnabled('places');
+$locationsSql = "SELECT DISTINCT TRIM(e.location) AS location_label
+                 FROM cms_events e
+                 WHERE " . eventPublicVisibilitySql('e') . "
+                   AND TRIM(COALESCE(e.location, '')) <> ''";
+if ($placesEnabled) {
+    $locationsSql .= " UNION SELECT TRIM(p.name) AS location_label
+                       FROM cms_events e JOIN cms_places p ON p.id = e.place_id
+                       WHERE " . eventPublicVisibilitySql('e') . "
+                         AND " . placePublicVisibilitySql('p') . "
+                         AND TRIM(COALESCE(p.name, '')) <> ''";
+}
+$locationOptions = $pdo->query($locationsSql . ' ORDER BY location_label')->fetchAll(PDO::FETCH_COLUMN);
+$locationOptions = array_values(array_filter(array_map('trim', $locationOptions), static fn (string $value): bool => $value !== ''));
 if ($locationFilter !== '' && !in_array($locationFilter, $locationOptions, true)) {
     $locationFilter = '';
 }
@@ -87,15 +81,27 @@ $whereParts = [eventPublicVisibilitySql('e')];
 $params = [];
 
 if ($q !== '') {
-    $whereParts[] = "(e.title LIKE ? OR e.excerpt LIKE ? OR e.description LIKE ? OR e.program_note LIKE ? OR e.location LIKE ? OR e.organizer_name LIKE ? OR e.price_note LIKE ?)";
-    for ($i = 0; $i < 7; $i++) {
-        $params[] = '%' . $q . '%';
+    $searchParts = [];
+    foreach (['title', 'excerpt', 'description', 'program_note', 'location', 'organizer_name', 'price_note'] as $column) {
+        $searchParts[] = "e.{$column} LIKE ? ESCAPE '!'";
     }
+    if ($placesEnabled) {
+        $searchParts[] = 'e.place_id IN (SELECT p.id FROM cms_places p WHERE '
+            . placePublicVisibilitySql('p') . " AND p.name LIKE ? ESCAPE '!')";
+    }
+    $whereParts[] = '(' . implode(' OR ', $searchParts) . ')';
+    $params = array_fill(0, count($searchParts), siteSearchLikePattern($q));
 }
 
 if ($locationFilter !== '') {
-    $whereParts[] = 'TRIM(e.location) = ?';
+    $locationSql = 'TRIM(e.location) = ?';
     $params[] = $locationFilter;
+    if ($placesEnabled) {
+        $locationSql .= ' OR e.place_id IN (SELECT p.id FROM cms_places p WHERE '
+            . placePublicVisibilitySql('p') . ' AND TRIM(p.name) = ?)';
+        $params[] = $locationFilter;
+    }
+    $whereParts[] = '(' . $locationSql . ')';
 }
 
 if ($typeFilter !== 'all') {
@@ -109,16 +115,26 @@ if ($typeFilter !== 'all') {
     }
 }
 
-if ($periodFilter === 'today') {
-    $whereParts[] = 'DATE(e.event_date) = CURDATE()';
-} elseif ($periodFilter === 'this_week') {
-    $whereParts[] = 'YEARWEEK(e.event_date, 3) = YEARWEEK(CURDATE(), 3)';
-} elseif ($periodFilter === 'this_month') {
-    $whereParts[] = "DATE_FORMAT(e.event_date, '%Y-%m') = DATE_FORMAT(CURDATE(), '%Y-%m')";
-} elseif ($periodFilter === 'next_30_days') {
-    $whereParts[] = 'e.event_date >= CURDATE() AND e.event_date < DATE_ADD(CURDATE(), INTERVAL 30 DAY)';
-} elseif ($periodFilter === 'this_year') {
-    $whereParts[] = 'YEAR(e.event_date) = YEAR(CURDATE())';
+$effectiveEndSql = eventEffectiveEndSql('e');
+if ($periodFilter !== 'all') {
+    // Stejný kalendářní den jako u NOW() v podmínkách zveřejnění a průběhu.
+    $today = new DateTimeImmutable((string)$pdo->query('SELECT CURDATE()')->fetchColumn());
+    $from = match ($periodFilter) {
+        'this_week' => $today->modify('monday this week'),
+        'this_month' => $today->modify('first day of this month'),
+        'this_year' => $today->setDate((int)$today->format('Y'), 1, 1),
+        default => $today,
+    };
+    $until = $from->modify(match ($periodFilter) {
+        'this_week' => '+1 week',
+        'this_month' => '+1 month',
+        'this_year' => '+1 year',
+        'next_30_days' => '+30 days',
+        default => '+1 day',
+    });
+    $whereParts[] = "e.event_date < ? AND {$effectiveEndSql} >= ?";
+    $params[] = $until->format('Y-m-d 00:00:00');
+    $params[] = $from->format('Y-m-d 00:00:00');
 }
 
 $countEventsForScope = static function (string $scopeKey) use ($pdo, $whereParts, $params): int {
@@ -147,15 +163,9 @@ if ($scope !== 'all') {
 }
 $whereSql = 'WHERE ' . implode(' AND ', $scopeWhereParts);
 
-$pagination = paginate(
-    $pdo,
-    "SELECT COUNT(*) FROM cms_events e {$whereSql}",
-    $params,
-    $perPage
-);
+$pagination = paginateArray($scopeCounts[$scope], $perPage);
 ['total' => $totalItems, 'totalPages' => $pages, 'page' => $page, 'offset' => $offset] = $pagination;
 
-$effectiveEndSql = eventEffectiveEndSql('e');
 $orderSql = match ($scope) {
     'past' => "{$effectiveEndSql} DESC, e.event_date DESC, e.id DESC",
     'all' => "CASE
@@ -163,14 +173,14 @@ $orderSql = match ($scope) {
                 WHEN e.event_date > NOW() THEN 1
                 ELSE 2
               END,
-              CASE WHEN e.event_date > NOW() THEN e.event_date END ASC,
+              CASE WHEN {$effectiveEndSql} >= NOW() THEN e.event_date END ASC,
               CASE WHEN {$effectiveEndSql} < NOW() THEN {$effectiveEndSql} END DESC,
               e.id DESC",
     default => "e.event_date ASC, e.id DESC",
 };
 
 $stmt = $pdo->prepare(
-    "SELECT e.*,
+    "SELECT e.*, NOW() AS event_now,
             t.title AS event_type_title, t.slug AS event_type_slug, t.legacy_key AS event_type_legacy_key,
             t.description AS event_type_description, t.meta_title AS event_type_meta_title,
             t.meta_description AS event_type_meta_description, t.is_active AS event_type_is_active,
@@ -185,10 +195,16 @@ $stmt = $pdo->prepare(
      LIMIT ? OFFSET ?"
 );
 $stmt->execute(array_merge($params, [$perPage, $offset]));
-$items = array_map(
-    static fn (array $event): array => hydrateEventPresentation($event),
-    $stmt->fetchAll()
-);
+$items = array_map(static function (array $row): array {
+    $item = hydrateEventPresentation($row);
+    $item['event_status_key'] = eventCurrentStatus($item, new DateTimeImmutable($row['event_now']));
+    $item['event_status_label'] = match ($item['event_status_key']) {
+        'ongoing' => 'Právě probíhá',
+        'past' => 'Proběhlo',
+        default => 'Připravujeme',
+    };
+    return $item;
+}, $stmt->fetchAll());
 
 $buildEventsIndexUrl = static function (array $overrides = []) use ($q, $locationFilter, $typeFilter, $periodFilter, $scope, $activeEventType): string {
     $query = [];
@@ -302,6 +318,10 @@ foreach ([
     }
     $listingQuery[$key] = $value;
 }
+if ($activeEventType !== null) {
+    unset($listingQuery['typ']);
+    $listingQuery['type_slug'] = $typeSlugFilter;
+}
 
 renderPublicPage([
     'title' => $metaTitle,
@@ -324,10 +344,10 @@ renderPublicPage([
         'selectedPeriod' => $periodFilter,
         'periodOptions' => $periodOptions,
         'filterSummary' => $filterSummary,
-        'resultCountLabel' => eventsCountLabel($totalItems),
+        'resultCountLabel' => $totalItems . ($totalItems >= 1 && $totalItems <= 4 ? ' akce' : ' akcí'),
         'pagerHtml' => renderPager($page, $pages, $pagerBase, 'Stránkování akcí', 'Předchozí stránka', 'Další stránka'),
         'hasActiveFilters' => $q !== '' || $locationFilter !== '' || $typeFilter !== 'all' || $periodFilter !== 'all' || $scope !== 'upcoming',
-        'clearUrl' => $activeEventType !== null ? eventTypePath($activeEventType) : BASE_URL . '/events/index.php',
+        'clearUrl' => BASE_URL . '/events/index.php',
         'pageHeading' => $pageHeading,
         'listingQuery' => $listingQuery,
     ],

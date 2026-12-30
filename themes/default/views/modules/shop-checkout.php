@@ -28,7 +28,7 @@ $formData = array_replace(array_fill_keys(['customer_name', 'email', 'address', 
       <div id="shop-checkout-errors" class="status-message status-message--error" role="alert">
         <h2 class="section-title section-title--compact">Objednávka nebyla odeslána</h2>
         <ul><?php foreach (array_unique($errors) as $error): ?><li><?= h((string)$error) ?></li><?php endforeach; ?></ul>
-        <p>Běžné údaje zůstaly zachovány. Souhlasy a ověřovací otázku je nutné vyplnit znovu.</p>
+        <p>Zkontrolujte vyplněné údaje. Souhlasy a ověřovací otázku je nutné vyplnit znovu.</p>
       </div>
     <?php endif; ?>
     <?php if ($items !== []): ?><?= renderThemeView('modules/shop-summary', compact('items', 'total', 'previewTax')) ?><?php endif; ?>
@@ -99,6 +99,7 @@ $formData = array_replace(array_fill_keys(['customer_name', 'email', 'address', 
       <?php else: ?>
         <section aria-labelledby="shop-review-customer-title">
           <h2 id="shop-review-customer-title" class="section-title">Kupující a platba</h2>
+          <p><?= $signedIn ? 'Objednávka bude přiřazena k přihlášenému účtu.' : 'Nakupujete bez registrace. Soukromý odkaz obdržíte e-mailem.' ?></p>
           <dl>
             <dt>Jméno a příjmení</dt><dd><?= h($formData['customer_name']) ?></dd>
             <dt>E-mail</dt><dd><?= h($formData['email']) ?></dd>

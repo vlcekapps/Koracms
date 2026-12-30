@@ -8,19 +8,19 @@ if (!isModuleEnabled('appmarket')) {
     exit;
 }
 
-$slug = appmarketAppSlug((string)($_GET['slug'] ?? ''));
-$versionCode = filter_var($_GET['version_code'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+$slug = appmarketCatalogSlug($_GET['slug'] ?? null);
+$versionCode = appmarketCatalogVersionCode($_GET['version_code'] ?? null);
 $pdo = db_connect();
 $app = appmarketFindPublicAppBySlug($pdo, $slug);
-$release = $app !== null && $versionCode !== false
-    ? appmarketFindPublicRelease($pdo, (int)$app['id'], (int)$versionCode)
+$release = $app !== null && $versionCode !== null
+    ? appmarketFindPublicRelease($pdo, (int)$app['id'], $versionCode)
     : null;
-if ($app === null || $release === null) {
+if ($app === null || $release === null || !appmarketPrivateStorageIsSafe() || !appmarketCatalogFileAvailable($release)) {
     renderPublicNotFoundPage([
         'title' => 'Vydání nenalezeno',
         'meta' => [
-            'url' => $versionCode !== false
-                ? siteUrl(str_replace(BASE_URL, '', appmarketReleasePath($slug, (int)$versionCode)))
+            'url' => $versionCode !== null
+                ? appmarketReleaseUrl($slug, $versionCode)
                 : appmarketAppUrl($slug),
         ],
         'body_class' => 'page-appmarket-release-not-found',
@@ -32,14 +32,16 @@ $latestStmt = $pdo->prepare(
      FROM cms_appmarket_releases r
      WHERE r.app_id = ?
        AND r.release_channel = ?
+       AND r.platform = ?
+       AND r.version_code > ?
        AND " . appmarketReleasePublicVisibilitySql('r') . "
      ORDER BY r.version_code DESC, r.id DESC"
 );
-$latestStmt->execute([(int)$app['id'], (string)$release['release_channel']]);
-$latestRelease = null;
+$latestStmt->execute([(int)$app['id'], $release['release_channel'], $release['platform'], $release['version_code']]);
+$latestRelease = $release;
 while ($candidateRelease = $latestStmt->fetch()) {
-    $candidateRelease = appmarketHydrateReleasePresentation($candidateRelease);
-    if ((string)$candidateRelease['platform'] === (string)$release['platform']) {
+    $candidateRelease = appmarketCatalogRelease($candidateRelease);
+    if ($candidateRelease !== null && appmarketCatalogFileAvailable($candidateRelease)) {
         $latestRelease = $candidateRelease;
         break;
     }
@@ -56,11 +58,7 @@ renderPublicPage([
             . ' (' . (string)$release['platform_label'] . ') - ' . $siteName,
         'description' => 'Vydání aplikace ' . (string)$app['name'] . ' pro ' . (string)$release['platform_label']
             . ': systémové požadavky, SHA-256 souboru a seznam změn.',
-        'url' => siteUrl(str_replace(
-            BASE_URL,
-            '',
-            appmarketReleasePath($app, (int)$release['version_code'])
-        )),
+        'url' => appmarketReleaseUrl($app, (int)$release['version_code']),
         'type' => 'article',
     ],
     'view' => 'modules/appmarket-release',

@@ -1,9 +1,14 @@
 # Události a vazby na Místa
 
-Modulová příloha ACR, 26. 12. 2026, RC2-262 až RC2-273. Rozsah: editor události, správa typů, veřejný detail, odkazy na stažení ICS ve výchozí šabloně, obsah exportu a souhrn JSON importu. Nejde o prohlášení o shodě celého kalendáře.
+Po RC.3: Příslib pole pro hledání podle místa platí i pro připojené veřejné místo. Výběr i textový dotaz ignorují neveřejná místa a vypnutý modul. Zadané znaky `%` a `_` se hledají doslovně. Důkaz pro účel popisku a předvídatelnost filtru (2.4.6, 3.3.2): `build/rc_event_public_selftest.php`, včetně negativních případů.
+
+Modulová příloha ACR, 26. 12. 2026, RC2-262 až RC2-273, doplněna 30. 12. 2026. Rozsah: editor události, správa typů, veřejný výpis a detail, odkazy na stažení ICS ve výchozí šabloně, obsah exportu a souhrn JSON importu. Nejde o prohlášení o shodě celého kalendáře.
 
 | WCAG 2.2 | Co kontrolujeme | Důkaz a hranice |
 |---|---|---|
+| 1.3.1, 3.3.2, 4.1.2 | Období zahrnuje i přesahující termíny. Počty, textový stav a stránkování odpovídají výběru. Filtr místa zahrnuje veřejná místa i samostatné upřesnění. | `build/rc_event_public_selftest.php`: všech pět období, horní hranice, přelom roku, výběr typu a místa, vypnutý modul a druhá strana. Ručně ověřit čtení počtů a změnu filtrů klávesnicí. |
+| 1.3.1, 2.4.4, 2.4.6, 4.1.2 | Detail bez popisu nemá osiřelý odkaz na nadpis. Odkaz na detail rozlišuje termíny názvem a časem. Přechod mezi termíny nezahodí filtry a návrat zachová stránku typu. | `build/rc_event_public_selftest.php`: vazby nadpisů v DOM, cíle odkazů, návrat, skryté termíny a neveřejný náhled bez kopírování a ICS. Ručně ověřit pořadí fokusu a seznam odkazů ve čtečce. |
+| 1.3.1, 1.4.1, 2.4.4 | Začátek i konec mají strojově čitelný čas. Neplatný interval má textové vysvětlení místo posunutého času a odkazu na ICS. | `build/rc_event_public_selftest.php`: čas v HTML a UTC v ICS, přeskočená hodina, shodný a obrácený interval, meze zveřejnění. Test běží jen v CLI nad SQLite v paměti, nikoli nad MySQL nebo přes HTTP. Ručně ověřit import do kalendáře a čtení časů. |
 | 2.4.4, 2.5.3, 4.1.2 | Výpis i detail uvádějí stažení ICS. Název odkazu začíná viditelným textem a obsahuje název akce, datum a čas. Stejnojmenné termíny lze rozlišit i mimo kartu. | `build/rc_calendar_export_selftest.php`: DOM obou šablon, URL podle slugu i ID, chybějící odkaz při neplatném termínu. Ručně ověřit seznam odkazů ve čtečce a průchod klávesnicí. |
 | 1.3.1, 2.4.4 | Textový export zachovává české znaky, veřejné místo, upřesnění a poznámku k přístupnosti. Neplatný termín nesmí vést ke stažení chybné události. | `build/rc_calendar_export_selftest.php`: rozbalení řádků UTF-8, neveřejné místo, UTC, opakované stažení a chybové větve GET/HEAD s náhradou databáze a hlaviček. Ručně ověřit import a přečtení času, místa a poznámky v kalendářové aplikaci. |
 | 3.3.2, 3.3.4, 4.1.2 | RC2-273: výslovná volba Bez přiřazeného typu a zachování jejího stavu. | Testy editoru a přenosu kontrolují prázdnou vazbu i vybranou volbu po opětovném otevření. Ručně ověřit čtení volby a nápovědy. |

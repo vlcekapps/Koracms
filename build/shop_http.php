@@ -198,6 +198,55 @@ function shopHttpChecks(PDO $pdo, string $baseUrl, array $adminSession): array
         $country = $fixture->countries[0];
         $cart = [$fixture->productIds[0] => 1];
         $guest = $newSession(['shop_cart' => $cart]);
+        $changedAccount = $newSession(['shop_cart' => $cart, 'shop_checkout_flash' => [
+            'accountId' => 999, 'formData' => ['email' => 'previous-buyer@example.invalid'],
+        ]]);
+        $otherCheckout = fetchUrl($url . 'checkout.php', $changedAccount['cookie'], 0);
+        $check(httpIntegrationStatusCode($otherCheckout) === 200 && !str_contains($otherCheckout['body'], 'previous-buyer@example.invalid'),
+            'Validation data does not follow a customer across sign-ins');
+        $cartSession = $newSession(['shop_cart' => $cart]);
+        $cartPage = fetchUrl($url . 'cart.php', $cartSession['cookie'], 0);
+        $issues = array_merge($issues, shopHttpFormIssues($cartPage['body'], false));
+        $check(str_contains($cartPage['body'], 'form="shop-cart-remove" name="remove"')
+            && str_contains($cartPage['body'], 'id="shop-cart-remove"'), 'Enter on quantity cannot submit the first remove action');
+        $cartFields = [
+            'csrf_token' => extractHiddenInputValue($cartPage['body'], 'csrf_token'),
+            'cart_revision' => extractHiddenInputValue($cartPage['body'], 'cart_revision'),
+        ];
+        $quantity = [$fixture->productIds[0] => 2];
+        $update = postUrl($url . 'cart.php', $cartFields + ['action' => 'update', 'quantity' => $quantity], $cartSession['cookie'], 0);
+        $staleClear = postUrl($url . 'cart.php', $cartFields + ['action' => 'clear'], $cartSession['cookie'], 0);
+        $cartAgain = fetchUrl($url . 'cart.php', $cartSession['cookie'], 0);
+        $check(httpIntegrationStatusCode($update) === 303 && httpIntegrationStatusCode($staleClear) === 303
+            && (shopHttpSessionData($cartSession['id'])['shop_cart'] ?? null) === $quantity
+            && str_contains($cartAgain['body'], 'Košík se mezitím změnil.'), 'Old tab cannot clear a changed cart');
+        $remove = postUrl($url . 'cart.php', [
+            'csrf_token' => extractHiddenInputValue($cartAgain['body'], 'csrf_token'),
+            'cart_revision' => extractHiddenInputValue($cartAgain['body'], 'cart_revision'),
+            'action' => 'update', 'remove' => (string)$fixture->productIds[0],
+        ], $cartSession['cookie'], 0);
+        $check(httpIntegrationStatusCode($remove) === 303 && (shopHttpSessionData($cartSession['id'])['shop_cart'] ?? null) === [],
+            'The separate remove action still works with a fresh cart');
+
+        $missingProduct = $fixture->productIds[1];
+        $pdo->prepare('UPDATE cms_shop_products SET file_size=file_size+1 WHERE id=?')->execute([$missingProduct]);
+        try {
+            $missingDetail = fetchUrl($url . 'product.php?slug=' . $fixture->prefix . '-1', $cartSession['cookie'], 0);
+            $check(httpIntegrationStatusCode($missingDetail) === 200 && !str_contains($missingDetail['body'], 'name="product_id"')
+                && str_contains($missingDetail['body'], 'Produkt zatím nelze objednat.'), 'Incomplete product not offered for purchase');
+            postUrl($url . 'cart.php', ['csrf_token' => $cartSession['csrf'], 'action' => 'add', 'product_id' => (string)$missingProduct], $cartSession['cookie'], 0);
+            $cartAfterAdd = fetchUrl($url . 'cart.php', $cartSession['cookie'], 0);
+            $check((shopHttpSessionData($cartSession['id'])['shop_cart'] ?? null) === []
+                && str_contains($cartAfterAdd['body'], 'Produkt již není dostupný.'), 'Incomplete file rejected even for a direct add');
+            $partial = $newSession(['shop_cart' => $cart + [$missingProduct => 1]]);
+            $partialCheckout = fetchUrl($url . 'checkout.php', $partial['cookie'], 0);
+            $check(str_contains($partialCheckout['body'], 'Celkem za dostupné položky')
+                && str_contains($partialCheckout['body'], 'aria-labelledby="shop-summary-caption" tabindex="0"')
+                && !str_contains($partialCheckout['body'], 'Konečná cena k úhradě'), 'Incomplete cart has a keyboard accessible subtotal, not a final price');
+        } finally {
+            $pdo->prepare('UPDATE cms_shop_products SET file_size=file_size-1 WHERE id=?')->execute([$missingProduct]);
+        }
+
         $paymentUrl = rtrim($baseUrl, '/') . BASE_URL . '/admin/shop_settings.php?edit_payment=' . $fixture->methodId;
         $paymentResult = postUrl($paymentUrl, [
             'csrf_token' => $adminSession['csrf'], 'action' => 'payment', 'name' => $fixture->prefix,
@@ -263,6 +312,11 @@ function shopHttpChecks(PDO $pdo, string $baseUrl, array $adminSession): array
             'Final review shows binding payment button, exact price and legal snapshot'
         );
         $invalidFields = shopHttpCheckoutFields($guest, $review, ['confirm_terms' => '1', 'confirm_digital' => '1']);
+        $forgedPlace = postRawUrl($url . 'checkout.php', http_build_query(array_replace($invalidFields, ['csrf_token' => 'invalid'])),
+            'application/x-www-form-urlencoded', $guest['cookie'], 0);
+        $check(httpIntegrationStatusCode($forgedPlace) === 403
+            && isset(shopHttpSessionData($guest['id'])['captcha_challenges'][$invalidFields['captcha_id']]),
+            'An invalid CSRF token cannot consume the valid review challenge');
         $invalidCaptcha = postUrl($url . 'checkout.php', array_replace($invalidFields, ['captcha' => '999']), $guest['cookie'], 0);
         $check(httpIntegrationStatusCode($invalidCaptcha) === 303 && $fixture->orders() === [], 'Wrong final public CAPTCHA cannot create an order');
         $errors = fetchUrl($reviewUrl, $guest['cookie'], 0);
@@ -299,6 +353,17 @@ function shopHttpChecks(PDO $pdo, string $baseUrl, array $adminSession): array
         $reviewUrl = $url . 'checkout.php?review=' . rawurlencode($fields['checkout_nonce']);
         $freshReview = fetchUrl($reviewUrl, $guest['cookie'], 0);
         $issues = array_merge($issues, shopHttpFormIssues($freshReview['body']));
+        $renamePayment = $pdo->prepare('UPDATE cms_shop_payment_methods SET name=? WHERE id=?');
+        try {
+            $renamePayment->execute([$fixture->prefix . ' changed', $fixture->methodId]);
+            $obsoleteReview = fetchUrl($reviewUrl, $guest['cookie'], 0);
+            $check(!str_contains($obsoleteReview['body'], 'name="confirm_terms"')
+                && str_contains($obsoleteReview['body'], 'způsob platby nebo košík se změnily')
+                && str_contains($obsoleteReview['body'], 'value="' . $fixture->email . '"'),
+                'A changed method requires new review, keeps the address but never the consent');
+        } finally {
+            $renamePayment->execute([$fixture->prefix, $fixture->methodId]);
+        }
         $fields = shopHttpCheckoutFields($guest, $freshReview, ['confirm_terms' => '1', 'confirm_digital' => '1']);
         // Real sendMail() explicitly short-circuits .test recipients before SMTP.
         $success = postUrl($url . 'checkout.php', $fields, $guest['cookie'], 0);

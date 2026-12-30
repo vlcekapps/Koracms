@@ -198,22 +198,78 @@ function appmarketDeleteSoftwareIfUnused(PDO $pdo, string $storageName): void
     }
 }
 
+/**
+ * Validate catalog metadata before presentation defaults can turn a bad row
+ * into a link to version 1 or a different channel.
+ * @param array<string,mixed> $row
+ * @return array<string,mixed>|null
+ */
+function appmarketCatalogRelease(array $row): ?array
+{
+    if (appmarketNormalizeVersionCode($row['version_code'] ?? null) === null
+        || !isset(appmarketReleaseChannelDefinitions()[(string)($row['release_channel'] ?? '')])) {
+        return null;
+    }
+
+    $release = appmarketHydrateReleasePresentation($row);
+    $manual = $release['metadata_source'] === 'manual';
+    $storageName = $manual ? (string)$release['file_storage_name'] : strtolower(trim((string)$release['apk_storage_name']));
+    $expectedName = $manual ? appmarketSoftwareStorageName($release['file_sha256']) : appmarketApkStorageName($release['file_sha256']);
+    if ($release['platform'] === '' || $release['version_name'] === ''
+        || !in_array($release['file_extension'], appmarketSoftwareExtensions(), true)
+        || $release['file_sha256'] === '' || $release['file_size'] <= 0
+        || $storageName !== $expectedName) {
+        return null;
+    }
+    return $release;
+}
+
+/** @param array<string,mixed> $release */
+function appmarketCatalogFileAvailable(array $release): bool
+{
+    // Do not hash the entire catalog on each page view. Download verifies the bytes.
+    $path = appmarketReleaseFilePath($release);
+    return $path !== '' && is_file($path) && is_readable($path)
+        && @filesize($path) === $release['file_size'];
+}
+
+/** @return array{history:list<array<string,mixed>>,preferred:list<array<string,mixed>>} */
+function appmarketCatalogSelection(PDO $pdo, int $appId, bool $withHistory): array
+{
+    if (!is_dir(koraStorageDirectory()) || !appmarketPrivateStorageIsSafe()) {
+        return ['history' => [], 'preferred' => []];
+    }
+    $stmt = $pdo->prepare("SELECT r.* FROM cms_appmarket_releases r WHERE r.app_id = ? AND "
+        . appmarketReleasePublicVisibilitySql('r')
+        . ' ORDER BY r.version_code DESC, r.id DESC');
+    $stmt->execute([$appId]);
+    $history = $stable = $beta = [];
+    while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+        // On the index, older releases cannot displace an available newer one in the same channel.
+        $platform = appmarketNormalizePlatform((string)$row['platform']);
+        if (!$withHistory && (isset($stable[$platform]) || ($row['release_channel'] === 'beta' && isset($beta[$platform])))) {
+            continue;
+        }
+        $release = appmarketCatalogRelease($row);
+        if ($release === null || !appmarketCatalogFileAvailable($release)) {
+            continue;
+        }
+        if ($withHistory) {
+            $history[] = $release;
+        }
+        if ($release['release_channel'] === 'stable') {
+            $stable[$platform] ??= $release;
+        } else {
+            $beta[$platform] ??= $release;
+        }
+    }
+    return ['history' => $history, 'preferred' => array_values($stable + $beta)];
+}
+
 /** @return list<array<string,mixed>> */
 function appmarketPreferredPublicReleasesByPlatform(PDO $pdo, int $appId): array
 {
-    $stmt = $pdo->prepare("SELECT r.* FROM cms_appmarket_releases r WHERE r.app_id = ? AND "
-        . appmarketReleasePublicVisibilitySql('r')
-        . " ORDER BY CASE WHEN r.release_channel = 'stable' THEN 0 ELSE 1 END, r.version_code DESC, r.id DESC");
-    $stmt->execute([$appId]);
-    $result = [];
-    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-        $release = appmarketHydrateReleasePresentation($row);
-        $platform = (string)$release['platform'];
-        if (!isset($result[$platform])) {
-            $result[$platform] = $release;
-        }
-    }
-    return array_values($result);
+    return appmarketCatalogSelection($pdo, $appId, false)['preferred'];
 }
 
 function appmarketDeleteCatalogDraft(PDO $pdo, int $releaseId): bool
@@ -811,6 +867,18 @@ function appmarketAppSlug(?string $value): string
     return slugify((string)$value);
 }
 
+function appmarketCatalogSlug(mixed $value): string
+{
+    return is_string($value) && strlen($value) <= 150
+        && preg_match('/\A[a-z0-9]+(?:-[a-z0-9]+)*\z/i', $value) === 1
+        ? strtolower($value) : '';
+}
+
+function appmarketCatalogVersionCode(mixed $value): ?int
+{
+    return is_string($value) && ctype_digit($value) ? appmarketNormalizeVersionCode($value) : null;
+}
+
 function uniqueAppmarketAppSlug(PDO $pdo, string $candidate, ?int $excludeId = null): string
 {
     $base = appmarketAppSlug($candidate);
@@ -1029,7 +1097,8 @@ function appmarketReleaseVersionIsNewer(int $candidateVersionCode, ?int $latestV
 function appmarketNormalizeHttpUrl(?string $value): string
 {
     $normalized = trim((string)$value);
-    if ($normalized === '') {
+    if ($normalized === '' || mb_strlen($normalized) > 500
+        || preg_match('/[\s\p{Cc}\\\\]/u', $normalized) !== 0) {
         return '';
     }
 
@@ -1047,7 +1116,7 @@ function appmarketNormalizeHttpUrl(?string $value): string
         return '';
     }
 
-    return mb_substr($normalized, 0, 500);
+    return $normalized;
 }
 
 /**
@@ -1065,7 +1134,7 @@ function appmarketAppPath(array|string $app): string
  */
 function appmarketAppUrl(array|string $app): string
 {
-    return siteUrl(str_replace(BASE_URL, '', appmarketAppPath($app)));
+    return siteUrl(substr(appmarketAppPath($app), strlen(BASE_URL)));
 }
 
 /**
@@ -1074,6 +1143,12 @@ function appmarketAppUrl(array|string $app): string
 function appmarketReleasePath(array|string $app, int $versionCode): string
 {
     return appmarketAppPath($app) . '/verze/' . max(1, $versionCode);
+}
+
+/** @param array<string,mixed>|string $app */
+function appmarketReleaseUrl(array|string $app, int $versionCode): string
+{
+    return siteUrl(substr(appmarketReleasePath($app, $versionCode), strlen(BASE_URL)));
 }
 
 /**
@@ -1407,7 +1482,7 @@ function appmarketFindApp(PDO $pdo, int $appId): ?array
  */
 function appmarketFindPublicAppBySlug(PDO $pdo, string $slug): ?array
 {
-    $normalized = appmarketAppSlug($slug);
+    $normalized = appmarketCatalogSlug($slug);
     if ($normalized === '') {
         return null;
     }
@@ -1434,7 +1509,10 @@ function appmarketFindPublicAppBySlug(PDO $pdo, string $slug): ?array
     );
     $stmt->execute([$normalized]);
     $row = $stmt->fetch();
-    return is_array($row) ? appmarketHydrateAppPresentation($row) : null;
+    if (!is_array($row) || appmarketCatalogSlug($row['slug']) !== $normalized || trim((string)$row['name']) === '') {
+        return null;
+    }
+    return appmarketHydrateAppPresentation($row);
 }
 
 /**
@@ -1718,7 +1796,7 @@ function appmarketFindPublicRelease(PDO $pdo, int $appId, int $versionCode): ?ar
     );
     $stmt->execute([$appId, $versionCode]);
     $row = $stmt->fetch();
-    return is_array($row) ? appmarketHydrateReleasePresentation($row) : null;
+    return is_array($row) ? appmarketCatalogRelease($row) : null;
 }
 
 /**

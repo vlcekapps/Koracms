@@ -1566,6 +1566,8 @@ Upload souboru není povinný, pokud je vyplněný bezpečný externí odkaz ve 
 
 ## Appmarket – katalog softwaru a správa verzí
 
+Po přesunu webu ověřte, že soukromé soubory vydání existují, jsou čitelné a mají původní velikost. Veřejný katalog při výběru aktuální verze rozlišuje platformu a kanál. Vydání s nedostupným souborem nenabízí ke stažení. U detailu v podadresáři ověřte i odkazy na další verze.
+
 **Kdy je aplikace na webu?** Uložený stav a počet veřejně dostupných vydání jsou dvě různé informace. Pokud u zveřejněné aplikace chybí odkaz na web, zkontrolujte v její správě dostupnost vydání. Při zveřejňování se podmínky ověřují znovu při zápisu. V případě chyby použijte odkazy v souhrnu nad formulářem. Zůstanou zachované i volby doporučení a snímků. Prázdný slug se doplní z názvu.
 
 **Přenos aplikací.** Import JSON neslouží k doplnění nových verzí místních aplikací. Při shodě adresy nebo identifikátoru balíčku přeskočí aplikaci i její související záznamy. Nové aplikace a vydání se uloží jako koncepty, bez instalačních souborů. Certifikáty budou neaktivní. Vydání bez odpovídajícího certifikátu téže aplikace a shodného otisku zůstane bez vazby. Po importu zkontrolujte počty přeskočených záznamů a nepropojených vydání.
@@ -1677,6 +1679,8 @@ Volba **Potvrzuji odebrání aktuálního obrázku** vyžaduje novou kontrolu n�
 Obrázek, který sdílí více míst, se nesmaže, dokud jej potřebuje jiná položka včetně Koše. Poslední reference dovolí úklid originálu i generované WebP varianty. Starší importy se společným základem názvu obrázků se posuzují konzervativně, aby se nesmazala sdílená WebP varianta; nejde o hromadný úklid historických osiřelých souborů. Čtení a mazání nepřijímá cestu místo jednoduchého názvu podporovaného obrázku ani symlink mimo úložiště.
 
 ## Události – typy, místa a opakované termíny
+
+Při filtrování podle období se počítá i průnik termínů. Například akce od neděle do úterý patří i do výpisu následujícího týdne. Hledání místa zahrnuje i názvy připojených veřejných míst. Při přechodu na jiný termín téže akce se zachovají filtry pro návrat do výpisu. Pokud u staršího záznamu chybí platný termín, opravte ho v editoru, než návštěvníkům nabídnete kalendářový soubor.
 
 Modul **Události** slouží pro veřejný kalendář akcí. Vedle původního výpisu, detailu a ICS exportu umí spravované typy akcí, napojení na modul Místa a jednorázové vytvoření opakovaných termínů.
 
@@ -2247,6 +2251,8 @@ Vývojové kontroly:
 
 ## Kompletní seznam widgetů
 
+U widgetů článků zkontrolujte po přesunu obsahu také zvolený blog. Neplatný výběr nemá nahrazovat obsah jiného blogu. U galerie se odkaz na vybrané album liší od odkazu na celou galerii. Chybějící náhled nemusí znamenat ztrátu fotografie: ověřte odkaz na detail a dostupnost souborů.
+
 Widgety lze přidávat do tří zón: `homepage`, `sidebar`, `footer`.
 
 **Přidání a změna zóny.** Nejdříve vyberte cílovou zónu, potom použijte tlačítko Přidat pro zvolený typ. Pro přesun do jiné zóny otevřete Nastavení widgetu, změňte zónu a uložte. Widget se zařadí na konec cílové zóny. Bez JavaScriptu otevře Nastavení běžný formulář.
@@ -2546,6 +2552,10 @@ Content/media picker dál nabízí jen veřejná média. Výsledky vyhledáván�
 - Tento dokument popisuje konkrétní redakční workflow, kolekce, bezpečnostní pravidla a chování správy médií v administraci.
 
 ## Digitální obchod
+
+V košíku Enter v poli množství aktualizuje počty. Jednotlivou položku lze odebrat tlačítkem nebo nastavením počtu na nulu. Pokud zákazník košík mezitím změnil v jiné kartě, vychází další úprava z aktuálního košíku. Před potvrzením zákazník vidí, zda nakupuje s účtem, nebo jako host.
+
+Změna bankovního účtu, názvu platby, obsahu košíku nebo údajů nabídky může vyžadovat novou rekapitulaci. Při změně přihlášení se údaje předchozího zákazníka nepřevezmou. Po obnově webu zkontrolujte také soukromé soubory produktů. Při chybějícím či nečitelném souboru nebo nesouladu velikosti zůstane detail viditelný, ale prodej položky se nenabídne. V košíku se pak zobrazuje součet jen dostupných položek, nikoli konečná částka.
 
 ### Online odstoupení
 

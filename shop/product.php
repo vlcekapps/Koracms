@@ -21,4 +21,4 @@ $product = $statement->fetch();
 if (!is_array($product)) {
     shopPublicError('Produkt nebyl nalezen', 'Požadovaný produkt není veřejně dostupný.');
 }
-shopPublicRender((string)$product['title'], 'product', ['product' => $product, 'ready' => shopReady()], BASE_URL . '/shop/product.php?slug=' . rawurlencode((string)$product['slug']));
+shopPublicRender((string)$product['title'], 'product', ['product' => $product, 'ready' => shopReady() && shopProductFilePath($product) !== null], BASE_URL . '/shop/product.php?slug=' . rawurlencode((string)$product['slug']));

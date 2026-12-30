@@ -360,8 +360,10 @@ function shopEvent(PDO $pdo, int $id, string $type, string $note = ''): void
 /**
  * @param list<array<string,mixed>> $items
  * @param array<string,mixed> $rule
+ * @param array<string,mixed> $method
+ * @param array<string,mixed> $customer
  */
-function shopQuoteSignature(array $items, string $country, array $rule): string
+function shopQuoteSignature(array $items, array $rule, array $method, array $customer): string
 {
     $lines = [];
     foreach ($items as $item) {
@@ -369,21 +371,31 @@ function shopQuoteSignature(array $items, string $country, array $rule): string
             (string)$item['tax_class'],(string)$item['file_sha256'],(string)($item['updated_at'] ?? ''),
             (string)($item['title'] ?? ''),(string)($item['description'] ?? ''),
             (string)($item['requirements'] ?? ''),(string)($item['license_text'] ?? ''),
-            (string)($item['update_policy'] ?? ''),(string)($item['file_original_name'] ?? '')];
+            (string)($item['update_policy'] ?? ''),(int)$item['file_size'],(string)($item['file_original_name'] ?? '')];
     }
     usort($lines, static fn (array $a, array $b): int => $a[0] <=> $b[0]);
-    $data = [$country,$lines,(int)$rule['general_rate_bp'],(int)$rule['publication_rate_bp'],
+    // Bind only the reviewed fields, not CAPTCHA, consents or payment-provider credentials.
+    $buyer = [currentUserId(), $customer['customer_name'], $customer['email'], $customer['address'],
+        $customer['city'], $customer['postal_code'], $customer['country_code']];
+    $payment = [(int)$method['id'], (string)$method['name'], (string)$method['account_number'], (string)$method['iban']];
+    $data = [$buyer,$payment,(string)$rule['country_name'],$lines,(int)$rule['general_rate_bp'],(int)$rule['publication_rate_bp'],
         (string)($rule['tax_note'] ?? ''),shopSettings()];
     return hash_hmac('sha256', json_encode($data, JSON_THROW_ON_ERROR), shopSecretKey());
 }
 
-/** @param array<int|string,mixed> $cart */
-function shopCartQuote(PDO $pdo, array $cart, string $country): string
+/**
+ * @param array<int|string,mixed> $cart
+ * @param array<string,mixed> $customer
+ */
+function shopCartQuote(PDO $pdo, array $cart, array $customer, int $paymentId): string
 {
     $stmt = $pdo->prepare('SELECT * FROM cms_shop_tax_rules WHERE country_code=? AND is_active=1');
-    $stmt->execute([$country]);
+    $stmt->execute([$customer['country_code']]);
     $rule = $stmt->fetch();
-    if (!is_array($rule)) {
+    $methodStmt = $pdo->prepare('SELECT id, name, iban, account_number FROM cms_shop_payment_methods WHERE id=? AND is_active=1');
+    $methodStmt->execute([$paymentId]);
+    $method = $methodStmt->fetch();
+    if (!is_array($rule) || !is_array($method) || !shopPaymentDestinationValid($method)) {
         return '';
     }
     $items = [];
@@ -398,7 +410,7 @@ function shopCartQuote(PDO $pdo, array $cart, string $country): string
         $item['quantity'] = $quantity;
         $items[] = $item;
     }
-    return shopQuoteSignature($items, $country, $rule);
+    return shopQuoteSignature($items, $rule, $method, $customer);
 }
 
 /** @return array<string,mixed> */
@@ -485,9 +497,9 @@ function shopCreateOrder(PDO $pdo, array $customer, array $cart, int $paymentId)
         if ($total > shopMaximumOrderCents()) {
             throw new DomainException('Cena objednávky přesahuje limit 9 999 999,99 Kč podporovaný pro QR platbu. Upravte košík.');
         }
-        $quote = shopQuoteSignature($items, $country, $rule);
+        $quote = shopQuoteSignature($items, $rule, $method, $customer);
         if (!is_string($customer['quote_signature'] ?? null) || !hash_equals($quote, $customer['quote_signature'])) {
-            throw new DomainException('Cena nebo daňové nastavení se změnily. Zkontrolujte aktuální souhrn a objednávku potvrďte znovu.');
+            throw new DomainException('Údaje objednávky, platba nebo nabídka se změnily. Zkontrolujte aktuální souhrn a objednávku potvrďte znovu.');
         }
         $year = date('Y');
         $pdo->prepare('INSERT IGNORE INTO cms_shop_sequences (sequence_key,sequence_value) VALUES (?,0)')->execute([$year]);
@@ -545,14 +557,61 @@ function shopCreateOrder(PDO $pdo, array $customer, array $cart, int $paymentId)
     }
 }
 
+function shopPublicPathKey(string $path): string
+{
+    $normalized = rtrim(str_replace('\\', '/', $path), '/');
+    return DIRECTORY_SEPARATOR === '\\' ? strtolower($normalized) : $normalized;
+}
+
+/**
+ * Cheap local checks for catalogue and cart. At acceptance and download also verify the file content.
+ * @param array<string,mixed> $item
+ */
+function shopProductFilePath(array $item): ?string
+{
+    $name = (string)($item['file_storage_name'] ?? '');
+    $expectedHash = (string)($item['file_sha256'] ?? '');
+    $expectedSize = filter_var($item['file_size'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if (preg_match('/\A[a-f0-9]{64}\.bin\z/', $name) !== 1
+        || preg_match('/\A[a-f0-9]{64}\z/', $expectedHash) !== 1
+        || $name !== $expectedHash . '.bin' || $expectedSize === false
+    ) {
+        return null;
+    }
+    $root = realpath(koraStoragePath('shop/files'));
+    if ($root === false) {
+        return null;
+    }
+    $path = koraStoragePath('shop/files/' . $name);
+    $resolved = realpath($path);
+    $webroot = realpath(dirname(__DIR__));
+    if ($resolved === false || $webroot === false
+        || shopPublicPathKey($resolved) !== shopPublicPathKey($root . DIRECTORY_SEPARATOR . $name)
+        || shopPublicPathKey($resolved) !== shopPublicPathKey($path)
+        || str_starts_with(shopPublicPathKey($resolved), shopPublicPathKey($webroot) . '/')
+        || !is_file($resolved) || !is_readable($resolved)
+    ) {
+        return null;
+    }
+    for ($part = $path; ; $part = dirname($part)) {
+        if (is_link($part)) {
+            return null;
+        }
+        if (dirname($part) === $part) {
+            break;
+        }
+    }
+    if (filesize($resolved) !== $expectedSize) {
+        return null;
+    }
+    return $resolved;
+}
+
 /** @param array<string,mixed> $file */
 function shopProductFileValid(array $file): bool
 {
-    $name = (string)($file['file_storage_name'] ?? '');
-    $path = shopPrivatePath($name);
-    return $path !== '' && is_file($path) && !is_link($path) && is_readable($path)
-        && (int)($file['file_size'] ?? 0) > 0 && filesize($path) === (int)$file['file_size']
-        && hash_equals((string)($file['file_sha256'] ?? ''), (string)hash_file('sha256', $path));
+    $path = shopProductFilePath($file);
+    return $path !== null && hash_equals((string)$file['file_sha256'], (string)hash_file('sha256', $path));
 }
 
 /** @param array<string,mixed> $order */

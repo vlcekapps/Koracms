@@ -92,3 +92,113 @@ assert.equal(zone.children[0].buttons[0].disabled, true, 'External list buttons 
 assert.match(css, /\.widget-sort-item--inactive\s*\{[^}]*border-inline-start/);
 assert.doesNotMatch(css, /\.widget-sort-item--inactive\s*\{[^}]*opacity/);
 console.log('Navigation editor: keyboard, focus, live feedback and drag checks OK');
+
+const readTheme = file => fs.readFileSync(path.join(__dirname, '../themes/default', file), 'utf8');
+const publicCss = readTheme('assets/public.css');
+const coreCss = readTheme('assets/public-core.css');
+const skip = '<a href="#obsah" class="skip-link">Přeskočit na obsah</a>';
+for (const layout of ['base', 'not-found']) {
+  const html = readTheme('layouts/' + layout + '.php');
+  const bodyStart = html.indexOf('<body');
+  const headerStart = html.indexOf("renderThemePartial('header'");
+  assert.ok(bodyStart >= 0 && headerStart > bodyStart && html.slice(bodyStart, headerStart).includes(skip), layout);
+  assert.equal(html.match(/id="obsah"/g)?.length, 1, layout);
+  assert.match(html, /<main id="obsah"[^\n]*tabindex="-1">/);
+}
+assert.match(readTheme('partials/header.php'), /siteNav\(\$currentNav\)/);
+assert.match(coreCss, /\.skip-link:focus\s*\{[^}]*position:\s*fixed/);
+assert.match(coreCss, /:focus-visible\s*\{[^}]*outline:\s*3px solid/);
+assert.match(publicCss, /\.skip-link:focus\s*\{[^}]*max-width:\s*calc\(100% - 2rem\)/);
+assert.match(publicCss, /main#obsah:focus-visible\s*\{[^}]*outline-offset:\s*-3px/);
+assert.match(publicCss, /\.site-header__panel\s*\{[^}]*overflow-wrap:\s*anywhere/);
+assert.match(publicCss, /\.site-header--split \.site-header__panel\s*\{[^}]*fit-content\(60%\)/);
+assert.match(publicCss, /\.site-header nav a\[aria-current="page"\]\s*\{[^}]*text-decoration-line:\s*underline/);
+assert.match(publicCss, /\.site-shell > footer > p\s*\{[^}]*overflow-wrap:\s*anywhere/);
+assert.match(publicCss, /\.site-shell > footer :focus-visible\s*\{[^}]*outline:\s*3px solid #ffffff/);
+console.log('Veřejná navigace: vazby skip linků a styly menu a fokusu OK');
+
+// Volitelná zkouška geometrie a kláves nad lokální ukázkou, bez serveru a databáze.
+async function checkBrowserNavigation() {
+  const { chromium } = require('playwright');
+  const browser = await chromium.launch({ channel: 'chrome' });
+  try {
+    const page = await browser.newPage({ offline: true, viewport: { width: 320, height: 540 } });
+    const title = 'NázevWebu'.repeat(5);
+    const links = ['Domů', 'Články', 'Rezervace', 'DlouhýOdkaz'.repeat(8), 'Kontakt'];
+    await page.setContent(`<!doctype html><html lang="cs">
+      <style>${coreCss}\n${publicCss}\nhtml { scroll-behavior: auto; font-size: 200%; }</style>
+      <body class="theme-public">${skip}
+        <div class="site-shell">
+          <header class="site-header site-header--balanced"><div class="container"><div class="site-header__panel">
+            <div class="brand"><a class="brand__mark" href="#home"><span class="sr-only">${title}</span></a>
+              <div class="brand__copy"><h1 class="brand__title"><a href="#home">${title}</a></h1></div>
+            </div>
+            <nav aria-labelledby="site-nav-heading"><h2 class="sr-only" id="site-nav-heading">Hlavní navigace</h2>
+              <ul>${links.map((name, i) => `<li><a href="#p${i}" ${i ? '' : 'aria-current="page"'}>${name}</a></li>`).join('')}</ul>
+            </nav>
+          </div></div></header>
+          <main class="site-main" id="obsah" tabindex="-1" style="min-height: 200vh">
+            <div class="container"><a href="#article">Číst</a></div>
+          </main>
+          <footer><p>${title}</p><p><a href="#rss">RSS</a></p></footer>
+        </div>
+      </body></html>`);
+
+    async function press(key, selector) {
+      await page.keyboard.press(key);
+      assert.equal(await page.evaluate(s => document.activeElement.matches(s + ':focus-visible'), selector),
+        true, key + ': očekáván viditelný fokus na ' + selector);
+    }
+    await press('Tab', '.skip-link');
+    assert.ok(await page.evaluate(() => {
+      const el = document.activeElement;
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      const ring = parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth);
+      return rect.left >= ring && rect.top >= ring && rect.right + ring <= innerWidth && rect.bottom + ring <= innerHeight;
+    }), 'Celý skip link včetně obrysu se vejde do výřezu');
+    await press('Enter', 'main#obsah');
+    assert.ok(await page.evaluate(() => {
+      const el = document.activeElement;
+      const style = getComputedStyle(el);
+      return Math.abs(el.getBoundingClientRect().top) < 1 && parseFloat(style.outlineWidth) > 0
+        && parseFloat(style.outlineOffset) <= -parseFloat(style.outlineWidth);
+    }), 'Obrys dlouhého cíle zůstává uvnitř výřezu');
+    await press('Tab', 'main a');
+    await press('Tab', 'footer a');
+    await press('Shift+Tab', 'main a');
+    for (let i = links.length; i > 0; i--) await press('Shift+Tab', 'nav li:nth-child(' + i + ') a');
+    await press('Shift+Tab', '.brand__title a');
+    await press('Shift+Tab', '.brand__mark');
+    await press('Shift+Tab', '.skip-link');
+
+    assert.equal(await page.locator('nav [aria-current="page"]').evaluate(el => getComputedStyle(el).textDecorationLine),
+      'underline', 'Aktuální položku neodlišuje pouze barva');
+    for (const [width, layout, font] of [
+      [320, 'balanced', 100], [320, 'centered', 200], [640, 'split', 200],
+      [641, 'split', 200], [960, 'split', 100], [1280, 'split', 100]
+    ]) {
+      await page.setViewportSize({ width, height: 540 });
+      assert.ok(await page.evaluate(([mode, size]) => {
+        document.documentElement.style.fontSize = size + '%';
+        document.querySelector('header').className = 'site-header site-header--' + mode;
+        const nav = document.querySelector('nav').getBoundingClientRect();
+        return document.documentElement.scrollWidth <= innerWidth
+          && [...document.querySelectorAll('.brand a')].every(link => {
+            const rect = link.getBoundingClientRect();
+            return rect.right <= nav.left || rect.bottom <= nav.top;
+          });
+      }, [layout, font]), layout + ' / ' + width + ' px / ' + font + ' %: bez přetečení a překrytí odkazů');
+    }
+    console.log('Veřejná navigace: klávesnice, fokus a rozložení v Chromu OK');
+  } finally {
+    await browser.close();
+  }
+}
+
+if (process.argv.includes('--browser')) {
+  checkBrowserNavigation().catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}

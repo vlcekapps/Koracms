@@ -130,12 +130,13 @@ $listingQuery = is_array($listingQuery ?? null) ? $listingQuery : [];
 
     <?php if ($items === []): ?>
       <p class="empty-state">
-        <?= h($hasActiveFilters ? 'Pro zadaný filtr se nenašla žádná akce.' : 'Zatím tu nejsou žádné zveřejněné akce.') ?>
+        <?= h($hasActiveFilters ? 'Pro zadaný filtr se nenašla žádná akce.' : 'Zatím tu nejsou žádné připravované akce.') ?>
       </p>
     <?php else: ?>
       <div class="card-grid">
         <?php foreach ($items as $event): ?>
           <?php $eventTitleId = 'event-card-title-' . (int)$event['id']; ?>
+          <?php $eventHasTime = eventIcsAvailable($event); ?>
           <article class="card card--rich" aria-labelledby="<?= h($eventTitleId) ?>">
             <?php if ((string)($event['image_url'] ?? '') !== ''): ?>
               <a class="card__media" href="<?= h(eventPublicPath($event, $listingQuery)) ?>">
@@ -156,12 +157,14 @@ $listingQuery = is_array($listingQuery ?? null) ? $listingQuery : [];
               </h2>
 
               <p class="meta-row meta-row--tight">
-                <span class="pill"><?= h((string)($event['event_status_label'] ?? 'Připravujeme')) ?></span>
-                <time datetime="<?= h(str_replace(' ', 'T', (string)($event['event_date'] ?? ''))) ?>">
-                  <?= formatCzechDate((string)($event['event_date'] ?? '')) ?>
-                </time>
-                <?php if (!empty($event['event_end'])): ?>
-                  <span>do <?= h(formatCzechDate((string)$event['event_end'])) ?></span>
+                <?php if ($eventHasTime): ?>
+                  <span class="pill"><?= h((string)($event['event_status_label'] ?? 'Připravujeme')) ?></span>
+                  <time datetime="<?= h(str_replace(' ', 'T', $event['event_date'])) ?>"><?= h(formatCzechDate($event['event_date'])) ?></time>
+                  <?php if (!empty($event['event_end'])): ?>
+                    <span>do <time datetime="<?= h(str_replace(' ', 'T', $event['event_end'])) ?>"><?= h(formatCzechDate($event['event_end'])) ?></time></span>
+                  <?php endif; ?>
+                <?php else: ?>
+                  <span>Termín nelze ověřit.</span>
                 <?php endif; ?>
                 <?php if ((string)($event['location_display'] ?? '') !== ''): ?>
                   <span><?= h((string)$event['location_display']) ?></span>
@@ -173,8 +176,8 @@ $listingQuery = is_array($listingQuery ?? null) ? $listingQuery : [];
               <?php endif; ?>
 
               <div class="card__actions">
-                <a class="section-link" href="<?= h(eventPublicPath($event, $listingQuery)) ?>">Zobrazit detail <span aria-hidden="true">→</span></a>
-                <?php if (eventIcsAvailable($event)): ?>
+                <a class="section-link" href="<?= h(eventPublicPath($event, $listingQuery)) ?>">Zobrazit detail<span class="sr-only">: <?= h((string)$event['title']) ?><?= $eventHasTime ? ', ' . h(formatCzechDate($event['event_date'])) : '' ?></span> <span aria-hidden="true">→</span></a>
+                <?php if ($eventHasTime): ?>
                   <a class="section-link" href="<?= h(eventIcsPath($event)) ?>" type="text/calendar">Přidat do kalendáře (stáhnout ICS)<span class="sr-only">: <?= h((string)$event['title']) ?>, <?= h(formatCzechDate($event['event_date'])) ?></span> <span aria-hidden="true">→</span></a>
                 <?php endif; ?>
               </div>

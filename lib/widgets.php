@@ -199,6 +199,37 @@ function widgetCountByQuery(string $sql, array $params = []): int
     }
 }
 
+/** @param array<string,mixed> $settings */
+function widgetArticleBlogId(array $settings): int
+{
+    $rawBlogId = (int)($settings['blog_id'] ?? 0);
+    if ($rawBlogId === -1) {
+        // Mimo blogové stránky zůstává původní výběr ze všech blogů.
+        return max(0, (int)($GLOBALS['current_blog']['id'] ?? 0));
+    }
+    return $rawBlogId;
+}
+
+function widgetPublicArticleFromSql(): string
+{
+    return " FROM cms_articles a
+             INNER JOIN cms_blogs b ON b.id = a.blog_id
+             WHERE TRIM(b.slug) <> '' AND a.status = 'published' AND a.deleted_at IS NULL
+               AND (a.publish_at IS NULL OR a.publish_at <= NOW())
+               AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())";
+}
+
+/** @return array{email:string,siteName:string,form:bool} */
+function widgetContactDetails(): array
+{
+    $email = trim(getSetting('contact_email', ''));
+    return [
+        'email' => filter_var($email, FILTER_VALIDATE_EMAIL) !== false ? $email : '',
+        'siteName' => trim(getSetting('site_name', '')),
+        'form' => isModuleEnabled('contact'),
+    ];
+}
+
 /**
  * @param array<string,mixed> $widget
  * @return array{displayable:bool,reasons:array<int,string>}
@@ -215,11 +246,14 @@ function widgetInstanceAvailability(array $widget): array
     }
 
     $definition = $definitions[$type];
-    $settings = widgetSettings($widget);
     $reasons = [];
 
     if ($definition['requires_module'] !== null && !isModuleEnabled($definition['requires_module'])) {
-        $reasons[] = 'modul ' . widgetModuleDisplayName($definition['requires_module']) . ' je vypnutý';
+        return ['displayable' => false, 'reasons' => ['modul ' . widgetModuleDisplayName($definition['requires_module']) . ' je vypnutý']];
+    }
+    $settings = widgetPublicSettings($widget);
+    if ($settings === null) {
+        return ['displayable' => false, 'reasons' => ['nastavení widgetu není platné']];
     }
 
     switch ($type) {
@@ -231,33 +265,14 @@ function widgetInstanceAvailability(array $widget): array
             break;
 
         case 'latest_articles':
-            $blogId = (int)($settings['blog_id'] ?? 0);
-            if ($blogId > 0) {
-                if (widgetCountByQuery("SELECT COUNT(*) FROM cms_blogs WHERE id = ?", [$blogId]) === 0) {
-                    $reasons[] = 'vybraný blog už neexistuje';
-                    break;
-                }
-                if (widgetCountByQuery(
-                    "SELECT COUNT(*)
-                     FROM cms_articles
-                     WHERE blog_id = ?
-                       AND status = 'published'
-                       AND deleted_at IS NULL
-                       AND (publish_at IS NULL OR publish_at <= NOW()) AND (unpublish_at IS NULL OR unpublish_at > NOW())",
-                    [$blogId]
-                ) === 0) {
-                    $reasons[] = 'vybraný blog zatím nemá veřejné články';
-                }
-                break;
-            }
-            if (widgetCountByQuery(
-                "SELECT COUNT(*)
-                 FROM cms_articles
-                 WHERE status = 'published'
-                   AND deleted_at IS NULL
-                   AND (publish_at IS NULL OR publish_at <= NOW()) AND (unpublish_at IS NULL OR unpublish_at > NOW())"
+            $blogId = widgetArticleBlogId($settings);
+            if ($blogId > 0 && widgetCountByQuery("SELECT COUNT(*) FROM cms_blogs WHERE id = ?", [$blogId]) === 0) {
+                $reasons[] = 'vybraný blog už neexistuje';
+            } elseif (widgetCountByQuery(
+                'SELECT COUNT(*)' . widgetPublicArticleFromSql() . ($blogId > 0 ? ' AND a.blog_id = ?' : ''),
+                $blogId > 0 ? [$blogId] : []
             ) === 0) {
-                $reasons[] = 'zatím nejsou žádné veřejné články';
+                $reasons[] = $blogId > 0 ? 'vybraný blog zatím nemá veřejné články' : 'zatím nejsou žádné veřejné články';
             }
             break;
 
@@ -329,13 +344,7 @@ function widgetInstanceAvailability(array $widget): array
             if ($source === 'blog') {
                 if (!isModuleEnabled('blog')) {
                     $reasons[] = 'modul Blog je vypnutý';
-                } elseif (widgetCountByQuery(
-                    "SELECT COUNT(*)
-                     FROM cms_articles
-                     WHERE status = 'published'
-                       AND deleted_at IS NULL
-                       AND (publish_at IS NULL OR publish_at <= NOW()) AND (unpublish_at IS NULL OR unpublish_at > NOW())"
-                ) === 0) {
+                } elseif (widgetCountByQuery('SELECT COUNT(*)' . widgetPublicArticleFromSql()) === 0) {
                     $reasons[] = 'zdroj Blog zatím nemá žádný veřejný doporučený obsah';
                 }
             } elseif ($source === 'board') {
@@ -467,14 +476,9 @@ function widgetInstanceAvailability(array $widget): array
             break;
 
         case 'contact_info':
-            if (
-                trim(getSetting('contact_email', '')) === ''
-                && trim(getSetting('site_name', '')) === ''
-                && !isModuleEnabled('contact')
-            ) {
+            $contact = widgetContactDetails();
+            if ($contact['email'] === '' && $contact['siteName'] === '' && !$contact['form']) {
                 $reasons[] = 'chybí kontaktní údaje webu i kontaktní formulář';
-            } elseif (trim(getSetting('contact_email', '')) === '' && trim(getSetting('site_name', '')) === '') {
-                $reasons[] = 'chybí kontaktní údaje webu';
             }
             break;
 
@@ -557,8 +561,13 @@ function getWidgetsForZone(string $zone): array
         );
         $stmt->execute([$zone]);
         $widgets = $stmt->fetchAll();
-        return array_filter($widgets, function (array $w) {
-            return widgetInstanceAvailability($w)['displayable'];
+        return array_filter($widgets, function (array $w) use ($zone) {
+            try {
+                return widgetInstanceAvailability($w)['displayable'];
+            } catch (\Throwable $e) {
+                widgetLogError('availability', $zone, $e, (int)$w['id'], (string)$w['widget_type']);
+                return false;
+            }
         });
     } catch (\PDOException $e) {
         widgetLogError('load_zone', $zone, $e);
@@ -598,9 +607,47 @@ function getAllWidgetsByZone(): array
  */
 function widgetSettings(array $widget): array
 {
+    return widgetDecodedSettings($widget) ?? [];
+}
+
+/**
+ * @param array<string,mixed> $widget
+ * @return array<string,mixed>|null
+ */
+function widgetDecodedSettings(array $widget): ?array
+{
     $raw = $widget['settings'] ?? '{}';
+    if (is_string($raw) && trim($raw) === '') {
+        return [];
+    }
     $settings = is_string($raw) ? json_decode($raw, true) : $raw;
-    return is_array($settings) ? $settings : [];
+    return is_array($settings) ? $settings : null;
+}
+
+/**
+ * Neplatný filtr nesmí při přetypování vybrat první položku ani celý modul.
+ * Administraci ponecháme původní hodnoty pro opravu.
+ * @param array<string,mixed> $widget
+ * @return array<string,mixed>|null
+ */
+function widgetPublicSettings(array $widget): ?array
+{
+    $settings = widgetDecodedSettings($widget);
+    if ($settings === null) {
+        return null;
+    }
+    foreach ($settings as $key => $value) {
+        if ($value !== null && !is_scalar($value)) {
+            return null;
+        }
+        if ($value !== null && in_array($key, ['blog_id', 'show_id', 'album_id', 'form_id'], true)) {
+            $min = $key === 'blog_id' ? -1 : 0;
+            if ((!is_string($value) && !is_int($value)) || filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => $min]]) === false) {
+                return null;
+            }
+        }
+    }
+    return $settings;
 }
 
 function widgetLogError(string $operation, string $zone, \Throwable $e, int $widgetId = 0, string $widgetType = ''): void
@@ -658,9 +705,16 @@ function renderZone(string $zone, string $wrapperClass = ''): string
  */
 function renderWidget(array $widget, string $zone = 'homepage'): string
 {
-    $type = $widget['widget_type'];
-    $settings = widgetSettings($widget);
-    $title = trim((string)($widget['title'] ?? ''));
+    $type = (string)($widget['widget_type'] ?? '');
+    $definition = widgetTypeDefinitions()[$type] ?? null;
+    if (!$definition || ($definition['requires_module'] !== null && !isModuleEnabled($definition['requires_module']))) {
+        return '';
+    }
+    $settings = widgetPublicSettings($widget);
+    if ($settings === null) {
+        return '';
+    }
+    $widget['title'] = trim((string)($widget['title'] ?? ''));
 
     $fn = 'renderWidget_' . $type;
     if (function_exists($fn)) {
@@ -717,6 +771,33 @@ function widgetMetaText(array $items): string
     return implode(' ', $parts);
 }
 
+/** @param array<string,mixed> $settings */
+function widgetItemCount(array $settings): int
+{
+    return min(50, max(1, (int)($settings['count'] ?? 5)));
+}
+
+function widgetItemLabel(?string $value, string $fallback, int $id): string
+{
+    $name = trim((string)$value);
+    return $name !== '' ? $name : $fallback . ' č. ' . $id;
+}
+
+function widgetActionSuffix(string $name): string
+{
+    return '<span class="sr-only">: ' . h($name) . '</span>';
+}
+
+/**
+ * @param array<string,mixed> $item
+ * @return array<string,mixed>
+ */
+function widgetNamedItem(array $item, string $fallback, string $field = 'title'): array
+{
+    $item[$field] = widgetItemLabel($item[$field] ?? null, $fallback, (int)$item['id']);
+    return $item;
+}
+
 // ──────────────── Widget render funkce ───────────────────────────────────────
 
 /**
@@ -747,37 +828,24 @@ function renderWidget_intro(array $widget, array $settings, string $zone): strin
  */
 function renderWidget_latest_articles(array $widget, array $settings, string $zone): string
 {
-    $count = max(1, (int)($settings['count'] ?? 5));
-    $rawBlogId = isset($settings['blog_id']) ? (int)$settings['blog_id'] : 0;
-    if ($rawBlogId === -1) {
-        $blogId = (int)($GLOBALS['current_blog']['id'] ?? 0);
-        if ($blogId <= 0) {
-            $blogId = null;
-        }
-    } else {
-        $blogId = $rawBlogId > 0 ? $rawBlogId : null;
-    }
-
+    $blogId = widgetArticleBlogId($settings);
     $pdo = db_connect();
-    $where = "WHERE a.status = 'published' AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW()) AND a.deleted_at IS NULL";
+    $where = widgetPublicArticleFromSql();
     $params = [];
-    if ($blogId !== null) {
+    if ($blogId > 0) {
         $where .= " AND a.blog_id = ?";
         $params[] = $blogId;
     }
-    $params[] = $count;
+    $params[] = widgetItemCount($settings);
 
     $stmt = $pdo->prepare(
         "SELECT a.id, a.title, a.slug, a.perex, a.content, a.image_file, a.created_at, a.blog_id, a.view_count,
-                b.slug AS blog_slug, c.name AS category
-         FROM cms_articles a
-         LEFT JOIN cms_blogs b ON b.id = a.blog_id
-         LEFT JOIN cms_categories c ON c.id = a.category_id
+                b.slug AS blog_slug
          {$where}
-         ORDER BY a.created_at DESC LIMIT ?"
+         ORDER BY a.created_at DESC, a.id DESC LIMIT ?"
     );
     $stmt->execute($params);
-    $articles = $stmt->fetchAll();
+    $articles = array_map(static fn (array $a): array => widgetNamedItem($a, 'Článek'), $stmt->fetchAll());
 
     if (empty($articles)) {
         return '';
@@ -791,7 +859,7 @@ function renderWidget_latest_articles(array $widget, array $settings, string $zo
         foreach ($articles as $a) {
             $createdAt = (string)($a['created_at'] ?? '');
             $articleText = (string)($a['perex'] ?? '') . ' ' . (string)($a['content'] ?? '');
-            $out .= '<li><a href="' . h(articlePublicPath($a)) . '">' . h($a['title']) . '</a>'
+            $out .= '<li><a href="' . h(articlePublicPath($a)) . '">' . h($a['title']) . '</a> '
                 . '<small class="widget-list__meta"><time datetime="' . h(str_replace(' ', 'T', $createdAt)) . '">'
                 . h(formatCzechDate($createdAt)) . '</time>, '
                 . h(articleReadingMeta($articleText, (int)($a['view_count'] ?? 0))) . '</small></li>';
@@ -806,19 +874,21 @@ function renderWidget_latest_articles(array $widget, array $settings, string $zo
     foreach ($articles as $a) {
         $articleTitleId = 'w-' . (int)$widget['id'] . '-article-' . (int)$a['id'] . '-title';
         $out .= '<article class="card" aria-labelledby="' . h($articleTitleId) . '">';
-        if (!empty($a['image_file'])) {
+        $filename = presentationStoredImageFilename((string)($a['image_file'] ?? ''));
+        $thumb = articleImageThumbDirectory() . $filename;
+        if ($filename !== '' && !is_link($thumb) && is_file($thumb) && is_readable($thumb) && filesize($thumb) > 0) {
             $out .= '<a class="card__media" href="' . h(articlePublicPath($a)) . '">'
-                   . '<img src="' . BASE_URL . '/uploads/articles/thumbs/' . rawurlencode($a['image_file']) . '" alt="' . h($a['title']) . '" loading="lazy">'
+                   . '<img src="' . BASE_URL . '/uploads/articles/thumbs/' . rawurlencode($filename) . '" alt="' . h($a['title']) . '" loading="lazy">'
                    . '</a>';
         }
         $out .= '<div class="card__body"><h3 id="' . h($articleTitleId) . '" class="card__title"><a href="' . h(articlePublicPath($a)) . '">' . h($a['title']) . '</a></h3>';
         $createdAt = (string)($a['created_at'] ?? '');
         $articleText = (string)($a['perex'] ?? '') . ' ' . (string)($a['content'] ?? '');
         $out .= '<p class="meta-row meta-row--tight"><time datetime="' . h(str_replace(' ', 'T', $createdAt)) . '">'
-            . h(formatCzechDate($createdAt)) . '</time><span>'
+            . h(formatCzechDate($createdAt)) . '</time> <span>'
             . h(articleReadingMeta($articleText, (int)($a['view_count'] ?? 0))) . '</span></p>';
         if (!empty($a['perex'])) {
-            $out .= '<p class="card__excerpt">' . h(mb_substr(strip_tags($a['perex']), 0, 150)) . '</p>';
+            $out .= '<p class="card__excerpt">' . h(mb_substr(normalizePlainText($a['perex']), 0, 150)) . '</p>';
         }
         $out .= '</div></article>';
     }
@@ -832,10 +902,10 @@ function renderWidget_latest_articles(array $widget, array $settings, string $zo
  */
 function renderWidget_latest_news(array $widget, array $settings, string $zone): string
 {
-    $count = max(1, (int)($settings['count'] ?? 5));
+    $count = widgetItemCount($settings);
     $pdo = db_connect();
     $stmt = $pdo->prepare(
-        "SELECT id, title, slug, created_at FROM cms_news
+        "SELECT id, title, slug, content, created_at FROM cms_news
          WHERE " . newsPublicVisibilitySql() . "
          ORDER BY created_at DESC LIMIT ?"
     );
@@ -852,7 +922,7 @@ function renderWidget_latest_news(array $widget, array $settings, string $zone):
         $out = widgetCardStart($widget);
         $out .= widgetCardTitle($widget, $title) . '<ul class="widget-list">';
         foreach ($items as $n) {
-            $out .= '<li><a href="' . h(newsPublicPath($n)) . '">' . h($n['title']) . '</a></li>';
+            $out .= '<li><a href="' . h(newsPublicPath($n)) . '">' . h(newsTitleCandidate((string)$n['title'], (string)$n['content'])) . '</a></li>';
         }
         $out .= '</ul></section>';
         return $out;
@@ -862,8 +932,8 @@ function renderWidget_latest_news(array $widget, array $settings, string $zone):
     $out .= '<div class="section-heading"><div><h2 id="w-' . (int)$widget['id'] . '-title" class="section-title">' . $title . '</h2></div></div>';
     $out .= '<ul class="link-list">';
     foreach ($items as $n) {
-        $out .= '<li class="link-list__item"><a class="link-list__title" href="' . h(newsPublicPath($n)) . '">' . h($n['title']) . '</a>'
-               . '<time class="meta-row">' . formatCzechDate($n['created_at']) . '</time></li>';
+        $out .= '<li class="link-list__item"><a class="link-list__title" href="' . h(newsPublicPath($n)) . '">' . h(newsTitleCandidate((string)$n['title'], (string)$n['content'])) . '</a> '
+               . '<time class="meta-row" datetime="' . h(str_replace(' ', 'T', $n['created_at'])) . '">' . formatCzechDate($n['created_at']) . '</time></li>';
     }
     $out .= '</ul></section>';
     return $out;
@@ -875,7 +945,7 @@ function renderWidget_latest_news(array $widget, array $settings, string $zone):
  */
 function renderWidget_latest_downloads(array $widget, array $settings, string $zone): string
 {
-    $count = max(1, (int)($settings['count'] ?? 5));
+    $count = widgetItemCount($settings);
     $pdo = db_connect();
     $stmt = $pdo->prepare(
         "SELECT d.id, d.title, d.slug, d.download_type, d.excerpt, d.description, d.image_file,
@@ -888,7 +958,7 @@ function renderWidget_latest_downloads(array $widget, array $settings, string $z
     );
     $stmt->execute([$count]);
     $items = array_map(
-        static fn (array $download): array => hydratePublicDownloadPresentation($download),
+        static fn (array $download): array => widgetNamedItem(hydratePublicDownloadPresentation($download), 'Položka ke stažení'),
         $stmt->fetchAll()
     );
 
@@ -903,18 +973,15 @@ function renderWidget_latest_downloads(array $widget, array $settings, string $z
         $out .= widgetCardTitle($widget, $title) . '<ul class="widget-list">';
         foreach ($items as $download) {
             $meta = [];
-            if ($download['version_label'] !== '') {
-                $meta[] = $download['version_label'];
-            }
             if ($download['release_date_label'] !== '') {
                 $meta[] = $download['release_date_label'];
             }
             if ($download['platform_label'] !== '') {
                 $meta[] = $download['platform_label'];
             }
-            $out .= '<li><a href="' . h(downloadPublicPath($download)) . '">' . h($download['title']) . '</a>';
+            $out .= '<li><a href="' . h(downloadPublicPath($download)) . '">' . h(downloadLinkLabel($download)) . '</a>';
             if ($meta !== []) {
-                $out .= '<br><small>' . h(implode(' · ', $meta)) . '</small>';
+                $out .= '<br><small>' . h(widgetMetaText($meta)) . '</small>';
             }
             if ($download['availability_notice'] !== '') {
                 $out .= '<br><small>' . h($download['availability_notice']) . '</small>';
@@ -933,17 +1000,14 @@ function renderWidget_latest_downloads(array $widget, array $settings, string $z
         $out .= '<article class="card" aria-labelledby="' . h($downloadTitleId) . '">';
         if (!empty($download['image_url'])) {
             $out .= '<a class="card__media" href="' . h(downloadPublicPath($download)) . '">'
-                  . '<img src="' . h((string)$download['image_url']) . '" alt="' . h((string)$download['title']) . '" loading="lazy">'
+                  . '<img src="' . h((string)$download['image_url']) . '" alt="' . h(downloadLinkLabel($download)) . '" loading="lazy">'
                   . '</a>';
         }
         $out .= '<div class="card__body">';
-        $out .= '<h3 id="' . h($downloadTitleId) . '" class="card__title"><a href="' . h(downloadPublicPath($download)) . '">' . h($download['title']) . '</a></h3>';
+        $out .= '<h3 id="' . h($downloadTitleId) . '" class="card__title"><a href="' . h(downloadPublicPath($download)) . '">' . h(downloadLinkLabel($download)) . '</a></h3>';
         $meta = [(string)$download['download_type_label']];
         if ((int)$download['is_featured'] === 1) {
             $meta[] = 'Doporučené';
-        }
-        if ($download['version_label'] !== '') {
-            $meta[] = $download['version_label'];
         }
         if ($download['release_date_label'] !== '') {
             $meta[] = $download['release_date_label'];
@@ -958,7 +1022,7 @@ function renderWidget_latest_downloads(array $widget, array $settings, string $z
         if ($download['excerpt_plain'] !== '') {
             $out .= '<p>' . h(mb_substr((string)$download['excerpt_plain'], 0, 150)) . '</p>';
         }
-        $out .= '<p><a class="section-link" href="' . h(downloadPublicPath($download)) . '">Zobrazit položku <span aria-hidden="true">→</span></a></p>';
+        $out .= '<p><a class="section-link" href="' . h(downloadPublicPath($download)) . '">Zobrazit položku' . widgetActionSuffix(downloadLinkLabel($download)) . ' <span aria-hidden="true">→</span></a></p>';
         $out .= '</div></article>';
     }
     $out .= '</div></section>';
@@ -971,7 +1035,7 @@ function renderWidget_latest_downloads(array $widget, array $settings, string $z
  */
 function renderWidget_latest_faq(array $widget, array $settings, string $zone): string
 {
-    $count = max(1, (int)($settings['count'] ?? 5));
+    $count = widgetItemCount($settings);
     $pdo = db_connect();
     $stmt = $pdo->prepare(
         "SELECT f.id, f.question, f.slug, f.excerpt, f.answer, f.updated_at,
@@ -984,7 +1048,7 @@ function renderWidget_latest_faq(array $widget, array $settings, string $zone): 
     );
     $stmt->execute([$count]);
     $items = array_map(
-        static fn (array $faq): array => hydrateFaqPresentation($faq),
+        static fn (array $faq): array => widgetNamedItem(hydrateFaqPresentation($faq), 'Otázka', 'question'),
         $stmt->fetchAll()
     );
 
@@ -1030,7 +1094,7 @@ function renderWidget_latest_faq(array $widget, array $settings, string $zone): 
  */
 function renderWidget_latest_places(array $widget, array $settings, string $zone): string
 {
-    $count = max(1, (int)($settings['count'] ?? 5));
+    $count = widgetItemCount($settings);
     $pdo = db_connect();
     $stmt = $pdo->prepare(
         "SELECT *
@@ -1041,7 +1105,7 @@ function renderWidget_latest_places(array $widget, array $settings, string $zone
     );
     $stmt->execute([$count]);
     $places = array_map(
-        static fn (array $place): array => hydratePlacePresentation($place),
+        static fn (array $place): array => widgetNamedItem(hydratePlacePresentation($place), 'Místo', 'name'),
         $stmt->fetchAll()
     );
 
@@ -1071,7 +1135,7 @@ function renderWidget_latest_places(array $widget, array $settings, string $zone
     foreach ($places as $place) {
         $placeTitleId = 'w-' . (int)$widget['id'] . '-place-' . (int)$place['id'] . '-title';
         $out .= '<article class="card" aria-labelledby="' . h($placeTitleId) . '">';
-        if (!empty($place['image_url'])) {
+        if (!empty($place['image_url']) && placeStoredImagePath((string)$place['image_file']) !== '') {
             $out .= '<a class="card__media" href="' . h(placePublicPath($place)) . '">'
                   . '<img src="' . h((string)$place['image_url']) . '" alt="' . h((string)$place['name']) . '" loading="lazy">'
                   . '</a>';
@@ -1080,13 +1144,13 @@ function renderWidget_latest_places(array $widget, array $settings, string $zone
         $out .= '<h3 id="' . h($placeTitleId) . '" class="card__title"><a href="' . h(placePublicPath($place)) . '">' . h($place['name']) . '</a></h3>';
         $out .= '<p class="meta-row meta-row--tight"><span>' . h((string)$place['place_kind_label']) . '</span>';
         if ($place['locality'] !== '') {
-            $out .= '<span>' . h($place['locality']) . '</span>';
+            $out .= ' <span>' . h($place['locality']) . '</span>';
         }
         $out .= '</p>';
         if ($place['excerpt_plain'] !== '') {
             $out .= '<p>' . h(mb_substr((string)$place['excerpt_plain'], 0, 150)) . '</p>';
         }
-        $out .= '<p><a class="section-link" href="' . h(placePublicPath($place)) . '">Zobrazit místo <span aria-hidden="true">→</span></a></p>';
+        $out .= '<p><a class="section-link" href="' . h(placePublicPath($place)) . '">Zobrazit místo' . widgetActionSuffix($place['name']) . ' <span aria-hidden="true">→</span></a></p>';
         $out .= '</div></article>';
     }
     $out .= '</div></section>';
@@ -1099,7 +1163,7 @@ function renderWidget_latest_places(array $widget, array $settings, string $zone
  */
 function renderWidget_latest_podcast_episodes(array $widget, array $settings, string $zone): string
 {
-    $count = max(1, (int)($settings['count'] ?? 5));
+    $count = widgetItemCount($settings);
     $showId = (int)($settings['show_id'] ?? 0);
     $pdo = db_connect();
 
@@ -1121,7 +1185,7 @@ function renderWidget_latest_podcast_episodes(array $widget, array $settings, st
     );
     $stmt->execute($params);
     $episodes = array_map(
-        static fn (array $episode): array => hydratePodcastEpisodePresentation($episode),
+        static fn (array $episode): array => widgetNamedItem(hydratePodcastEpisodePresentation($episode), 'Epizoda'),
         $stmt->fetchAll()
     );
 
@@ -1136,7 +1200,7 @@ function renderWidget_latest_podcast_episodes(array $widget, array $settings, st
         $out .= widgetCardTitle($widget, $title) . '<ul class="widget-list">';
         foreach ($episodes as $episode) {
             $out .= '<li><a href="' . h(podcastEpisodePublicPath($episode)) . '">' . h($episode['title']) . '</a>';
-            $out .= '<br><small>' . h((string)$episode['show_title']) . ' · ' . h(formatCzechDate((string)$episode['display_date'])) . '</small>';
+            $out .= '<br><small>' . h(widgetMetaText([(string)$episode['show_title'], formatCzechDate((string)$episode['display_date'])])) . '</small>';
             if ($episode['audio_unavailable']) {
                 $out .= '<br><small>Nahrávka teď není dostupná.</small>';
             }
@@ -1172,7 +1236,6 @@ function renderWidget_latest_podcast_episodes(array $widget, array $settings, st
 function renderWidget_poll(array $widget, array $settings, string $zone): string
 {
     $pdo = db_connect();
-    $now = date('Y-m-d H:i:s');
     try {
         $stmt = $pdo->prepare(
             "SELECT id, question, slug
@@ -1192,18 +1255,20 @@ function renderWidget_poll(array $widget, array $settings, string $zone): string
 
     $title = h($widget['title'] ?: 'Aktuální anketa');
     $path = pollPublicPath($poll);
+    $question = widgetItemLabel($poll['question'], 'Anketa', (int)$poll['id']);
+    $action = 'Hlasovat' . widgetActionSuffix($question);
 
     if ($zone === 'sidebar' || $zone === 'footer') {
         return widgetCardStart($widget)
              . widgetCardTitle($widget, $title)
-             . '<p><strong>' . h($poll['question']) . '</strong></p>'
-             . '<p><a href="' . h($path) . '">Hlasovat</a></p></section>';
+             . '<p><strong>' . h($question) . '</strong></p>'
+             . '<p><a href="' . h($path) . '">' . $action . '</a></p></section>';
     }
 
     return '<section class="surface surface--accent home-section" aria-labelledby="w-' . (int)$widget['id'] . '-title">'
          . '<h2 id="w-' . (int)$widget['id'] . '-title" class="section-title">' . $title . '</h2>'
-         . '<p><strong>' . h($poll['question']) . '</strong></p>'
-         . '<div class="button-row button-row--start"><a class="button-primary" href="' . h($path) . '">Hlasovat</a></div>'
+         . '<p><strong>' . h($question) . '</strong></p>'
+         . '<div class="button-row button-row--start"><a class="button-primary" href="' . h($path) . '">' . $action . '</a></div>'
          . '</section>';
 }
 
@@ -1214,7 +1279,7 @@ function renderWidget_poll(array $widget, array $settings, string $zone): string
 function renderWidget_newsletter(array $widget, array $settings, string $zone): string
 {
     $title = h($widget['title'] ?: 'Zůstaňte v kontaktu');
-    $ctaText = h($settings['cta_text'] ?? 'Přihlaste se k odběru a dostávejte nové články přímo e-mailem.');
+    $ctaText = h(trim((string)($settings['cta_text'] ?? '')) ?: 'Přihlaste se k odběru a dostávejte nové články přímo e-mailem.');
     $ctaId = 'newsletter-widget-description-' . (int)($widget['id'] ?? 0);
     $ctaHtml = '<p id="' . h($ctaId) . '">' . $ctaText . '</p>'
         . '<div class="button-row button-row--start"><a class="button-primary" href="' . BASE_URL . '/subscribe.php" aria-describedby="' . h($ctaId) . '">Přihlásit k odběru</a></div>';
@@ -1238,7 +1303,7 @@ function renderWidget_newsletter(array $widget, array $settings, string $zone): 
  */
 function renderWidget_board(array $widget, array $settings, string $zone): string
 {
-    $count = max(1, (int)($settings['count'] ?? 5));
+    $count = widgetItemCount($settings);
     $pdo = db_connect();
     $stmt = $pdo->prepare(
         "SELECT id, title, slug, created_at, posted_date FROM cms_board
@@ -1247,7 +1312,7 @@ function renderWidget_board(array $widget, array $settings, string $zone): strin
          ORDER BY is_pinned DESC, posted_date DESC, created_at DESC LIMIT ?"
     );
     $stmt->execute([$count]);
-    $items = $stmt->fetchAll();
+    $items = array_map(static fn (array $item): array => widgetNamedItem($item, 'Položka vývěsky'), $stmt->fetchAll());
 
     if (empty($items)) {
         return '';
@@ -1281,7 +1346,7 @@ function renderWidget_board(array $widget, array $settings, string $zone): strin
  */
 function renderWidget_upcoming_events(array $widget, array $settings, string $zone): string
 {
-    $count = max(1, (int)($settings['count'] ?? 5));
+    $count = widgetItemCount($settings);
     $pdo = db_connect();
     $stmt = $pdo->prepare(
         "SELECT id, title, slug, event_kind, excerpt, description, location, event_date, event_end
@@ -1295,7 +1360,7 @@ function renderWidget_upcoming_events(array $widget, array $settings, string $zo
     );
     $stmt->execute([$count]);
     $items = array_map(
-        static fn (array $event): array => hydrateEventPresentation($event),
+        static fn (array $event): array => widgetNamedItem(hydrateEventPresentation($event), 'Událost'),
         $stmt->fetchAll()
     );
 
@@ -1310,7 +1375,7 @@ function renderWidget_upcoming_events(array $widget, array $settings, string $zo
         $out .= widgetCardTitle($widget, $title) . '<ul class="widget-list">';
         foreach ($items as $e) {
             $out .= '<li><a href="' . h(eventPublicPath($e)) . '">' . h($e['title']) . '</a>'
-                   . '<br><small>' . h($e['event_status_label']) . ' · ' . formatCzechDate($e['event_date']) . '</small></li>';
+                   . '<br><small>' . h($e['event_status_label']) . ' ' . formatCzechDate($e['event_date']) . '</small></li>';
         }
         $out .= '</ul></section>';
         return $out;
@@ -1321,7 +1386,7 @@ function renderWidget_upcoming_events(array $widget, array $settings, string $zo
     $out .= '<ul class="link-list">';
     foreach ($items as $e) {
         $out .= '<li class="link-list__item"><a class="link-list__title" href="' . h(eventPublicPath($e)) . '">' . h($e['title']) . '</a>'
-               . '<p class="meta-row meta-row--tight"><span class="pill">' . h($e['event_status_label']) . '</span><time>' . formatCzechDate($e['event_date']) . '</time></p></li>';
+               . '<p class="meta-row meta-row--tight"><span class="pill">' . h($e['event_status_label']) . '</span> <time datetime="' . h(str_replace(' ', 'T', $e['event_date'])) . '">' . formatCzechDate($e['event_date']) . '</time></p></li>';
     }
     $out .= '</ul></section>';
     return $out;
@@ -1481,9 +1546,8 @@ function renderWidget_social_links(array $widget, array $settings, string $zone)
  */
 function renderWidget_contact_info(array $widget, array $settings, string $zone): string
 {
-    $email = getSetting('contact_email', '');
-    $siteName = getSetting('site_name', '');
-    if ($email === '' && $siteName === '') {
+    ['email' => $email, 'siteName' => $siteName, 'form' => $form] = widgetContactDetails();
+    if ($email === '' && $siteName === '' && !$form) {
         return '';
     }
     $title = h($widget['title'] ?: 'Kontakt');
@@ -1498,9 +1562,10 @@ function renderWidget_contact_info(array $widget, array $settings, string $zone)
         $out .= '<p><strong>' . h($siteName) . '</strong></p>';
     }
     if ($email !== '') {
-        $out .= '<p><a href="mailto:' . h($email) . '">' . h($email) . '</a></p>';
+        $address = str_replace('%40', '@', rawurlencode($email));
+        $out .= '<p><a href="mailto:' . h($address) . '">' . h($email) . '</a></p>';
     }
-    if (isModuleEnabled('contact')) {
+    if ($form) {
         $out .= '<p><a href="' . BASE_URL . '/contact/index.php">Kontaktní formulář</a></p>';
     }
     $out .= '</section>';
@@ -1551,7 +1616,8 @@ function renderWidget_featured_article(array $widget, array $settings, string $z
         if (!$document) {
             return '';
         }
-        $document = hydrateBoardPresentation($document);
+        $document = widgetNamedItem(hydrateBoardPresentation($document), 'Položka vývěsky');
+        $action = 'Zobrazit detail' . widgetActionSuffix($document['title']);
         $title = h($useSourceSpecificTitle ? 'Zvýrazněná položka' : $rawWidgetTitle);
 
         if ($zone === 'sidebar' || $zone === 'footer') {
@@ -1561,7 +1627,7 @@ function renderWidget_featured_article(array $widget, array $settings, string $z
             if ($document['excerpt_plain'] !== '') {
                 $out .= '<p>' . h(mb_substr((string)$document['excerpt_plain'], 0, 160)) . '</p>';
             }
-            $out .= '<p><a href="' . h(boardPublicPath($document)) . '">Zobrazit detail</a></p>';
+            $out .= '<p><a href="' . h(boardPublicPath($document)) . '">' . $action . '</a></p>';
             $out .= '</section>';
             return $out;
         }
@@ -1569,24 +1635,24 @@ function renderWidget_featured_article(array $widget, array $settings, string $z
         return '<section class="surface surface--accent home-section" aria-labelledby="w-' . (int)$widget['id'] . '-title">'
              . '<div class="section-heading"><div><h2 id="w-' . (int)$widget['id'] . '-title" class="section-title">' . $title . '</h2></div></div>'
              . '<p class="meta-row meta-row--tight"><span class="pill">' . h((string)$document['board_type_label']) . '</span>'
-             . ($document['category_name'] !== '' ? '<span>' . h((string)$document['category_name']) . '</span>' : '')
-             . '<time datetime="' . h((string)$document['posted_date']) . '">' . formatCzechDate((string)$document['posted_date']) . '</time></p>'
+             . ($document['category_name'] !== '' ? ' <span>' . h((string)$document['category_name']) . '</span>' : '')
+             . ' <time datetime="' . h((string)$document['posted_date']) . '">' . formatCzechDate((string)$document['posted_date']) . '</time></p>'
              . '<h3 class="card__title card__title--feature"><a href="' . h(boardPublicPath($document)) . '">' . h($document['title']) . '</a></h3>'
              . ($document['excerpt_plain'] !== '' ? '<p>' . h(mb_substr((string)$document['excerpt_plain'], 0, 200)) . '</p>' : '')
-             . '<div class="button-row button-row--start"><a class="button-primary" href="' . h(boardPublicPath($document)) . '">Zobrazit detail</a></div>'
+             . '<div class="button-row button-row--start"><a class="button-primary" href="' . h(boardPublicPath($document)) . '">' . $action . '</a></div>'
              . '</section>';
     }
 
     if ($source === 'blog' && isModuleEnabled('blog')) {
         $article = $pdo->query(
-            "SELECT a.id, a.title, a.slug, a.perex, a.image_file, a.blog_id, a.view_count, b.slug AS blog_slug
-             FROM cms_articles a LEFT JOIN cms_blogs b ON b.id = a.blog_id
-             WHERE a.status = 'published' AND a.deleted_at IS NULL AND (a.publish_at IS NULL OR a.publish_at <= NOW()) AND (a.unpublish_at IS NULL OR a.unpublish_at > NOW())
-             ORDER BY a.view_count DESC, a.created_at DESC LIMIT 1"
+            "SELECT a.id, a.title, a.slug, a.perex, a.blog_id, b.slug AS blog_slug"
+             . widgetPublicArticleFromSql() . "
+             ORDER BY a.view_count DESC, a.created_at DESC, a.id DESC LIMIT 1"
         )->fetch();
         if (!$article) {
             return '';
         }
+        $article['title'] = widgetItemLabel($article['title'], 'Článek', (int)$article['id']);
         $title = h($useSourceSpecificTitle ? 'Doporučený článek' : $rawWidgetTitle);
         if ($zone === 'sidebar' || $zone === 'footer') {
             return widgetCardStart($widget)
@@ -1597,8 +1663,8 @@ function renderWidget_featured_article(array $widget, array $settings, string $z
         return '<section class="surface surface--accent home-section" aria-labelledby="w-' . (int)$widget['id'] . '-title">'
              . '<div class="section-heading"><div><h2 id="w-' . (int)$widget['id'] . '-title" class="section-title">' . $title . '</h2></div></div>'
              . '<p><a href="' . h(articlePublicPath($article)) . '"><strong>' . h($article['title']) . '</strong></a></p>'
-             . (!empty($article['perex']) ? '<p>' . h(mb_substr(strip_tags($article['perex']), 0, 200)) . '</p>' : '')
-             . '<div class="button-row button-row--start"><a class="button-primary" href="' . h(articlePublicPath($article)) . '">Číst článek</a></div>'
+             . (!empty($article['perex']) ? '<p>' . h(mb_substr(normalizePlainText($article['perex']), 0, 200)) . '</p>' : '')
+             . '<div class="button-row button-row--start"><a class="button-primary" href="' . h(articlePublicPath($article)) . '">Číst článek' . widgetActionSuffix($article['title']) . '</a></div>'
              . '</section>';
     }
 
@@ -1622,7 +1688,8 @@ function renderWidget_gallery_preview(array $widget, array $settings, string $zo
     $params[] = 6;
 
     $stmt = $pdo->prepare(
-        "SELECT p.id, p.album_id, p.filename, p.title, p.slug, p.alt_text, p.caption
+        "SELECT p.id, p.album_id, p.filename, p.title, p.slug, p.alt_text, p.caption,
+                a.name AS album_name, a.slug AS album_slug
          FROM cms_gallery_photos p
          INNER JOIN cms_gallery_albums a ON a.id = p.album_id
          {$where}
@@ -1630,9 +1697,19 @@ function renderWidget_gallery_preview(array $widget, array $settings, string $zo
          LIMIT ?"
     );
     $stmt->execute($params);
+    $rows = $stmt->fetchAll();
+    if ($rows === []) {
+        return '';
+    }
+    $albumLink = '';
+    if ($albumId > 0) {
+        $album = ['id' => $albumId, 'slug' => $rows[0]['album_slug']];
+        $label = widgetItemLabel($rows[0]['album_name'], 'Album', $albumId);
+        $albumLink = '<a href="' . h(galleryAlbumPublicPath($album)) . '">Zobrazit album: ' . h($label) . '</a> ';
+    }
     $images = '';
     $unavailable = '';
-    foreach ($stmt->fetchAll() as $row) {
+    foreach ($rows as $row) {
         $photo = hydratePublicGalleryPhotoPresentation($row);
         if ($photo['thumb_url'] === '') {
             $unavailable .= renderContentUnavailableGalleryPhoto($photo);
@@ -1640,10 +1717,6 @@ function renderWidget_gallery_preview(array $widget, array $settings, string $zo
         }
         $images .= '<img class="widget-gallery-grid__image" src="' . h((string)$photo['thumb_url']) . '" alt="' . h((string)$photo['alt_text_resolved']) . '" loading="lazy">';
     }
-    if ($images === '' && $unavailable === '') {
-        return '';
-    }
-
     $title = h($widget['title'] ?: 'Galerie');
     $compact = $zone === 'sidebar' || $zone === 'footer';
     $grid = $images !== ''
@@ -1653,7 +1726,7 @@ function renderWidget_gallery_preview(array $widget, array $settings, string $zo
         $out = widgetCardStart($widget);
         $out .= widgetCardTitle($widget, $title);
         $out .= $grid . $unavailable;
-        $out .= '<p class="widget-gallery-link"><a href="' . BASE_URL . '/gallery/index.php">Celá galerie</a></p>';
+        $out .= '<p class="widget-gallery-link">' . $albumLink . '<a href="' . BASE_URL . '/gallery/index.php">Celá galerie</a></p>';
         $out .= '</section>';
         return $out;
     }
@@ -1661,7 +1734,7 @@ function renderWidget_gallery_preview(array $widget, array $settings, string $zo
     $out = '<section class="surface home-section" aria-labelledby="w-' . (int)$widget['id'] . '-title">';
     $out .= '<div class="section-heading"><div><h2 id="w-' . (int)$widget['id'] . '-title" class="section-title">' . $title . '</h2></div></div>';
     $out .= $grid . $unavailable;
-    $out .= '<div class="button-row button-row--start widget-gallery-actions"><a class="button-secondary" href="' . BASE_URL . '/gallery/index.php">Celá galerie</a></div>';
+    $out .= '<div class="button-row button-row--start widget-gallery-actions">' . $albumLink . '<a class="button-secondary" href="' . BASE_URL . '/gallery/index.php">Celá galerie</a></div>';
     $out .= '</section>';
     return $out;
 }
@@ -1690,16 +1763,18 @@ function renderWidget_selected_form(array $widget, array $settings, string $zone
     }
 
     $rawWidgetTitle = trim((string)($widget['title'] ?? ''));
-    $title = h(($rawWidgetTitle !== '' && $rawWidgetTitle !== 'Vybraný formulář') ? $rawWidgetTitle : (string)$form['title']);
-    $description = trim((string)($form['description'] ?? ''));
+    $formTitle = widgetItemLabel($form['title'], 'Formulář', $formId);
+    $title = h(($rawWidgetTitle !== '' && $rawWidgetTitle !== 'Vybraný formulář') ? $rawWidgetTitle : $formTitle);
+    $description = normalizePlainText((string)($form['description'] ?? ''));
+    $action = 'Vyplnit formulář' . widgetActionSuffix($formTitle);
 
     if ($zone === 'sidebar' || $zone === 'footer') {
         $out = widgetCardStart($widget);
         $out .= widgetCardTitle($widget, $title);
         if ($description !== '') {
-            $out .= '<p>' . h(mb_substr(strip_tags($description), 0, 180)) . '</p>';
+            $out .= '<p>' . h(mb_substr($description, 0, 180)) . '</p>';
         }
-        $out .= '<p><a href="' . h(formPublicPath($form)) . '">Vyplnit formulář</a></p>';
+        $out .= '<p><a href="' . h(formPublicPath($form)) . '">' . $action . '</a></p>';
         $out .= '</section>';
         return $out;
     }
@@ -1707,9 +1782,9 @@ function renderWidget_selected_form(array $widget, array $settings, string $zone
     $out = '<section class="surface home-section" aria-labelledby="w-' . (int)$widget['id'] . '-title">';
     $out .= '<div class="section-heading"><div><h2 id="w-' . (int)$widget['id'] . '-title" class="section-title">' . $title . '</h2></div></div>';
     if ($description !== '') {
-        $out .= '<div class="prose"><p>' . h(mb_substr(strip_tags($description), 0, 260)) . '</p></div>';
+        $out .= '<div class="prose"><p>' . h(mb_substr($description, 0, 260)) . '</p></div>';
     }
-    $out .= '<div class="button-row button-row--start"><a class="button-primary" href="' . h(formPublicPath($form)) . '">Vyplnit formulář</a></div>';
+    $out .= '<div class="button-row button-row--start"><a class="button-primary" href="' . h(formPublicPath($form)) . '">' . $action . '</a></div>';
     $out .= '</section>';
     return $out;
 }

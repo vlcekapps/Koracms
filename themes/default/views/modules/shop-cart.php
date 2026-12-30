@@ -2,6 +2,7 @@
 $flash = is_array($flash ?? null) ? $flash : [];
 $items = is_array($items ?? null) ? $items : [];
 $ready = !empty($ready);
+$revision = (string)($revision ?? '');
 $available = !empty($available);
 $total = (int)($total ?? 0);
 $limitExceeded = !empty($limitExceeded);
@@ -28,12 +29,13 @@ $quantityValues = is_array($flash['quantityValues'] ?? null) ? $flash['quantityV
       <form action="<?= BASE_URL ?>/shop/cart.php" method="post" class="form-stack" novalidate<?= $errors !== [] ? ' aria-describedby="shop-cart-errors"' : '' ?>>
         <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
         <input type="hidden" name="action" value="update">
+        <input type="hidden" name="cart_revision" value="<?= h($revision) ?>">
         <fieldset class="form-fieldset">
           <legend>Položky a množství</legend>
           <p id="shop-cart-quantity-help">Zadejte 0 až 100 kusů. Nula odebere položku; změny potvrďte tlačítkem Aktualizovat košík.</p>
-          <div class="table-shell">
+          <div class="table-shell" role="region" aria-labelledby="shop-cart-caption" tabindex="0">
             <table class="data-table">
-              <caption>Obsah košíku a aktuální ceny v CZK včetně případné daně</caption>
+              <caption id="shop-cart-caption">Obsah košíku a aktuální ceny v CZK včetně případné daně</caption>
               <thead><tr><th scope="col">Produkt</th><th scope="col">Cena za kus</th><th scope="col">Počet kusů</th><th scope="col">Celkem</th><th scope="col">Akce</th></tr></thead>
               <tbody>
                 <?php foreach ($items as $item): ?>
@@ -50,7 +52,7 @@ $quantityValues = is_array($flash['quantityValues'] ?? null) ? $flash['quantityV
                       <?= shopPublicFieldError($fieldErrors, $quantityKey) ?>
                     </td>
                     <td><?= $item['available'] ? h(shopMoney((int)$item['subtotal'])) : 'Nedostupné' ?></td>
-                    <td><button type="submit" name="remove" value="<?= $id ?>" class="button-secondary" formnovalidate>Odebrat <?= h((string)$item['title']) ?></button></td>
+                    <td><button type="submit" form="shop-cart-remove" name="remove" value="<?= $id ?>" class="button-secondary" formnovalidate>Odebrat <?= h((string)$item['title']) ?></button></td>
                   </tr>
                 <?php endforeach; ?>
               </tbody>
@@ -60,9 +62,16 @@ $quantityValues = is_array($flash['quantityValues'] ?? null) ? $flash['quantityV
           <button type="submit" class="button-primary">Aktualizovat košík</button>
         </fieldset>
       </form>
+      <?php // Enter in a quantity input must submit Update, never the first Remove button.?>
+      <form action="<?= BASE_URL ?>/shop/cart.php" method="post" id="shop-cart-remove" aria-label="Odebrání jedné položky z košíku">
+        <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
+        <input type="hidden" name="cart_revision" value="<?= h($revision) ?>">
+        <input type="hidden" name="action" value="update">
+      </form>
       <form action="<?= BASE_URL ?>/shop/cart.php" method="post" class="form-stack">
         <input type="hidden" name="csrf_token" value="<?= h(csrfToken()) ?>">
         <input type="hidden" name="action" value="clear">
+        <input type="hidden" name="cart_revision" value="<?= h($revision) ?>">
         <fieldset class="form-fieldset"><legend>Vyprázdnit košík</legend><button type="submit" class="button-secondary">Odebrat všechny položky</button></fieldset>
       </form>
       <?php if ($limitExceeded): ?>

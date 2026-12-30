@@ -13,7 +13,7 @@ if (!isModuleEnabled('events')) {
 $id = inputInt('get', 'id');
 $rawSlug = $_GET['slug'] ?? '';
 $slug = is_string($rawSlug) ? eventSlug($rawSlug) : '';
-if (!is_string($rawSlug) || ($id === null && $slug === '')) {
+if (!is_string($rawSlug) || ($slug === '' && ($id === null || trim($rawSlug) !== ''))) {
     sendReadOnlyNotFoundResponse('Událost nebyla nalezena.', $isHeadRequest);
 }
 

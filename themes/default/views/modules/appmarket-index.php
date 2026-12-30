@@ -37,7 +37,7 @@ $query = (string)($query ?? '');
           <?php $headingId = 'appmarket-app-' . (int)$app['id']; ?>
           <article class="card card--rich" aria-labelledby="<?= h($headingId) ?>">
             <?php if ((string)$app['icon_url'] !== ''): ?>
-              <a class="card__media" href="<?= h(appmarketAppPath($app)) ?>">
+              <a class="card__media" href="<?= h(appmarketAppPath($app)) ?>" aria-labelledby="<?= h($headingId) ?>">
                 <img src="<?= h((string)$app['icon_url']) ?>" alt="<?= h((string)$app['icon_alt']) ?>">
               </a>
             <?php endif; ?>

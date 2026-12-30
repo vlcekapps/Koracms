@@ -10,12 +10,12 @@ if (!isModuleEnabled('appmarket')) {
     sendFileDownloadNotFound('Soubor nebyl nalezen.', $isHeadRequest);
 }
 
-$slug = appmarketAppSlug((string)($_GET['slug'] ?? ''));
-$versionCode = filter_var($_GET['version_code'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+$slug = appmarketCatalogSlug($_GET['slug'] ?? null);
+$versionCode = appmarketCatalogVersionCode($_GET['version_code'] ?? null);
 $pdo = db_connect();
 $app = appmarketFindPublicAppBySlug($pdo, $slug);
-$release = $app !== null && $versionCode !== false
-    ? appmarketFindPublicRelease($pdo, (int)$app['id'], (int)$versionCode)
+$release = $app !== null && $versionCode !== null
+    ? appmarketFindPublicRelease($pdo, (int)$app['id'], $versionCode)
     : null;
 if ($app === null || $release === null) {
     sendFileDownloadNotFound('Soubor nebyl nalezen.', $isHeadRequest);

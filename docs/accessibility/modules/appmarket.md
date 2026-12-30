@@ -1,5 +1,15 @@
 # Appmarket: Accessibility Conformance Report
 
+## Veřejný katalog a dostupná vydání
+
+- **1.1.1, 1.3.1, 4.1.2:** odkaz na ikoně má název aplikace z nadpisu karty. U snímku bez vlastního popisu se použije alternativní text z knihovny médií. Bez použitelného popisu se snímek nezobrazí. Hledání má legendu a popisek, znaky procenta a podtržítka se hledají doslova.
+- **2.4.3, 2.4.4, 2.4.6:** odkazy na stažení a historii míří na nadpisy, které mohou převzít fokus bez další zastávky při tabulaci. Historie v názvu odkazu rozlišuje kanál, u starších APK také kód verze. Název odkazu ke stažení na detailu vydání obsahuje aplikaci, verzi, platformu a kanál. Přechod na aktuální verzi zůstává na stejné platformě a ve stejném kanálu.
+- **1.4.1, 2.4.4:** katalog vybírá pro každou platformu nejnovější dostupné stabilní vydání, jinak beta vydání. Stav i kanál jsou textové. Neplatné cíle a soubory s chybějícími či rozpornými údaji, bez přístupu nebo s nesprávnou velikostí se nenabízejí. Aplikace bez dostupného vydání nemá veřejný detail. Obsah souboru se ověřuje proti SHA-256 až při stažení, nikoli při výpisu.
+
+**Důkaz:** `php build/rc_appmarket_public_selftest.php` spouští veřejné handlery a výchozí šablony s SQLite v paměti. Ověřuje filtrovaný katalog, adresy v podadresáři, přímé neplatné požadavky, historii, výběr verzí, vazby v HTML a kontrolu souboru před předáním ke stažení. Používá zástupné služby pro média, úložiště, počítání návštěv a odeslání souboru. Nekontroluje síťovou dostupnost cizích webů ani HTTP přenos.
+
+**Ručně:** ve Firefoxu s NVDA zkontrolovat názvy odkazů na stejně označená vydání v různých kanálech, přechod na oba nadpisy a pokračování tabulátorem při zvětšení 200–400 %.
+
 ## Obnova ikon a snímků (RC2-476)
 
 WCAG 1.1.1: odkaz na ikonu nebo snímek obrazovky má odpovídat čitelnému veřejnému obrázku. Nedostupné soubory se nevkládají. Text aplikace a odkaz na stažení zůstávají samostatné. Důkaz pro ikonu: `build/rc_content_picker_http.php`. Ručně ověřte alternativy snímků a pořadí odkazů na detailu s NVDA.

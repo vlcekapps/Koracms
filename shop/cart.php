@@ -12,6 +12,7 @@ $requestMethod = requireHttpMethods(['GET', 'HEAD', 'POST']);
 checkMaintenanceMode();
 $pdo = db_connect();
 $cart = shopPublicCart();
+$revision = (string)($_SESSION['shop_cart_revision'] ?? 'initial');
 
 if ($requestMethod === 'POST') {
     shopPublicVerifyCsrf();
@@ -20,7 +21,9 @@ if ($requestMethod === 'POST') {
     $fieldErrors = [];
     $quantityValues = [];
     $message = '';
-    if ($action === 'add') {
+    if (in_array($action, ['update', 'clear'], true) && shopPublicString($_POST, 'cart_revision') !== $revision) {
+        $errors[] = 'Košík se mezitím změnil. Zkontrolujte aktuální položky a počty kusů a akci opakujte.';
+    } elseif ($action === 'add') {
         $productId = shopPublicPositiveInt($_POST['product_id'] ?? null);
         if (!shopReady()) {
             $errors[] = 'Prodej není nyní dostupný. Košík nebyl změněn.';
@@ -70,6 +73,9 @@ if ($requestMethod === 'POST') {
         $errors[] = 'Neznámá akce. Košík nebyl změněn.';
     }
     if ($errors === []) {
+        if ($cart !== shopPublicCart()) {
+            $_SESSION['shop_cart_revision'] = bin2hex(random_bytes(16));
+        }
         $_SESSION['shop_cart'] = $cart;
         unset($_SESSION['shop_checkout_flash']);
     }
@@ -78,5 +84,5 @@ if ($requestMethod === 'POST') {
 }
 
 shopPublicRender('Košík', 'cart', array_merge(shopPublicCartSummary($pdo, $cart), [
-    'ready' => shopReady(), 'flash' => shopPublicPullFlash('shop_cart_flash'),
+    'ready' => shopReady(), 'revision' => $revision, 'flash' => shopPublicPullFlash('shop_cart_flash'),
 ]), BASE_URL . '/shop/cart.php', true);

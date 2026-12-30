@@ -10,14 +10,13 @@ if (!isModuleEnabled('appmarket')) {
 
 $pdo = db_connect();
 $siteName = getSetting('site_name', 'Kora CMS');
-$query = trim((string)($_GET['q'] ?? ''));
+$query = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
 $params = [];
 $where = [appmarketAppPublicVisibilitySql('a')];
 if ($query !== '') {
-    $where[] = '(a.name LIKE ? OR a.short_description LIKE ? OR a.description LIKE ? OR a.package_id LIKE ?)';
-    for ($index = 0; $index < 4; $index++) {
-        $params[] = '%' . $query . '%';
-    }
+    $where[] = "(a.name LIKE ? ESCAPE '!' OR a.short_description LIKE ? ESCAPE '!'
+        OR a.description LIKE ? ESCAPE '!' OR a.package_id LIKE ? ESCAPE '!')";
+    $params = array_fill(0, 4, siteSearchLikePattern($query));
 }
 
 $stmt = $pdo->prepare(
@@ -40,14 +39,16 @@ $stmt = $pdo->prepare(
      ORDER BY a.is_featured DESC, a.sort_order, a.name, a.id"
 );
 $stmt->execute($params);
-$apps = array_map(
-    static function (array $app) use ($pdo): array {
-        $app = appmarketHydrateAppPresentation($app);
-        $app['preferred_releases'] = appmarketPreferredPublicReleasesByPlatform($pdo, (int)$app['id']);
-        return $app;
-    },
-    $stmt->fetchAll()
-);
+$apps = [];
+foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $app) {
+    if (appmarketCatalogSlug($app['slug']) === '' || trim((string)$app['name']) === '') {
+        continue;
+    }
+    $app['preferred_releases'] = appmarketPreferredPublicReleasesByPlatform($pdo, (int)$app['id']);
+    if ($app['preferred_releases'] !== []) {
+        $apps[] = appmarketHydrateAppPresentation($app);
+    }
+}
 
 renderPublicPage([
     'title' => 'Katalog softwaru - ' . $siteName,

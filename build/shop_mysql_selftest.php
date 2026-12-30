@@ -174,10 +174,9 @@ final class ShopTestFixture
     public function createOrder(string $country = 'CZ', array $cart = [], array $changes = []): array
     {
         $cart = $cart === [] ? [$this->productIds[0] => 1] : $cart;
-        $customer = $this->customer($country);
-        $quote = shopCartQuote($this->pdo, $cart, $country);
-        $customer['quote_signature'] = $quote;
-        return shopCreateOrder($this->pdo, array_replace($customer, $changes), $cart, $this->methodId);
+        $customer = array_replace($this->customer($country), $changes);
+        $customer['quote_signature'] = shopCartQuote($this->pdo, $cart, $customer, $this->methodId);
+        return shopCreateOrder($this->pdo, $customer, $cart, $this->methodId);
     }
 
     /** @return list<array<string,mixed>> */
@@ -316,19 +315,31 @@ function shopMysqlSelftest(PDO $pdo): int
         $fixture->setup();
         unset($_SESSION['cms_user_id']);
         $cart = [$fixture->productIds[0] => 2, $fixture->productIds[1] => 3];
-        $quote = shopCartQuote($pdo, $cart, 'CZ');
-        $check(preg_match('/\A[a-f0-9]{64}\z/', $quote) === 1, 'Server quote is authenticated');
-        $check($quote === shopCartQuote($pdo, array_reverse($cart, true), 'CZ'), 'Quote is independent of cart ordering');
-        $check($quote !== shopCartQuote($pdo, [$fixture->productIds[0] => 1], 'CZ'), 'Quote binds exact quantity and items');
         $customer = $fixture->customer();
+        $quote = shopCartQuote($pdo, $cart, $customer, $fixture->methodId);
+        $check(preg_match('/\A[a-f0-9]{64}\z/', $quote) === 1, 'Server quote is authenticated');
+        $check($quote === shopCartQuote($pdo, array_reverse($cart, true), $customer, $fixture->methodId), 'Quote is independent of cart ordering');
+        $check($quote !== shopCartQuote($pdo, [$fixture->productIds[0] => 1], $customer, $fixture->methodId), 'Quote binds exact quantity and items');
         $customer['quote_signature'] = $quote;
+        $otherBuyer = array_replace($customer, ['email' => 'different@example.test']);
+        $rejects(static fn (): array => shopCreateOrder($pdo, $otherBuyer, $cart, $fixture->methodId), 'A different buyer must review the order again');
+        $_SESSION['cms_user_id'] = $fixture->accountIds[0];
+        $rejects(static fn (): array => shopCreateOrder($pdo, $customer, $cart, $fixture->methodId), 'Guest review cannot commit to an account');
+        unset($_SESSION['cms_user_id']);
+        $changeDestination = $pdo->prepare('UPDATE cms_shop_payment_methods SET account_number=?, iban=? WHERE id=?');
+        $changeDestination->execute(['2000145399/0800', shopNormalizeIban('2000145399/0800'), $fixture->methodId]);
+        $changedQuote = shopCartQuote($pdo, $cart, $customer, $fixture->methodId);
+        $check($changedQuote !== '' && $changedQuote !== $quote, 'A valid replacement bank account changes the quote');
+        $rejects(static fn (): array => shopCreateOrder($pdo, $customer, $cart, $fixture->methodId), 'Changed destination under the same payment ID');
+        $changeDestination->execute(['19-2000145399/0800', 'CZ6508000000192000145399', $fixture->methodId]);
+        $check($fixture->orders() === [], 'Rejected checkout has not created any orders');
         $settingUpdate = $pdo->prepare('UPDATE cms_settings SET value=? WHERE `key`=?');
         foreach (['shop_terms' => $fixture->prefix . ' revised terms', 'module_shop' => '0', 'shop_ready' => '0',
             'shop_seller_phone' => '', 'site_url' => 'http://untrusted.example.test'] as $key => $changed) {
             shopTestClearSettingsCache();
             $original = getSetting($key);
             $cachedCustomer = $customer;
-            $cachedCustomer['quote_signature'] = shopCartQuote($pdo, $cart, 'CZ');
+            $cachedCustomer['quote_signature'] = shopCartQuote($pdo, $cart, $customer, $fixture->methodId);
             $settingUpdate->execute([$changed, $key]);
             $check(getSetting($key) === $original, 'Fixture intentionally retains stale cache for ' . $key);
             $rejects(static fn (): array => shopCreateOrder($pdo, $cachedCustomer, $cart, $fixture->methodId), 'Locked DB settings override stale cache for ' . $key);
@@ -340,7 +351,7 @@ function shopMysqlSelftest(PDO $pdo): int
             shopTestClearSettingsCache();
             $original = getSetting($key);
             $cachedCustomer = $customer;
-            $cachedCustomer['quote_signature'] = shopCartQuote($pdo, $cart, 'CZ');
+            $cachedCustomer['quote_signature'] = shopCartQuote($pdo, $cart, $customer, $fixture->methodId);
             $pdo->prepare('DELETE FROM cms_settings WHERE `key`=?')->execute([$key]);
             $check(getSetting($key) === $original, 'Deleted setting deliberately remains in request cache for ' . $key);
             $rejects(static fn (): array => shopCreateOrder($pdo, $cachedCustomer, $cart, $fixture->methodId), 'Deleted DB setting cannot be recovered from stale cache: ' . $key);
@@ -348,7 +359,7 @@ function shopMysqlSelftest(PDO $pdo): int
             shopTestClearSettingsCache();
             $check(shopReady() && isModuleEnabled('shop'), 'Fixture readiness restored after deleted ' . $key);
         }
-        $customer['quote_signature'] = shopCartQuote($pdo, $cart, 'CZ');
+        $customer['quote_signature'] = shopCartQuote($pdo, $cart, $customer, $fixture->methodId);
         foreach (['customer_name' => '', 'email' => 'bad', 'address' => "bad\naddress", 'city' => [],
             'postal_code' => str_repeat('x', 31), 'confirm_terms' => '', 'confirm_digital' => '',
             'quote_signature' => '', 'country_code' => 'XX'] as $key => $value) {
@@ -367,7 +378,7 @@ function shopMysqlSelftest(PDO $pdo): int
         $rejects(static fn (): array => shopCreateOrder($pdo, $customer, $cart, $fixture->methodId), 'Stale price quote under lock');
         $pdo->prepare('UPDATE cms_shop_products SET price_cents=12100 WHERE id=?')->execute([$fixture->productIds[0]]);
         $taxCustomer = $customer;
-        $taxCustomer['quote_signature'] = shopCartQuote($pdo, $cart, 'CZ');
+        $taxCustomer['quote_signature'] = shopCartQuote($pdo, $cart, $customer, $fixture->methodId);
         $pdo->exec("UPDATE cms_shop_tax_rules SET general_rate_bp=1200 WHERE country_code='CZ'");
         $rejects(static fn (): array => shopCreateOrder($pdo, $taxCustomer, $cart, $fixture->methodId), 'Stale tax quote');
         $pdo->exec("UPDATE cms_shop_tax_rules SET general_rate_bp=2100 WHERE country_code='CZ'");
@@ -379,7 +390,7 @@ function shopMysqlSelftest(PDO $pdo): int
         }
         foreach (['title', 'description', 'requirements', 'license_text', 'update_policy', 'file_original_name'] as $field) {
             $textCustomer = $customer;
-            $textCustomer['quote_signature'] = shopCartQuote($pdo, $cart, 'CZ');
+            $textCustomer['quote_signature'] = shopCartQuote($pdo, $cart, $customer, $fixture->methodId);
             $change = $pdo->prepare('UPDATE cms_shop_products SET ' . $field . '=?,updated_at=? WHERE id=?');
             $change->execute(['Changed after review', $originalProduct['updated_at'], $fixture->productIds[0]]);
             $productBefore->execute([$fixture->productIds[0]]);
@@ -397,7 +408,7 @@ function shopMysqlSelftest(PDO $pdo): int
         }
         try {
             $oldMetadataCustomer = $customer;
-            $oldMetadataCustomer['quote_signature'] = shopCartQuote($pdo, $cart, 'CZ');
+            $oldMetadataCustomer['quote_signature'] = shopCartQuote($pdo, $cart, $customer, $fixture->methodId);
             $metadataUpdate->execute([...array_values($longMetadata), $originalProduct['updated_at'], $fixture->productIds[0]]);
             $rejects(static fn (): array => shopCreateOrder($pdo, $oldMetadataCustomer, $cart, $fixture->methodId), 'Long metadata invalidates the previous same-second quote');
             $longOrder = $fixture->createOrder();
@@ -411,7 +422,7 @@ function shopMysqlSelftest(PDO $pdo): int
             $check($longOrder['status'] === 'awaiting_payment' && !shopCanDownload($longOrder), 'Long metadata checkout succeeds without dispatching unpaid content');
             $longCustomer = $fixture->customer();
             $longCart = [$fixture->productIds[0] => 1];
-            $longCustomer['quote_signature'] = shopCartQuote($pdo, $longCart, 'CZ');
+            $longCustomer['quote_signature'] = shopCartQuote($pdo, $longCart, $customer, $fixture->methodId);
             $changedMetadata = $longMetadata;
             $changedMetadata['license_text'] = substr($changedMetadata['license_text'], 0, -1) . '?';
             $metadataUpdate->execute([...array_values($changedMetadata), $originalProduct['updated_at'], $fixture->productIds[0]]);

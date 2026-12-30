@@ -6,6 +6,9 @@ $eventLocationDisplay = trim((string)($event['location_display'] ?? $eventLocati
 $eventExcerpt = trim((string)($event['excerpt_plain'] ?? ''));
 $eventPlace = is_array($event['place'] ?? null) ? $event['place'] : null;
 $recurrenceEvents = is_array($recurrenceEvents ?? null) ? $recurrenceEvents : [];
+$listingQuery = is_array($listingQuery ?? null) ? $listingQuery : [];
+$eventHasTime = eventIcsAvailable($event);
+$eventIsPublic = (bool)($event['event_is_public'] ?? true);
 $backUrl = (string)($backUrl ?? (BASE_URL . '/events/index.php'));
 ?>
 <div class="page-stack page-stack--detail">
@@ -22,12 +25,14 @@ $backUrl = (string)($backUrl ?? (BASE_URL . '/events/index.php'));
         <h1 id="event-title" class="section-title section-title--hero"><?= h((string)($event['title'] ?? '')) ?></h1>
 
         <p class="meta-row">
-          <span class="pill"><?= h((string)($event['event_status_label'] ?? 'Připravujeme')) ?></span>
-          <time datetime="<?= h(str_replace(' ', 'T', (string)($event['event_date'] ?? ''))) ?>">
-            <?= formatCzechDate((string)($event['event_date'] ?? '')) ?>
-          </time>
-          <?php if (!empty($event['event_end'])): ?>
-            <span>do <?= h(formatCzechDate((string)$event['event_end'])) ?></span>
+          <?php if ($eventHasTime): ?>
+            <span class="pill"><?= h((string)($event['event_status_label'] ?? 'Připravujeme')) ?></span>
+            <time datetime="<?= h(str_replace(' ', 'T', $event['event_date'])) ?>"><?= h(formatCzechDate($event['event_date'])) ?></time>
+            <?php if (!empty($event['event_end'])): ?>
+              <span>do <time datetime="<?= h(str_replace(' ', 'T', $event['event_end'])) ?>"><?= h(formatCzechDate($event['event_end'])) ?></time></span>
+            <?php endif; ?>
+          <?php else: ?>
+            <span>Termín nelze ověřit.</span>
           <?php endif; ?>
           <?php if ($eventLocationDisplay !== ''): ?>
             <span><?= h($eventLocationDisplay) ?></span>
@@ -50,7 +55,7 @@ $backUrl = (string)($backUrl ?? (BASE_URL . '/events/index.php'));
     </section>
   <?php endif; ?>
 
-  <section class="surface" aria-labelledby="event-about-title">
+  <div class="surface">
     <div class="article-shell article-shell--sidebar">
       <div class="article-shell__content">
         <?php if ($eventDescription !== ''): ?>
@@ -80,15 +85,19 @@ $backUrl = (string)($backUrl ?? (BASE_URL . '/events/index.php'));
         <section class="info-card" aria-labelledby="event-info-title">
           <h2 id="event-info-title" class="section-title section-title--compact">Praktické informace</h2>
           <dl class="info-list">
-            <div>
-              <dt>Začátek</dt>
-              <dd><time datetime="<?= h(str_replace(' ', 'T', (string)($event['event_date'] ?? ''))) ?>"><?= formatCzechDate((string)($event['event_date'] ?? '')) ?></time></dd>
-            </div>
-            <?php if (!empty($event['event_end'])): ?>
+            <?php if ($eventHasTime): ?>
               <div>
-                <dt>Konec</dt>
-                <dd><time datetime="<?= h(str_replace(' ', 'T', (string)$event['event_end'])) ?>"><?= formatCzechDate((string)$event['event_end']) ?></time></dd>
+                <dt>Začátek</dt>
+                <dd><time datetime="<?= h(str_replace(' ', 'T', $event['event_date'])) ?>"><?= h(formatCzechDate($event['event_date'])) ?></time></dd>
               </div>
+              <?php if (!empty($event['event_end'])): ?>
+                <div>
+                  <dt>Konec</dt>
+                  <dd><time datetime="<?= h(str_replace(' ', 'T', $event['event_end'])) ?>"><?= h(formatCzechDate($event['event_end'])) ?></time></dd>
+                </div>
+              <?php endif; ?>
+            <?php else: ?>
+              <div><dt>Termín</dt><dd>Termín nelze ověřit.</dd></div>
             <?php endif; ?>
             <?php if ($eventLocationDisplay !== ''): ?>
               <div><dt>Místo</dt><dd><?= h($eventLocationDisplay) ?></dd></div>
@@ -99,7 +108,7 @@ $backUrl = (string)($backUrl ?? (BASE_URL . '/events/index.php'));
             <?php if ((string)($event['organizer_email'] ?? '') !== ''): ?>
               <div><dt>E-mail pořadatele</dt><dd><a href="mailto:<?= h((string)$event['organizer_email']) ?>"><?= h((string)$event['organizer_email']) ?></a></dd></div>
             <?php endif; ?>
-            <?php if (!empty($event['price_note'])): ?>
+            <?php if ((string)($event['price_note'] ?? '') !== ''): ?>
               <div><dt>Cena / vstupné</dt><dd><?= h((string)$event['price_note']) ?></dd></div>
             <?php endif; ?>
             <?php if (!empty($event['accessibility_note'])): ?>
@@ -111,7 +120,7 @@ $backUrl = (string)($backUrl ?? (BASE_URL . '/events/index.php'));
             <?php if (!empty($event['has_registration_url'])): ?>
               <a class="btn" href="<?= h((string)$event['registration_url']) ?>" target="_blank" rel="noopener noreferrer">Registrovat se<?= newWindowLinkSrOnlySuffix() ?></a>
             <?php endif; ?>
-            <?php if (eventIcsAvailable($event)): ?>
+            <?php if ($eventIsPublic && $eventHasTime): ?>
               <a class="btn btn-secondary" href="<?= h(eventIcsPath($event)) ?>" type="text/calendar">Přidat do kalendáře (stáhnout ICS)<span class="sr-only">: <?= h((string)$event['title']) ?>, <?= h(formatCzechDate($event['event_date'])) ?></span></a>
             <?php endif; ?>
           </div>
@@ -134,7 +143,7 @@ $backUrl = (string)($backUrl ?? (BASE_URL . '/events/index.php'));
         <?php endif; ?>
       </aside>
     </div>
-  </section>
+  </div>
 
   <?php if (count($recurrenceEvents) > 1): ?>
     <section class="surface" aria-labelledby="event-recurrence-title">
@@ -142,14 +151,15 @@ $backUrl = (string)($backUrl ?? (BASE_URL . '/events/index.php'));
         <h2 id="event-recurrence-title" class="section-title section-title--compact">Další termíny této akce</h2>
         <ol class="link-list">
           <?php foreach ($recurrenceEvents as $recurrenceEvent): ?>
+            <?php $termLabel = eventIcsAvailable($recurrenceEvent) ? formatCzechDate($recurrenceEvent['event_date']) : 'Termín nelze ověřit'; ?>
             <li>
               <?php if ((int)$recurrenceEvent['id'] === (int)$event['id']): ?>
                 <span aria-current="page">
-                  <?= h(formatCzechDate((string)$recurrenceEvent['event_date'])) ?>
+                  <?= h($termLabel) ?>
                   <span class="sr-only">, aktuální termín</span>
                 </span>
               <?php else: ?>
-                <a href="<?= h(eventPublicPath($recurrenceEvent)) ?>"><?= h(formatCzechDate((string)$recurrenceEvent['event_date'])) ?></a>
+                <a href="<?= h(eventPublicPath($recurrenceEvent, $listingQuery)) ?>"><?= h($termLabel) ?></a>
               <?php endif; ?>
             </li>
           <?php endforeach; ?>
@@ -163,8 +173,10 @@ $backUrl = (string)($backUrl ?? (BASE_URL . '/events/index.php'));
       <h2 id="event-actions-title" class="sr-only">Další akce k události</h2>
       <div class="article-actions">
         <a class="button-secondary" href="<?= h($backUrl) ?>"><span aria-hidden="true">&larr;</span> Zpět na události</a>
-        <button type="button" class="button-secondary js-copy-link"
-                data-url="<?= h(eventPublicUrl($event)) ?>">Kopírovat odkaz<span class="sr-only"> na událost</span></button>
+        <?php if ($eventIsPublic): ?>
+          <button type="button" class="button-secondary js-copy-link"
+                  data-url="<?= h(eventPublicUrl($event)) ?>">Kopírovat odkaz<span class="sr-only"> na událost</span></button>
+        <?php endif; ?>
       </div>
     </div>
   </section>

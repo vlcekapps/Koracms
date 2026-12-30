@@ -14,10 +14,10 @@ checkMaintenanceMode();
 $protectionErrors = [];
 $action = $requestMethod === 'POST' ? shopPublicString($_POST, 'action') : '';
 if ($requestMethod === 'POST') {
+    shopPublicVerifyCsrf();
     if ($action === 'place' && !captchaVerify('shop:checkout')) {
         $protectionErrors['captcha'] = publicCaptchaErrorMessage();
     }
-    shopPublicVerifyCsrf();
     if (honeypotTriggered()) {
         $protectionErrors['spam'] = 'Odeslání nebylo přijato. Zkuste formulář vyplnit znovu.';
     }
@@ -37,6 +37,7 @@ $pdo = db_connect();
 $ready = shopReady();
 $settings = shopSettings();
 $cart = shopPublicCart();
+$cartRevision = (string)($_SESSION['shop_cart_revision'] ?? 'initial');
 $summary = shopPublicCartSummary($pdo, $cart);
 $taxRules = $pdo->query('SELECT country_code, country_name, general_rate_bp, publication_rate_bp, tax_note FROM cms_shop_tax_rules WHERE is_active = 1 ORDER BY country_name, country_code')->fetchAll();
 $taxRules = array_values(array_filter(
@@ -61,6 +62,11 @@ if ($requestMethod !== 'POST' && $nonce === '') {
     $editing = $nonce !== '';
 }
 $state = $forms[$nonce] ?? null;
+$accountId = currentUserId();
+if (!is_array($state) || (int)($state['created_at'] ?? 0) < time() - 1800
+    || !array_key_exists('account_id', $state) || $state['account_id'] !== $accountId) {
+    $state = null;
+}
 if (is_array($state) && ($state['stage'] ?? '') === 'committed') {
     // Replaying the same form returns the committed result, never creates another order.
     if (is_string($state['redirect'] ?? null)) {
@@ -68,15 +74,13 @@ if (is_array($state) && ($state['stage'] ?? '') === 'committed') {
     }
     shopPublicError('Objednávka již byla přijata', 'Objednávka ' . (string)($state['order_number'] ?? '') . ' již byla přijata. Novou objednávku neodesílejte; pro přístup kontaktujte prodejce.', 200);
 }
-if (!is_array($state) || (int)($state['created_at'] ?? 0) < time() - 1800) {
-    $state = null;
-}
 $isReview = !$editing && is_array($state) && ($state['stage'] ?? '') === 'review';
 if (is_array($state['formData'] ?? null)) {
     $formData = array_replace($formData, array_intersect_key($state['formData'], $formData));
 }
 $flash = shopPublicPullFlash('shop_checkout_flash');
-if (($isReview || $editing) && ($flash['nonce'] ?? '') !== $nonce) {
+if (!array_key_exists('accountId', $flash) || $flash['accountId'] !== $accountId
+    || (($isReview || $editing) && ($flash['nonce'] ?? '') !== $nonce)) {
     $flash = [];
 }
 if (is_array($flash['formData'] ?? null)) {
@@ -87,6 +91,9 @@ if (is_array($flash['formData'] ?? null)) {
     }
 }
 $errors = is_array($flash['errors'] ?? null) ? $flash['errors'] : [];
+if ($nonce !== '' && $state === null && $requestMethod !== 'POST') {
+    $errors[] = 'Rekapitulace vypršela nebo se změnilo přihlášení. Zkontrolujte košík a vyplňte aktuální údaje.';
+}
 $fieldErrors = is_array($flash['fieldErrors'] ?? null) ? $flash['fieldErrors'] : [];
 
 if ($requestMethod === 'POST') {
@@ -103,7 +110,9 @@ if ($requestMethod === 'POST') {
         $fieldErrors[$key] = $message;
         $errors[] = $message;
     };
-    if ($state === null || !in_array($action, ['review', 'place'], true)) {
+    if ($state === null || !in_array($action, ['review', 'place'], true)
+        || ($action === 'review' && ($state['stage'] ?? '') !== 'details')) {
+        $isReview = false;
         $errors[] = 'Platnost formuláře vypršela. Zkontrolujte údaje a otevřete novou rekapitulaci.';
     }
     if (!$ready || $paymentMethods === [] || $taxRules === []) {
@@ -128,9 +137,10 @@ if ($requestMethod === 'POST') {
     $paymentId = shopPublicPositiveInt($formData['payment_method_id']);
     if ($paymentId === null || !in_array($paymentId, array_map(static fn (array $method): int => (int)$method['id'], $paymentMethods), true)) {
         $addError('payment_method_id', 'Vyberte dostupný způsob platby.');
+        $isReview = false;
     }
     if ($action === 'place') {
-        if (!$isReview || ($state['cart'] ?? []) !== $cart
+        if (!$isReview || ($state['cart'] ?? []) !== $cart || ($state['revision'] ?? '') !== $cartRevision
             || !is_string($state['quote_signature'] ?? null)
             || !hash_equals($state['quote_signature'], shopPublicString($_POST, 'quote_signature'))
         ) {
@@ -146,8 +156,12 @@ if ($requestMethod === 'POST') {
     }
     if ($errors === [] && $action === 'review') {
         try {
-            $signature = shopCartQuote($pdo, $cart, $formData['country_code']);
-            $forms[$nonce] = ['created_at' => time(), 'stage' => 'review', 'formData' => $formData, 'cart' => $cart, 'quote_signature' => $signature];
+            $signature = shopCartQuote($pdo, $cart, $formData, (int)$paymentId);
+            if ($signature === '') {
+                throw new DomainException('Nabídka nebo způsob platby se změnily. Vyberte prosím aktuální údaje.');
+            }
+            $forms[$nonce] = ['created_at' => time(), 'account_id' => $accountId, 'stage' => 'review',
+                'formData' => $formData, 'cart' => $cart, 'revision' => $cartRevision, 'quote_signature' => $signature];
             $_SESSION['shop_checkout_forms'] = $forms;
             shopPublicRedirect(BASE_URL . '/shop/checkout.php?review=' . rawurlencode($nonce));
         } catch (DomainException | InvalidArgumentException $exception) {
@@ -169,11 +183,14 @@ if ($requestMethod === 'POST') {
         }
         if (isset($createdOrder)) {
             // Persist a consumed nonce before decrypting a token or calling any transport.
-            $forms[$nonce] = ['created_at' => time(), 'stage' => 'committed', 'order_number' => (string)$createdOrder['order_number']];
+            // Other tabs must not resubmit a previous offer if the same products are added again.
+            $forms = array_filter($forms, static fn ($entry): bool => is_array($entry) && ($entry['stage'] ?? '') === 'committed');
+            $forms[$nonce] = ['created_at' => time(), 'account_id' => $accountId, 'stage' => 'committed',
+                'order_number' => (string)$createdOrder['order_number']];
             $_SESSION['shop_checkout_forms'] = $forms;
             $_SESSION['shop_cart'] = [];
+            $_SESSION['shop_cart_revision'] = bin2hex(random_bytes(16));
             unset($_SESSION['shop_checkout_flash'], $_SESSION['shop_cart_flash']);
-            $accountId = currentUserId();
             try {
                 $authorization = $accountId !== null && ($createdOrder['user_id'] ?? null) !== null && (int)$createdOrder['user_id'] === $accountId
                     ? ['id' => (int)$createdOrder['id']] : ['token' => shopToken($createdOrder)];
@@ -195,7 +212,7 @@ if ($requestMethod === 'POST') {
         }
     }
     // Only ordinary fields survive PRG. Neither confirmation nor CAPTCHA is a draft.
-    $_SESSION['shop_checkout_flash'] = compact('formData', 'errors', 'fieldErrors', 'nonce');
+    $_SESSION['shop_checkout_flash'] = compact('formData', 'errors', 'fieldErrors', 'nonce', 'accountId');
     shopPublicRedirect(BASE_URL . '/shop/checkout.php' . ($isReview ? '?review=' . rawurlencode($nonce) : ''));
 }
 
@@ -209,15 +226,22 @@ foreach ($taxRules as $rule) {
 $quoteSignature = '';
 if ($isReview) {
     try {
-        $quoteSignature = shopCartQuote($pdo, $cart, $formData['country_code']);
-        // The signed offer must also equal the exact rows displayed below, not a later read.
-        $displayedSignature = $selectedRule !== null && $summary['available']
-            ? shopQuoteSignature($summary['items'], $formData['country_code'], $selectedRule) : '';
+        $selectedMethod = null;
+        foreach ($paymentMethods as $method) {
+            if ((string)$method['id'] === $formData['payment_method_id']) {
+                $selectedMethod = $method;
+                break;
+            }
+        }
+        // Verify the exact data that will be displayed. The final POST checks it again under lock.
+        $quoteSignature = (string)($state['quote_signature'] ?? '');
+        $displayedSignature = $selectedRule !== null && $selectedMethod !== null && $summary['available']
+            ? shopQuoteSignature($summary['items'], $selectedRule, $selectedMethod, $formData) : '';
         if ($quoteSignature === '' || $displayedSignature === '' || ($state['cart'] ?? []) !== $cart
-            || !hash_equals((string)$state['quote_signature'], $quoteSignature)
+            || ($state['revision'] ?? '') !== $cartRevision
             || !hash_equals($displayedSignature, $quoteSignature)
         ) {
-            $errors[] = 'Cena, daňové pravidlo nebo košík se změnily. Otevřete novou rekapitulaci a zkontrolujte aktuální konečnou cenu.';
+            $errors[] = 'Nabídka, způsob platby nebo košík se změnily. Zkontrolujte údaje a otevřete novou rekapitulaci.';
             $isReview = false;
         }
     } catch (DomainException | InvalidArgumentException $exception) {
@@ -239,7 +263,7 @@ if (!$isReview) {
         while (count($forms) >= 8) {
             array_shift($forms);
         }
-        $forms[$nonce] = ['created_at' => time(), 'stage' => 'details'];
+        $forms[$nonce] = ['created_at' => time(), 'account_id' => $accountId, 'stage' => 'details'];
         $_SESSION['shop_checkout_forms'] = $forms;
     }
 }
@@ -252,7 +276,7 @@ if ($selectedRule !== null && $summary['available']) {
     }
 }
 [$captchaExpr, $captchaId] = captchaGenerate('shop:checkout', $isReview && $ready && $summary['available'] && $paymentMethods !== [] && $taxRules !== []);
-shopPublicRender('Dokončení objednávky', 'checkout', array_merge($summary, [
+shopPublicRender($isReview ? 'Kontrola a potvrzení objednávky' : 'Dokončení objednávky', 'checkout', array_merge($summary, [
     'ready' => $ready, 'settings' => $settings, 'taxRules' => $taxRules, 'paymentMethods' => $paymentMethods,
     'formData' => $formData, 'errors' => $errors, 'fieldErrors' => $fieldErrors,
     'captchaId' => $captchaId,

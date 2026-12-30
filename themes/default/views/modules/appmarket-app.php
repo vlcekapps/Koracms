@@ -29,7 +29,7 @@ $preferredReleases = is_array($preferredReleases ?? null) ? $preferredReleases :
   <?php if ($preferredReleases !== []): ?>
     <section class="surface" aria-labelledby="appmarket-downloads-heading">
       <div class="article-shell">
-        <h2 id="appmarket-downloads-heading" class="section-title">Stažení podle platformy</h2>
+        <h2 id="appmarket-downloads-heading" class="section-title" tabindex="-1">Stažení podle platformy</h2>
         <p>Pro každou platformu nabízíme nejnovější stabilní vydání, případně beta vydání, pokud stabilní není dostupné. Před stažením zkontrolujte systémové požadavky.</p>
         <div class="card-grid">
           <?php foreach ($preferredReleases as $preferredRelease): ?>
@@ -101,12 +101,12 @@ $preferredReleases = is_array($preferredReleases ?? null) ? $preferredReleases :
 
   <section class="surface" aria-labelledby="appmarket-releases-heading">
     <div class="article-shell">
-      <h2 id="appmarket-releases-heading" class="section-title">Historie verzí</h2>
+      <h2 id="appmarket-releases-heading" class="section-title" tabindex="-1">Historie verzí</h2>
       <p>Všechna dostupná vydání seřazená od nejnovějšího. Platforma a distribuční kanál jsou uvedeny u každé verze.</p>
       <ul class="link-list">
         <?php foreach ($releases as $release): ?>
           <li class="link-list__item">
-            <a class="link-list__title" href="<?= h(appmarketReleasePath($app, (int)$release['version_code'])) ?>">Verze <?= h((string)$release['version_name']) ?> pro <?= h((string)$release['platform_label']) ?></a>
+            <a class="link-list__title" href="<?= h(appmarketReleasePath($app, (int)$release['version_code'])) ?>">Verze <?= h((string)$release['version_name']) ?> pro <?= h((string)$release['platform_label']) ?><span class="sr-only">, <?= h((string)$release['release_channel_label']) ?> kanál<?php if (($release['metadata_source'] ?? 'apk') !== 'manual'): ?>, versionCode <?= (int)$release['version_code'] ?><?php endif; ?></span></a>
             <p class="meta-row meta-row--tight">
               <span><?= h((string)$release['release_channel_label']) ?> kanál</span>
               <?php if (($release['metadata_source'] ?? 'apk') !== 'manual'): ?><span>versionCode <?= (int)$release['version_code'] ?></span><?php endif; ?>

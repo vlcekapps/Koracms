@@ -1,5 +1,12 @@
 # Modulový audit pro RC.2, 2026-09-05
 
+## Po RC.3: objednávka, dostupnost souborů a veřejná navigace
+
+- [Digitální obchod](accessibility/modules/shop.md): aktualizace počtu a odebrání jsou různé formuláře. Změny košíku mají vlastní revizi. Rekapitulace je vázaná na přihlášení, kupujícího, nabídku, daňová pravidla a cílový účet. Uložení kontroluje aktuální údaje v transakci. Dostupnost souboru se ověřuje už před přidáním a obsah souboru při objednání i stažení. Důkaz: `build/shop_http.php` a `build/shop_mysql_selftest.php`.
+- [Události](accessibility/modules/events.md): překryv období, stav vůči času databáze, veřejná místa a návrat mezi termíny. [Appmarket](accessibility/modules/appmarket.md): výběr stažitelné verze pro platformu, údaje o souboru, vyhledávání a odkazy v podadresáři. Formáty aktualizačního API se nemění.
+- [Widgety](accessibility/modules/widgets.md): viditelnost položek a cíle odkazů i při neúplných datech. [Navigace](accessibility/modules/navigation.md): dlouhé názvy, odkazy pro přeskočení navigace, označení aktuální položky a viditelnost fokusu. Důkazy v `composer test:rc-core`: `rc_event_public_selftest.php`, `rc_appmarket_public_selftest.php`, `rc_widget_public_selftest.php` a `rc_navigation_selftest.js`. Volitelný průchod rozložením v Chromu není test čtečky.
+- Před stabilním vydáním ověřit na cílovém hostingu soukromé soubory obou katalogů a stažení, košík ve dvou kartách, návrat z detailu události a navigaci bez myši při zvětšení. Nevytvářet kvůli zkoušce skutečnou placenou objednávku. Tento blok nemění schéma ani nastavení modulů.
+
 ## Po RC.3: dohledatelnost obsahu a správa výběru
 
 - [Vyhledávání](accessibility/modules/search.md), [Food](accessibility/modules/food.md) a [Recepty](accessibility/modules/recipes.md): sjednocení shody v podřízených datech, oprava kombinace filtrů, navigace v obou směrech a zobrazení bez skriptů.

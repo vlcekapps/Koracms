@@ -9,14 +9,21 @@ if (!isModuleEnabled('events')) {
 }
 
 $id = inputInt('get', 'id');
-$slug = eventSlug(trim((string)($_GET['slug'] ?? '')));
+$rawSlug = $_GET['slug'] ?? '';
+$slug = is_string($rawSlug) ? eventSlug($rawSlug) : '';
+if (!is_string($rawSlug) || (trim($rawSlug) !== '' && $slug === '')) {
+    renderPublicNotFoundPage([
+        'title' => 'Událost nenalezena',
+        'body_class' => 'page-event-not-found',
+    ]);
+}
 if ($id === null && $slug === '') {
     header('Location: ' . BASE_URL . '/events/index.php');
     exit;
 }
 
 $listingQuery = [];
-foreach (['q', 'misto', 'typ', 'period', 'scope', 'strana'] as $queryKey) {
+foreach (['q', 'misto', 'typ', 'period', 'scope', 'strana', 'type_slug'] as $queryKey) {
     $queryValue = is_string($_GET[$queryKey] ?? null) ? trim($_GET[$queryKey]) : '';
     if ($queryValue !== '') {
         $listingQuery[$queryKey] = $queryValue;
@@ -26,81 +33,40 @@ foreach (['q', 'misto', 'typ', 'period', 'scope', 'strana'] as $queryKey) {
 $pdo = db_connect();
 
 $previewInput = $_GET['preview'] ?? '';
-$previewToken = is_string($previewInput) ? trim($previewInput) : '__invalid_preview_token__';
-if ($previewToken !== '') {
+$previewToken = is_string($previewInput) ? trim($previewInput) : '';
+$isPreview = !is_string($previewInput) || $previewToken !== '';
+$lookupSql = $slug !== '' ? 'e.slug = ?' : 'e.id = ?';
+$lookupParams = [$slug !== '' ? $slug : $id];
+$visibilitySql = eventPublicVisibilitySql('e');
+if ($isPreview) {
     sendNoStoreNoIndexHeaders();
     if (!isValidArticlePreviewToken($previewToken)) {
-        $previewToken = '__invalid_preview_token__';
+        renderPublicNotFoundPage([
+            'title' => 'Událost nenalezena',
+            'body_class' => 'page-event-not-found',
+        ]);
     }
-    if ($slug !== '') {
-        $stmt = $pdo->prepare(
-            "SELECT e.*,
-                    t.title AS event_type_title, t.slug AS event_type_slug, t.legacy_key AS event_type_legacy_key,
-                    t.description AS event_type_description, t.meta_title AS event_type_meta_title,
-                    t.meta_description AS event_type_meta_description, t.is_active AS event_type_is_active,
-                    p.name AS place_name, p.slug AS place_slug, p.address AS place_address, p.locality AS place_locality,
-                    p.latitude AS place_latitude, p.longitude AS place_longitude, p.status AS place_status,
-                    p.is_published AS place_is_published
-             FROM cms_events e
-             LEFT JOIN cms_event_types t ON t.id = e.event_type_id
-             LEFT JOIN cms_places p ON p.id = e.place_id AND p.deleted_at IS NULL
-             WHERE e.slug = ? AND e.preview_token = ? AND e.deleted_at IS NULL
-             LIMIT 1"
-        );
-        $stmt->execute([$slug, $previewToken]);
-    } else {
-        $stmt = $pdo->prepare(
-            "SELECT e.*,
-                    t.title AS event_type_title, t.slug AS event_type_slug, t.legacy_key AS event_type_legacy_key,
-                    t.description AS event_type_description, t.meta_title AS event_type_meta_title,
-                    t.meta_description AS event_type_meta_description, t.is_active AS event_type_is_active,
-                    p.name AS place_name, p.slug AS place_slug, p.address AS place_address, p.locality AS place_locality,
-                    p.latitude AS place_latitude, p.longitude AS place_longitude, p.status AS place_status,
-                    p.is_published AS place_is_published
-             FROM cms_events e
-             LEFT JOIN cms_event_types t ON t.id = e.event_type_id
-             LEFT JOIN cms_places p ON p.id = e.place_id AND p.deleted_at IS NULL
-             WHERE e.id = ? AND e.preview_token = ? AND e.deleted_at IS NULL
-             LIMIT 1"
-        );
-        $stmt->execute([$id, $previewToken]);
-    }
+    $lookupSql .= ' AND e.preview_token = ? AND e.deleted_at IS NULL';
+    $lookupParams[] = $previewToken;
 } else {
-    if ($slug !== '') {
-        $stmt = $pdo->prepare(
-            "SELECT e.*,
-                    t.title AS event_type_title, t.slug AS event_type_slug, t.legacy_key AS event_type_legacy_key,
-                    t.description AS event_type_description, t.meta_title AS event_type_meta_title,
-                    t.meta_description AS event_type_meta_description, t.is_active AS event_type_is_active,
-                    p.name AS place_name, p.slug AS place_slug, p.address AS place_address, p.locality AS place_locality,
-                    p.latitude AS place_latitude, p.longitude AS place_longitude, p.status AS place_status,
-                    p.is_published AS place_is_published
-             FROM cms_events e
-             LEFT JOIN cms_event_types t ON t.id = e.event_type_id
-             LEFT JOIN cms_places p ON p.id = e.place_id AND p.deleted_at IS NULL
-             WHERE e.slug = ? AND " . eventPublicVisibilitySql('e') . "
-             LIMIT 1"
-        );
-        $stmt->execute([$slug]);
-    } else {
-        $stmt = $pdo->prepare(
-            "SELECT e.*,
-                    t.title AS event_type_title, t.slug AS event_type_slug, t.legacy_key AS event_type_legacy_key,
-                    t.description AS event_type_description, t.meta_title AS event_type_meta_title,
-                    t.meta_description AS event_type_meta_description, t.is_active AS event_type_is_active,
-                    p.name AS place_name, p.slug AS place_slug, p.address AS place_address, p.locality AS place_locality,
-                    p.latitude AS place_latitude, p.longitude AS place_longitude, p.status AS place_status,
-                    p.is_published AS place_is_published
-             FROM cms_events e
-             LEFT JOIN cms_event_types t ON t.id = e.event_type_id
-             LEFT JOIN cms_places p ON p.id = e.place_id AND p.deleted_at IS NULL
-             WHERE e.id = ? AND " . eventPublicVisibilitySql('e') . "
-             LIMIT 1"
-        );
-        $stmt->execute([$id]);
-    }
+    $lookupSql .= ' AND ' . $visibilitySql;
 }
 
+$stmt = $pdo->prepare(
+    "SELECT e.*, NOW() AS event_now, ({$visibilitySql}) AS event_is_public,
+            t.title AS event_type_title, t.slug AS event_type_slug, t.legacy_key AS event_type_legacy_key,
+            t.description AS event_type_description, t.meta_title AS event_type_meta_title,
+            t.meta_description AS event_type_meta_description, t.is_active AS event_type_is_active,
+            p.name AS place_name, p.slug AS place_slug, p.address AS place_address, p.locality AS place_locality,
+            p.latitude AS place_latitude, p.longitude AS place_longitude, p.status AS place_status,
+            p.is_published AS place_is_published
+     FROM cms_events e
+     LEFT JOIN cms_event_types t ON t.id = e.event_type_id
+     LEFT JOIN cms_places p ON p.id = e.place_id AND p.deleted_at IS NULL
+     WHERE {$lookupSql}
+     LIMIT 1"
+);
+$stmt->execute($lookupParams);
 $event = $stmt->fetch() ?: null;
 if (!$event) {
     $missingPath = $slug !== ''
@@ -117,8 +83,21 @@ if (!$event) {
 }
 
 $event = hydrateEventPresentation($event);
+if (!empty($event['event_date'])) {
+    $event['event_status_key'] = eventCurrentStatus($event, new \DateTimeImmutable($event['event_now']));
+    $event['event_status_label'] = match ($event['event_status_key']) {
+        'ongoing' => 'Právě probíhá',
+        'past' => 'Proběhlo',
+        default => 'Připravujeme',
+    };
+}
+if (!$isPreview && $slug === '' && (string)$event['slug'] !== '') {
+    header('Location: ' . internalRedirectTarget(eventPublicPath($event, $listingQuery), BASE_URL . '/events/index.php'));
+    exit;
+}
+
 $recurrenceEvents = [];
-if ($previewToken === '' && (string)($event['recurrence_group_id'] ?? '') !== '') {
+if (!$isPreview && (string)($event['recurrence_group_id'] ?? '') !== '') {
     $recurrenceStmt = $pdo->prepare(
         "SELECT e.*,
                 t.title AS event_type_title, t.slug AS event_type_slug, t.legacy_key AS event_type_legacy_key,
@@ -141,12 +120,7 @@ if ($previewToken === '' && (string)($event['recurrence_group_id'] ?? '') !== ''
     );
 }
 
-if ($previewToken === '' && $slug === '' && (string)$event['slug'] !== '') {
-    header('Location: ' . eventPublicPath($event, $listingQuery));
-    exit;
-}
-
-if ($previewToken === '' && !isset($_SESSION['cms_user_id'])) {
+if (!$isPreview && !isset($_SESSION['cms_user_id'])) {
     trackPageView('event', (int)$event['id']);
 }
 
@@ -157,11 +131,16 @@ if ($metaDescription === '') {
 }
 
 $backQuery = $listingQuery;
-if ($backQuery === [] && (string)$event['event_status_key'] === 'past') {
-    $backQuery['scope'] = 'past';
+if ($backQuery === [] && in_array($event['event_status_key'], ['past', 'ongoing'], true)) {
+    $backQuery['scope'] = $event['event_status_key'];
 }
-$backUrl = BASE_URL . '/events/index.php' . ($backQuery !== [] ? '?' . http_build_query($backQuery) : '');
-$extraHeadHtml = eventStructuredData($event);
+$backTypeSlug = isset($backQuery['type_slug']) ? eventTypeSlug($backQuery['type_slug']) : '';
+unset($backQuery['type_slug']);
+$backUrl = $backTypeSlug !== ''
+    ? eventTypePath(['slug' => $backTypeSlug], $backQuery)
+    : BASE_URL . '/events/index.php' . ($backQuery !== [] ? '?' . http_build_query($backQuery) : '');
+require_once __DIR__ . '/../lib/calendar_export.php';
+$extraHeadHtml = !empty($event['event_is_public']) && calendarIcsEventTimes($event) !== null ? eventStructuredData($event) : '';
 
 renderPublicPage([
     'title' => (string)$event['title'] . ' - ' . $siteName,
@@ -175,6 +154,7 @@ renderPublicPage([
     'view_data' => [
         'event' => $event,
         'recurrenceEvents' => $recurrenceEvents,
+        'listingQuery' => $listingQuery,
         'backUrl' => $backUrl,
     ],
     'current_nav' => 'events',

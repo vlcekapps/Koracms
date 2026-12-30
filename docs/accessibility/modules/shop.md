@@ -1,5 +1,13 @@
 # Digitální obchod: modulový accessibility conformance pass
 
+## Po RC.3: košík a kontrola před odesláním
+
+- **1.3.1, 2.1.1, 2.4.6:** Tabulky košíku a rekapitulace mají popisek a pojmenovanou oblast dostupnou klávesnicí i při vodorovném posunu. Odebrání položky má vlastní formulář. Výchozí odeslání z pole množství tedy aktualizuje košík, nespouští první tlačítko Odebrat. Nula je výslovný pokyn k odebrání.
+- **3.3.1, 3.3.3, 3.3.4:** Neúplný košík ukazuje jen součet dostupných položek a nabízí návrat k opravě. Zastaralá karta nesmí přepsat změny košíku. Při změně nabídky nebo platby je nutná nová kontrola. Před odesláním je patrné, zda jde o nákup s účtem nebo bez něj. Souhlasy a CAPTCHA se neobnovují; opravované kontaktní údaje se nepřenášejí mezi účty.
+- **Důkaz:** `build/shop_http.php` v HTTP integraci kontroluje vazby ARIA, formuláře, chybové stavy, změnu košíku a rekapitulace. `build/shop_mysql_selftest.php` ověřuje i záměnu účtu pro platbu, kupujícího a přihlášení před uložením.
+- **Průchod v Chromu:** Ve vykreslené šabloně se dvěma zkušebními produkty při šířce 320 px odeslal Enter v druhém poli oba počty (1 a 3), nikoli odebrání. Enter na tlačítku pro odebrání prvního produktu odeslal pouze jeho volbu se stejnou revizí košíku a bez množství. Kontrola proběhla offline zachycením dat obou formulářů, bez skutečného nákupu a bez čtečky.
+- **Ruční kontrola:** V NVDA a Firefoxu projít košík se dvěma produkty. Změnit počet u druhého a potvrdit Enterem, ověřit zachování prvního. Při zvětšení na 400 % projít obě tabulky klávesnicí. Ve druhé kartě změnit košík, v první zkusit staré potvrzení a ověřit vysvětlení i cestu zpět bez vytvoření objednávky.
+
 RC2-452: [Provoz webu](operational-health.md) slovně odlišuje chybu kontroly plateb od problému s odesláním objednávky. Stav posledního běhu není potvrzením doručení. Přehled nepřidává informace o kupujících ani odkaz obcházející správu obchodu. Důkaz: `build/rc_restore_mysql_selftest.php --isolated` a `build/rc_admin_operations_selftest.php`. Ověření čtení stavů zůstává v [protokolu](../manual-test-protocol.md).
 
 RC2-404 až RC2-406: [ochrana při importu a kontrola čísla účtu](json-transfer.md). Při neshodě čísla účtu s IBAN odkazuje souhrn na pole čísla účtu, vysvětluje opravu a neprovede zápis. Stav nedostupné metody je uveden textem. HTTP test sleduje chybu v editoru, stav v přehledu, vyloučení z pokladny i návrat po opravě. MySQL test ověřuje odmítnutí objednávky i při přímém zadání čísla metody.

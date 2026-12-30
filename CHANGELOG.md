@@ -8,6 +8,11 @@ a projekt používá [Semantic Versioning](https://semver.org/lang/cs/).
 
 ### Opraveno
 
+- Digitální obchod: Enter u množství aktualizuje košík místo odebrání první položky. Stará karta nezruší novější změny a zákazník musí znovu zkontrolovat změněnou objednávku nebo způsob platby. Produkty s nedostupným souborem nelze objednat.
+- Události zahrnují vícedenní akce do všech dotčených období. Výběr i hledání místa zohledňují veřejná místa konání. Přechod mezi termíny zachová cestu zpět k filtrovanému výpisu.
+- Appmarket rozlišuje dostupná vydání podle platformy a kanálu, vynechá poškozené souborové odkazy a správně odkazuje na verze i při instalaci v podadresáři.
+- Widgety lépe rozlišují cíle odkazů, nezobrazují články z nesprávného blogu a při výpadku jednoho zdroje neztratí následující obsah. Navigace ve výchozí šabloně se přizpůsobí dlouhým názvům a ponechá viditelné zvýraznění při ovládání klávesnicí.
+
 - Archiv jídelních lístků kontroluje den, dietu, alergeny a dostupnost u stejné položky. Návrat z detailu zachová filtry i stránku. Bez JavaScriptu jsou přístupné jídelní i nápojové lístky.
 - Vyhledávání na webu najde i pokrmy a suroviny receptů. V administraci se zpřesnily výsledky palety a odkazy na dostupný obsah včetně médií.
 - Hromadný výběr respektuje jednotlivé tabulky a po změně výběru neplatí staré potvrzení. V přehledu lístků se místo chybějícího jména nezobrazuje e-mail.
